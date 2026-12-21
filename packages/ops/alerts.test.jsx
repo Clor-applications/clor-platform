@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ opsAlerts: vi.fn(), opsAcknowledgeAlert: vi.fn(), opsSaveAlertRules: vi.fn() }));
+const api = vi.hoisted(() => ({ opsAlerts: vi.fn(), opsPreviewStaffCheck: vi.fn(), opsPublishStaffCheck: vi.fn(), opsRetryStaffCheck: vi.fn(), opsAcknowledgeAlert: vi.fn(), opsSaveAlertRules: vi.fn() }));
 vi.mock('./api', () => api);
 
 import { Alerts } from './Alerts';
@@ -54,4 +54,61 @@ describe('operator console: alerts', () => {
     expect(await screen.findByText('Nothing needs CLOR staff right now.')).toBeInTheDocument();
     expect(screen.getByText(/urgent ticket has no answer after 60 minutes/)).toBeInTheDocument();
   });
+});
+
+const check = { key: 'lead', current: { version: 0, enabled: false, team: 'SALES', minutes: 240, scope: 'all' }, versions: [], runs: [] };
+const queue = row => ({ open: [], closed: [], counts: { open: 0, critical: 0, unacknowledged: 0 }, rules: RULES, automations: [row] });
+const result = { opened: 1, kept: 0, closed: 0, at: '2026-12-20T10:00:00Z', sample: [{ key: 'a', title: 'Test office' }], skipped: { Scheduled: 2 } };
+
+it('requires a new preview after any edit and prevents publishing a superseded draft', async () => {
+  api.opsAlerts.mockResolvedValue(queue(check));
+  api.opsPreviewStaffCheck.mockResolvedValue(result);
+  render(<Alerts me={{ role: 'SUPER_ADMIN' }} />);
+  fireEvent.click(await screen.findByText(/Staff automations/));
+  fireEvent.click(screen.getByText('Set up check'));
+  const wait = screen.getByLabelText('Wait in minutes');
+  fireEvent.change(wait, { target: { value: '5' } });
+  expect(screen.getByText('Preview matches')).toBeDisabled();
+  fireEvent.change(wait, { target: { value: '30' } });
+  fireEvent.click(screen.getByText('Preview matches'));
+  await screen.findByText('Test office');
+  fireEvent.change(screen.getByLabelText('Responsible team'), { target: { value: 'SUPPORT' } });
+  expect(screen.queryByText('Publish check')).toBeNull();
+  fireEvent.click(screen.getByText('Preview matches'));
+  await screen.findByText('Scheduled (2)');
+  expect(api.opsPreviewStaffCheck).toHaveBeenLastCalledWith({ key: 'lead', version: 0, rule: { minutes: 30, team: 'SUPPORT', scope: 'all' } });
+  api.opsAlerts.mockResolvedValue(queue({ ...check, current: { ...check.current, version: 1, enabled: true } }));
+  fireEvent.click(screen.getByText('Refresh'));
+  await screen.findByText(/Another owner changed/);
+  expect(screen.queryByText('Publish check')).toBeNull();
+  expect(api.opsPublishStaffCheck).not.toHaveBeenCalled();
+});
+
+const failed = { ...check, current: { ...check.current, enabled: true, version: 4 }, runs: [{ ...result, id: 'r', failed: true, version: 4 }] };
+it('shows the last failure to readers without owner actions and sends no customer information to Console', async () => {
+  api.opsAlerts.mockResolvedValue({ ...queue(failed), open: [A({ kind: 'sync', link: { page: 'customers', id: 'private', tab: 'connections' } })] });
+  const go = vi.fn();
+  render(<Alerts go={go} me={{ role: 'READ_ONLY' }} />);
+  fireEvent.click(await screen.findByText(/Staff automations.*Check failed/));
+  expect(screen.getByText(/Check the work manually/)).toBeInTheDocument();
+  expect(screen.queryByText(/Edit check|Pause|Retry this check/)).toBeNull();
+  expect(screen.getByText('Recovery guide')).toHaveAttribute('href', 'https://console.clor.in/integrations?check=backlog');
+  fireEvent.click(screen.getByText('Open page'));
+  expect(go).toHaveBeenCalledWith('customers', {}, 'private', 'connections');
+});
+
+it('targets one failed check and confirms the consequences before pausing', async () => {
+  api.opsAlerts.mockResolvedValue(queue(failed));
+  api.opsRetryStaffCheck.mockResolvedValue(result);
+  api.opsPublishStaffCheck.mockResolvedValue({ closed: 2 });
+  render(<Alerts me={{ role: 'SUPER_ADMIN' }} />);
+  fireEvent.click(await screen.findByText(/Staff automations/));
+  fireEvent.click(screen.getByText('Retry this check'));
+  await screen.findByText(/Check completed/);
+  expect(api.opsRetryStaffCheck).toHaveBeenCalledWith({ key: 'lead', id: 'r' });
+  fireEvent.click(screen.getByText('Pause'));
+  expect(api.opsPublishStaffCheck).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Confirm pause'));
+  await screen.findByText(/Alerts closed here only/);
+  expect(api.opsPublishStaffCheck).toHaveBeenCalledWith({ enabled: false, draft: { key: 'lead', version: 4, rule: { team: 'SALES', minutes: 240, scope: 'all' } } });
 });

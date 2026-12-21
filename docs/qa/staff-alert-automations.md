@@ -1,0 +1,31 @@
+# Staff checks and attendance recovery
+
+## First shift
+
+Open Ops → Alerts → Staff automations. Both checks start off. Read the last check time and result. If a check failed or the time is unexpectedly old, check the work manually and ask an owner to investigate. A blank alert list cannot prove every office is up to date.
+
+- **First contact due** covers new demo enquiries without an account or active provisioning. Future follow-ups, booked demos and saved quotes are skipped. The owner can restrict this to unassigned enquiries. Open the enquiry, check who is handling it and read the latest conversation before calling. Record contact or arrange a follow-up. A claim in Alerts only tells colleagues who is investigating.
+- **Delayed attendance** covers active connectors at active companies. Open the customer's Connections and compare the last queue report with the next one. A contact time alone does not confirm delivery. If the count stops falling, several companies report trouble or pay is about to be calculated, involve Engineering now. Keep the connector running. Never clear a queue or resend the file as a test.
+- Choose **Recovery guide** to open Console → Integrations → Attendance records waiting. The link contains only the guide selection. Ask Support for the observation and choose it in Console. The handover copies the problem category and recommended next step for a private ticket. The guide cannot read a customer queue or close a case. For a new zero, the office should verify a new punch appears once, reconcile the affected period and review rejections. Ask Support to record the evidence before closing the case.
+
+## Owner controls
+
+In Staff automations choose **Set up check**. Set 10 to 10,080 whole minutes. First contact defaults to 240 minutes for Sales and can go to Support. Attendance defaults to 60 minutes for Support. Choose whether to include outdated reports that last showed records waiting. The threshold applies to waiting age and report age. A current count without an oldest time cannot establish the waiting age. An existing warning stays open for an active connector if its evidence is missing, inconsistent or stale.
+
+Preview the number of alerts that would open, continue or close. Review the first five examples and exclusion counts. Any edit requires a fresh preview in Ops. Publishing changes the rule for all matching records. The next ten-minute cycle checks again. No customer contact, mail, import, payment or device change occurs. A change of responsible team clears previous acknowledgements on continuing alerts.
+
+Only a platform owner can preview or change rules. Publishing, pausing and retrying require a recent identity check. Readers see results. A pause closes the rule's alerts immediately and keeps the underlying work intact. Review and publish again to resume. Closing an alert does not confirm the customer's problem was fixed.
+
+The history shows 24 recent checks and ten versions per rule. The latest failed check can be retried individually while its version remains enabled. A retry reads current records. Concurrent retries or edits are rejected if another operation came first. Refresh before retrying. If the service keeps failing, ask Engineering to check Background jobs and the audit log.
+
+## Release and verification
+
+Depends on the queue report fields and Connections screens from #665. No new database migration for this change. Release the API, Ops and Console builds separately. Replace all old alert workers before enabling either rule. Older workers do not recognise staff check keys and may close those alerts. Pause both checks before rolling back. Do not delete settings or alert history.
+
+Use approved disposable records for the following checks.
+
+1. Try reader and customer access. Verify owner confirmation, a stale version and competing saves. Contact a lead between preview and the next run. Confirm it is omitted. Check assignment, future follow-up, scheduled demo, saved quote and transfer to a different team.
+2. Compare a fresh old queue with an outdated positive count and a missing count. Keep the existing alert on uncertain evidence. A fresh zero clears the queue warning. Check the register separately. Confirm there is no staff check email and no duplicate alert.
+3. Simulate a failed read and two retries. Confirm one successful retry and one conflict. Verify pause, resume, actor history and no changes to unrelated alerts.
+4. Test Console as a viewer with alarm access missing, practice data, clipboard denied and a shared incident. Check that changing the observation resets the confirmations. Inspect keyboard navigation, mobile layout and handover contents.
+5. Before live acceptance, check the scheduled worker at expected volume, real connector reporting and the customer register with authorised staff. Verify the deployed API, web app and Console versions and sign in to each. Keep real employee data out of screenshots and tickets.

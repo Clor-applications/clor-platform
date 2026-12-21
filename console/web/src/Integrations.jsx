@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, ArrowRight, Bell, ChartNoAxesCombined, Cloud, ExternalLink, GitFork, GitPullRequest, History, ListChecks, RefreshCw, Sparkles, Timer, TriangleAlert } from 'lucide-react';
 
+import AttendanceGuide from './AttendanceGuide';
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, useLoad } from './kit';
 import './operations.css';
@@ -58,6 +59,7 @@ const CHECKS = {
       'Choose the closest problem above. If you cannot confirm the scope, keep the ticket open and ask the engineer on duty to investigate.',
     ],
   },
+  backlog: { label: 'Attendance records waiting' },
   office: {
     label: 'One office is missing punches',
     steps: [
@@ -93,8 +95,8 @@ const CHECKS = {
 };
 
 function ConnectionHelp({ go, data, loading, error }) {
-  const [choice, setChoice] = useState('start');
-  const shared = choice === 'shared';
+  const [choice, setChoice] = useState(() => new URLSearchParams(window.location.search).get('check') === 'backlog' ? 'backlog' : 'start');
+  const shared = choice === 'shared' || choice === 'backlog';
   const alarms = loading ? 'Checking alarm access…' : error || !data || !Object.hasOwn(CONNECTION, data.cloudWatch) ? 'Alarm access is unknown. Check with Engineering.'
     : data.preview ? 'Practice data only. Use the live Console before making a decision.'
     : data.cloudWatch === 'CONNECTED' ? 'Console can read alarms. Confirm the customer’s result separately.'
@@ -106,7 +108,8 @@ function ConnectionHelp({ go, data, loading, error }) {
     <select id="sync-symptom" className="ui-select" value={choice} onChange={event => setChoice(event.target.value)}>
       {Object.entries(CHECKS).map(([key, check]) => <option key={key} value={key}>{check.label}</option>)}
     </select>
-    <ol aria-live="polite">{CHECKS[choice].steps.map(step => <li key={step}>{step}</li>)}</ol>
+    {choice === 'backlog' ? <AttendanceGuide key={data?.preview ? 'practice' : 'guide'} practice={data?.preview} /> :
+      <ol aria-live="polite">{CHECKS[choice].steps.map(step => <li key={step}>{step}</li>)}</ol>}
     <InternalLink go={go} href={shared ? '/monitoring' : '/notifications'}>{shared ? 'Check existing incidents' : 'Check notifications'}</InternalLink>
     <p className="con-quiet">Choosing a problem only changes this guide. Refresh checks the tools below. Neither action changes customer data.</p>
   </section>;

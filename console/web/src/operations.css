@@ -106,3 +106,14 @@
 .con-sync-help li::marker { font-weight: 700; }
 .con-sync-help .con-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .con-sync-help p:last-child { margin-bottom: 0; }
+
+.con-queue { display: grid; gap: 12px; max-width: 74ch; line-height: 1.55; }
+.con-queue h3, .con-queue h4 { margin: 0; font-weight: 650; }
+.con-queue fieldset { min-width: 0; border: 1px solid rgb(var(--border)); padding: 12px; border-radius: 8px; }
+.con-queue fieldset label { display: flex; align-items: baseline; gap: 10px; padding-block: 8px; cursor: pointer; }
+.con-queue input { flex: none; width: 18px; height: 18px; }
+.con-queue-next { padding: 14px; border-radius: 10px; border-inline-start: 4px solid currentColor; background: rgb(var(--ink) / .04); }
+.con-queue-note p { user-select: all; margin-bottom: 10px; }
+.con-queue .ui-select { margin: 0; }
+.con-queue-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.con-queue-note .ui-btn { min-height: 44px; margin-inline-end: 10px; }

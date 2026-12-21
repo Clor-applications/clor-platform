@@ -57,7 +57,7 @@ export function workerLines(runs: Run[], now = Date.now()) {
 
 // Keep the 30-minute reader signal distinct from the day-long outage queue.
 // Count and drill-down use the same active-account filter.
-async function offlineReaderWhere(now: number) {
+export async function offlineReaderWhere(now: number) {
   const suspended = await platformPrisma.account.findMany({ where: { suspendedAt: { not: null } }, select: { id: true } });
   return { isActive: true, vendor: { not: 'FILE' }, lastSeenAt: { lt: new Date(now - READER_OFFLINE_MS) }, accountId: { notIn: suspended.map((a) => a.id) } };
 }
