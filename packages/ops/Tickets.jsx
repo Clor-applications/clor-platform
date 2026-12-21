@@ -6,7 +6,8 @@ import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
 import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
-import { opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
+import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
+import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
 import { customerStatus, unpaidOf } from './customerStatus';
 import { inr } from './money';
@@ -332,6 +333,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                 </li>
               ))}
             </ol>
+            {canAct && t.id === id && t.hasScreenshot && <TicketScreenshot key={t.id} busy={busy} load={() => opsTicketScreenshot(t.id)} />}
             {canAct ? (
               <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy && body.trim() && (internal || t.status !== 'CLOSED')) send(false); }}>
                 {!internal ? (

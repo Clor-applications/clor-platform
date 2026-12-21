@@ -39,10 +39,16 @@ it('explains the specific Payroll permission and Back returns to that warning fr
   fireEvent.click(screen.getByRole('button', { name: 'About Payroll access' }));
   expect(await screen.findByRole('heading', { name: 'Payroll access required' })).toBeInTheDocument();
   expect(screen.getByText(/Your company roles are Viewer/)).toBeInTheDocument();
-  expect(window.location.search).toContain('open=payrollAccess');
+  // Shell writes history in an effect after rendering the permission explanation.
+  // Wait for that entry before moving back, as for the legacy URL below.
+  await waitFor(() => expect(window.location.search).toBe('?app=payroll&open=payrollAccess'));
   await act(async () => window.history.back());
   expect(await screen.findByRole('heading', { name: 'You can’t open Full & final' })).toBeInTheDocument();
-  expect(window.location.search).toContain('open=settlements');
+  expect(window.location.search).toBe('?app=payroll&open=settlements');
+  await act(async () => window.history.forward());
+  expect(await screen.findByRole('heading', { name: 'Payroll access required' })).toBeInTheDocument();
+  expect(window.location.search).toBe('?app=payroll&open=payrollAccess');
+  expect(screen.queryByRole('heading', { name: 'Full and final content' })).toBeNull();
 });
 
 it('resolves a legacy Payroll permissions address locally and normally launches for an authorized role', async () => {
