@@ -7,6 +7,7 @@ import { exportRows } from '@ui/components/ListToolbar';
 import { listAudit, listAuditFacets } from '@platform/admin/audit';
 import { companyStorageKey, currentUser, hasApp, orgId } from '@platform/context';
 import { AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead } from './wsKit';
+import ActivityDelivery from './ActivityDelivery';
 import ActivityOptions from './ActivityOptions';
 import { initialActivity, activityColumns, dayFrom, emptyActivity, sameActivity, exportActivity } from './activityReport';
 import { DateFilter } from './AccountActivity';
@@ -505,6 +506,10 @@ export default function AuditTrail({ tenant, menuLabel, openApp, params, updateP
           {!report.canExport && <p>Viewing only. Export requires permission in every selected branch.</p>}
           <ActivityOptions key={report.asOf} filters={filters} span={span} columns={columns} setColumns={setColumns}
             report={report} storageKey={appKey} pinned={pinned} setPinned={setPinned} disabled={busy} />
+          <ActivityDelivery key={'delivery-' + report.asOf} filters={filters} report={report} columns={columns} disabled={busy}
+            describe={view => [AUDIT_APPS.find(a => a.id === view.app)?.label || 'All apps',
+              view.entity ? entityLabel(view.entity) : 'All records', view.action ? actionWords(view.action) : 'All actions',
+              view.columns.length + ' CSV columns'].join(' · ')} />
         </div>}
         {progress !== null && report && <div role="status">Checking {progress} of {total} changes <button className="ws-btn" onClick={() => {
           resetDownload(); setProgress(null); setNotice('Stopped. No file was saved.');
