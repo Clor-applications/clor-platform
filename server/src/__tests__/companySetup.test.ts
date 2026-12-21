@@ -85,15 +85,21 @@ describe('saved setups and the apply engine', () => {
   it('captures, applies into a fresh company with new ids and remapped links, and the setup holds no records', async () => {
     const a = await owner('copy');
     const src = await seed(a);
+    await bypass(() => platformPrisma.companySetupWork.create({ data: {
+      orgId: a.orgId, accountId: a.accountId, step: 'invite', ownerId: a.userId, updatedBy: a.userId,
+      issue: 'permission', ticketId: 'private-support-reference',
+    } }));
     const saved = (await save(a, { orgId: a.orgId, name: 'Retail standard', areas: ALL }).expect(201)).body.setup;
     expect(saved.areas).toEqual(ALL);
     const row = await bypass(() => platformPrisma.companySetup.findUniqueOrThrow({ where: { id: saved.id } }));
     expect(JSON.stringify(row.data)).not.toMatch(/"employeeId"|ptRegistrationsJson|expenseLedgerId/);
 
+    expect(JSON.stringify(row.data)).not.toMatch(/private-support-reference|"ownerId"|"ticketId"/);
     const orgId = await secondCompany(a);
     const start = await createStart({ accountId: a.accountId, userId: a.userId, orgId, source: 'setup', setupId: saved.id, areas: ALL });
     const done = await applyStart(start.id);
     expect(done.status).toBe('done');
+    expect(await bypass(() => platformPrisma.companySetupWork.count({ where: { orgId } }))).toBe(0);
 
     const role = await bypass(() => platformPrisma.role.findFirstOrThrow({ where: { orgId, name: 'Cashier' }, include: { permissions: true } }));
     expect(role.permissions.map((p) => p.permissionId).sort()).toEqual(src.perms.map((p) => p.id).sort());

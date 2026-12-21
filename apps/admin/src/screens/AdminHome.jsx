@@ -12,7 +12,7 @@ import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { getPolicy } from '@platform/admin/security';
-import { canStart, peopleCheck } from './setupChecks';
+import { appChecks, appReader, canStart } from './setupChecks';
 import { SetupChecklist, setupSteps } from './SetupGuide';
 import { CallMe } from './CallMe';
 import './workspace.css';
@@ -80,7 +80,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [invites, setInvites] = useState(null);
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
-  const [people, setPeople] = useState(null);
+  const [appResults, setAppResults] = useState({});
   /* The queue can show one subject at a time. */
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [area, setArea] = useState(null);
@@ -116,7 +116,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       setMeFailed(false);
       setChecks({});
       setToday({});
-      setPeople(null);
+      setAppResults({});
       return getAccountMe();
     }).then((r) => {
         if (!live) return;
@@ -150,15 +150,14 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
          */
         const org = tenant?.id;
         const on = new Set(subsKey.split(',').filter(Boolean));
-        if (on.has('people') && !(r?.apps || []).includes('people')) setPeople({ state: 'restricted' });
-        TODAY_SOURCES.filter((x) => org && on.has(x.app) && (r?.apps || []).includes(x.app)).forEach((x) => {
-          Promise.resolve()
-            .then(() => apiFetch(`/orgs/${encodeURIComponent(org)}/${x.path}`, { skipWarehouseHeader: true }))
-            .then((d) => {
-              if (live && d) setToday((t) => ({ ...t, [x.app]: d }));
-              if (live && x.app === 'people') setPeople(peopleCheck(d));
-            })
-            .catch(error => { if (live && x.app === 'people') setPeople(peopleCheck(null, error)); });
+        const readApp = appReader(org);
+        if (org && (role === 'OWNER' || role === 'ADMIN')) {
+          appChecks([...on], r.apps, readApp).then(results => { if (live) setAppResults(results); });
+        }
+        TODAY_SOURCES.filter(x => org && on.has(x.app) && r?.apps?.includes(x.app)).forEach(x => {
+          readApp(x.path).then(data => {
+            if (live && data) setToday(current => ({ ...current, [x.app]: data }));
+          }).catch(() => {});
         });
       })
       /* No answer hides what depends on it; nothing is guessed. */
@@ -293,7 +292,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
 
   /* Setup, from the same steps as the rail's Setup guide: owners and administrators only. */
   const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
-    ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy, people: tenant?.subscriptions?.includes('people') ? people || { state: 'loading' } : null })
+    ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy, subscriptions: tenant?.subscriptions, checks: appResults })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
 
