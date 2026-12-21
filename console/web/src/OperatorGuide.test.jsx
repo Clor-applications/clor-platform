@@ -442,10 +442,11 @@ it('helps a first-time operator check a missed callback after trial setup', () =
   expect(answer.verify).toContain('What the team did');
 });
 
-it.each(['waiting for support', 'ticket update', 'T-9499'])('guides a caller with an existing case for %s', query => {
+it.each(['waiting for support', 'ticket update', 'ticket confirmation', 'T-9499'])('guides a caller with an existing case for %s', query => {
   const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
   expect(answer).toMatchObject({ id: 'client-ticket', team: 'Support', destination: 'tickets' });
   expect(answer.first).toContain('Members see tickets they opened');
+  expect(answer.first).toContain('Retry same ticket or Retry same reply');
   expect(answer.contact).toContain('Waiting for you');
   expect(answer.verify).toContain('For Closed');
   expect(answer.note).not.toContain('9499');
