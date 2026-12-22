@@ -136,6 +136,16 @@ export const clientQuestions = [
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
+    title: 'A client wants to stop or restart renewal',
+    match: /\b(cancel(?:ling|led)? (?:my |our |the |this |a )?(?:plan|subscription|trial|renewal)|stop (?:my |the |our )?(?:renewal|renewing|subscription|plan|after the trial)|renewal (?:is )?(?:off|back on)|turn (?:auto )?renewal (?:off|back on|on)|turn off (?:auto )?renewal|keep (?:my |the )?plan|resume renewal|dont renew|do not renew|reopen (?:the )?subscription|end (?:my |the )?subscription)\b/,
+    id: 'client-stop', label: 'Stop or restart renewal', team: 'Billing', workspace: 'Customers', destination: 'customers',
+    caller: 'Do you want to stop the next renewal, keep the plan, or end access immediately for every company? You can leave the screen open while we check. I’ll check with Billing before anyone changes access.',
+    first: 'For the end of the period, the account owner can open Admin Centre → Billing → Plan & seats → Change plan → Stop renewing. Check the date in India time. If the reply was lost, choose Check renewal status. If renewal is already off, leave it off unless the owner wants to keep the plan.',
+    contact: 'Only Billing can handle immediate cancellation in Ops → Customers → Subscription. Cancel subscription now stops access for every company immediately. Never use it just to stop renewal. A Console Viewer can explain and hand over the request.',
+    verify: 'To restart before the end, the owner can choose Keep the plan and review Turn renewal back on. A cancelled or ended plan needs Billing. Check the latest status, dates and any existing invoice separately. Turning off reminders does not stop renewal.',
+    note: 'Please check the current subscription, trial or period end and existing invoices. Confirm whether the owner wants to stop the next renewal, resume or end access immediately. This note does not authorise a change.',
+  },
+  {
     title: 'A client asks about the next bill or renewal',
     match: /\b(renew|renewing|renewal|renewals|next bill|next invoice|plan name|subscription|cancel my plan)\b/,
     id: 'client-renewal', label: 'Next bill', team: 'Billing', workspace: 'Subscriptions', destination: 'subscriptions',
@@ -289,6 +299,7 @@ export function clientMatches(query) {
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'client-stop')
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
