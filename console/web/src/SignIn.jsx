@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { api, clorSignInUrl, signInUrl } from './api';
 import Gate from './Gate';
@@ -46,12 +46,19 @@ export default function SignIn({ onDone }) {
     }, e => live && setError(e.message));
     return () => { live = false; };
   }, [attempt]);
+  // Focus the newly mounted field before the user can move to another one.
+  const focusAfterSwitch = useRef(null);
+  useLayoutEffect(() => {
+    if (!focusAfterSwitch.current) return;
+    document.getElementById(focusAfterSwitch.current)?.focus();
+    focusAfterSwitch.current = null;
+  });
   const switchMode = next => {
+    focusAfterSwitch.current = !form.email ? 'si-email' : next === 'setup' ? 'si-code' : 'si-password';
     setMode(next);
     setUsePassword(true);
     setForm(prev => ({ email: prev.email, password: '', code: '' }));
     setError('');
-    requestAnimationFrame(() => document.getElementById(!form.email ? 'si-email' : next === 'setup' ? 'si-code' : 'si-password')?.focus());
   };
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const uncertain = () => {
@@ -63,7 +70,7 @@ export default function SignIn({ onDone }) {
     if (busy) return;
     setBusy(true);
     try {
-      if (await onDone() === false) {
+      if (await onDone(form.email) === false) {
         setCheckOnly(false);
         setBusy(false);
         switchMode('in');
@@ -99,7 +106,7 @@ export default function SignIn({ onDone }) {
     <Gate title="Check your sign-in">
       <div className="con-signin-check">
         <Notice tone="bad">{mode === 'setup' ? 'Your new password may already be saved. Keep the setup code private.' : 'We could not confirm your sign-in.'}</Notice>
-        <p>Reconnect and check your account. This will not send your password or setup code again. If the problem continues, contact a Console owner.</p>
+        <p>Choose Check sign-in to see whether Console opened with your email. This will not send your password or setup code again. If the check keeps failing, stop and ask a Console owner for help.</p>
         <button type="button" autoFocus className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check sign-in'}</button>
         <button type="button" className="ui-link" disabled={busy} onClick={() => { setCheckOnly(false); switchMode('in'); }}>Back to password sign-in</button>
       </div>

@@ -272,3 +272,74 @@ it('ends a stalled phone request with a read-only check and keeps the original s
   await screen.findByText('Practice operator');
   expect(send.mock.calls.filter(([, options]) => options.method === 'POST').map(([url]) => url)).toEqual(['/api/two-factor/setup', '/api/two-factor/enable']);
 });
+
+it('keeps focus in the field the operator has moved to, even on a delayed frame', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ code: 'SIGN_IN' }, 401))
+    .mockResolvedValueOnce(reply({ password: true, clor: true, github: false }));
+  const frames = [];
+  vi.stubGlobal('requestAnimationFrame', fn => frames.push(fn));
+  render(<App />);
+  fireEvent.click(await screen.findByText('Use a Console password instead'));
+  const email = screen.getByLabelText('Email address');
+  const password = screen.getByLabelText('Password');
+  fireEvent.change(email, { target: { value: 'person@example.org' } });
+  password.focus();
+  frames.forEach(fn => fn());
+  expect(password).toHaveFocus();
+  fireEvent.click(screen.getByText('I have a setup code'));
+  expect(screen.getByLabelText('Setup code')).toHaveFocus();
+  fireEvent.click(screen.getByText('I already have a password'));
+  expect(screen.getByLabelText('Password')).toHaveFocus();
+});
+
+function openPasswordForm() {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ code: 'SIGN_IN' }, 401))
+    .mockResolvedValueOnce(reply({ password: true, clor: false, github: false }));
+  render(<App />);
+  return send;
+}
+
+async function submitPassword(firstVisit = false) {
+  const email = await screen.findByLabelText('Email address');
+  fireEvent.change(email, { target: { value: 'Person@example.org' } });
+  if (firstVisit) {
+    fireEvent.click(screen.getByText('I have a setup code'));
+    fireEvent.change(screen.getByLabelText('Setup code'), { target: { value: 'AAAAA-BBBBB-CCCCC-DDDDD' } });
+  }
+  fireEvent.change(screen.getByLabelText(firstVisit ? 'New password' : 'Password'), { target: { value: 'example password' } });
+  fireEvent.click(screen.getByRole('button', { name: firstVisit ? 'Set password and sign in' : 'Sign in' }));
+}
+
+it.each([false, true])('stops before opening a different account after a password reply (setup %s)', async firstVisit => {
+  const send = openPasswordForm();
+  if (firstVisit) send.mockRejectedValueOnce(new Error('Offline'));
+  else send.mockResolvedValueOnce(reply({ ok: true }));
+  send.mockResolvedValueOnce(reply({ ...viewer, via: 'password', password: { email: 'other@example.org' }, authenticator: !firstVisit }));
+  await submitPassword(firstVisit);
+  if (firstVisit) fireEvent.click(await screen.findByRole('button', { name: 'Check sign-in' }));
+  expect(await screen.findByRole('group', { name: 'Another account is signed in' })).toHaveFocus();
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/Practice operator|other@example/);
+  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/me', '/api/auth/options', firstVisit ? '/api/auth/password/setup' : '/api/auth/password', '/api/me']);
+});
+
+it('waits for a matching password session without resending private fields', async () => {
+  const send = openPasswordForm();
+  const same = { ...viewer, needsCode: true, via: 'password', password: { email: 'person@example.org' } };
+  send.mockResolvedValueOnce(reply({ ok: true }))
+    .mockResolvedValueOnce(reply({ ...same, password: {} }))
+    .mockResolvedValueOnce(reply({ ...same, via: 'github' }))
+    .mockResolvedValueOnce(reply(same));
+  await submitPassword();
+  const retry = await screen.findByRole('button', { name: 'Check sign-in' });
+  expect(screen.queryByLabelText('Password')).toBeNull();
+  await act(async () => { fireEvent.click(retry); });
+  expect(retry).toBeEnabled();
+  expect(screen.queryByLabelText('Six-digit code')).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByLabelText('Six-digit code')).toHaveFocus();
+  expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
+});

@@ -129,7 +129,7 @@ export default function App() {
 
   // A write can succeed even when its reply is lost. Only a fresh account
   // read can advance the sign-in screen. Keep the current key during outages.
-  const confirmStep = async () => {
+  const confirmStep = async (expectedEmail) => {
     const current = ++request.current;
     let account;
     try {
@@ -143,6 +143,17 @@ export default function App() {
       throw e;
     }
     if (current !== request.current || !validAccount(account)) throw new Error('Sign-in not confirmed');
+    // Until the first /me reply there is no member ID to pin across tabs.
+    // Check the password identity before mounting any members-only screen.
+    if (!me) {
+      const email = account.password?.email;
+      if (!expectedEmail || typeof email !== 'string' || !email.trim()) throw new Error('Account not confirmed');
+      if (email.trim().toLowerCase() !== expectedEmail.trim().toLowerCase()) {
+        setInterruption('ACCOUNT_CHANGED');
+        return;
+      }
+      if (account.via !== 'password') throw new Error('Sign-in method not confirmed');
+    }
     if (me && sameStep(me, account)) return false;
     setMe(account);
     return true;
