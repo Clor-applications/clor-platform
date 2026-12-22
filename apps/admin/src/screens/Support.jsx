@@ -200,10 +200,10 @@ export default function Support({ params }) {
 
         {callback && <section className="ws-support-notice grid gap-2">
           <h2 className="ws-h2">Ask about a billing callback</h2>
-          <p>Check the tickets below first. If you already asked, reply on the same ticket. Otherwise, review your message and add a preferred day and time zone. Support will confirm the date.</p>
+          <p>Check the tickets below first. If you already asked, reply on the same ticket. Otherwise, add a preferred day, time and time zone. Wait for Support to confirm. This request leaves regular follow-ups stopped.</p>
           <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={!data || Boolean(error)}
             onClick={() => setAsking({ category: 'BILLING', subject: 'Request a billing callback',
-              body: 'Please arrange a callback about my trial or renewal. Confirm the date here. Keep my plan and email choices unchanged.' })}>
+              body: 'Please arrange one call about my trial or renewal. Confirm the time here. Leave regular follow-ups stopped. Keep my plan and email choices unchanged.' })}>
             Prepare callback request
           </button>
         </section>}

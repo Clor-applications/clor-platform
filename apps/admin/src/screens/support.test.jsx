@@ -398,6 +398,8 @@ it('checks callback history before preparing an editable request and never sends
   expect(screen.getByRole('searchbox')).toHaveValue('callback');
   fireEvent.click(screen.getByRole('button', { name: 'Prepare callback request' }));
   expect(screen.getByLabelText('Subject')).toHaveValue('Request a billing callback');
+  expect(screen.getByLabelText('What happened').value).toContain('one call');
+  expect(screen.getByLabelText('What happened').value).toContain('Leave regular follow-ups stopped');
   expect(screen.getByLabelText('What happened').value).toContain('Keep my plan and email choices unchanged');
   expect(api.openTicket).not.toHaveBeenCalled();
 });
