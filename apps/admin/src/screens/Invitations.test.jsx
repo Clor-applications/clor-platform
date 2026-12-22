@@ -405,3 +405,21 @@ describe('Changing an invitation', () => {
     expect(api.createInvitation).toHaveBeenCalledTimes(1);
   });
 });
+
+it('keeps focus on an invitation search started while a page is arriving', async () => {
+  let finish;
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting.slice(0, 2), page: 1, total: 30 })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<Invitations tenant={tenant} companies={companies} />);
+  const next = await screen.findByRole('button', { name: 'Next page' });
+  next.focus();
+  fireEvent.click(next);
+  const search = screen.getByLabelText('Search invitations by email');
+  search.focus();
+  fireEvent.change(search, { target: { value: 'first' } });
+  finish({ invitations: waiting.slice(2), page: 2, total: 30 });
+  await screen.findByText('Page 2 of 2');
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('first');
+  expect(screen.getByRole('button', { name: 'Resend' })).toBeDisabled();
+});
