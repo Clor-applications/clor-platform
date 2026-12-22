@@ -867,6 +867,19 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const waitingDetail = !changes ? 'The last release could not be compared. Ask the owner to check GitHub.'
       : !changes.complete || (!changes.empty && !changes.pulls.length) ? 'Ask the owner to compare the full change list on GitHub before release.'
       : `Since ${changes.since}`;
+    // Recheck age at display time. A cached AWS reading can cross the one-hour
+    // limit before the next poll. A recovery point is separate from a release snapshot.
+    const continuous = config.cloud === 'aws';
+    const point = backup.value?.endedAt;
+    const pointAge = point ? now() - Date.parse(point) : NaN;
+    const knownBackup = backup.value && (!continuous || (Number.isFinite(pointAge) && pointAge >= 0));
+    const overdue = backup.value?.status === 'STALE' || (continuous && pointAge >= 60 * 60_000);
+    const currentBackup = backup.value?.status === 'SUCCESSFUL' && !overdue;
+    const backupState = !knownBackup ? 'Unknown' : overdue ? 'Backup overdue' : !currentBackup ? 'Last backup failed'
+      : continuous ? 'Recent recovery point' : 'Backed up';
+    const backupFact = continuous
+      ? knownBackup ? 'Latest time AWS reports it can restore to' : 'No valid recovery time reported'
+      : knownBackup ? 'Latest backup' : 'No backup found';
     const stagingRev = staging?.value?.revisions.find((x) => x.name === staging.value?.serving[0]?.revision);
     const gcpConsole =
       config.cloud === 'aws'
@@ -884,7 +897,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         row('api', 'API', svc.ok && ready.ok ? svc : svc.ok ? ready : svc, ready.value?.ok ? 'ok' : 'bad', ready.value?.ok ? 'Working' : 'Not answering', serving ? `${relTag || serving.revision} is serving${serving.percent < 100 ? ` ${serving.percent}%` : ''}` : 'No revision is serving', gcpConsole),
         notConnected({ ...row('web', 'Web app', web, web.value ? 'ok' : 'none', web.value ? 'Published' : 'Unknown', web.value?.commit ? `Commit ${sha7(web.value.commit)}` : web.value ? 'Version unknown' : 'No confirmed publication'), since: ago(web.value?.createdAt) }, cfOn, 'Cloudflare'),
         notConnected({ ...row('site', 'Website', site, site.value ? 'ok' : 'none', site.value ? 'Published' : 'Unknown', site.value?.commit ? `Commit ${sha7(site.value.commit)}` : site.value ? 'Version unknown' : 'No confirmed publication'), since: ago(site.value?.createdAt) }, cfOn, 'Cloudflare'),
-        { ...row('backup', 'Database backup', backup, !backup.value ? 'none' : backup.value.status === 'SUCCESSFUL' ? 'ok' : 'bad', !backup.value ? 'Unknown' : backup.value.status === 'SUCCESSFUL' ? 'Backed up' : backup.value.status === 'STALE' ? 'Backup overdue' : 'Last backup failed', backup.value ? 'Latest backup' : 'No backup found'), since: ago(backup.value?.endedAt) },
+        { ...row('backup', 'Database backup', backup, !knownBackup ? 'none' : currentBackup ? 'ok' : 'bad', backupState, backupFact), since: knownBackup ? ago(point) : null },
         { ...row('migration', 'Database changes', migration, !migration.value ? 'none' : migration.value.ok ? 'ok' : 'bad', !migration.value ? 'Unknown' : migration.value.ok ? 'Applied' : 'Last run failed', migration.value ? 'Latest migration run' : 'No run yet'), since: ago(migration.value?.endedAt) },
         notConnected({ ...row('tests', 'Tests', ci.ok ? h : ci, !headRun ? 'warn' : headRun.status !== 'completed' ? 'warn' : headRun.conclusion === 'success' ? 'ok' : 'bad', !headRun ? 'Not run' : headRun.status !== 'completed' ? 'Running' : headRun.conclusion === 'success' ? 'Passing' : 'Failing', `main at ${h.value ? sha7(h.value.sha) : 'unknown'}${nightly ? `; last nightly run ${nightly.conclusion === 'success' ? 'passed' : 'failed'}` : ''}`, headRun?.url || actions), since: ago(headRun?.updatedAt) }, ghOn, 'GitHub'),
         notConnected({ ...row('security', 'Security checks', security, !sec ? 'warn' : sec.conclusion === 'success' ? 'ok' : 'bad', !sec ? 'Not run' : sec.conclusion === 'success' ? 'Passing' : 'Failing', 'Dependency audit and secret scan', sec?.url || actions), since: ago(sec?.updatedAt) }, ghOn, 'GitHub'),

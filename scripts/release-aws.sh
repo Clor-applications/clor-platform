@@ -186,19 +186,33 @@ else
   fi
 
   step "2. Snapshot of the database (the migrations run at step 4)"
-  # On top of RDS's own nightly backup and restore-to-any-minute. Named by the
-  # release, so a second run of the same release finds it and moves on.
+  # A retry can find a snapshot that is still being created or has failed.
+  # Confirm its source and readiness before retention, build or migration.
   SNAP=clor-pg-$TAG
-  if on stage && aws rds describe-db-snapshots --db-snapshot-identifier "$SNAP" >/dev/null 2>&1; then
-    say "Snapshot $SNAP already exists; left as it is."
-  else
-    run stage aws rds create-db-snapshot --db-instance-identifier "$DB_INSTANCE" --db-snapshot-identifier "$SNAP"
-    run stage aws rds wait db-snapshot-available --db-snapshot-identifier "$SNAP"
-  fi
-  # Keep the newest five release snapshots; each older one costs storage.
+  snapshot_status=
   if on stage; then
+    snapshot_status=$(aws rds describe-db-snapshots --db-instance-identifier "$DB_INSTANCE" --snapshot-type manual \
+      --query "DBSnapshots[?DBSnapshotIdentifier=='$SNAP'].Status" --output text) \
+      || stop "Could not check the release snapshot. Ask the database owner to verify it before retrying."
+  fi
+  case "$snapshot_status" in
+    '') run stage aws rds create-db-snapshot --db-instance-identifier "$DB_INSTANCE" --db-snapshot-identifier "$SNAP" ;;
+    available|creating) say "Checking the existing snapshot $SNAP." ;;
+    *) stop "Snapshot $SNAP is not ready ($snapshot_status). Ask the database owner to check it." ;;
+  esac
+  run stage aws rds wait db-snapshot-available --db-snapshot-identifier "$SNAP" \
+    || stop "Could not confirm snapshot $SNAP is ready. No migration was started."
+  if on stage; then
+    snapshot=$(aws rds describe-db-snapshots --db-snapshot-identifier "$SNAP" \
+      --query 'DBSnapshots[0].[DBInstanceIdentifier,SnapshotType,Status]' --output text) \
+      || stop "Could not verify snapshot $SNAP. No migration was started."
+    [ "$snapshot" = "$DB_INSTANCE"$'\tmanual\tavailable' ] \
+      || stop "Snapshot $SNAP is not an available manual backup of $DB_INSTANCE. No migration was started."
+    say "Verified snapshot $SNAP for $DB_INSTANCE."
+    # Keep the current release's backup even when retrying an older version.
     for old in $(aws rds describe-db-snapshots --db-instance-identifier "$DB_INSTANCE" --snapshot-type manual \
         --query "reverse(sort_by(DBSnapshots[?starts_with(DBSnapshotIdentifier,'clor-pg-rel-')],&SnapshotCreateTime))[5:].DBSnapshotIdentifier" --output text); do
+      [ "$old" != "$SNAP" ] || continue
       run stage aws rds delete-db-snapshot --db-snapshot-identifier "$old" >/dev/null
     done
   fi

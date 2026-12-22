@@ -93,7 +93,7 @@ export const guides = {
     purpose: 'Follow a software update from testing through owner approval to customer checks.',
     steps: [
       'Match the version to the approved change. “Main” is the team’s accepted work. It can be ahead of what customers use.',
-      'Tests check the change. Staging prepares a copy without moving customers. A waiting run needs the designated reviewer to check its purpose and destination.',
+      'Staging checks the new service without moving customers. It can update the live database. Ask the designated reviewer to check the destination, database changes and recovery plan.',
       'After publication check the shared service, each changed app and the website separately. Ask an authorised tester to sign in and try the changed task.',
     ],
     verify: 'Record the version and test result for each target. If one required site is behind, report a partial release. Missing evidence means unverified.',

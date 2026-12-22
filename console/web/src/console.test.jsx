@@ -230,6 +230,7 @@ describe('Releases', () => {
     await screen.findByRole('heading', { name: 'Proposed release' });
     const offered = ['Run full tests', 'Stage', 'Release'].filter((l) => screen.queryByRole('button', { name: l }));
     expect(offered).toEqual(label ? [label] : []);
+    if (next === 'STAGE') expect(screen.getByText(/can update the live database/)).toBeVisible();
   });
 
   // protects=a change that needs a code asks for it, then goes through once the code is accepted; fails_when=the change is dropped, or runs without the code step; no_claim=the code check itself is the API's

@@ -107,7 +107,7 @@ export default function Releases({ me, go }) {
     NOTHING: 'No new run is suggested. Check the live versions below before confirming the release.',
     TESTS_RUNNING: 'The team is testing this version. Wait for the result before preparing a release.',
     TESTS: 'This version still needs a passing test result. Ask an engineer to check the tests before preparing a release.',
-    STAGE: 'Tests passed. Stage prepares a test copy of this version. Customers stay on the current version. An engineer or owner can request this step.',
+    STAGE: 'Tests passed. Stage checks the new service while customers stay on the current version. It can update the live database. An engineer or owner can request this step after reviewing the changes and recovery plan.',
     RELEASE: !data.serving ? 'We cannot confirm one live version for all customers. Ask Engineering to check who is using each version before releasing.' : owner ? 'A build is available. Check the staging run before requesting a release. An owner must approve the move.' : 'A build is available. Ask the owner to check the staging run before release.',
     BUSY: running?.status === 'waiting' ? 'A decision is pending. Check Release health to see which version customers are using.' : 'A release is running.',
   };
@@ -232,10 +232,10 @@ export default function Releases({ me, go }) {
         <ReasonDialog title={`Release ${data.head.short}`} lede={`Customers move from ${data.serving} to ${data.staged.revision}. An owner must approve the run. Check the web app and website separately afterwards. They can remain on an older version.`} label="What is in this release" confirm="Release" onClose={() => setAsk(null)} onConfirm={(reason) => confirm(() => api.release(reason, ask.review), 'GitHub accepted the release request. Ask the designated owner to review the exact run and destinations before approval.')} />
       ) : null}
       {ask?.kind === 'approve' && approvalValid ? (
-        <ConfirmDialog title="Approve this run?" lede={`Run #${ask.id} will continue for ${ask.destinations.join(', ')}. Check its exact steps on GitHub first. It may move customers to another version. This approval cannot be undone here.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => confirm(() => api.approve(ask.id, ask.destinations), 'Approval recorded. Check the run for progress and any remaining decisions.')} />
+        <ConfirmDialog title="Approve this run?" lede={`Run #${ask.id} will continue for ${ask.destinations.join(', ')}. Check the steps and recovery plan on GitHub first. Staging can change the live database. A release or rollback can move customers to another version. This approval cannot be undone here.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => confirm(() => api.approve(ask.id, ask.destinations), 'Approval recorded. Check the run for progress and any remaining decisions.')} />
       ) : null}
       {ask?.kind === 'rollback' ? (
-        <ReasonDialog title="Roll back the API" lede={`Every customer moves from ${data.serving} to ${ask.revision}. A database change made since then stays as it is.`} label="Why" confirm="Roll back" danger onClose={() => setAsk(null)} onConfirm={(reason) => confirm(() => api.rollback(ask.revision, reason, ask.serving), 'GitHub accepted the rollback request. Check the run for approval and verify the live version afterwards.')} />
+        <ReasonDialog title="Roll back the API" lede={`Every customer moves from ${data.serving} to ${ask.revision}. A database change made since then stays as it is. The web app and website stay as they are. Ask the owner to confirm the earlier service still works with them.`} label="Why" confirm="Roll back" danger onClose={() => setAsk(null)} onConfirm={(reason) => confirm(() => api.rollback(ask.revision, reason, ask.serving), 'GitHub accepted the rollback request. Check the run for approval and verify the live version afterwards.')} />
       ) : null}
     </div>
   );

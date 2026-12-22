@@ -224,6 +224,22 @@ describe('after a release', () => {
 });
 
 describe('overview', () => {
+  it('distinguishes the AWS recovery time from a release backup and expires a cached reading after one hour', async () => {
+    const w = await world();
+    w.config.cloud = 'aws';
+    const viewer = await w.as('VIEWER');
+    const endedAt = new Date(w.clock.at - 59 * 60_000).toISOString();
+    w.cloud.lastBackup = async () => ({ status: 'SUCCESSFUL', endedAt });
+    const check = async () => (await viewer.agent.get('/api/overview').expect(200)).body.rows.find((r: any) => r.key === 'backup');
+    const first = await check();
+    expect(first).toMatchObject({ tone: 'ok', state: 'Recent recovery point', since: endedAt });
+    w.clock.at += 60_000;
+    expect(await check()).toMatchObject({ tone: 'bad', state: 'Backup overdue', checkedAt: first.checkedAt });
+    w.clock.at += 300_000;
+    w.cloud.lastBackup = async () => ({ status: 'SUCCESSFUL', endedAt: 'invalid' });
+    expect(await check()).toMatchObject({ tone: 'none', state: 'Unknown', since: null });
+  });
+
   // protects=missing records are unknown; fails_when=an empty answer claims a publication or a failure; no_claim=uses fake providers
   it('does not infer outcomes from missing records', async () => {
     const w = await world();

@@ -1,4 +1,4 @@
-import { alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime } from './operatorStatus';
+import { nextCheck, alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime } from './operatorStatus';
 
 const services = {
   api: 'Shared service', tests: 'Software tests', backup: 'Database backup', security: 'Security checks',
@@ -63,12 +63,16 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
   const rows = overview?.rows || [];
   const checks = rows.filter(row => row.key !== 'waiting' && row.key !== 'pulls');
   const valid = row => row.checkedAt && ['ok', 'warn', 'bad'].includes(row.tone);
+  const backup = checks.find(row => row.key === 'backup');
+  if (!backup || !valid(backup)) work.push('Backup status unknown. ' + nextCheck({ key: 'backup', tone: 'none' }));
   if (!['api', 'backup', 'security', 'tests'].every(key => checks.some(row => row.key === key && valid(row))) ||
       checks.some(row => !valid(row))) missing.push('platform checks');
   for (const row of checks.filter(row => valid(row) && row.tone !== 'ok')) {
     const name = Object.hasOwn(services, row.key) ? services[row.key] : 'Platform check';
     if (row.key === 'api' && row.tone === 'bad') {
       work.unshift('Urgent · The shared service failed a check at ' + time(row.checkedAt) + '. Ask engineering to check affected apps now. Avoid repeating payments or saves.');
+    } else if (row.key === 'backup') {
+      work.push(name + ' needs review. Checked ' + time(row.checkedAt) + '. ' + nextCheck(row));
     } else {
       work.push(name + (row.tone === 'bad' ? ' needs engineering attention.' : ' needs review.') + ' Check the latest result in Overview.');
     }

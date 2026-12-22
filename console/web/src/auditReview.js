@@ -45,7 +45,9 @@ export function nextCheck(e, role) {
     return ['This records a decision about what to include. It does not confirm a change went live.', 'Check the destination and version in Releases with the release owner.'];
   }
   if (request(key)) {
-    const impact = key.startsWith('PR_') || key === 'FULL_TESTS_STARTED' || key === 'RELEASE_STAGED'
+    const impact = key === 'RELEASE_STAGED'
+      ? 'Staging can change the live database while customers use the current service. Ask the engineer which steps ran.'
+      : key.startsWith('PR_') || key === 'FULL_TESTS_STARTED'
       ? 'This concerns preparation or testing. It does not show that customers received a change.'
       : 'Customers may still be on the previous version. The live result needs checking.';
     const where = key.startsWith('PR_') ? 'Pull requests' : 'Releases';

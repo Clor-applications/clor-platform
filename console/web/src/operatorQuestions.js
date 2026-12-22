@@ -59,11 +59,19 @@ const questions = [
     verify: 'Check that review has started. Even after acceptance, use Releases to confirm what reached clients.',
   },
   {
+    title: 'Can we recover the database?',
+    match: /\b(backups?|snapshots?|recovery point|restore (?:the )?(?:data|database)|database recovery)\b/,
+    path: '/overview',
+    first: 'Open Database backup in Overview. Compare the reported time with the last check. An overdue or missing result does not mean client work is lost.',
+    contact: 'Tell the engineer on duty and the release owner if the result is missing or overdue. Share the check time privately. Ask them to pause the update and verify the recovery copy. Do not restore data yourself.',
+    verify: 'Ask which point in time can be recovered and whether the copy was tested. A rollback moves clients to an earlier service version. It leaves database changes in place.',
+  },
+  {
     title: 'Why is it in staging?',
     match: /\b(staging|stage|staged)\b/,
     path: '/releases',
-    first: 'Staging prepares a version for checks before moving clients. Compare the proposed version with the one serving clients.',
-    contact: 'Ask the release owner which checks remain. Moving customers can interrupt their work.',
+    first: 'Staging checks the new service while clients stay on the current version. It can change the live database. Compare the proposed and live versions in Releases.',
+    contact: 'Ask the release owner which checks remain and whether the database changed. Moving customers can interrupt their work.',
     verify: 'Only report a live change after checking each destination and getting a signed-in test result.',
   },
   {

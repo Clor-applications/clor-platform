@@ -38,6 +38,14 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
+it('hands off a backup warning or a missing result without authorising recovery', () => {
+  const note = tone => shiftNote(feed, { ...overview, rows: [{ key: 'backup', checkedAt: now, tone }] }, release, now);
+  expect(note('bad')).toContain('pause the release');
+  expect(note('bad')).toContain('Do not restore data yourself');
+  expect(note('none')).toContain('Backup status unknown');
+  expect(note('ok')).not.toContain('Backup status unknown');
+});
+
 it('refreshes on opening and copies open work once even with a filter applied', async () => {
   await open();
   expect(api.incidents).toHaveBeenCalledTimes(2);

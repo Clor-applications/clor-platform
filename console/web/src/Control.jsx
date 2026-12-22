@@ -16,7 +16,7 @@ const RELEASE_NEXT = {
   NOTHING: ['No shared service update pending', 'Verify the app screens and website separately.'],
   TESTS_RUNNING: ['Tests are running', 'Check the results before preparing the release.'],
   TESTS: ['Run the release checks', 'Full tests must pass on the current change.'],
-  STAGE: ['Prepare the release', 'Prepare a test copy. Customers stay on their current version. An owner reviews the request.'],
+  STAGE: ['Prepare the release', 'Customers stay on the current service. Staging can update the live database. Ask the owner to review the changes and recovery plan first.'],
   RELEASE: ['Ready for owner review', 'Review the change and approve the release in Releases.'],
   BUSY: ['A release workflow is active', 'Follow its progress and any approval requests in Releases.'],
 };

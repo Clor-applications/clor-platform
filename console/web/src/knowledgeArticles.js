@@ -106,7 +106,7 @@ export const knowledgeArticles = [
     viewer: {
       summary: 'A failed test can delay an update while customers keep using their current version.',
       steps: [
-        ['Read the latest result', 'In Releases, check which step failed and when. Staging prepares a separate copy for testing. Waiting for approval means someone still needs to decide.'],
+        ['Read the latest result', 'In Releases, check which step failed and when. Staging leaves clients on the current service but can change the live database. Waiting for approval means someone still needs to decide.'],
         ['Check for customer impact', 'If customers cannot work, contact the engineer on duty now. Otherwise, ask the engineer to check the failed step. Only an owner can approve the move to customers.'],
       ],
       verify: 'Ask the owner which version is live. Confirm the affected task with Support before announcing a fix. Passing tests alone cannot confirm a release.',
@@ -118,11 +118,23 @@ export const knowledgeArticles = [
     keywords: 'deployment build CI GitHub Actions rollback smoke tests failed red staging approval',
     steps: [
       ['Identify the change', 'In Releases, compare the commit being checked with the current production revision. Open the run and record its first failed step and error summary.'],
-      ['Verify the candidate', 'After correcting the failure, run the checks for the same candidate and test the affected workflow in staging.'],
+      ['Verify the candidate', 'Check the backup for the exact release and review any database changes already applied. Repeat the checks for the same version. Use an approved test company for the affected workflow.'],
       ['Review before publishing', 'Only an owner can approve a run. Check the live version and any open incidents with the owner before requesting another run.'],
     ],
     verify: 'The required checks pass, the expected revision is serving, and the affected workflow is healthy.',
     links: [['Open Releases', '/releases'], ['Open release guide', '/control?task=release']], related: ['outage', 'engineering-console'],
+  },
+  {
+    id: 'backup-check', category: troubleshoot, area: 'Platform', title: 'The database backup is overdue or missing',
+    summary: 'Find the last recovery time, protect recent work and tell the right person.',
+    keywords: 'backup snapshot restore recovery point failed database release rollback',
+    steps: [
+      ['Check the time', 'Open Overview and choose Database backup. The reported time shows how far recovery can go. Last checked tells you when Console asked. An overdue check can mean recent work is harder to recover, even while clients are working normally.'],
+      ['Tell the team', 'Choose Check again. If the time is still missing or overdue, tell the engineer on duty and the release owner now. Ask them to pause the release. Share the times privately. Do not restore data or ask clients to enter work again.'],
+      ['Separate the decisions', 'Staging can change the live database. A release snapshot is a copy made for that version. The general backup check cannot prove that copy exists. Rolling back the shared service leaves the database and web pages unchanged.'],
+    ],
+    verify: 'Ask the engineer to confirm the latest recovery time, the backup for this release and the result of a restore test. The owner decides whether to continue. Ask Support to verify any affected client work.',
+    links: [['Open Overview', '/overview'], ['Check Releases', '/releases']], related: ['release-failure', 'outage'],
   },
   {
     id: 'architecture', category: guide, area: 'Platform', title: 'How the CLOR platform fits together',
@@ -228,7 +240,7 @@ export const knowledgeArticles = [
 export function guideForRole(article, role) {
   if (role !== 'ENGINEER' && role !== 'OWNER' && article.viewer) return { ...article, ...article.viewer };
   if (role === 'OWNER' && article.id === 'release-failure') {
-    return { ...article, steps: [...article.steps, ['Before you approve', 'Check the exact run and destinations in GitHub. Approval cannot be undone here and could move customers. If the version or target changed, stop and review the new run.']] };
+    return { ...article, steps: [...article.steps, ['Before you approve', 'Check the exact run and destinations in GitHub. Confirm the database changes and recovery plan with the engineer. Approval cannot be undone here and could move customers. If the version or target changed, stop and review the new run.']] };
   }
   return article;
 }
@@ -237,6 +249,7 @@ export function suggestedGuides(query) {
   const calls = clientMatches(query);
   if (calls.length) return calls.map(q => q.id);
   const words = helpWords(query);
+  if (/\b(backups?|snapshots?|recovery point|database recovery)\b/.test(words)) return ['backup-check'];
   if (staffLogin.test(words)) return ['sign-in'];
   if (/\b(app|site|website|system|platform|clor|server|service)\b.*\b(down|slow|unavailable|not responding)\b|\boutage\b/.test(words)) return ['outage'];
   if (/\b(release|staging|deployment|build)\b.*\b(failed|failure)\b|\bfailed (release|deployment|build)\b/.test(words)) return ['release-failure'];

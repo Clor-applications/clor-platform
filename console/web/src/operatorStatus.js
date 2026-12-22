@@ -49,7 +49,7 @@ export function alertImpact(id, state) {
 const services = {
   api: 'The shared service loads and saves information across CLOR apps.',
   tests: 'These checks look for problems in proposed software. A failure can delay an update even while clients work normally.',
-  backup: 'A backup is a recovery copy. A failed attempt needs investigation even when the apps are working.',
+  backup: 'A recovery point is the latest time the database can be restored to. A recent time alone cannot confirm the backup for a particular release.',
   security: 'These checks look for risks in the software. A failed check alone does not confirm that client data was exposed.',
   migration: 'This checks changes to how information is stored. Ask engineering to investigate a failure before publishing.',
   web: 'This tracks publication of the platform screens. Check the version on the affected site and test after signing in.',
@@ -64,6 +64,11 @@ export function checkMeaning(key) {
 }
 
 export function nextCheck(row) {
+  if (row.key === 'backup') {
+    if (!row.checkedAt || row.tone === 'none') return 'Select Check again. If the time is still unknown, ask the engineer on duty to verify recovery before the owner approves an update.';
+    if (row.tone === 'ok') return 'For a release, ask the engineer to check the backup for that exact version. Only a successful restore test shows the copy works.';
+    return 'Tell the engineer on duty and the release owner now. Recent work may be harder to recover. Ask them to pause the release and verify the backup. Do not restore data yourself.';
+  }
   if (!row.checkedAt || row.tone === 'none') return 'Refresh the check. If the result is still missing, ask engineering to confirm it directly.';
   if (row.tone === 'ok') return 'This check passed. If a client still has trouble, record the failing step and time for support.';
   if (row.key === 'api') return 'Check app availability and contact the engineer on duty now. Avoid repeating payments or other changes.';
@@ -75,7 +80,7 @@ const releaseSteps = {
   NOTHING: ['No release waiting', 'No shared service update is waiting. Check each changed site separately.'],
   TESTS: ['Tests needed', 'An engineer needs to test the proposed update.'],
   TESTS_RUNNING: ['Tests running', 'Wait for the results before preparing a test copy.'],
-  STAGE: ['Ready to prepare', 'An engineer can prepare a test copy without moving customers.'],
+  STAGE: ['Ready to prepare', 'An engineer can prepare this version. Customers stay on the current service, but the live database can change.'],
   RELEASE: ['Ready for owner review', 'The test copy is ready. An owner decides when to move customers.'],
   BUSY: ['Release in progress', 'Open Releases for the current step.'],
 };
@@ -215,7 +220,7 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
     '/monitoring?incident=' + encodeURIComponent(followUp.id), 'Open incident');
   if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
   const failed = rows.find(r => r.tone === 'bad');
-  if (failed) return advice(`${failed.name} needs attention`, checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
+  if (failed) return advice(`${failed.name} needs attention`, failed.key === 'backup' ? nextCheck(failed) : checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
   if (!feed?.reachable || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {
     return advice('Some warnings could be missing', 'Refresh alerts. If they remain unavailable, ask engineering to check the service directly.', '/monitoring', 'Check alerts');
   }

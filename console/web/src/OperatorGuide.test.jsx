@@ -16,7 +16,7 @@ import { guides, roleNotes } from './operatorGuides';
 import { clientQuestions, clientHelpHref } from './clientQuestions';
 import { suggestedGuides, knowledgeArticles } from './knowledgeArticles';
 import { operatorQuestions } from './operatorQuestions';
-import { shiftAdvice } from './operatorStatus';
+import { nextCheck, shiftAdvice } from './operatorStatus';
 
 const overview = { data: {
   rows: ['api', 'security', 'backup', 'tests'].map(key => ({ key, tone: 'ok', checkedAt: 1000 })),
@@ -29,6 +29,17 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
   window.history.replaceState({}, '', '/');
+});
+
+it('keeps a general backup check separate from the release copy and explains who can act', () => {
+  expect(suggestedGuides('backup overdue')).toEqual(['backup-check']);
+  expect(nextCheck({ key: 'backup', checkedAt: 1234, tone: 'ok' })).toContain('exact version');
+  expect(nextCheck({ key: 'backup', tone: 'none' })).toContain('Check again');
+  const rows = [{ key: 'backup', name: 'Database backup', checkedAt: 1234, tone: 'bad' }];
+  const advice = shiftAdvice({ data: { rows } }, feed, releases);
+  expect(advice.href).toBe('/overview');
+  expect(advice.detail).toContain('pause the release');
+  expect(advice.detail).toContain('Do not restore data yourself');
 });
 
 it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens available to a %s', async role => {
@@ -77,6 +88,7 @@ it.each([
   ['button is disabled', '/sign-in'], ['why is it in draft?', '/pulls'],
   ['workflow dispatch failed', '/releases'], ['workflow could not be run', '/releases'],
   ['did the release request go through?', '/releases'], ['rollback failed', '/releases'],
+  ['backup overdue', '/overview'], ['snapshot failed', '/overview'], ['recovery point', '/overview'],
   ['why staging?', '/releases'], ['how to approve it', '/releases'],
   ['is it live?', '/releases'], ['can I say it is fixed?', '/monitoring'],
 ])('answers “%s” only with an available screen', (query, path) => {

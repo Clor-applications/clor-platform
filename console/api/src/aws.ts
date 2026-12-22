@@ -145,8 +145,9 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
       const xml = await res.text();
       const at = /<LatestRestorableTime>([^<]+)<\/LatestRestorableTime>/.exec(xml)?.[1];
       if (!at) return null;
-      const fresh = Date.now() - Date.parse(at) < 60 * 60_000;
-      return { status: fresh ? 'SUCCESSFUL' : 'STALE', endedAt: at };
+      const age = Date.now() - Date.parse(at);
+      if (!Number.isFinite(age) || age < 0) return null;
+      return { status: age < 60 * 60_000 ? 'SUCCESSFUL' : 'STALE', endedAt: at };
     },
     async lastMigration() {
       const m = await state<{ ok: boolean; endedAt: string }>('migration.json');

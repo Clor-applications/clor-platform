@@ -76,7 +76,7 @@ export default function Overview() {
             </div>}
           <RecordPreview title="Check details" rows={visible} selected={selected} onSelect={setSelected}
             describe={row => ({ name: row.name, fields: [
-              ['Status', row.state], ['What this checks', checkMeaning(row.key)], ['Next step', nextCheck(row)], ['Details', row.fact], ['Since', row.since ? exact(row.since) : null],
+              ['Status', row.state], ['What this checks', checkMeaning(row.key)], ['Next step', nextCheck(row)], ['Details', row.fact], [row.key === 'backup' ? 'Reported time' : 'Since', row.since ? exact(row.since) : null],
               ['Last checked', row.checkedAt ? exact(row.checkedAt) : 'Never checked'],
             ] })} />
         </>}

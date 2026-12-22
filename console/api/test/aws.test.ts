@@ -69,6 +69,11 @@ describe('the Console on AWS', () => {
     expect((await awsCloud(config, old.fetcher, files({})).lastBackup())?.status).toBe('STALE');
   });
 
+  it.each(['bad clock', '2099-01-01T00:00:00Z'])('does not claim a backup for an invalid recovery time (%s)', async at => {
+    const invalid = fakeAws({ 'rds.': () => new Response(`<r><LatestRestorableTime>${at}</LatestRestorableTime></r>`) });
+    expect(await awsCloud(config, invalid.fetcher, files({})).lastBackup()).toBeNull();
+  });
+
   it('fails loudly when AWS refuses, so the Console says "Could not check"', async () => {
     const down = fakeAws({ 'api.ecr.': () => new Response('denied', { status: 403 }) });
     await expect(awsCloud(config, down.fetcher, files({})).service('clor-api')).rejects.toThrow('AWS answered 403');
