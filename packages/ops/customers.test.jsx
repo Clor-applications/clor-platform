@@ -396,7 +396,7 @@ describe('a customer’s page', () => {
     render(<CustomerPage id="a1" tab="requests" role="SALES" back={() => {}} setTab={() => {}} openDemo={openDemo} openLink={openLink} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Asha Rao, Rao Textiles' }));
     expect(openDemo).toHaveBeenCalledWith('d1');
-    expect(screen.getByText(/Needs an answer · Urgent/)).toBeInTheDocument();
+    expect(screen.getByText(/With CLOR · Urgent/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'T-1004 Payslip PDF blank' }));
     expect(openLink).toHaveBeenCalledWith({ page: 'tickets', id: 't1' });
   });

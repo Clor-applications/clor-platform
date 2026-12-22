@@ -210,7 +210,8 @@ export function Alerts({ go, me, views, showChecks }) {
             Staff get alerts when a job fails or runs late, a reader goes offline for over 30 minutes, a company deletion stops or an invoice is overdue.
             We also flag {d.rules.emailsFailingPerHour} failed emails in an hour, mail waiting over an hour or {d.rules.webhooksFailingPerDay} failed webhooks in a day.
             We alert Support if an urgent ticket has no answer after {d.rules.urgentTicketMinutes} minutes or any ticket waits over {d.rules.ticketWaitHours} hours.
-            Trial alerts start {d.rules.trialEndingDays} days before expiry.
+            Support also gets an alert when a ticket task becomes overdue, even if the client still owes a reply.
+            Trial alerts start {d.rules.trialEndingDays} days before expiry. We skip declined follow-ups, scheduled cancellations and suspended accounts.
           </p></details>
         ) : null}
       </div>

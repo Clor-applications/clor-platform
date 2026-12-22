@@ -123,3 +123,19 @@ it('warns before dropping a promised call through a reply, a status change or a 
   fireEvent.click(await button('Send reply'));
   await waitFor(() => expect(send).toHaveBeenCalledWith('a', expect.objectContaining({ solve: false })));
 });
+
+it.each([true, false])('keeps the choice of who acts next on a retry (Support %s)', async keep => {
+  api.opsTicket.mockResolvedValue(saved);
+  const send = vi.spyOn(api, 'opsTicketReply').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ticket: saved, replayed: true });
+  render(<TicketPage me={me} id="a" />);
+  const field = await screen.findByRole('checkbox', { name: /Keep the next step with Support/ });
+  expect(field).toBeChecked();
+  if (!keep) fireEvent.click(field);
+  expect(screen.getByText(keep ? /will see “With CLOR”/ : /will see “Waiting for you”/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Reply to Customer'), { target: { value: keep ? 'We will call at 11.' : 'Is 11 convenient?' } });
+  fireEvent.click(await button('Send reply'));
+  fireEvent.click(await button('Retry same reply'));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(send.mock.calls[0][1].keepWithSupport === true).toBe(keep);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+});

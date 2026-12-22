@@ -35,8 +35,15 @@ const PRIORITY = { NORMAL: ['Normal', 'ws-pill'], HIGH: ['High priority', 'ws-pi
 /* In the list only a ticket still open wears a status tag, and only a raised priority wears one (DESIGN.md
    "Status tags"): solved, closed and normal are the expected states. The ticket page keeps its full pill. */
 const isOpen = (t) => t.status === 'OPEN' || t.status === 'WAITING';
-function RowStatus({ status }) {
-  const [word, pill] = STATUS[status] || [status, ''];
+function statusLabel(t) {
+  if (t.status === 'OPEN' && t.followUp && t.lastStaffAt &&
+      (!t.lastCustomerAt || Date.parse(t.lastStaffAt) >= Date.parse(t.lastCustomerAt))) return 'With CLOR';
+  return STATUS[t.status]?.[0] || t.status;
+}
+function RowStatus({ ticket }) {
+  const { status } = ticket;
+  const word = statusLabel(ticket);
+  const pill = STATUS[status]?.[1] || '';
   return status === 'OPEN' || status === 'WAITING' ? <span className={`ws-pill ${pill}`}>{word}</span> : <span className="ws-item-sub">{word}</span>;
 }
 function RowPriority({ priority }) {
@@ -95,7 +102,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
             : status === 'pending-checks' ? 'Read any new questions first. Keep the ticket open until the client confirms the result.'
             : status === 'all' ? 'All tickets, including solved and closed cases. Most recently updated first.' : 'Search within the selected list. Choose All statuses to include solved and closed tickets.'}
           actions={newTicket && may(me?.role, 'SUPPORT') ? <button type="button" className="ws-btn ws-btn--primary" onClick={newTicket}>New ticket</button> : null}
-          counts={d && (needle || ['all', 'failed-checks', 'pending-checks'].includes(status)) ? `${total} matching ${total === 1 ? 'ticket' : 'tickets'}` : d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
+          counts={d && (needle || ['all', 'failed-checks', 'pending-checks'].includes(status)) ? `${total} matching ${total === 1 ? 'ticket' : 'tickets'}` : d ? countLine([[d.counts.open, (k) => `${k} with CLOR`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
         <div className="ops-list-panel">
           <div className="ops-ticket-toolbar">
@@ -109,7 +116,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                 ['attention', 'Urgent or unassigned'],
                 ['failed-checks', 'Failed checks'],
                 ['pending-checks', 'Checks requested'],
-                ['OPEN', 'Needs reply'],
+                ['OPEN', 'With CLOR'],
                 ['WAITING', 'With customer'],
                 ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
                 ['SOLVED', 'Solved'],
@@ -172,7 +179,8 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                       </td>
                       <td role="cell" data-ticket-col="status">
                         <span className="ops-ticket-field-name" aria-hidden="true">Status</span>
-                        <RowStatus status={t.status} />
+                        <RowStatus ticket={t} />
+                        {t.followUp && <div className="ws-item-sub">{ticketActions[t.followUp.action]} · {ticketDeadline(t.followUp.dueAt)}</div>}
                         {t.checkState === 'FAILED' && <div className="ws-item-sub">Client check failed</div>}
                         {t.checkState === 'PENDING' && <div className="ws-item-sub">{t.status === 'OPEN' ? 'Reply needed during check' : 'Check requested'}</div>}
                       </td>
@@ -229,6 +237,10 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
   const [reply, setReply] = useState('');
   const [privateNote, setPrivateNote] = useState('');
   const delivery = useTicketSend();
+  const [askClientAt, setAskClientAt] = useState(null);
+  const staffTask = t && isOpen(t) && !['PENDING', 'FAILED'].includes(t.checkState) &&
+    ['CALL', 'CHECK_ENGINEERING'].includes(t.followUp?.action);
+  const keepWithSupport = staffTask && askClientAt !== t.updatedAt;
   const [savedReplyId, setSavedReplyId] = useState('');
   const [internal, setInternal] = useState(false);
   const body = internal ? privateNote : reply;
@@ -262,10 +274,12 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
   const send = (solve, requestCheck = false) =>
     run(async () => {
       const r = await delivery.send({
-        body: body.trim(), internal, solve, reviewedAt: t.updatedAt, ...(requestCheck ? { requestCheck: true } : {}),
+        body: body.trim(), internal, solve, reviewedAt: t.updatedAt,
+        ...(keepWithSupport && !internal && !solve && !requestCheck && { keepWithSupport: true }), ...(requestCheck ? { requestCheck: true } : {}),
         ...(savedReplyId && !internal ? { savedReplyId } : {}),
       }, fields => opsTicketReply(id, fields));
       setBody('');
+      setAskClientAt(null);
       if (!internal) setSavedReplyId('');
       return r;
     }, r => {
@@ -387,6 +401,16 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                   <input type="checkbox" checked={internal} disabled={busy || Boolean(delivery.retry)} onChange={(e) => setInternal(e.target.checked)} />
                   <span>Internal note: the customer does not see it</span>
                 </label>
+                {staffTask && !internal && !delivery.retry && <div className="grid gap-1">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={keepWithSupport} disabled={busy}
+                      onChange={e => setAskClientAt(e.target.checked ? null : t.updatedAt)} />
+                    Keep the next step with Support
+                  </label>
+                  <p className="ws-card-blurb">{keepWithSupport
+                    ? 'After Send reply, the client will see “With CLOR”. The staff task stays in My work.'
+                    : 'After Send reply, the client will see “Waiting for you”. Use this when you need an answer. The staff task stays scheduled.'}</p>
+                </div>}
                 {delivery.retry ? <div className="grid gap-2">
                   <p className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
                   <button type="button" className="ws-btn ws-btn--primary" disabled={busy}
@@ -416,7 +440,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
           <aside className="ws-side" aria-label="Ticket details">
             <Panel title="Ticket">
               <dl className="ws-rows">
-                <div><dt>Status</dt><dd><span className={`ws-pill ${STATUS[t.status]?.[1] || ''}`}>{STATUS[t.status]?.[0]}</span></dd></div>
+                <div><dt>Status</dt><dd><span className={`ws-pill ${STATUS[t.status]?.[1] || ''}`}>{statusLabel(t)}</span></dd></div>
                 <div><dt>Priority</dt><dd><span className={`ws-pill ${PRIORITY[t.priority]?.[1] || ''}`}>{PRIORITY[t.priority]?.[0]}</span></dd></div>
                 <div><dt>Looked after by</dt><dd>{t.assignedTo ? (mineNow ? 'You' : t.assignedTo.name) : 'Nobody yet'}</dd></div>
                 {t.billingInvoiceNumber ? <div><dt>Linked invoice</dt><dd className="ui-num">{t.billingInvoiceNumber}</dd></div> : null}
@@ -436,7 +460,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                   <div className="grid">
                     <label htmlFor="tk-status" className="text-sm">Status</label>
                     <select id="tk-status" className="ui-select" value={t.status} disabled={busy} onChange={(e) => changeStatus(e.target.value)}>
-                      {Object.entries(STATUS).filter(([k]) => !checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING')).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
+                      {Object.entries(STATUS).filter(([k]) => !checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING')).map(([k, [l]]) => <option key={k} value={k}>{k === 'OPEN' ? 'With CLOR' : l}</option>)}
                     </select>
                   </div>
                   {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || Boolean(mineNow && t.followUp)} onClick={changeOwner}>
@@ -514,7 +538,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                         <button type="button" className="ws-link" style={{ textAlign: 'left' }} onClick={() => openTicket?.(x.id)}>
                           <span className="ui-num">{x.code}</span> {x.subject}
                         </button>
-                        <div className="ws-item-sub">{STATUS[x.status]?.[0] || x.status}</div>
+                        <div className="ws-item-sub">{statusLabel(x)}</div>
                       </li>
                     ))}
                   </ul>

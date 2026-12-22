@@ -67,7 +67,7 @@ describe('operator console: tickets', () => {
     expect(within(row).getByText('Needs an answer')).toBeInTheDocument();
     expect(within(row).getByText('Urgent')).toBeInTheDocument();
     expect(within(row).getByText('Nobody yet')).toBeInTheDocument();
-    expect(screen.getByText('1 needs an answer')).toBeInTheDocument();
+    expect(screen.getByText('1 with CLOR')).toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { description: 'T-1001' }));
     expect(open).toHaveBeenCalledWith('t1');
     fireEvent.click(screen.getByRole('tab', { name: 'Active' }));

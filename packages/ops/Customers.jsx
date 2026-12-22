@@ -1071,7 +1071,7 @@ const paymentEventWord = (t) => PAYMENT_EVENT_WORD[t] || String(t || '').replace
 
 const DEMO_WORDS = { NEW: 'New', CONTACTED: 'Contacted', DEMO_DONE: 'Demo done', ACCOUNT_CREATED: 'Account created', NOT_A_FIT: 'Not a fit' };
 
-const TICKET_WORDS = { OPEN: 'Needs an answer', WAITING: 'Waiting on customer', SOLVED: 'Solved', CLOSED: 'Closed' };
+const TICKET_WORDS = { OPEN: 'With CLOR', WAITING: 'Waiting on customer', SOLVED: 'Solved', CLOSED: 'Closed' };
 
 function Requests({ id, openDemo, openLink }) {
   const [d, setD] = useState(null);

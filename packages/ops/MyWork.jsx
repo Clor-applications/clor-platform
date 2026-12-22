@@ -139,7 +139,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             {row.urgent && <span className="ws-pill ws-pill--danger">Urgent</span>}
             {row.checkState === 'FAILED' && <span className="ws-pill ws-pill--warn">Client check failed</span>}
             {row.checkState === 'PENDING' && <span className="ws-pill ws-pill--warn">{row.waiting ? 'Check requested' : 'Reply needed during check'}</span>}
-            {row.waiting && !row.checkState && <span className="ws-pill ws-pill--warn">Waiting on client</span>}
+            {row.waiting && !row.checkState && <span className="ws-pill ws-pill--warn">{row.ticketAction ? 'Client reply pending' : 'Waiting on client'}</span>}
             {row.amount != null && <strong>{inr(row.amount)}</strong>}
           </div>
           <button type="button" className="ws-name-link" onClick={() => open(row)}>{row.title}</button>
