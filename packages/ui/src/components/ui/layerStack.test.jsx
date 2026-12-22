@@ -10,6 +10,22 @@ import { confirmDialog } from '@ui/components/ui/notify';
 const escape = (el = document.activeElement || document.body) => fireEvent.keyDown(el, { key: 'Escape' });
 
 describe('one stack of open layers', () => {
+  it('starts on the safe choice when a correction review is interrupted', async () => {
+    render(<Toaster />);
+    let answer;
+    act(() => {
+      answer = confirmDialog({
+        title: 'Leave without saving corrections?', confirmLabel: 'Discard corrections',
+        cancelLabel: 'Keep reviewing', stayFirst: true,
+      });
+    });
+    const stay = await screen.findByRole('button', { name: 'Keep reviewing' });
+    await waitFor(() => expect(stay).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Discard corrections' })).toBeVisible();
+    escape(stay);
+    await expect(answer).resolves.toBe(false);
+  });
+
   it('Escape on a confirm opened from a dialog closes only the confirm', async () => {
     const onClose = vi.fn();
     render(

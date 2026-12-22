@@ -217,7 +217,7 @@ export default function Toaster() {
             <AlertDialog.Title className="ui-t-sec">{confirm.title}</AlertDialog.Title>
             {confirm.message ? <AlertDialog.Description className="ui-muted mt-2 text-sm leading-relaxed">{confirm.message}</AlertDialog.Description> : null}
             {confirmError ? <p className="ui-field-error mt-2" role="alert">{confirmError}</p> : null}
-            <div className="ui-confirm-actions mt-5 flex justify-end gap-2">
+            <div className="ui-confirm-actions mt-5 flex flex-wrap justify-end gap-2 max-[420px]:flex-col">
               {confirm.stayFirst ? (
                 <>
                   {/* Staying is the main button; leaving is the quiet one beside it. Focus starts on Stay. */}
