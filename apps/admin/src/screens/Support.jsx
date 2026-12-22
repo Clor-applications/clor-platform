@@ -104,8 +104,9 @@ function PaymentQuestion({ invoiceId, onOpen, onPrepare }) {
 export default function Support({ params }) {
   const [openId, setOpenId] = useState(() => params?.ticket || ticketFromUrl());
   const [asking, setAsking] = useState(false);
+  const [callback, setCallback] = useState(params?.billingCallback === true);
   const [filters, setFilters] = useState(() => ({
-    view: params?.waiting ? 'waiting' : 'all', q: '', page: 0, pageSize: 25,
+    view: params?.waiting ? 'waiting' : 'all', q: callback ? 'callback' : '', page: 0, pageSize: 25,
   }));
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -197,6 +198,15 @@ export default function Support({ params }) {
           }
         />
 
+        {callback && <section className="ws-support-notice grid gap-2">
+          <h2 className="ws-h2">Ask about a billing callback</h2>
+          <p>Check the tickets below first. If you already asked, reply on the same ticket. Otherwise, review your message and add a preferred day and time zone. Support will confirm the date.</p>
+          <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={!data || Boolean(error)}
+            onClick={() => setAsking({ category: 'BILLING', subject: 'Request a billing callback',
+              body: 'Please arrange a callback about my trial or renewal. Confirm the date here. Keep my plan and email choices unchanged.' })}>
+            Prepare callback request
+          </button>
+        </section>}
         {typeof params?.payment?.invoiceId === 'string' &&
           <PaymentQuestion key={params.payment.invoiceId} invoiceId={params.payment.invoiceId} onOpen={setOpenId} onPrepare={setAsking} />}
         {waiting && !needle && !error && show === 'all' ? (
@@ -316,7 +326,7 @@ export default function Support({ params }) {
           </aside>
         </div>
       </div>
-      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setAsking(false); setUnsent(message); setOpenId(t.id); }} />
+      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setCallback(false); setAsking(false); setUnsent(message); setOpenId(t.id); }} />
     </div>
   );
 }

@@ -389,3 +389,15 @@ it.each([
   expect(screen.getByLabelText('Reply')).toHaveValue('');
   expect(screen.getByText('Check the original task')).toBeVisible();
 });
+
+it('checks callback history before preparing an editable request and never sends automatically', async () => {
+  api.listTickets.mockResolvedValue({ tickets: [T({ subject: 'Earlier callback' })] });
+  render(<Support params={{ billingCallback: true }} />);
+  expect(screen.getByRole('button', { name: 'Prepare callback request' })).toBeDisabled();
+  await screen.findByText('Earlier callback');
+  expect(screen.getByRole('searchbox')).toHaveValue('callback');
+  fireEvent.click(screen.getByRole('button', { name: 'Prepare callback request' }));
+  expect(screen.getByLabelText('Subject')).toHaveValue('Request a billing callback');
+  expect(screen.getByLabelText('What happened').value).toContain('Keep my plan and email choices unchanged');
+  expect(api.openTicket).not.toHaveBeenCalled();
+});

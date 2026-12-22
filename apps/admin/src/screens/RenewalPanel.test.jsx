@@ -30,6 +30,8 @@ it('checks the delivery hours and preserves a trial opt-out when saving', async 
   expect(save).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('later than the start');
   fireEvent.change(screen.getByLabelText('From (IST)'), { target: { value: '11' } });
+  const latest = { ...data, preferences: { ...preferences, fromHour: 11, version: 5 } };
+  apiFetch.mockResolvedValueOnce(latest).mockResolvedValueOnce(latest);
   fireEvent.click(save);
   expect(apiFetch).toHaveBeenCalledWith('/billing/renewal/reminders', { method: 'PUT', body: { ...preferences, fromHour: 11 } });
   expect(await screen.findByText('Reminder settings saved.')).toBeVisible();
@@ -77,4 +79,20 @@ it('keeps an issued invoice visible when renewal stops and preserves unfinished 
   expect(await screen.findByText(/Renewal is off/)).toBeVisible();
   expect(screen.getByText('Open invoice INV88')).toBeVisible();
   expect(screen.getByLabelText('Trial ending reminders')).toBeChecked();
+});
+
+it.each([true, false])('reads saved choices after an interrupted save, current choices match = %s', async matches => {
+  apiFetch.mockResolvedValueOnce(data).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ...data, declined: true, preferences: { ...preferences, trials: matches, version: 5 } });
+  render(<RenewalPanel />);
+  fireEvent.click(await screen.findByText('Change reminder settings'));
+  fireEvent.click(screen.getByLabelText('Trial ending reminders'));
+  fireEvent.click(screen.getByText('Save reminders'));
+  const check = await screen.findByRole('button', { name: 'Check saved choices' });
+  expect(screen.queryByRole('button', { name: 'Save reminders' })).toBeNull();
+  fireEvent.click(check);
+  expect(await screen.findByText(matches ? /current choices match/ : /current choices differ/)).toBeVisible();
+  expect(screen.getByText(/Follow-ups have stopped/)).toBeVisible();
+  expect(apiFetch.mock.calls.filter(([,opts]) => opts?.method === 'PUT')).toHaveLength(1);
+  expect(apiFetch).toHaveBeenLastCalledWith('/billing/renewal');
 });
