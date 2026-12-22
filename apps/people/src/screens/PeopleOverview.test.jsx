@@ -155,7 +155,7 @@ it('splits the Inbox total into requests and assigned tasks and opens each tab',
   render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Requests::VIEW']) }}>
     <PeopleOverview openScreen={openScreen} />
   </PermissionContext.Provider>);
-  expect(await screen.findByRole('link', { name: 'Inbox, 5 items need your action' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Inbox 5 items need your action' })).toBeTruthy();
   const requests = await screen.findByRole('button', { name: 'Review requests' });
   const tasks = screen.getByRole('button', { name: 'View my tasks' });
   expect(within(requests.closest('li')).getByText('2')).toBeTruthy();
@@ -373,7 +373,7 @@ it('shows the waiting number the server counts for the inbox, the one the rail b
   render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Requests::VIEW']) }}>
     <PeopleOverview openScreen={vi.fn()} />
   </PermissionContext.Provider>);
-  expect(await screen.findByRole('link', { name: 'Inbox, 3 items need your action' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Inbox 3 items need your action' })).toBeTruthy();
 });
 
 /* Owner, 8 Nov 2026: approvals live in the Inbox. Home says how many wait and opens it; it lists and approves none. */
