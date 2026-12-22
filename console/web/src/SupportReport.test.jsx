@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { api } from './api';
 import SupportReport from './SupportReport';
@@ -14,7 +14,10 @@ const report = { code: 'T-55', app: 'accounting', symptom: 'LOAD', reportedAt: D
 
 it('explains who can help without exposing controls to a viewer or offering a stale incident', () => {
   const { rerender } = render(<SupportReport incidents={incidents} alarms={alarms} available />);
+  fireEvent.click(screen.getByText('How to handle a support ticket'));
   expect(screen.getByText(/Give the ticket number to the engineer/)).toBeInTheDocument();
+  expect(screen.getByText(/contact your shift lead/)).toBeVisible();
+  expect(screen.queryByText(/Link tickets for the same/)).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
   rerender(<SupportReport incidents={incidents} alarms={alarms} canEdit available={false} />);
   expect(screen.getByText(/Refresh the alerts first/)).toBeInTheDocument();
@@ -52,6 +55,8 @@ function review(reports, canEdit = true, reachable = true) {
 it('requires the reviewed list to include a ticket that appeared while the task was being checked', async () => {
   api.advanceIncident.mockResolvedValueOnce({ ok: true });
   const { rerender } = render(review([report]));
+  expect(screen.getByText('Service check pending')).toBeVisible();
+  expect(screen.queryByText('Service verified')).toBeNull();
   const close = () => screen.getByRole('button', { name: 'Check recovery and close' });
   const result = 'Opened the page in a test company.';
   fireEvent.change(screen.getByLabelText(/Which task did you test/), { target: { value: result } });
@@ -77,4 +82,42 @@ it('keeps linked reports read-only for Viewers and on a failed refresh', () => {
   rerender(review([report], true, false));
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByText('Check recovery and close')).toBeNull();
+});
+
+function afterRecovery(changes = {}) {
+  const reports = [report, { ...report, code: 'T-56', requestId: 'sensitive-code' }];
+  const item = {
+    ...incidents[0], step: 'VERIFIED',
+    events: [
+      ...reports.map(row => ({ ...row, kind: 'SUPPORT' })),
+      { step: 'VERIFIED', reviewedTickets: ['T-55', 'T-56'], actor: 'Anu', at: Date.now(), note: 'Test notes' },
+    ],
+  };
+  const data = { connected: true, reachable: true, incidents: [item], alarms: [], ...changes };
+  return <GuardProvider><CloudIncidents result={{ data, reload: vi.fn() }} incidentId={item.id} /></GuardProvider>;
+}
+
+it('explains independent client checks after recovery and prepares one private follow-up at a time', () => {
+  render(afterRecovery());
+  expect(screen.getByText(/Console does not show client replies/)).toBeVisible();
+  expect(screen.queryByText('Service check pending')).toBeNull();
+  fireEvent.click(screen.getByText('What do the client results mean?'));
+  expect(screen.getByText(/Silence does not confirm/)).toBeVisible();
+  expect(screen.getByText(/Keep that ticket open/)).toBeVisible();
+  const toggle = screen.getByText('Ask Support about T-56');
+  fireEvent.click(toggle);
+  const note = toggle.closest('details').querySelector('pre').textContent;
+  expect(note).toContain('T-56');
+  expect(note).not.toMatch(/T-55|sensitive-code|Test notes|Anu/);
+  expect(within(toggle.closest('details')).getByRole('button', { name: 'Copy handover' })).toBeVisible();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+});
+
+it('keeps practice and unavailable readings out of real Support requests', () => {
+  const { rerender } = render(afterRecovery({ preview: true }));
+  expect(screen.getByText(/Keep these examples here/)).toBeVisible();
+  expect(screen.queryByText(/Ask Support about T-/)).toBeNull();
+  rerender(afterRecovery({ reachable: false }));
+  expect(screen.getByText(/Refresh alerts before preparing/)).toBeVisible();
+  expect(screen.queryByText(/Ask Support about T-/)).toBeNull();
 });

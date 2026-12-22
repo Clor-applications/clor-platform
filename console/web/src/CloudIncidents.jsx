@@ -13,9 +13,9 @@ import './cloud-incidents.css';
 
 const STEPS = [
   { id: 'OPEN', label: 'Open' },
-  { id: 'INVESTIGATING', label: 'Investigating', action: 'Start investigation' },
-  { id: 'FIX_IN_PROGRESS', label: 'Fix in progress', action: 'Record fix in progress' },
-  { id: 'VERIFIED', label: 'Verified', action: 'Check recovery and close' },
+  { id: 'INVESTIGATING', label: 'Investigating', upcoming: 'Investigation pending', action: 'Start investigation' },
+  { id: 'FIX_IN_PROGRESS', label: 'Fix in progress', upcoming: 'Fix pending', action: 'Record fix in progress' },
+  { id: 'VERIFIED', label: 'Service verified', upcoming: 'Service check pending', action: 'Check recovery and close' },
 ];
 
 function AlarmStatus({ state }) {
@@ -32,7 +32,7 @@ function EngineeringCheck({ alarm }) {
   </details> : null;
 }
 
-function Timeline({ incident, canEdit, action, busy }) {
+function Timeline({ incident, canEdit, action, busy, preview, available }) {
   const [note, setNote] = useState('');
   const next = STEPS[STEPS.findIndex(({ id }) => id === incident.step) + 1];
   const reports = incident.events.filter(({ kind }) => kind === 'SUPPORT');
@@ -48,13 +48,13 @@ function Timeline({ incident, canEdit, action, busy }) {
     <div className="con-incident-timeline">
       <p>Alert started <When at={incident.detectedAt} /></p>
       <ol>
-        {STEPS.map(({ id, label }, index) => {
+        {STEPS.map(({ id, label, upcoming }, index) => {
           const event = incident.events.find(({ step }) => step === id);
           return (
             <li key={id} aria-current={incident.step === id ? 'step' : undefined}>
               <span aria-hidden="true">{event ? <Check size={14} /> : index + 1}</span>
               <div>
-                <strong>{label}</strong>
+                <strong>{event ? label : upcoming || label}</strong>
                 {event ? <small>{event.actor} · <When at={event.at} /></small> : null}
                 {event?.note ? <p>{event.note}</p> : null}
                 {event?.recoveredAt ? <small>CloudWatch returned to normal <When at={event.recoveredAt} /></small> : null}
@@ -63,7 +63,7 @@ function Timeline({ incident, canEdit, action, busy }) {
           );
         })}
       </ol>
-      {reports.length > 0 && <LinkedReports reports={reports} verified={incident.step === 'VERIFIED'}
+      {reports.length > 0 && <LinkedReports reports={reports} available={available} preview={preview} verified={incident.step === 'VERIFIED'}
         checked={verified?.reviewedTickets || checked} onCheck={canEdit && verifyTask ? toggle : null} busy={busy} />}
       {evidence.length ? <div className="con-incident-evidence">
         <h4>Request evidence</h4>
@@ -148,8 +148,13 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
             preview={data.preview} confirm={minutes => action.run(incident.id + '-contact',
               () => api.confirmContact(incident.id, incident.events.length, minutes), 'Team update time saved. No message was sent.')} />}
           {expanded && incident.step !== 'VERIFIED' && <EngineeringCheck alarm={alarm} />}
-          {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} canEdit={canEdit && available && Boolean(alarm)} busy={Boolean(action.busy)}
-            action={(next, note, reviewed) => action.run(incident.id, () => api.advanceIncident(incident.id, next, note, reviewed), next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.')} /> : null}
+          {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} preview={data.preview} available={available}
+            canEdit={canEdit && available && Boolean(alarm)} busy={Boolean(action.busy)}
+            action={(next, note, reviewed) => {
+              const message = next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.';
+              return action.run(incident.id, () => api.advanceIncident(incident.id, next, note, reviewed),
+                reviewed?.length ? message + ' Check client tickets separately with Support.' : message);
+            }} /> : null}
         </div>
       </li>
     );

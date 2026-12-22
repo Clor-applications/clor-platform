@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { CopyHandover } from './IncidentBrief';
 import { api } from './api';
 import { Notice, exact } from './kit';
 
@@ -13,10 +14,31 @@ function ReportDetails({ report }) {
   </div>;
 }
 
-export function LinkedReports({ reports, verified, checked = [], onCheck, busy }) {
+function FollowUp({ code }) {
+  const brief = `Internal request for Support · ${code}
+Please check this ticket in Ops. Has the client confirmed the original task works? If a check is already pending, wait for their reply. If it failed, tell the engineer on duty which step failed. Please send me the status only.`;
+  return <details className="con-handover">
+    <summary>Ask Support about {code}</summary>
+    <p>Share privately with Support. Copying sends nothing.</p>
+    <CopyHandover brief={brief} />
+  </details>;
+}
+
+export function LinkedReports({ reports, verified, checked = [], onCheck, busy, preview, available }) {
   return <section className="con-incident-evidence con-support-reports">
     <h4>Linked support tickets ({reports.length})</h4>
-    {verified ? <p>The service check passed. Give Support each ticket number separately. Ask them to send safe steps for each client to check. Only the client can confirm the result.</p>
+    {verified ? <>
+      <p><strong>The service check passed.</strong> Console does not show client replies. Check each ticket separately with Support before telling a client their issue is fixed.</p>
+      {preview ? <p>Practice only. Keep these examples here.</p>
+        : !available ? <p>Refresh alerts before preparing a message for Support.</p>
+        : <details className="con-handover">
+          <summary>What do the client results mean?</summary>
+          <p><strong>No check yet.</strong> Ask Support to send safe steps using “Ask client to check” in Ops. Avoid repeating payments or creating duplicate records.</p>
+          <p><strong>Check requested.</strong> Wait for the client’s reply in Admin Centre. Silence does not confirm a fix.</p>
+          <p><strong>Client check failed.</strong> Keep that ticket open. Tell the engineer on duty which step failed and arrange a new check after the next fix.</p>
+          <p><strong>It works now.</strong> This confirms only that client’s result. Check the other tickets separately.</p>
+        </details>}
+    </>
       : !onCheck && <p>Ask the person who opened the incident who is investigating now. If they are unavailable, ask the engineer on duty. Keep tickets open and each client’s details private.</p>}
     {onCheck && <p>Try each affected task with test data. If any task still fails, leave the incident open and tell Support which ticket needs more work.</p>}
     <ul>{reports.map(report => <li key={report.code}>
@@ -27,6 +49,7 @@ export function LinkedReports({ reports, verified, checked = [], onCheck, busy }
         <span>{report.code} passed my test</span>
       </label>}
       {verified && checked.includes(report.code) && <small>Checked successfully with sample data.</small>}
+      {verified && available && !preview && <FollowUp code={report.code} />}
     </li>)}</ul>
     {onCheck && <p role="status">{reports.filter(report => checked.includes(report.code)).length} of {reports.length} tickets checked</p>}
   </section>;
@@ -61,11 +84,14 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
   }
   return <details className="con-support-reports">
     <summary>{canEdit ? 'Link a support ticket' : 'How to handle a support ticket'}</summary>
-    <p>When several clients report the same problem, link each ticket to the same incident. Support keeps each conversation private. Linking gives no access to an account and sends no message.</p>
-    {!canEdit ? <p>Give the ticket number to the engineer on duty. Only an engineer or owner can link it. Open the incident below and ask the person who opened it to confirm who is handling it.</p>
+    {!canEdit ? <>
+      <p>Give the ticket number to the engineer on duty privately. Only an engineer or owner can link it. Keep the client’s messages in Support.</p>
+      <p>If several clients report the same problem, tell the engineer. Ask who is investigating and when to check back. If nobody replies, contact your shift lead.</p>
+    </>
       : !available ? <p>Refresh the alerts first. If the check still fails, ask the engineer on duty to check the service.</p>
       : !incidents.length ? <p>No open incidents. Check the alerts below. If no alert matches, keep the ticket with Support and ask an engineer to investigate.</p>
       : <form className="con-request-form" onSubmit={submit}>
+        <p>Link tickets for the same problem to one incident. Each conversation stays private. Linking gives no account access and sends no message.</p>
         {!report && <label>Handover code from Ops
           <input type="password" value={handover} disabled={status.busy} autoComplete="off" spellCheck={false} maxLength={2000}
             onChange={e => { setHandover(e.target.value); setReport(null); setIncidentId(''); setStatus({}); }} />

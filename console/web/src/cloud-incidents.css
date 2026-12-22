@@ -140,12 +140,6 @@
   margin-top: 10px;
 }
 
-.con-incident-history summary {
-  cursor: pointer;
-  padding-block: 8px;
-  font-weight: 600;
-}
-
 .con-support-reports {
   min-width: 0;
   margin-block: 14px;
@@ -165,7 +159,21 @@
 }
 .con-incident-timeline .con-ticket-check input { width: 18px; height: 18px; flex: none; }
 .con-ticket-check:focus-within { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
-.con-support-reports summary { cursor: pointer; font-weight: 600; }
+/* Keep the disclosure marker and a full touch target despite the shared details reset. */
+.con-cloud-incidents summary {
+  display: list-item !important;
+  list-style: disclosure-closed inside;
+  min-height: 44px !important;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.con-cloud-incidents details[open] > summary { list-style-type: disclosure-open; }
+.con-cloud-incidents summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.con-support-reports .con-handover { margin-block: 0; }
+.con-support-reports .con-handover pre { padding: 8px; }
+.con-support-reports .con-handover button { white-space: normal; }
+.con-cloud-incidents :is(.ui-btn, select, .con-request-form input, .con-request-example) { min-height: 44px !important; }
 .con-support-reports p { margin-block: 6px; }
 .con-support-reports .con-request-form { display: grid; grid-template-columns: minmax(0, 1fr); }
 .con-support-reports .con-request-form button { justify-self: start; }
