@@ -397,7 +397,9 @@
   color: rgb(var(--fg));
 }
 :root:not(#ux1):not(#ux2):not(#ux3) .ui-role-access-table td { padding: 10px 8px 10px 0; vertical-align: middle; }
-:root:not(#ux1):not(#ux2):not(#ux3) .ui-role-access-table :is(th, td):nth-child(2) { width: 18%; }
+@container role-summary (width > 540px) {
+  :root:not(#ux1):not(#ux2):not(#ux3) .ui-role-access-table :is(th, td):nth-child(2) { width: 18%; }
+}
 .ui-role-change { display: inline-flex; align-items: center; gap: 8px; }
 
 /* Role list: compact rows; an app-coloured dot on each group; empty counts quiet. */
