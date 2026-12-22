@@ -112,14 +112,15 @@ export default function Support({ params }) {
   const [attempt, setAttempt] = useState(0);
   const [unsent, setUnsent] = useState('');
   const heading = React.useRef(null);
+  const retryButton = React.useRef(null);
   const moveFocus = React.useRef(false);
   const { view: show, q: query, page, pageSize } = filters;
   const needle = query.trim();
-  const change = patch => setFilters(old => ({ ...old, page: 0, ...patch }));
-  const move = patch => {
-    moveFocus.current = true;
-    change(patch);
+  const change = (patch, focusResults = false) => {
+    moveFocus.current = focusResults;
+    setFilters(old => ({ ...old, page: 0, ...patch }));
   };
+  const move = patch => change(patch, true);
   const retry = () => setAttempt(n => n + 1);
   const current = result?.filters === filters && result?.attempt === attempt;
   const error = current ? result.error : '';
@@ -148,13 +149,13 @@ export default function Support({ params }) {
     }, filters.q.trim() ? 220 : 0);
     return () => { live = false; clearTimeout(timer); };
   }, [openId, filters, attempt]);
-  useEffect(() => {
-    if (!openId && current && moveFocus.current && heading.current) {
-      moveFocus.current = false;
-      heading.current.focus();
-      heading.current.scrollIntoView?.({ block: 'center' });
-    }
-  }, [openId, current]);
+  React.useLayoutEffect(() => {
+    if (openId || !current || !moveFocus.current) return;
+    moveFocus.current = false;
+    const target = error ? retryButton.current : heading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'center' });
+  }, [openId, current, error]);
 
   if (openId) return <TicketView key={openId} id={openId} unsent={unsent} onBack={denied => {
     if (denied) setResult(null);
@@ -232,7 +233,10 @@ export default function Support({ params }) {
                 </button>
               ))}
             </div>
-            {error && <LoadError onRetry={retry}>{error}{data ? ' Showing the last loaded tickets.' : ''}</LoadError>}
+            {error && <LoadError retryRef={retryButton} onRetry={() => {
+              moveFocus.current = true;
+              retry();
+            }}>{error}{data ? ' Showing the last loaded tickets.' : ''}</LoadError>}
             {!current && <Loading shape="rows" rows={3} label="Loading your tickets…" />}
             <p ref={heading} tabIndex={-1} aria-live="polite" className="ws-ticket-range ws-card-blurb">
               {data && <>{whole ? 'Account tickets' : 'Tickets you opened'} · {data.total} {data.total === 1 ? 'result' : 'results'}

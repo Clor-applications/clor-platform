@@ -161,12 +161,12 @@ export function Empty({ icon: Icon = null, children, action = null, actionNode =
 }
 
 /** Something could not be read: said plainly where the content would be, with a way to try again. */
-export function LoadError({ children = 'This could not be loaded. Try again in a minute.', onRetry = null }) {
+export function LoadError({ children = 'This could not be loaded. Try again in a minute.', onRetry = null, retryRef }) {
   return (
     <div className="ws-loaderror" role="alert">
       <span>{children}</span>
       {onRetry ? (
-        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={onRetry}>
+        <button ref={retryRef} type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={onRetry}>
           Try again
         </button>
       ) : null}

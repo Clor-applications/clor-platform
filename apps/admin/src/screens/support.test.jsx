@@ -295,6 +295,19 @@ describe('Ticket history', () => {
     expect(screen.getByText('T-1070')).toBeVisible();
   });
 
+  it('returns focus to the requested page after a failed load and retry', async () => {
+    const counts = { WAITING: 1, OPEN: 0, SOLVED: 0, CLOSED: 100 };
+    const page = { tickets: [T()], total: 101, counts };
+    api.listTickets.mockResolvedValueOnce(page).mockRejectedValueOnce({ status: 503 }).mockResolvedValue(page);
+    render(<Support />);
+    fireEvent.click(await screen.findByLabelText('Last page'));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(retry).toHaveFocus();
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Page 5 of 5/)).toHaveFocus();
+    expect(api.listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 4 }));
+  });
+
   it('keeps the last search when results arrive out of order and can include a closed ticket', async () => {
     let finish;
     const counts = { WAITING: 0, OPEN: 0, SOLVED: 0, CLOSED: 1 };
@@ -321,7 +334,9 @@ describe('Ticket history', () => {
     await screen.findByText(/Access to this ticket could not/);
     expect(screen.queryByText(T().subject)).toBeNull();
     fireEvent.click(screen.getByText('Back to tickets'));
-    await screen.findByRole('alert');
+    await screen.findByRole('searchbox', { name: 'Search tickets' });
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toHaveFocus();
     expect(screen.queryByText(T().subject)).toBeNull();
     expect(screen.queryByText(/Showing the last loaded/)).toBeNull();
   });
