@@ -170,10 +170,13 @@ describe('invitations', () => {
     const roleId = roles.find((r: any) => r.name === 'HR User').id;
     const email = mail('scope-change');
     const grant = { orgId: o.orgId, roleIds: [roleId] };
-    await invite(o, { email, grants: [grant] }).expect(201);
+    const issued = (await invite(o, { email, grants: [grant] }).expect(201)).body.invitation;
     const first = tokenFor(email);
     expect((await preview(first).expect(200)).body.access[0].branchRoles).toBe(false);
-    await invite(o, { email, grants: [{ ...grant, branchIds: [o.branchId] }] }).expect(201);
+    const scoped = { email, grants: [{ ...grant, branchIds: [o.branchId] }] };
+    await invite(o, scoped).expect(409);
+    await preview(first).expect(200);
+    await invite(o, { ...scoped, replace: { id: issued.id, sendCount: issued.sendCount } }).expect(201);
     await preview(first).expect(410);
     expect((await preview(tokenFor(email)).expect(200)).body.access[0].branchRoles).toBe(true);
   });
@@ -221,11 +224,49 @@ describe('invitations', () => {
     expect(repeat.body.alreadyPending).toBe(true);
     expect(sent.filter(item => item.to === email)).toHaveLength(1);
     expect(tokenFor(email)).toBe(original);
-    const change = await invite(o, { email, accountRole: 'ADMIN', grants: [{ orgId: o.orgId }] }).expect(201);
+    const admin = { email, accountRole: 'ADMIN', grants: [{ orgId: o.orgId }] };
+    const blocked = await invite(o, admin).expect(409);
+    expect(blocked.body.code).toBe('INVITATION_REVIEW_REQUIRED');
+    await preview(original).expect(200);
+    expect(sent.filter(item => item.to === email)).toHaveLength(1);
+    const { id, sendCount } = first.body.invitation;
+    const change = await invite(o, { ...admin, replace: { id, sendCount } }).expect(201);
     expect(change.body.invitation.id).not.toBe(first.body.invitation.id);
     expect(sent.filter(item => item.to === email)).toHaveLength(2);
     const list = await request(app).get('/api/account/invitations').set(at(o)).expect(200);
     expect(list.body.invitations.map((item: { status: string }) => item.status).sort()).toEqual(['PENDING', 'REVOKED']);
+  });
+
+  it('cannot replace a newer link or reopen a withdrawn invitation from a stale review', async () => {
+    const o = await owner('latest');
+    const email = mail('latest');
+    const body = { email, grants: [{ orgId: o.orgId }] };
+    const issued = (await invite(o, body).expect(201)).body.invitation;
+    const { id, sendCount } = issued;
+    const replace = { ...body, accountRole: 'ADMIN', replace: { id, sendCount } };
+    const path = '/api/account/invitations/' + id;
+    await request(app).post(path + '/resend').set(at(o)).send({ reviewedSendCount: sendCount }).expect(200);
+    const newLink = tokenFor(email);
+    expect((await invite(o, replace).expect(409)).body.code).toBe('INVITATION_CHANGED');
+    await preview(newLink).expect(200);
+    await request(app).post(path + '/revoke').set(at(o)).expect(200);
+    await invite(o, { ...replace, replace: { id, sendCount: sendCount + 1 } }).expect(409);
+    expect(sent.filter(item => item.to === email)).toHaveLength(2);
+    await preview(newLink).expect(410);
+  });
+
+  it('only one of two reviewed access changes can replace the same invitation', async () => {
+    const o = await owner('replace');
+    const email = mail('replace');
+    const body = { email, grants: [{ orgId: o.orgId }] };
+    const { id, sendCount } = (await invite(o, body).expect(201)).body.invitation;
+    const changes = await Promise.all(['ADMIN', 'BILLING_ADMIN'].map(accountRole => invite(o, { ...body, accountRole, replace: { id, sendCount } })));
+    expect(changes.map(r => r.status).sort()).toEqual([201, 409]);
+    expect(sent.filter(item => item.to === email)).toHaveLength(2);
+    const list = await request(app).get('/api/account/invitations').set(at(o)).query({ email, view: 'open' }).expect(200);
+    expect(list.body.total).toBe(1);
+    expect(list.body.invitations[0].id).toBe(changes.find(r => r.status === 201)!.body.invitation.id);
+    await preview(tokenFor(email)).expect(200);
   });
 
   it('stops working when revoked, expired or replaced by a resend', async () => {

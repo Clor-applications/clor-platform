@@ -333,3 +333,75 @@ it('removes addresses and actions after a refused refresh', async () => {
   expect(screen.queryByRole('button', { name: /Resend|Review|Invite people|Import invitations/ })).toBeNull();
   expect(screen.queryByLabelText('Search invitations by email')).toBeNull();
 });
+
+describe('Changing an invitation', () => {
+  const current = {
+    ...waiting[0], lastSentAt: '2026-12-22T09:00:00Z',
+    grants: [{ orgId: tenant.id, roleIds: ['r1'], branchIds: ['east'], roleScope: 'branches' }],
+  };
+  async function start(record = current, error = { status: 409, code: 'INVITATION_REVIEW_REQUIRED' }) {
+    api.listInvitations.mockResolvedValueOnce({ invitations: [] }).mockResolvedValue({ invitations: [record], total: 1 });
+    api.createInvitation.mockRejectedValueOnce(error);
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: current.email } });
+    fireEvent.change(screen.getByLabelText('Account role'), { target: { value: 'ADMIN' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send invitation/ }));
+  }
+
+  it('compares the existing role and branch limit before replacing just the reviewed link', async () => {
+    roles.listBranches.mockResolvedValue({ branches: [{ id: 'east', branchName: 'East office' }] });
+    await start();
+    const replace = await screen.findByRole('button', { name: 'Replace invitation' });
+    expect(screen.getByText('Review the existing invitation')).toHaveFocus();
+    expect(screen.getByText(/Accountant · Role limited to selected branches/)).toBeVisible();
+    expect(await screen.findByText('East office')).toBeVisible();
+    expect(screen.getByText(/Joins as administrator/)).toBeVisible();
+    expect(screen.getByText(/Replacing cancels the previous link/)).toBeVisible();
+    expect(api.createInvitation).toHaveBeenCalledTimes(1);
+    expect(api.listInvitations).toHaveBeenLastCalledWith({ email: current.email, view: 'open', page: 1, pageSize: 1 });
+    fireEvent.click(replace);
+    await waitFor(() => expect(screen.queryByText('Proposed access')).toBeNull());
+    expect(api.createInvitation).toHaveBeenLastCalledWith({
+      email: current.email, accountRole: 'ADMIN', grants: [{ orgId: tenant.id }], replace: { id: current.id, sendCount: 1 },
+    });
+  });
+
+  it('keeps the draft and requires a new review after an intervening change', async () => {
+    await start({ ...current, status: 'EXPIRED' });
+    const replace = await screen.findByRole('button', { name: 'Replace invitation' });
+    expect(screen.getByText('Link expired.')).toBeVisible();
+    api.createInvitation.mockRejectedValueOnce({ status: 409, code: 'INVITATION_CHANGED' });
+    fireEvent.click(replace);
+    expect(await screen.findByText(/changed during review/)).toBeVisible();
+    expect(screen.queryByText('Replace invitation')).toBeNull();
+    fireEvent.click(screen.getByText('Back to edit'));
+    expect(screen.getByLabelText('Email address')).toHaveValue(current.email);
+    expect(screen.getByLabelText('Account role')).toHaveValue('ADMIN');
+    expect(api.createInvitation).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks a lost reply without another email and clears old details on access loss', async () => {
+    await start({ ...current, status: 'ACCEPTED' }, { status: 502 });
+    const check = await screen.findByRole('button', { name: 'Check latest invitation' });
+    api.listInvitations.mockRejectedValueOnce(Error());
+    fireEvent.click(check);
+    expect(await screen.findByText(/Could not check the latest/)).toBeVisible();
+    fireEvent.click(check);
+    expect(await screen.findByText(/They have joined/)).toBeVisible();
+    expect(api.listInvitations).toHaveBeenLastCalledWith({ email: current.email, view: 'all', page: 1, pageSize: 1 });
+    api.listInvitations.mockRejectedValueOnce({ status: 403 });
+    fireEvent.click(check);
+    expect(await screen.findByText(/no longer have access/)).toBeVisible();
+    expect(screen.queryByText(/They have joined/)).toBeNull();
+    expect(api.createInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a lookup that returned another person', async () => {
+    await start(waiting[1]);
+    expect(await screen.findByText(/Could not check the latest/)).toBeVisible();
+    expect(screen.queryByText('Replace invitation')).toBeNull();
+    expect(screen.queryByText(waiting[1].email)).toBeNull();
+    expect(api.createInvitation).toHaveBeenCalledTimes(1);
+  });
+});

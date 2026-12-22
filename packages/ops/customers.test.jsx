@@ -636,17 +636,21 @@ it('lets Sales check the exact change and rejects malformed days without silentl
   expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(/27 Nov 2099.*IST/));
 });
 
-it('requires Support to check an uncertain invitation and refreshes without sending it again', async () => {
+it.each([
+  [{ network: true }, /Result unknown/],
+  [{ status: 409 }, /may have been replaced or withdrawn/],
+  [{ status: 404 }, /may have been replaced or withdrawn/],
+])('refreshes an uncertain or changed invitation without sending again after %j', async (error, message) => {
   api.opsAccount.mockResolvedValue(detail());
   const records = { users: [], invitations: [{ id: 'i1', email: 'ravi@rao.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 2, delivery: 'waiting' }] };
   api.opsCustomerUsers.mockResolvedValueOnce(records).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(records);
-  api.opsResendInvitation.mockRejectedValue({ network: true });
+  api.opsResendInvitation.mockRejectedValue(error);
   render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Resend invite' }));
   expect(screen.getByText(/Check the owner’s signed-in request/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Owner requested replacement' } });
   fireEvent.click(screen.getAllByRole('button', { name: 'Resend invite' }).at(-1));
-  expect(await screen.findByText(/Result unknown/)).toBeVisible();
+  expect(await screen.findByText(message)).toBeVisible();
   expect(await screen.findByText(/list may be out of date/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Resend invite' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));

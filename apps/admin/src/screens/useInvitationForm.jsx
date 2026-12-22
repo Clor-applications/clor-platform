@@ -1,7 +1,8 @@
 import { ROLES, ROLE_LABEL } from './invitationRoles';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Send } from '@ui/components/ui/lineIcons';
-import { createInvitation } from '@platform/admin/account';
+import InvitationDecision from './InvitationDecision';
+import { createInvitation, listInvitations } from '@platform/admin/account';
 import { useFeatures } from '@ui/permissions/useFeatures';
 import { listBranches, listRoles } from '@platform/admin/admin';
 import { askDiscard } from './wsKit';
@@ -22,6 +23,7 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
   const [picked, setPicked] = useState(() => new Set(tenant?.id ? [tenant.id] : []));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [decision, setDecision] = useState(null);
   /*
    * The role they start with in the company being worked in. Without one the person joined able to
    * open nothing, and an administrator then had to find them in Members to give them a role.
@@ -35,16 +37,19 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
   const [branchIds, setBranchIds] = useState([]);
   const [retry, setRetry] = useState(0);
   const customBranches = chooseBranches && custom;
+  const loadBranches = customBranches || Boolean(tenant?.id && decision?.record?.grants?.some(
+    grant => grant.orgId === tenant.id && grant.branchIds?.length,
+  ));
   useEffect(() => {
-    if (!open || !customBranches) return undefined;
+    if (!open || !loadBranches) return undefined;
     let live = true;
     setBranches(null);
     setBranchIds([]);
-    listBranches(tenant.id).then(result => {
+    Promise.resolve(listBranches(tenant.id)).then(result => {
       if (live) setBranches(result.branches.filter(branch => branch.isActive !== false));
     }).catch(() => { if (live) setBranches(false); });
     return () => { live = false; };
-  }, [open, customBranches, tenant?.id, retry]);
+  }, [open, loadBranches, tenant?.id, retry]);
 
   const [roles, setRoles] = useState(null);
   const [roleId, setRoleId] = useState('');
@@ -62,6 +67,7 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
 
   useEffect(() => {
     if (!open) {
+      setDecision(null);
       setCustom(false);
       setEmail('');
       setRole('MEMBER');
@@ -87,32 +93,81 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
   const inviteDirty = Boolean(email.trim()) || role !== 'MEMBER' || Boolean(roleId) || customBranches
     || (tenant?.id ? picked.size !== 1 || !picked.has(tenant.id) : picked.size > 0);
 
-  const send = async (e) => {
-    e.preventDefault();
-    if (!valid || busy) return;
+  const preview = accessPreview({ role, companyNames, companyRole: chosenRole ? { name: chosenRole.name, company: tenant?.name || 'this company' } : null })
+    + (chosenRole ? adminRole ? ' All branches.' : customBranches ? ' Role limited to selected branches.' : ' Role applies in any branch they can open.' : ' No starting app role.')
+    + (adminRole ? '' : customBranches ? ' Selected branches in ' + tenant.name + ' · ' + selected.map(branchName).join(', ') + '.' : ' Uses the default branch.');
+  const checkLatest = async (draft, replace = false) => {
     setBusy(true);
-    setError('');
     try {
-      const grants = [...picked].map(orgId => ({
-        orgId,
-        ...(orgId === tenant?.id && roleId ? { roleIds: [roleId] } : {}),
-        ...(orgId === tenant?.id && customBranches ? { branchIds: selected.map(branch => branch.id) } : {}),
-      }));
-      const r = await createInvitation({ email: email.trim(), accountRole: role, grants });
-      if (r?.alreadyPending) {
-        onSent(`An invitation for ${email.trim()} is already pending. The original link still works. Use Resend in Invitations if needed.`);
-        return;
-      }
-      if (r?.invitation?.delivery && r.invitation.delivery !== 'sent') {
-        onSent('Invitation created for ' + email.trim() + '. Check the email status in Invitations before sending another link.');
-        return;
-      }
-      onSent(r?.seatWarning ? `Invitation sent to ${email.trim()}. Note: ${r.seatWarning}` : `Invitation sent to ${email.trim()}.`);
+      const email = draft.payload.email.toLowerCase();
+      const result = await listInvitations({ email, view: replace ? 'open' : 'all', page: 1, pageSize: 1 });
+      const record = result?.invitations?.[0];
+      if (!Array.isArray(result?.invitations) || (record && record.email?.toLowerCase() !== email)) throw new Error();
+      const ready = replace && result.total === 1 && record?.id && Number.isSafeInteger(record.sendCount)
+        && record.sendCount > 0 && ['PENDING', 'EXPIRED'].includes(record.status);
+      setDecision({ payload: draft.payload, preview: draft.preview, mode: ready ? 'replace' : 'checked', record,
+        problem: !record ? 'No current invitation found. Confirm the address and check with the owner before trying again.'
+          : replace && !ready ? 'Could not confirm one current invitation. Refresh Invitations before making changes.' : '' });
     } catch (err) {
-      setError(errorWords(err, 'send the invitation'));
+      setDecision({ payload: draft.payload, problem: [401, 403].includes(err.status)
+        ? 'You no longer have access to review invitations. Ask the account owner to check.'
+        : 'Could not check the latest invitation. Check your connection and try the status check again.' });
     } finally {
       setBusy(false);
     }
+  };
+  const issue = async (draft) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const { payload, record } = draft;
+    try {
+      const r = await createInvitation(record ? { ...payload, replace: { id: record.id, sendCount: record.sendCount } } : payload);
+      if (r?.alreadyPending) {
+        onSent(`An invitation for ${payload.email} is already pending. The original link still works. Use Resend in Invitations if needed.`);
+        return;
+      }
+      if (!r?.invitation?.id) throw new Error();
+      if (r?.invitation?.delivery && r.invitation.delivery !== 'sent') {
+        onSent('Invitation created for ' + payload.email + '. Check the email status in Invitations before sending another link.');
+        return;
+      }
+      onSent(r?.seatWarning ? `Invitation sent to ${payload.email}. Note: ${r.seatWarning}` : `Invitation sent to ${payload.email}.`);
+    } catch (err) {
+      if (err.code === 'INVITATION_REVIEW_REQUIRED' && !record) return await checkLatest(draft, true);
+      if (err.code === 'INVITATION_CHANGED' || !err.status || err.status >= 500 || err.status === 408) {
+        setDecision({ payload, problem: err.code === 'INVITATION_CHANGED'
+          ? 'The invitation changed during review. Check the latest request before changing access.'
+          : 'We could not confirm the result. Check the latest invitation before sending another email.' });
+      } else {
+        setDecision(null);
+        setError(errorWords(err, 'send the invitation'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = (event) => {
+    event.preventDefault();
+    if (!valid || busy || decision) return;
+    const grants = [...picked].map(orgId => ({
+      orgId,
+      ...(orgId === tenant?.id && roleId ? { roleIds: [roleId] } : {}),
+      ...(orgId === tenant?.id && customBranches ? { branchIds: selected.map(branch => branch.id) } : {}),
+    }));
+    return issue({ payload: { email: email.trim(), accountRole: role, grants }, preview });
+  };
+
+  if (decision) return {
+    busy, dirty: inviteDirty && !busy,
+    body: <InvitationDecision decision={decision} tenant={tenant} roles={roles} branches={branches} />,
+    actions: <>
+      <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => setDecision(null)}>Back to edit</button>
+      {decision.mode === 'replace'
+        ? <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={() => issue(decision)}>Replace invitation</button>
+        : <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={() => checkLatest(decision)}>Check latest invitation</button>}
+    </>,
   };
 
   return {
@@ -127,7 +182,7 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
       </>
     ),
     body: (
-      <form id="ws-invite" className="grid gap-5" onSubmit={send}>
+      <form id="ws-invite" className="grid gap-5" onSubmit={send} inert={busy}>
         {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
         <label className="grid">
           <span>Email address</span>

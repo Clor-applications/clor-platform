@@ -216,6 +216,16 @@ export const clientQuestions = [
     note: 'Please check Staff automations in Ops and confirm the rule, team and last result. Check the original work manually. Ask an Ops owner about a failed check and tell Engineering if it fails again.',
   },
   {
+    title: 'An invitation changed or the reply was lost',
+    match: /\b(replace (?:an? |the )?(?:invite|invitation)|change (?:the )?(?:invite|invitation) (?:access|role|branch)|(?:invitation|invite) (?:changed|replacement|result unknown|wrong role)|check latest invitation)\b/,
+    id: 'client-invite-change', label: 'Replace an invitation', team: 'Support', workspace: 'Customers', destination: 'customers',
+    caller: 'Did you want to change access, or did the page stop after you sent the invitation? Please keep links and sign-in codes private.',
+    first: 'Ask the company administrator to choose Check latest invitation if the result is unclear. This sends no email. If the page closed, open Admin Centre → Members → Invited and look up the address. If the person already joined, check Members instead.',
+    contact: 'For a change, ask the administrator to compare the old and proposed role, company and branches. Back to edit keeps the original link. Replace invitation cancels it and requests a new email with a 7-day link. Only the client should decide who gets access.',
+    verify: 'If someone else changed the invitation, stop and check the latest request with the owner. Confirm the person joined the right company with the intended access. If anything looks wrong, contact Support before sending again.',
+    note: 'Please confirm the latest invitation time and status with the owner. Check the intended company, role and branches before replacing a link. Keep links and sign-in codes private.',
+  },
+  {
     title: 'An invitation is missing or the link expired',
     match: /\b(invite|invites|invited|invitation|invitations|joining link|join link|link to join)\b/,
     id: 'client-invitation', label: 'Invitation link', team: 'Support', workspace: 'Customers', destination: 'customers',
@@ -338,6 +348,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
+    || matches.find(q => q.id === 'client-invite-change')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
     || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))

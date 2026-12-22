@@ -169,7 +169,7 @@ async function stillAuthorised(db: InvitationDb, accountId: string, userId: stri
 const changedInviter = () => new InvitationError(409, 'The person who invited you can no longer grant this access. Ask an administrator for a new invitation.', 'INVITER_CHANGED');
 
 /** POST /account/invitations — the caller is an owner or administrator (checked here, not only by the route). */
-export async function createInvitation(req: Request, input: { email?: unknown; accountRole?: unknown; grants?: unknown; createOnly?: boolean }) {
+export async function createInvitation(req: Request, input: { email?: unknown; accountRole?: unknown; grants?: unknown; createOnly?: boolean; replace?: { id?: unknown; sendCount?: unknown } }) {
   const accountId = String(req.tenant?.accountId || '');
   const inviterId = String(req.auth?.userId || '');
   const email = String(input.email || '').trim().toLowerCase();
@@ -209,23 +209,33 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
       // never replaces a link or reopens an expired or withdrawn invitation.
       if (input.createOnly && await tx.accountInvitation.findFirst({ where: { accountId, email }, select: { id: true } }))
         throw new InvitationError(409, 'An invitation already exists. Review it in Invitations.', 'INVITATION_EXISTS');
-      const pending = await tx.accountInvitation.findFirst({
-        where: { accountId, email, status: 'PENDING', expiresAt: { gt: new Date() } },
-        orderBy: { createdAt: 'desc' },
+      const open = await tx.accountInvitation.findFirst({
+        where: { accountId, email, status: { in: ['PENDING', 'EXPIRED'] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       });
-      if (pending && pending.accountRole === accountRole && invitationScope(parseGrants(pending.grants)) === invitationScope(grants)
-        && (pending.invitedByUserId === inviterId || await stillAuthorised(tx, accountId, pending.invitedByUserId, grants))) {
-        return { row: pending, reused: true };
+      const changed = () => new InvitationError(409, 'The invitation changed. Check the latest request before changing access.', 'INVITATION_CHANGED');
+      if (input.replace !== undefined && (!open || input.replace?.id !== open.id || input.replace?.sendCount !== open.sendCount)) throw changed();
+      if (open) {
+        if (open.status === 'PENDING' && open.expiresAt > new Date() && open.accountRole === accountRole
+          && invitationScope(parseGrants(open.grants)) === invitationScope(grants)
+          && (open.invitedByUserId === inviterId || await stillAuthorised(tx, accountId, open.invitedByUserId, grants))) {
+          return { row: open, reused: true };
+        }
+        if (!input.replace) throw new InvitationError(409, 'An invitation already exists. Review it before replacing the link.', 'INVITATION_REVIEW_REQUIRED');
+        // Resend, acceptance and withdrawal can happen outside the creation lock.
+        const replaced = await tx.accountInvitation.updateMany({
+          where: { id: open.id, accountId, email, sendCount: open.sendCount, status: { in: ['PENDING', 'EXPIRED'] } },
+          data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: inviterId },
+        });
+        if (replaced.count !== 1) throw changed();
       }
-      /* One live invitation per person: a new one replaces the old. */
-      await tx.accountInvitation.updateMany({ where: { accountId, email, status: { in: ['PENDING', 'EXPIRED'] } }, data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: inviterId } });
       const created = await tx.accountInvitation.create({ data: { accountId, email, accountRole, grants: JSON.stringify(grants), tokenHash: sha256(token), expiresAt, invitedByUserId: inviterId } });
       return { row: created, reused: false };
     });
     if (reused) return { invitation: shapeInvitation(row), seatWarning, alreadyPending: true };
     const { companies, delivery } = await sendInvitationEmail(accountId, inviterId, email, token, row, grants);
     const scope = companies.map((o) => o.name);
-    await recordAccountEvent({ accountId, actorUserId: inviterId, action: 'INVITATION_SENT', targetType: 'AccountInvitation', targetId: row.id, message: `Invited ${email} as ${accountRole}${scope.length ? ` in ${scope.join(', ')}` : ''}`, metadata: { accountRole, companies: grants.map((g) => g.orgId), companyNames: scope }, requestId });
+    await recordAccountEvent({ accountId, actorUserId: inviterId, action: 'INVITATION_SENT', targetType: 'AccountInvitation', targetId: row.id, message: `Invited ${email} as ${accountRole}${scope.length ? ` in ${scope.join(', ')}` : ''}`, metadata: { accountRole, companies: grants.map((g) => g.orgId), companyNames: scope, ...(input.replace && { replacedInvitationId: input.replace.id }) }, requestId });
     return { invitation: { ...shapeInvitation(row), delivery }, seatWarning };
   });
 }

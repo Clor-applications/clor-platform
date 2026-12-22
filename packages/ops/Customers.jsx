@@ -1215,7 +1215,7 @@ function Users({ id, role, name }) {
       } catch (err) {
         if (err?.status && err.status < 500 && err.status !== 409 && err.status !== 404) throw err;
         const message = err?.status === 409 || err?.status === 404
-          ? 'This invitation or its access changed. Check the latest details with the company administrator.'
+          ? 'This invitation may have been replaced or withdrawn. Refresh invitations and check the newest request with the company administrator before resending.'
           : 'Result unknown. Check the latest time and email status before requesting another link.';
         setReceipt(invitation.email + ' · ' + message);
       }
