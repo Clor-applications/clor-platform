@@ -43,7 +43,7 @@ function ReportChecks({ signal, worker }) {
     <details>
       <summary>Help someone find a missing report</summary>
       <ol>
-        <li>In Admin Centre, open Company activity, choose the branch and open Scheduled activity links. Select Refresh schedules.</li>
+        <li>In Admin Centre, open Security → Audit log → This company. Choose the branch, open Scheduled activity links and select Refresh schedules.</li>
         <li>Check for a pause, muted notifications or changed access. Only the recipient can turn on their notifications. A branch administrator can check access.</li>
         <li>Use Open report for the dates shown. Check that the branch and dates match. Avoid creating another schedule.</li>
         <li>After a delay, check again here and ask the client to confirm the next link arrives in the bell. No email is sent.</li>

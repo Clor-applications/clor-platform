@@ -597,3 +597,10 @@ it.each(['after the offer', 'discount ends', 'when my offer expires', 'free mont
   expect(answer.first).toContain('do not request payment');
   expect(answer.contact).toContain('access date and renewal history');
 });
+
+it('directs a caller to the company tab and private report schedules', () => {
+  const [answer] = operatorQuestions('report recipients', Object.keys(guides).map(path => ({ path })));
+  expect(answer.caller).toContain('Security → Audit log → This company');
+  expect(answer.contact).toContain('Add another recipient');
+  expect(answer.verify).toContain('Never forward');
+});

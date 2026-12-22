@@ -195,6 +195,8 @@ it('explains a delayed activity check even without a recent worker record and re
   render(<Health go={vi.fn()} />);
   await screen.findByText('1 check is at least 30 minutes late.');
   expect(screen.getByText(/Tell the engineer on duty/)).toBeVisible();
+  fireEvent.click(screen.getByText('Help someone find a missing report'));
+  expect(screen.getByText(/Security → Audit log → This company/)).toBeVisible();
   fireEvent.click(screen.getByText('Check again'));
   await screen.findByText('No checks are 30 minutes late.');
   fireEvent.change(screen.getByLabelText('Find a background job'), { target: { value: 'report' } });
