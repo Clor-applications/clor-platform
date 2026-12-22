@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CopyHandover } from './IncidentBrief';
 import { api } from './api';
+import { checkTitle } from './operatorStatus';
 import { Notice, exact } from './kit';
 
 const apps = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', workspace: 'Admin Centre' };
@@ -106,7 +107,7 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
           <label>Which incident explains the problem?
             <select value={active ? incidentId : ''} disabled={status.busy} required onChange={e => { setIncidentId(e.target.value); setStatus({}); }}>
               <option value="">Choose an open incident</option>
-              {incidents.map(i => <option key={i.id} value={i.id}>{alarms.get(i.alarmId)?.title || i.alarmId}</option>)}
+              {incidents.map(i => <option key={i.id} value={i.id}>{checkTitle(alarms.get(i.alarmId), i.alarmId)} · {exact(i.detectedAt)}</option>)}
             </select>
           </label>
           {active && <p className="con-quiet">Started {exact(active.detectedAt)} · Opened by {active.owner}</p>}

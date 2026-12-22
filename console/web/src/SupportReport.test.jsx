@@ -3,10 +3,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { api } from './api';
 import SupportReport from './SupportReport';
+import RequestLookup from './RequestLookup';
 import CloudIncidents from './CloudIncidents';
-import { GuardProvider } from './kit';
+import { exact, GuardProvider } from './kit';
 
-vi.mock('./api', () => ({ api: { supportReport: vi.fn(), advanceIncident: vi.fn() } }));
+vi.mock('./api', () => ({ api: { findRequest: vi.fn(), supportReport: vi.fn(), advanceIncident: vi.fn() } }));
 
 const incidents = [{ id: 'incident', alarmId: 'alert', owner: 'Anu', detectedAt: Date.now(), events: [] }];
 const alarms = new Map([['alert', { title: 'Pages slow' }]]);
@@ -120,4 +121,29 @@ it('keeps practice and unavailable readings out of real Support requests', () =>
   rerender(afterRecovery({ reachable: false }));
   expect(screen.getByText(/Refresh alerts before preparing/)).toBeVisible();
   expect(screen.queryByText(/Ask Support about T-/)).toBeNull();
+});
+
+it('uses the same plain incident name and start time for reports and request evidence', async () => {
+  const alarm = { id: 'clor-api-errors', title: 'API errors are elevated' };
+  const items = [1, 2].map(hour => ({
+    ...incidents[0], id: 'incident-' + hour, alarmId: alarm.id, detectedAt: Date.UTC(2026, 11, 22, hour),
+  }));
+  api.supportReport.mockResolvedValueOnce({ report });
+  api.findRequest.mockResolvedValueOnce({ requestId: 'request-123', matches: [{ at: Date.now(), operation: 'Load', method: 'GET', status: 500 }] });
+  render(<>
+    <SupportReport incidents={items} alarms={new Map([[alarm.id, alarm]])} canEdit available />
+    <RequestLookup incidents={{ incidents: items, alarms: [alarm] }} />
+  </>);
+  fireEvent.click(screen.getByText('Link a support ticket'));
+  fireEvent.change(screen.getByLabelText(/Handover code from Ops/), { target: { value: 'sample' } });
+  fireEvent.click(screen.getByText('Review ticket'));
+  fireEvent.change(screen.getByLabelText('Request ID'), { target: { value: 'request-123' } });
+  fireEvent.click(screen.getByText('Search requests'));
+  for (const label of [/Which incident explains/, /Open incident/]) {
+    const select = await screen.findByLabelText(label);
+    for (const item of items) {
+      const option = within(select).getByRole('option', { name: new RegExp('Failed actions in CLOR apps · ' + exact(item.detectedAt)) });
+      expect(option.value).toBe(item.id);
+    }
+  }
 });
