@@ -266,6 +266,19 @@ function Console({ onForgot }) {
     return confirmLeave(askLeave).then((ok) => (ok ? move() : undefined));
   }, [views]);
 
+  const allowed = ([key, , , only]) => Boolean(SCREENS[key]) && (!only || me?.role === only);
+  const groups = NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length);
+  const has = (key) => groups.some((g) => g.items.some(([k]) => k === key));
+  const page = has(route.page) ? route.page : 'home';
+  const Screen = SCREENS[page];
+  const group = groups.find(g => g.items.some(([key]) => key === page));
+  // Use the permitted menu label only. A link can include private customer and request details.
+  const item = group?.items.find(([key]) => key === page);
+  const pageLabel = me && !refused && !grantState ? item?.[1] : '';
+  useEffect(() => {
+    document.title = pageLabel ? pageLabel + ' · CLOR Ops' : 'CLOR Ops';
+  }, [pageLabel]);
+
   if (refused) {
     const needsCode = refused.code === 'TWO_FACTOR_SETUP_REQUIRED';
     const failed = !needsCode && !refused.notStaff;
@@ -299,14 +312,8 @@ function Console({ onForgot }) {
   /* Arrived from the Engineering Console's "Sign in with CLOR": confirm, then go back there with a pass. */
   if (grantState) return <ConsoleGrant state={grantState} me={me} onCancel={() => { setGrantState(''); try { window.history.replaceState(null, '', window.location.pathname + window.location.hash); } catch { /* no history */ } }} />;
 
-  const allowed = ([key, , , only]) => Boolean(SCREENS[key]) && (!only || me.role === only);
-  const groups = NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length);
-  const has = (key) => groups.some((g) => g.items.some(([k]) => k === key));
-  const page = has(route.page) ? route.page : 'home';
-  const Screen = SCREENS[page];
-  const group = groups.find(g => g.items.some(([key]) => key === page));
   const section = group?.rail || 'overview';
-  const pageIcon = group?.items.find(([key]) => key === page)?.[2];
+  const pageIcon = item?.[2];
   const firstOf = (rail) => groups.find((g) => g.rail === rail)?.items[0]?.[0];
   const sectionName = RAIL.find(([k]) => k === section)?.[1] || 'Ops';
   const roleName = ROLE[me.role] || me.role;
@@ -420,6 +427,13 @@ function OpsScreens() {
     setRecovering(show);
   };
   const goHome = () => (window.location.href = 'https://clor.in');
+  useEffect(() => {
+    if (legalDoc) return;
+    if (recovering) document.title = 'Password recovery · CLOR Ops';
+    else if (restoring) document.title = 'CLOR Ops';
+    else if (!user) document.title = 'Sign in · CLOR Ops';
+  }, [legalDoc, recovering, restoring, user]);
+
   if (legalDoc) return <LegalPage doc={legalDoc} />;
   if (recovering) return <ForgotPassword onHome={goHome} onSignIn={() => showRecovery(false)} />;
   if (restoring) return null;

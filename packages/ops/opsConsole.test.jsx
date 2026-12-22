@@ -68,6 +68,7 @@ describe('the operator console', () => {
     session.value = { user: null, restoring: false };
     render(<OpsConsole />);
     expect(screen.getByText('Sign in form')).toBeInTheDocument();
+    expect(document.title).toBe('Sign in · CLOR Ops');
   });
 
   it('opens staff password recovery from sign-in and keeps it open on reload', () => {
@@ -206,14 +207,17 @@ describe('the operator console', () => {
     window.history.replaceState(null, '', '/ops#/customers/a1/users');
     render(<OpsConsole />);
     expect(await screen.findByRole('heading', { name: 'Customer a1 users' })).toBeInTheDocument();
+    expect(document.title).toBe('Accounts · CLOR Ops');
     expect(screen.getByRole('button', { name: 'R · Ravi · Owner' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Staff and roles/ }));
     expect(screen.getByRole('heading', { name: 'Staff screen' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/staff');
+    expect(document.title).toBe('Staff and roles · CLOR Ops');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Overview$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Failed emails' }));
     expect(screen.getByRole('heading', { name: 'Log screen FAILED' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/emailLog?status=FAILED');
+    expect(document.title).toBe('Email log · CLOR Ops');
   });
 
   it('sends anybody but the owner from Staff and roles back Home', async () => {
@@ -221,6 +225,7 @@ describe('the operator console', () => {
     window.history.replaceState(null, '', '/ops#/staff');
     render(<OpsConsole />);
     expect(await screen.findByRole('heading', { name: 'Home screen' })).toBeInTheDocument();
+    expect(document.title).toBe('Overview · CLOR Ops');
   });
 
   it('opens an account on its Subscription tab from Trials, and an account from a payment', async () => {
