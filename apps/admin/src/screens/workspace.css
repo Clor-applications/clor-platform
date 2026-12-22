@@ -3739,3 +3739,6 @@ button.ws-stat:hover {
   .ws-automations-page .ui-automation-rule summary { padding-block: 12px; }
   .ws-automations-page .ui-automation-rule input.ui-input { font-size: 16px !important; }
 }
+
+/* Keep the chart's accessible data table within its one-pixel frame. */
+.ws-usage .ck-sr { table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }

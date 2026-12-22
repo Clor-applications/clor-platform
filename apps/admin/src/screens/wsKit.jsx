@@ -262,8 +262,9 @@ export function AppMark({ app, size = 24, off = false, title }) {
     <span
       className="ws-appmark"
       data-off={off || undefined}
-      role="img"
-      aria-label={label}
+      role={label ? 'img' : undefined}
+      aria-hidden={label ? undefined : true}
+      aria-label={label || undefined}
       title={label}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55), borderRadius: size >= 32 ? 8 : 6, ...(info ? { '--app': `var(${info.color})` } : {}) }}
     >

@@ -74,6 +74,7 @@ describe('the screen', () => {
   it('lets a People-only company switch off the document expiring email, and nothing from apps it does not have', async () => {
     render(withPerms(<NotificationSettings tenant={{ subscriptions: ['people'] }} />, [PERMISSION, 'SETTINGS::Company Profile::EDIT']));
     const people = await screen.findByRole('region', { name: 'People' });
+    expect(people.querySelector('.ws-appmark')).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('region', { name: 'Accounting' })).toBeNull();
     expect(screen.queryByText('Payment reminder')).toBeNull();
     expect(screen.getByText(/1 switched off/)).toBeInTheDocument();
