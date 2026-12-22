@@ -169,6 +169,16 @@ describe('emailing an invoice', () => {
     return screen.findByRole('dialog');
   };
 
+  it.each(['Issue invoice', 'Issue using credits', 'Discard the draft'])('shows buyer and account without a discarded note on %s', async action => {
+    api.one.mockResolvedValue({ ...draft, buyer: { name: 'Kaveri Foods' }, creditBalance: draft.total });
+    page(draft.id);
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Kaveri Foods')).toBeVisible();
+    expect(dialog.getByText('Kaveri Traders')).toBeVisible();
+    expect(dialog.queryByLabelText('Why')).toBeNull();
+  });
+
   it('checks a lost issue reply without a second issue or email, even after a failed read', async () => {
     api.one.mockResolvedValueOnce(draft).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...issued, id: draft.id });
     api.issue.mockRejectedValue(new Error('Lost confirmation'));

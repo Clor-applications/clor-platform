@@ -681,6 +681,15 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
     }
   };
 
+  const draftDetails = inv.status === 'DRAFT' && (
+    <dl className="ops-facts" aria-label="Draft details">
+      <dt>Account</dt><dd>{inv.account?.name || 'Check account details'}</dd>
+      <dt>Bill to</dt><dd>{inv.buyer?.name || inv.account?.name || 'Check buyer details'}</dd>
+      {inv.periodStart && inv.periodEnd && <><dt>Period</dt><dd>{day(inv.periodStart)} – {day(inv.periodEnd)}</dd></>}
+      {inv.months > 0 && <><dt>Subscription</dt><dd>{monthsWord(inv.months)}</dd></>}
+      <dt>Total</dt><dd><strong>{inr(inv.total)}</strong></dd>
+    </dl>
+  );
   const primary = !mayChange
     ? null
     : inv.status === 'DRAFT'
@@ -828,20 +837,21 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
 
       <ReasonDrawer
         open={doing === 'issue-credits'}
-        title="Issue and pay with credits?"
-        what={inr(inv.total) + ' will be taken from ' + (inv.account?.name || 'the customer') + '’s subscription credits. The invoice will be issued as paid.'}
+        title="Pay with credits?"
+        modal
+        what="This uses the account’s subscription credits for the full amount and issues a paid invoice. The client has nothing more to pay."
         confirmLabel="Issue and apply credits"
-        reasonOptional
+        reasonOptional hideReason
         onClose={() => setDoing(null)}
         onConfirm={() => confirmDraft(async () => done(await opsIssueInvoiceWithCredits(inv.id, inv.total, review()), 'Invoice issued and paid with subscription credits.'))}
-      />
+      >{draftDetails}</ReasonDrawer>
       {doing === 'edit' ? <InvoiceForm invoice={inv} onClose={() => setDoing(null)} onSaved={(r) => done(r)} /> : null}
       <ReasonDrawer
         open={doing === 'issue'}
-        title={`Issue an invoice for ${inr(inv.total)} to ${inv.account?.name || inv.buyer?.name || 'the customer'}?`}
-        what={`${inv.account?.name || inv.buyer?.name || 'The customer'} is billed ${inr(inv.total)}${inv.months ? ` for ${monthsWord(inv.months)}` : ''}. It gets the next number of this year’s series and today’s date, and nothing on it can change after.`}
+        title="Issue invoice?"
+        what="The client will see this invoice in Admin Centre under Billing. It gets a number and today’s date. You cannot edit it after issuing."
         confirmLabel="Issue invoice"
-        reasonOptional
+        reasonOptional hideReason
         onClose={() => setDoing(null)}
         onConfirm={() => confirmDraft(async () => {
           const email = Boolean(inv.emailTo) && emailIt;
@@ -855,13 +865,14 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
           } else done(r, `Issued. Not emailed.${books}`);
         })}
       >
+        {draftDetails}
         <label className="flex items-start gap-3 ops-issue-email">
           <input type="checkbox" checked={Boolean(inv.emailTo) && emailIt} disabled={!inv.emailTo} onChange={(e) => setEmailIt(e.target.checked)} aria-describedby="issue-email-note" />
           <span>
             <span className="font-semibold">{inv.emailTo ? `Email it to ${inv.emailTo}` : 'Email it to the customer'}</span>
             <span id="issue-email-note" className="ws-card-blurb" style={{ display: 'block' }}>
               {inv.emailTo
-                ? `The email carries the invoice and how to pay ${inr(inv.total)}. Either way, ${inv.account?.name || 'the customer'} sees it in the Admin center, Billing.`
+                ? 'Check the address before sending the invoice and payment instructions.'
                 : 'No email on this invoice and no owner to send to. Add the customer’s email to the draft first.'}
             </span>
           </span>
@@ -870,17 +881,18 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
       <ReasonDrawer
         open={doing === 'discard'}
         title="Discard this draft"
+        modal
         what="The draft is deleted. It never had a number, so the series has no gap."
         confirmLabel="Discard draft"
         tone="danger"
-        reasonOptional
+        reasonOptional hideReason
         onClose={() => setDoing(null)}
         onConfirm={() => confirmDraft(async () => {
           await opsDiscardInvoice(inv.id, inv.updatedAt);
           notify.success('Draft discarded.');
           back();
         })}
-      />
+      >{draftDetails}</ReasonDrawer>
       <ReasonDrawer
         open={doing === 'void'}
         title={`Cancel ${inv.number} for ${inr(inv.total)}?`}

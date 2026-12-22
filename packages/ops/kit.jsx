@@ -127,7 +127,7 @@ export function Tabs({ label, tabs, value, onChange }) {
  * `what` says the consequence in full: the amount, the customer, how many, live or test.
  * `dirty`: fields of its own hold edits, so closing asks first.
  */
-export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'Cancel', tone = 'primary', onClose, onConfirm, children, ready = true, reasonOptional = false, dirty = false, modal = !children, wide = false }) {
+export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'Cancel', tone = 'primary', onClose, onConfirm, children, ready = true, reasonOptional = false, hideReason = false, dirty = false, modal = !children, wide = false }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -177,7 +177,7 @@ export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'C
         <HoldOpen active={busy} />
         {what ? <p className="ws-notice">{what}</p> : null}
         {children}
-        <div className="grid gap-1">
+        {(!reasonOptional || !hideReason) && <div className="grid gap-1">
           <label htmlFor={`${hintId}-why`} className="text-sm font-semibold">Why</label>
           <textarea
             id={`${hintId}-why`}
@@ -193,7 +193,7 @@ export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'C
           <span id={hintId} className="text-xs" style={{ color: hintBad ? 'rgb(var(--ws-danger))' : 'rgb(var(--fg-muted))' }}>
             {reasonOptional ? 'Optional' : 'Reason required (3+ characters)'}
           </span>
-        </div>
+        </div>}
         <p className="ws-card-blurb">You will be asked for a code from your authenticator app. The change goes in the Staff audit log{reasonOptional ? '' : ' with your reason'}.</p>
         <Err>{error}</Err>
       </form>
