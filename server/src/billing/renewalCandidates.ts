@@ -37,7 +37,9 @@ export function renewalCandidates(now: Date, accountId?: string, q = '') {
       LEFT JOIN LATERAL (SELECT p.total FROM "BillingInvoice" p WHERE p."accountId"=c."accountId" AND p.source='RENEWAL'
         AND p.status='PAID' AND p."renewalFor"<c.period ORDER BY p."renewalFor" DESC LIMIT 1) prev ON i.id IS NOT NULL
       WHERE i.status IS DISTINCT FROM 'PAID' AND (c.status IN ('paused','past_due') OR i."paymentReviewId" IS NOT NULL OR c.ending
-        OR f."nextAt" IS NOT NULL
+        -- Keep the current opt-out available in Declined after an extension.
+        -- Both open queues separately exclude all refused rows.
+        OR f."refusedAt" IS NOT NULL OR f."nextAt" IS NOT NULL
         OR finish BETWEEN clock - CASE WHEN c.status='trialing' THEN interval '7 days' ELSE interval '30 days' END AND clock + interval '30 days')
     )
     SELECT work.*,

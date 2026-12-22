@@ -271,6 +271,47 @@ it('extends the reviewed trial once and keeps the callback, client date and late
     .toBe(new Date(+end + 14 * 86400000).toISOString());
 }, 90000);
 
+it('keeps a refusal findable beyond 30 days and restores only a requested callback without changing email choices', async () => {
+  const c = await company('longtrial'), sales = await staff('SALES'), reader = await staff('READ_ONLY');
+  const { accountId } = c;
+  const sub = await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end } });
+  const save = (body: object, actor = sales) => request(app).post(queue + '/' + accountId).set(actor.h).send(body);
+  const list = async (view: string) => (await request(app).get(queue).set(sales.h).query({ accountId, view }).expect(200)).body.items;
+  const work = async () => (await request(app).get('/api/ops/my-work').set(sales.h)
+    .query({ accountId, kind: 'renewal' }).expect(200)).body.items;
+  const current = 'trial:' + istDate(end);
+  await save({ action: 'CLAIM', version: 0, cycle: current }).expect(200);
+  await save({ action: 'DECLINE', version: 1, cycle: current, note: 'Stop follow-ups for this trial' }).expect(200);
+  await request(app).post('/api/ops/accounts/' + accountId + '/extend-trial').set(sales.h)
+    .send({ days: 60, reason: 'More time to evaluate', reviewedEnd: end, trialVersion: sub.updatedAt }).expect(200);
+  const later = 'trial:' + addDays(istDate(end), 60);
+  expect(await list('declined')).toMatchObject([{ cycle: later, declined: true, version: 3, enabled: false }]);
+  expect(await list('all')).toEqual([]);
+  expect(await work()).toEqual([]);
+  expect(await reminderGate(accountId, later, noon)).toMatch(/declined/);
+  const pref = { trials: false, renewals: true, fromHour: 10, untilHour: 18, version: 0 };
+  await request(app).put(client + '/reminders').set(at(c)).send(pref).expect(200);
+  const next = addDays(istDate(noon), 2);
+  const reopen = { action: 'REOPEN', cycle: later, version: 3, next, note: 'Asked to call on Friday' };
+  await save(reopen, reader).expect(403);
+  await save({ ...reopen, next: addDays(istDate(noon), -1) }).expect(400);
+  await db.account.update({ where: { id: accountId }, data: { suspendedAt: noon } });
+  await save(reopen).expect(409);
+  await db.account.update({ where: { id: accountId }, data: { suspendedAt: null } });
+  await save(reopen).expect(200);
+  await save(reopen).expect(409);
+  expect(await list('declined')).toEqual([]);
+  expect(await list('mine')).toMatchObject([{ cycle: later, next, version: 4, declined: false, enabled: false }]);
+  const assigned = await work();
+  expect(assigned).toMatchObject([{ mine: true, timing: 'later' }]);
+  expect(Date.parse(assigned[0].dueAt)).toBe(Date.parse(next + 'T00:00:00+05:30'));
+  expect(await reminderGate(accountId, later, noon)).toMatch(/turned off/);
+  const preview = (await request(app).get(client).set(at(c)).expect(200)).body;
+  expect(preview).toMatchObject({ declined: false, preferences: { trials: false }, dates: [] });
+  expect(JSON.stringify(preview)).not.toContain(reopen.note);
+  expect(await db.operatorAuditEvent.count({ where: { targetAccountId: accountId, action: 'RENEWAL_REOPEN' } })).toBe(1);
+}, 90000);
+
 it('rolls back the extension if another record already uses the destination trial date', async () => {
   const { accountId } = await company('conflict'), billing = await staff('BILLING');
   const sub = await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end } });

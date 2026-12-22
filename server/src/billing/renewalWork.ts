@@ -72,7 +72,8 @@ export async function recordFollowUp(accountId: string, actor: string, input: z.
   const { action, cycle, version, note, next } = input;
   const stale = () => new PaymentsError('The plan or follow-up changed. Refresh before continuing.', 409);
   if (action !== 'CLAIM' && !note) throw new PaymentsError('Record the reason in at least five characters.', 400);
-  if (action === 'CONTACT' && (!next || next < istDate(now))) throw new PaymentsError('Choose today or a later date for the next conversation.', 400);
+  if (next && action !== 'CONTACT' && action !== 'REOPEN') throw new PaymentsError('Choose a date only for a requested follow-up.', 400);
+  if ((action === 'CONTACT' && !next) || (next && next < istDate(now))) throw new PaymentsError('Choose today or a later date for the next conversation.', 400);
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId"=${accountId} FOR UPDATE`;
     const sub = await tx.subscription.findUnique({ where: { accountId } });
@@ -84,7 +85,7 @@ export async function recordFollowUp(accountId: string, actor: string, input: z.
     const row = await tx.renewalFollowUp.findUnique({ where: { accountId_cycle: key } });
     if ((row?.version ?? 0) !== version || Boolean(row?.refusedAt) !== (action === 'REOPEN')) throw stale();
     if (!['CLAIM','REOPEN'].includes(action) && row?.ownerId !== actor) throw new PaymentsError('Assign this follow-up to yourself first.', 403);
-    if (action === 'CONTACT' && (invoice?.paymentReviewId || sub.status === 'paused' || invoice?.status === 'VOID'
+    if ((action === 'CONTACT' || action === 'REOPEN') && (invoice?.paymentReviewId || sub.status === 'paused' || invoice?.status === 'VOID'
         || await tx.account.count({ where: { id: accountId, suspendedAt: { not: null } } })))
       throw new PaymentsError('Resolve the account or invoice review before following up.', 409);
     const saved = await tx.renewalFollowUp.upsert({
@@ -93,7 +94,7 @@ export async function recordFollowUp(accountId: string, actor: string, input: z.
       update: { ownerId: actor, version: { increment: 1 }, note: action === 'CLAIM' ? undefined : note,
         contactAt: ['CONTACT','DECLINE'].includes(action) ? now : undefined,
         refusedAt: action === 'DECLINE' ? now : null,
-        nextAt: action === 'CLAIM' ? undefined : action === 'CONTACT' ? new Date(next + 'T00:00:00+05:30') : null },
+        nextAt: action === 'CLAIM' ? undefined : next ? new Date(next + 'T00:00:00+05:30') : null },
     });
     await tx.operatorAuditEvent.create({ data: { operatorUserId: actor, targetAccountId: accountId,
       action: 'RENEWAL_' + action, detail: { cycle, version: saved.version, note: note || null, next: next || null } } });
