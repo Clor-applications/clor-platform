@@ -136,6 +136,16 @@ export const clientQuestions = [
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
+    title: 'A client wants to pause reminders or resume a follow-up',
+    match: /\b((?:trial|renewal|billing|payment|invoice|trial ending|renewal payment) reminders?|reminder emails?|reminder settings|check saved (?:choices|follow up)|(?:stop|pause|resume|restart|reopen|declined|decline|no more) (?:a |my |the )?(?:(?:trial|renewal) )?(?:follow ?ups?|callbacks?|calls?|reminders?)|follow ?ups? (?:have )?(?:stopped|declined)|customer asked to resume)\b/,
+    id: 'client-followup', label: 'Calls and reminder emails', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
+    caller: 'Do you want fewer emails, a pause in calls about this trial or bill, or a callback on a particular day? We can keep your current plan.',
+    first: 'For reminder emails, the account owner can open Admin Centre → Billing → Plan & seats → Change reminder settings. The hours use India time and apply to every company on the account. Check saved choices reads the latest settings after an interrupted save.',
+    contact: 'If calls have stopped, the owner can choose Ask about a callback and review their tickets before sending a request. For a trial or renewal call, ask Sales or Billing to open Ops → Renewals. Check Declined even after a trial extension. Reopen only if the client asks. Record their requested date if they want a callback. For a separate demo booking, ask Sales to check Demo requests too. Console cannot change contact choices.',
+    verify: 'If a save was interrupted, choose Check saved follow-up before calling. Confirm the current period, owner and agreed date in My work. A callback leaves email choices unchanged. Turning off reminders does not cancel a plan or an invoice.',
+    note: 'Please check the current trial or renewal in Ops, including Declined. Confirm the client’s request before resuming contact. Check the agreed date and who will follow up. Leave the subscription and email settings unchanged.',
+  },
+  {
     title: 'A client wants to stop or restart renewal',
     match: /\b(cancel(?:ling|led)? (?:my |our |the |this |a )?(?:plan|subscription|trial|renewal)|stop (?:my |the |our )?(?:renewal|renewing|subscription|plan|after the trial)|renewal (?:is )?(?:off|back on)|turn (?:auto )?renewal (?:off|back on|on)|turn off (?:auto )?renewal|keep (?:my |the )?plan|resume renewal|dont renew|do not renew|reopen (?:the )?subscription|end (?:my |the )?subscription)\b/,
     id: 'client-stop', label: 'Stop or restart renewal', team: 'Billing', workspace: 'Customers', destination: 'customers',
@@ -285,20 +295,23 @@ export const staffLogin = /\b(console|staff)\b.*\b(log ?in|sign ?in|locked out|p
 
 export function clientMatches(query) {
   const words = helpWords(query);
-  const booksPayment = paymentWords.test(words) && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
+  // The label “Renewal payment reminders” alone does not report a charge.
+  const payment = paymentWords.test(words.replace(/\bpayment reminders?\b/g, 'reminders'));
+  const booksPayment = payment && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
   const matches = clientQuestions.filter(q => {
     if (!q.match.test(words)) return false;
     if (q.id === 'client-import' && !/\b(branch(?:es)?|invitations?|invites?|admin centre|recheck unfinished rows|download corrections|correct row|skipped rows)\b/.test(words)) return false;
     if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
     if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
     if (q.id === 'client-books-payment') return booksPayment;
-    if (q.id === 'client-payment' && (booksPayment || /\bbank reconciliation\b/.test(words))) return false;
+    if (q.id === 'client-payment' && (!payment || booksPayment || /\bbank reconciliation\b/.test(words))) return false;
     return true;
   });
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')
