@@ -2,7 +2,8 @@ import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useState } from 'react';
 
 import { api } from './api';
-import { Dialog, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
+import { Dialog, Notice, PageHead, Pill, ReasonDialog, When, useGuard } from './kit';
+import { useStatusCheck } from './useStatusCheck';
 
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 const CAN = {
@@ -73,17 +74,59 @@ function AddMember({ onClose, onAdd, ways }) {
   );
 }
 
+async function memberList() {
+  const data = await api.members();
+  if (!Array.isArray(data?.members) || data.members.some(m => !m?.id || typeof m.name !== 'string' || !m.name ||
+    !Object.hasOwn(ROLE, m.role) || typeof m.active !== 'boolean' ||
+    [m.email, m.clorEmail, m.githubLogin].some(value => value != null && typeof value !== 'string'))) {
+    throw new Error('The member list is incomplete. Ask a Console owner to check staff access.');
+  }
+  return data;
+}
+
 export default function Members({ me }) {
-  const { data, error, loading, reload } = useLoad(() => api.members());
-  const act = useAction(reload);
+  const { data, error, loading, reload, validUntil, expired } = useStatusCheck(memberList);
+  const guard = useGuard();
+  const [receipt, setReceipt] = useState('');
+  const [review, setReview] = useState('');
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const matches = data?.members.filter(m => [m.name, m.email, m.clorEmail, m.githubLogin].some(value => value?.toLowerCase().includes(query)));
-  const ready = Boolean(data && !error && !loading);
+  const current = data?.members.every(m => Number.isSafeInteger(m.revision) && m.revision > 0);
+  const ready = current && !error && !loading && !review && !saving;
   const [adding, setAdding] = useState(false);
   const [change, setChange] = useState(null);
   /* A setup code is shown once, here, and nowhere again. */
   const [code, setCode] = useState(null);
+  const refresh = () => {
+    setChange(null);
+    setAdding(false);
+    setReview('');
+    setReceipt('');
+    return reload();
+  };
+
+  const save = async (submit, done) => {
+    if (!ready) return;
+    setSaving(true);
+    setReceipt('');
+    try {
+      await guard(submit, validUntil);
+      setReceipt(done);
+      setChange(null);
+      setAdding(false);
+      await reload();
+    } catch (e) {
+      if (e.code === 'MEMBER_CHANGED') {
+        setReview('This member changed since you checked. Your change was not applied. Refresh members, check the current role and confirm who needs access.');
+      } else if (!e.cancelled && (e.status === 0 || e.status >= 500 || e.status === 408 || e.status === 404 || e.code === 'UNCONFIRMED')) {
+        setReview('We could not confirm the result. Refresh members and check the audit log before trying again. If a setup code was lost, confirm the person’s identity before resetting the password.');
+      } else throw e;
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <>
       <PageHead title="Members">
@@ -93,12 +136,17 @@ export default function Members({ me }) {
       {data && <div className="con-member-search">
         <label htmlFor="member-find" className="con-label">Find a member</label>
         <input type="search" id="member-find" className="con-input" placeholder="Name, email or GitHub username" value={search} onChange={e => setSearch(e.target.value)} />
-        <button type="button" className="ui-btn ui-btn-secondary" onClick={reload} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh members'}</button>
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={refresh} disabled={loading || saving}>{loading ? 'Refreshing…' : 'Refresh members'}</button>
       </div>}
-      {error && data ? <Notice tone="bad">Showing the previous list. Refresh members before changing access. {error.message}</Notice> : null}
+      {saving && <p role="status">Checking the change. Wait for confirmation before doing anything else.</p>}
+      {review && <Notice tone="bad">{review}</Notice>}
+      {data && !current && !loading && <Notice tone="bad">Console cannot check for newer changes. Refresh members. If this continues, ask Engineering to check the Console version.</Notice>}
+      {error && data && !loading && !review ? <Notice tone="bad">{expired
+        ? 'This member list is out of date. Refresh members and review the account again before making changes.'
+        : 'Showing the previous list. Refresh members before changing access. ' + error.message}</Notice> : null}
       {ready && !data.password && !data.github && !data.clor && <Notice>Ask the team responsible for Console access to enable a sign-in method before adding members.</Notice>}
       {error && !data && !loading ? <ListMessage error title="Couldn’t load members" onAction={reload}>{error.message}</ListMessage> : null}
-      {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
+      {ready && receipt ? <Notice tone="ok">{receipt}</Notice> : null}
       {!data && loading ? <ListSkeleton avatar label="Loading members…" /> : null}
       {data && !data.members.length ? <ListMessage empty title="No members yet." /> : null}
       {query && data?.members.length > 0 && <p role="status" className="con-quiet">{matches.length ? `Showing ${matches.length} of ${data.members.length} members` : 'No matching members. Try a different email or name.'}</p>}
@@ -124,8 +172,18 @@ export default function Members({ me }) {
           ))}
         </ul>
       ) : null}
-      {adding ? <AddMember ways={{ password: Boolean(data?.password), github: Boolean(data?.github), clor: Boolean(data?.clor) }} onClose={() => setAdding(false)} onAdd={(m) => act.through(async () => { const r = await api.addMember(m); setSearch(''); if (r.setupCode) setCode({ who: m.email, code: r.setupCode }); }, `${m.email || m.githubLogin || m.clorEmail} is added.`)} /> : null}
-      {change ? <ReasonDialog title={change.title} lede={change.lede} confirm={change.confirm} danger={change.danger} onClose={() => setChange(null)} onConfirm={(reason) => act.through(async () => { const r = await api.changeMember(change.m.id, { ...change.body, reason }); if (r.setupCode) setCode({ who: change.m.email, code: r.setupCode }); }, 'Saved.')} /> : null}
+      {adding && !expired && !review ? <AddMember ways={{ password: Boolean(data?.password), github: Boolean(data?.github), clor: Boolean(data?.clor) }} onClose={() => setAdding(false)} onAdd={(m) => save(async () => {
+        const r = await api.addMember(m);
+        if (!r?.member?.id || (m.email && !r.setupCode)) throw Object.assign(new Error(), { code: 'UNCONFIRMED' });
+        setSearch('');
+        if (r.setupCode) setCode({ who: m.email, code: r.setupCode });
+      }, `${m.email || m.githubLogin || m.clorEmail} is added.`)} /> : null}
+      {change && !expired && !review ? <ReasonDialog title={change.title} lede={change.lede} confirm={change.confirm} danger={change.danger} onClose={() => setChange(null)} onConfirm={(reason) => save(async () => {
+        const r = await api.changeMember(change.m.id, { ...change.body, reason, reviewedRevision: change.m.revision });
+        if (r?.member?.id !== change.m.id || !Number.isSafeInteger(r.member.revision) || r.member.revision <= change.m.revision ||
+          (change.body.resetPassword && !r.setupCode)) throw Object.assign(new Error(), { code: 'UNCONFIRMED' });
+        if (r.setupCode) setCode({ who: change.m.email, code: r.setupCode });
+      }, 'Change saved for ' + change.m.name + '. Check the current access below.')} /> : null}
       {code ? (
         <Dialog title="Setup code" onClose={() => setCode(null)}>
           <p className="con-lede">Share this once with {code.who} through a private staff channel. It expires in three days. They choose “I have a setup code” in the Console, enter this email and code, then set a password.</p>

@@ -161,8 +161,8 @@ it('never continues a cancelled change when the phone check finishes late', asyn
 
 it('explains the role change and keeps owners from trying to demote or switch themselves off', async ({ onTestFinished }) => {
   supportDialogs(onTestFinished);
-  const owner = { id: '1', name: 'Owner', active: true, role: 'OWNER' };
-  vi.spyOn(api, 'members').mockResolvedValue({ members: [owner, { id: '2', name: 'Operator', active: true, role: 'VIEWER' }] });
+  const owner = { id: '1', name: 'Owner', active: true, role: 'OWNER', revision: 1 };
+  vi.spyOn(api, 'members').mockResolvedValue({ members: [owner, { id: '2', name: 'Operator', active: true, role: 'VIEWER', revision: 2 }] });
   const change = vi.spyOn(api, 'changeMember');
   render(<GuardProvider><Members me={owner} /></GuardProvider>);
   await screen.findByText('Operator');
@@ -182,8 +182,8 @@ it('explains that linking GitHub does not grant a viewer change access', () => {
 });
 
 it('refreshes the filtered member list after setup and withholds changes when a refresh fails', async () => {
-  const me = { id: '1', name: 'Owner', role: 'OWNER', active: true };
-  const person = { id: '2', name: 'New hire', email: 'staff@example.org', role: 'VIEWER', active: true };
+  const me = { id: '1', name: 'Owner', role: 'OWNER', active: true, revision: 1 };
+  const person = { id: '2', name: 'New hire', revision: 1, email: 'staff@example.org', role: 'VIEWER', active: true };
   vi.spyOn(api, 'members')
     .mockResolvedValueOnce({ members: [me, person], password: true })
     .mockResolvedValueOnce({ members: [me, { ...person, authenticator: true }], password: true })
@@ -204,4 +204,75 @@ it('refreshes the filtered member list after setup and withholds changes when a 
   expect(screen.getByText('New hire')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Reset authenticator' })).toBeNull();
   expect(button('Add member').disabled).toBe(true);
+});
+
+const memberOwner = { id: 'owner', name: 'Owner', active: true, role: 'OWNER', revision: 1 };
+const teammate = { id: 'operator', name: 'Operator', active: true, role: 'VIEWER', revision: 8 };
+
+it('keeps the search and asks for a fresh review after a conflicting member change', async ({ onTestFinished }) => {
+  supportDialogs(onTestFinished);
+  vi.spyOn(api, 'members').mockResolvedValueOnce({ members: [teammate] })
+    .mockResolvedValue({ members: [{ ...teammate, revision: 9, active: false }] });
+  const save = vi.spyOn(api, 'changeMember').mockRejectedValue(new ApiError('Changed', 409, 'MEMBER_CHANGED'));
+  render(<GuardProvider><Members me={memberOwner} /></GuardProvider>);
+  await screen.findByText('Operator');
+  type('Find a member', 'oper');
+  fireEvent.click(button('Make Engineer'));
+  type('Reason', 'Shift change');
+  fireEvent.click(button('Change role'));
+  expect(await screen.findByText(/member changed since you checked/)).toBeVisible();
+  expect(save).toHaveBeenCalledWith('operator', { role: 'ENGINEER', reason: 'Shift change', reviewedRevision: 8 });
+  expect(screen.queryByText('Change role')).toBeNull();
+  expect(screen.queryByText('Make Engineer')).toBeNull();
+  fireEvent.click(button('Refresh members'));
+  expect(await screen.findByText('Switched off')).toBeVisible();
+  expect(screen.getByLabelText('Find a member')).toHaveValue('oper');
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it('stops an old member confirmation when the list expires', async ({ onTestFinished }) => {
+  supportDialogs(onTestFinished);
+  vi.spyOn(api, 'members').mockResolvedValue({ members: [teammate], password: true });
+  const save = vi.spyOn(api, 'changeMember');
+  vi.useFakeTimers();
+  await act(async () => { render(<GuardProvider><Members me={memberOwner} /></GuardProvider>); });
+  fireEvent.click(button('Make Engineer'));
+  type('Reason', 'Shift change');
+  await act(async () => { vi.advanceTimersByTime(300001); });
+  expect(screen.queryByText('Change role')).toBeNull();
+  expect(button('Add member')).toBeDisabled();
+  expect(screen.getByText(/member list is out of date/)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('withholds member actions if the service cannot confirm the version reviewed', async () => {
+  vi.spyOn(api, 'members').mockResolvedValue({ members: [{ ...teammate, revision: undefined }] });
+  render(<GuardProvider><Members me={memberOwner} /></GuardProvider>);
+  await screen.findByText('Operator');
+  expect(screen.queryByText('Make Engineer')).toBeNull();
+  expect(screen.getByText(/cannot check for newer changes/)).toBeVisible();
+});
+
+it('clears an old success and checks a lost confirmation without repeating the change', async ({ onTestFinished }) => {
+  supportDialogs(onTestFinished);
+  const newer = { ...teammate, role: 'ENGINEER', revision: 9 };
+  vi.spyOn(api, 'members').mockResolvedValueOnce({ members: [teammate] }).mockResolvedValueOnce({ members: [newer] })
+    .mockResolvedValue({ members: [{ ...newer, active: false, revision: 10 }] });
+  const change = vi.spyOn(api, 'changeMember').mockResolvedValueOnce({ member: newer })
+    .mockRejectedValueOnce(new ApiError('Connection lost', 0));
+  render(<GuardProvider><Members me={memberOwner} /></GuardProvider>);
+  fireEvent.click(await screen.findByText('Make Engineer'));
+  type('Reason', 'Cover shift');
+  fireEvent.click(button('Change role'));
+  expect(await screen.findByText(/Change saved for Operator/)).toBeVisible();
+  fireEvent.click(button('Switch off'));
+  type('Reason', 'End of shift');
+  fireEvent.click(screen.getByRole('dialog').querySelector('button[type=submit]'));
+  expect(await screen.findByText(/could not confirm the result/)).toBeVisible();
+  expect(screen.queryByText(/Change saved for Operator/)).toBeNull();
+  fireEvent.click(button('Refresh members'));
+  expect(await screen.findByText('Switched off')).toBeVisible();
+  expect(screen.queryByText(/Change saved for Operator/)).toBeNull();
+  expect(change).toHaveBeenCalledTimes(2);
+  expect(change).toHaveBeenLastCalledWith('operator', { active: false, reason: 'End of shift', reviewedRevision: 9 });
 });

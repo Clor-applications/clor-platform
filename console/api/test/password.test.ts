@@ -96,9 +96,14 @@ describe('signing in with an email address and password', () => {
     expect((await dev.agent.get('/api/me')).body).toMatchObject({ role: 'ENGINEER', via: 'password' });
 
     await w.post(owner.agent, '/step-up', { code: owner.code() });
-    const reset = await w.patch(owner.agent, `/members/${row.id}`, { resetPassword: true, reason: 'Forgot it' });
+    const reset = await w.patch(owner.agent, `/members/${row.id}`, { resetPassword: true, reviewedRevision: (await w.store.getMember(row.id))!.revision, reason: 'Forgot it' });
     expect(reset.status).toBe(200);
     expect(reset.body.setupCode).not.toBe(code);
+    const retry = await w.patch(owner.agent, `/members/${row.id}`, {
+      resetPassword: true, reviewedRevision: reset.body.member.revision - 1, reason: 'Lost confirmation',
+    }).expect(409);
+    expect(retry.body.setupCode).toBeUndefined();
+    expect((await w.store.getMember(row.id))!.revision).toBe(reset.body.member.revision);
     expect((await browser(w).post('/auth/password', { email: 'dev@clor.in', password: GOOD })).status).toBe(401);
 
     /* A code runs out after three days. */

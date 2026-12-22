@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { pgStore, type Store } from '../src/store.js';
 
 /*
  * The Postgres store against a real server. Runs when
  * CONSOLE_TEST_POSTGRES_URL names one (CI: the job's PostgreSQL on 5434);
- * it makes its own database, applies the migration, and drops it after.
+ * each test makes its own database, applies the migration, and drops it after.
  */
 const server = process.env.CONSOLE_TEST_POSTGRES_URL;
 const name = `clor_console_test_${process.pid}`;
@@ -18,7 +18,7 @@ describe.skipIf(!server)('the Postgres store', () => {
   let pool: pg.Pool;
   let store: Store;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     admin = new pg.Client({ connectionString: server });
     await admin.connect();
     await admin.query(`CREATE DATABASE ${name}`);
@@ -27,12 +27,38 @@ describe.skipIf(!server)('the Postgres store', () => {
     pool = new pg.Pool({ connectionString: url.toString(), max: 2 });
     await pool.query(readFileSync(new URL('../migrations/001_init.sql', import.meta.url), 'utf8'));
     await pool.query(readFileSync(new URL('../migrations/002_incidents.sql', import.meta.url), 'utf8'));
+    await pool.query(readFileSync(new URL('../migrations/003_member_review.sql', import.meta.url), 'utf8'));
     store = pgStore(pool);
   });
-  afterAll(async () => {
+  afterEach(async () => {
     await pool?.end();
     await admin?.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin?.end();
+  });
+
+  it('saves only one reviewed access change and its audit entry under contention', async () => {
+    const m = await store.createMember({ name: 'On duty', role: 'VIEWER', githubUserId: null, githubLogin: null, clorUserId: null, clorEmail: 'shift@example.org', addedBy: null });
+    const event = { action: 'MEMBER_CHANGED', memberId: 'owner', actor: 'Team lead', target: m.name, detail: {}, reason: 'Change shift', ip: null };
+    const results = await Promise.all([true, false].map(active => store.changeAccess(m.id, m.revision, {
+      role: active ? 'ENGINEER' : 'VIEWER', active, resetAuthenticator: false,
+    }, event)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await store.listAudit({ target: m.name, limit: 5 })).toHaveLength(1);
+    const winner = (await store.getMember(m.id))!;
+    expect(winner.revision).toBe(m.revision + 1);
+    expect(winner.role).toBe(winner.active ? 'ENGINEER' : 'VIEWER');
+    const setup = { hash: 'test-marker', expiresAt: new Date(Date.now() + 60000) };
+    await store.setTotp(m.id, { secretEnc: 'test-only', enabledAt: new Date(), lastStep: 1 });
+    const reset = { active: winner.active, role: winner.role, setup, resetAuthenticator: true };
+    expect(await store.changeAccess(m.id, winner.revision, reset, event)).toBeNull();
+    const current = (await store.getMember(m.id))!;
+    const saved = await store.changeAccess(m.id, current.revision, reset, event);
+    expect(saved).toMatchObject({ setupCodeHash: setup.hash, setupExpiresAt: setup.expiresAt, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null });
+    expect(await store.listAudit({ target: m.name, limit: 5 })).toHaveLength(2);
+    // A failed audit insert must leave the account untouched.
+    await pool.query("ALTER TABLE console_audit_event ADD CONSTRAINT reject_test_action CHECK (action <> 'FAIL_TEST')");
+    await expect(store.changeAccess(m.id, saved!.revision, { ...reset, active: !saved!.active }, { ...event, action: 'FAIL_TEST' })).rejects.toThrow(/reject_test_action/);
+    expect(await store.getMember(m.id)).toEqual(saved);
   });
 
   // protects=a member is found by either sign-in, GitHub's numeric id is kept exactly (beyond 32 bits), and each sign-in belongs to one member only; fails_when=an id is rounded, a lookup misses, or a second member takes the same GitHub account or CLOR login; no_claim=none beyond protects

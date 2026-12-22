@@ -129,7 +129,7 @@ export const guides = {
       'Choose Viewer for monitoring. Engineers can make changes including rollback. Owners can also approve production and manage access.',
       'Review the account and role before confirming. Deliver any setup code privately to that person only.',
     ],
-    verify: 'Check the active role and the audit log. Ask the member to confirm they can sign in with their own authenticator.',
+    verify: 'If the list changed or a save stopped, choose Refresh members. Check the active role and the audit log before repeating a change. Ask the member to confirm they can sign in with their own authenticator.',
     help: 'Keep another authorised owner available. If the identity is uncertain or the account is managed elsewhere, stop and contact the responsible owner.',
   },
   '/sign-in': {

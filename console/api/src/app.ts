@@ -434,7 +434,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   const me = (res: Response) => res.locals.member as Member;
   const sess = (res: Response) => res.locals.session as Session;
-  const publicMember = (m: Member) => ({ id: m.id, name: m.name, email: m.email, passwordSet: Boolean(m.passwordHash), setupWaiting: Boolean(m.setupCodeHash && m.setupExpiresAt && m.setupExpiresAt.getTime() > now()), githubLogin: m.githubLogin, clorEmail: m.clorEmail, clorSignedIn: Boolean(m.clorUserId), role: effective(m).role, active: effective(m).active, authenticator: Boolean(m.totpEnabledAt), bootstrap: isBootstrap(m), since: m.createdAt });
+  const publicMember = (m: Member) => ({ id: m.id, revision: m.revision, name: m.name, email: m.email, passwordSet: Boolean(m.passwordHash), setupWaiting: Boolean(m.setupCodeHash && m.setupExpiresAt && m.setupExpiresAt.getTime() > now()), githubLogin: m.githubLogin, clorEmail: m.clorEmail, clorSignedIn: Boolean(m.clorUserId), role: effective(m).role, active: effective(m).active, authenticator: Boolean(m.totpEnabledAt), bootstrap: isBootstrap(m), since: m.createdAt });
 
   /**
    * One change: written to the log first, so nothing happens unrecorded, then
@@ -1371,20 +1371,30 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   }));
 
   guarded.patch('/members/:id', ...change('OWNER'), wrap(async (req, res) => {
-    const parsed = z.object({ role: z.enum(['OWNER', 'ENGINEER', 'VIEWER']).optional(), active: z.boolean().optional(), resetAuthenticator: z.literal(true).optional(), resetPassword: z.literal(true).optional(), reason }).safeParse(req.body);
+    const parsed = z.object({ role: z.enum(['OWNER', 'ENGINEER', 'VIEWER']).optional(), active: z.boolean().optional(), resetAuthenticator: z.literal(true).optional(), resetPassword: z.literal(true).optional(), reviewedRevision: z.number().int().positive().optional(), reason }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'A change and a reason.' });
     const was = await store.getMember(String(req.params.id));
     if (!was) return res.status(404).json({ error: 'No such member.' });
-    const { role, active, resetAuthenticator, resetPassword } = parsed.data;
+    const { role, active, resetAuthenticator, resetPassword, reviewedRevision } = parsed.data;
+    if ([role, active, resetAuthenticator, resetPassword].filter(v => v !== undefined).length !== 1) {
+      return res.status(400).json({ error: 'Choose one member change at a time.' });
+    }
     if (resetPassword && (!pwOn || !was.email)) return res.status(409).json({ error: 'This member does not sign in with a password.' });
     if (isBootstrap(was) && (role || active === false)) return res.status(409).json({ error: 'This owner is set in the Console service itself and cannot be changed here.' });
     if (was.id === me(res).id && (active === false || (role && role !== 'OWNER'))) return res.status(409).json({ error: 'You cannot remove your own access.' });
-    await logLine(me(res), req, 'MEMBER_CHANGED', was.name, { before: { role: was.role, active: was.active }, after: { role: role ?? was.role, active: active ?? was.active }, resetAuthenticator: Boolean(resetAuthenticator), resetPassword: Boolean(resetPassword) }, parsed.data.reason);
-    /* A password reset ends the old password at once and hands back a fresh one-time code, shown once. */
+    const changed = () => res.status(409).json({ code: 'MEMBER_CHANGED', error: 'Refresh members and review their current access before making a change.' });
+    if (reviewedRevision !== was.revision) return changed();
     const setupCode = resetPassword ? newSetupCode() : null;
-    const row = await store.updateMember(was.id, { role: role ?? was.role, active: active ?? was.active, ...(setupCode ? { passwordHash: null, setupCodeHash: hashSetupCode(setupCode), setupExpiresAt: new Date(now() + 3 * 86_400_000) } : {}) });
-    if (resetAuthenticator) await store.setTotp(was.id, { secretEnc: null, enabledAt: null, lastStep: null });
-    res.json({ member: publicMember({ ...row, totpEnabledAt: resetAuthenticator ? null : row.totpEnabledAt }), setupCode });
+    const after = { role: role ?? was.role, active: active ?? was.active };
+    const row = await store.changeAccess(was.id, reviewedRevision, {
+      ...after, resetAuthenticator: Boolean(resetAuthenticator),
+      ...(setupCode ? { setup: { hash: hashSetupCode(setupCode), expiresAt: new Date(now() + 3 * 86_400_000) } } : {}),
+    }, {
+      memberId: me(res).id, actor: me(res).name, action: 'MEMBER_CHANGED', target: was.name, reason: parsed.data.reason, ip: req.ip || null,
+      detail: { before: { role: was.role, active: was.active }, after, resetAuthenticator: Boolean(resetAuthenticator), resetPassword: Boolean(resetPassword) },
+    });
+    if (!row) return changed();
+    res.json({ member: publicMember(row), setupCode });
   }));
 
   r.use(guarded);

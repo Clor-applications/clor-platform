@@ -383,8 +383,42 @@ describe('members', () => {
 
     const eng = await w.as('ENGINEER');
     await w.post(owner.agent, '/step-up', { code: owner.code() });
-    expect((await w.patch(owner.agent, `/members/${w.ids.engineer}`, { resetAuthenticator: true, reason: 'Lost phone' })).status).toBe(200);
+    expect((await w.patch(owner.agent, `/members/${w.ids.engineer}`, { resetAuthenticator: true, reviewedRevision: (await w.store.getMember(w.ids.engineer))!.revision, reason: 'Lost phone' })).status).toBe(200);
     expect((await eng.agent.get('/api/pulls')).body.code).toBe('ENROL');
     expect(w.store.audit.filter((e) => e.action.startsWith('MEMBER')).map((e) => [e.action, e.target])).toEqual([['MEMBER_ADDED', 'new-dev'], ['MEMBER_CHANGED', 'dev-engineer']]);
+  });
+});
+
+describe('reviewing Console access', () => {
+  it('requires the reviewed member and records only the change that succeeded', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const path = '/members/' + w.ids.viewer;
+    const listed = async () => (await agent.get('/api/members').expect(200)).body.members.find((m: {id: string}) => m.id === w.ids.viewer);
+    const before = await listed();
+    const change = { role: 'ENGINEER', reason: 'Cover shift' };
+    await w.patch(agent, path, change).expect(409);
+    await w.patch(agent, path, { ...change, active: false, reviewedRevision: before.revision }).expect(400);
+    const approved = { reviewedRevision: before.revision, reason: 'End of shift' };
+    await w.patch(agent, path, { ...approved, active: false }).expect(200);
+    const conflict = await w.patch(agent, path, { ...change, reviewedRevision: before.revision }).expect(409);
+    expect(conflict.body.code).toBe('MEMBER_CHANGED');
+    const current = await listed();
+    expect(current).toMatchObject({ role: 'VIEWER', active: false });
+    expect(current.revision).toBeGreaterThan(before.revision);
+    expect(w.store.audit.filter(e => e.action === 'MEMBER_CHANGED')).toHaveLength(1);
+    await w.patch(agent, path, { ...approved, active: true, reviewedRevision: current.revision }).expect(200);
+    await w.patch(agent, path, { ...approved, active: false }).expect(409);
+    expect((await listed()).active).toBe(true);
+  });
+
+  it('accepts only one decision on the same member even with overlapping requests', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const member = (await agent.get('/api/members')).body.members.find((m: {id: string}) => m.id === w.ids.viewer);
+    const send = (body: object) => w.patch(agent, '/members/' + member.id, { ...body, reviewedRevision: member.revision, reason: 'Shift handover' });
+    const results = await Promise.all([send({ active: false }), send({ role: 'ENGINEER' })]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(w.store.audit.filter(e => e.action === 'MEMBER_CHANGED')).toHaveLength(1);
   });
 });

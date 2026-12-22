@@ -10,6 +10,7 @@ export const atLeast = (have: Role, need: Role) => ROLES.indexOf(have) >= ROLES.
 
 /** A person. They sign in with GitHub, with their CLOR staff login, or both. */
 export interface Member {
+  revision: number;
   id: string;
   name: string;
   role: Role;
@@ -58,6 +59,12 @@ export interface AuditFilter {
 export type NewMember = Pick<Member, 'name' | 'role' | 'githubUserId' | 'githubLogin' | 'clorUserId' | 'clorEmail' | 'addedBy'> & Partial<Pick<Member, 'email' | 'setupCodeHash' | 'setupExpiresAt'>>;
 export type MemberPatch = Partial<Pick<Member, 'name' | 'role' | 'active' | 'githubUserId' | 'githubLogin' | 'clorUserId' | 'clorEmail' | 'email' | 'passwordHash' | 'setupCodeHash' | 'setupExpiresAt'>>;
 
+type AccessPatch = Pick<Member, 'role' | 'active'> & {
+  resetAuthenticator: boolean;
+  setup?: { hash: string; expiresAt: Date };
+};
+type AuditInput = Omit<AuditEvent, 'id' | 'at'>;
+
 /** Everything the Console keeps for itself. Two implementations: Postgres, and memory for tests and local preview. */
 export interface Store {
   ping(): Promise<void>;
@@ -70,6 +77,7 @@ export interface Store {
   listMembers(): Promise<Member[]>;
   createMember(m: NewMember): Promise<Member>;
   updateMember(id: string, patch: MemberPatch): Promise<Member>;
+  changeAccess(id: string, revision: number, patch: AccessPatch, event: AuditInput): Promise<Member | null>;
   setTotp(id: string, t: { secretEnc: string | null; enabledAt: Date | null; lastStep: number | null }): Promise<void>;
   setTotpLastStep(id: string, step: number): Promise<void>;
   addAudit(e: Omit<AuditEvent, 'id' | 'at'>): Promise<AuditEvent>;
@@ -119,7 +127,7 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
         if (m.clorUserId && other.clorUserId === m.clorUserId) throw new Error('That CLOR login already belongs to a member.');
         if (m.email && same(other.email, m.email)) throw new Error('That email address already belongs to a member.');
       }
-      const row: Member = { email: null, setupCodeHash: null, setupExpiresAt: null, ...m, passwordHash: null, id: randomUUID(), active: true, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null, createdAt: new Date(now()) };
+      const row: Member = { revision: 1, email: null, setupCodeHash: null, setupExpiresAt: null, ...m, passwordHash: null, id: randomUUID(), active: true, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null, createdAt: new Date(now()) };
       members.set(row.id, row);
       return { ...row };
     },
@@ -133,11 +141,23 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
         if (patch.email && same(other.email, patch.email)) throw new Error('That email address already belongs to a member.');
       }
       Object.assign(m, patch);
+      m.revision++;
+      return { ...m };
+    },
+    async changeAccess(id, revision, patch, event) {
+      const m = members.get(id);
+      if (!m || m.revision !== revision) return null;
+      m.role = patch.role;
+      m.active = patch.active;
+      if (patch.setup) Object.assign(m, { passwordHash: null, setupCodeHash: patch.setup.hash, setupExpiresAt: patch.setup.expiresAt });
+      if (patch.resetAuthenticator) Object.assign(m, { totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null });
+      m.revision++;
+      audit.push({ ...event, id: String(audit.length + 1), at: new Date(now()) });
       return { ...m };
     },
     async setTotp(id, t) {
       const m = members.get(id);
-      if (m) Object.assign(m, { totpSecretEnc: t.secretEnc, totpEnabledAt: t.enabledAt, totpLastStep: t.lastStep });
+      if (m) Object.assign(m, { revision: m.revision + 1, totpSecretEnc: t.secretEnc, totpEnabledAt: t.enabledAt, totpLastStep: t.lastStep });
     },
     async setTotpLastStep(id, step) {
       const m = members.get(id);
@@ -217,6 +237,7 @@ const toIncident = (row: IncidentRow): Incident => ({
 
 const toMember = (r: Record<string, unknown>): Member => ({
   id: String(r.id),
+  revision: Number(r.access_revision),
   name: String(r.name),
   role: r.role as Role,
   active: Boolean(r.active),
@@ -283,12 +304,29 @@ export function pgStore(pool: Pool): Store {
       const keys = Object.keys(patch) as Array<keyof MemberPatch>;
       if (!keys.length) return (await this.getMember(id))!;
       const sets = keys.map((k, i) => `${COLUMN[k]} = $${i + 2}`);
-      const r = await q(`UPDATE console_member SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, [id, ...keys.map((k) => patch[k])]).catch(taken);
+      const r = await q(`UPDATE console_member SET access_revision = access_revision + 1, ${sets.join(', ')} WHERE id = $1 RETURNING *`, [id, ...keys.map((k) => patch[k])]).catch(taken);
       if (!r!.rows[0]) throw new Error('No such member.');
       return toMember(r!.rows[0]);
     },
+    async changeAccess(id, revision, patch, event) {
+      // The review, access change and audit entry succeed or fail together.
+      const sets = ['role = $3', 'active = $4', 'access_revision = access_revision + 1'];
+      const values: unknown[] = [id, revision, patch.role, patch.active, event.memberId, event.actor, event.action, event.target, event.reason, JSON.stringify(event.detail), event.ip];
+      if (patch.setup) {
+        sets.push('password_hash = NULL', 'setup_code_hash = $12', 'setup_expires_at = $13');
+        values.push(patch.setup.hash, patch.setup.expiresAt);
+      }
+      if (patch.resetAuthenticator) sets.push('totp_secret_enc = NULL', 'totp_enabled_at = NULL', 'totp_last_step = NULL');
+      return one(`WITH changed AS (
+        UPDATE console_member SET ${sets.join(', ')}
+        WHERE id = $1 AND access_revision = $2 RETURNING *
+      ), logged AS (
+        INSERT INTO console_audit_event (member_id, actor, action, target, reason, detail, ip)
+        SELECT $5, $6, $7, $8, $9, $10, $11 FROM changed
+      ) SELECT * FROM changed`, values);
+    },
     async setTotp(id, t) {
-      await q('UPDATE console_member SET totp_secret_enc = $2, totp_enabled_at = $3, totp_last_step = $4 WHERE id = $1', [id, t.secretEnc, t.enabledAt, t.lastStep]);
+      await q('UPDATE console_member SET access_revision = access_revision + 1, totp_secret_enc = $2, totp_enabled_at = $3, totp_last_step = $4 WHERE id = $1', [id, t.secretEnc, t.enabledAt, t.lastStep]);
     },
     async setTotpLastStep(id, step) {
       await q('UPDATE console_member SET totp_last_step = $2 WHERE id = $1', [id, step]);
