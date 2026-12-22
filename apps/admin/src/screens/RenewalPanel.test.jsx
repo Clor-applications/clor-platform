@@ -64,3 +64,17 @@ it('does not show billing information to a user without access', async () => {
   const { container } = render(<RenewalPanel />);
   await waitFor(() => expect(container).toBeEmptyDOMElement());
 });
+
+it('keeps an issued invoice visible when renewal stops and preserves unfinished reminder edits', async () => {
+  apiFetch.mockResolvedValueOnce(data).mockResolvedValueOnce({ ...data, period: { ...period, stopping: true,
+    invoice: { id: 'i-88', status: 'ISSUED', number: 'INV88' } } });
+  const view = render(<RenewalPanel refresh={0} />);
+  await screen.findByText('Estimated next bill');
+  fireEvent.click(screen.getByText('Change reminder settings'));
+  fireEvent.click(screen.getByLabelText('Trial ending reminders'));
+  view.rerender(<RenewalPanel refresh={1} />);
+  expect(screen.queryByText('Estimated next bill')).toBeNull();
+  expect(await screen.findByText(/Renewal is off/)).toBeVisible();
+  expect(screen.getByText('Open invoice INV88')).toBeVisible();
+  expect(screen.getByLabelText('Trial ending reminders')).toBeChecked();
+});

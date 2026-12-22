@@ -1,3 +1,4 @@
+import { dayText } from '@ui/utils/errorWords';
 import { trialEndLabel } from './adminHomeData';
 import { RenewalPanel } from './RenewalPanel';
 import React, { useEffect, useState } from 'react';
@@ -9,7 +10,7 @@ import { requestOpenScreen } from '@platform/context';
 import { getEntitlement } from '@ui/api/features';
 import { Empty, LoadError, Loading, PageHead, SeatRow, appInfo } from './wsKit';
 import { inr } from './InvoiceDocument';
-import { BILLING_ROLE_MESSAGE, InvoiceDrawer, InvoiceTable, invoiceDay, useInvoices } from './InvoiceDrawer';
+import { BILLING_ROLE_MESSAGE, InvoiceDrawer, InvoiceTable, useInvoices } from './InvoiceDrawer';
 import { seatsByApp } from './overviewFigures';
 import PlanChange from './PlanChange';
 import './workspace.css';
@@ -81,7 +82,7 @@ export default function BillingPreview() {
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
   const planStatus = renewal?.status || plan?.status;
-  const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + invoiceDay(renewal.endsAt)) : null;
+  const planWhen = renewal?.renewsAt ? `renews ${dayText(renewal.renewsAt)}` : renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dayText(renewal.endsAt)) : null;
 
   return (
     <div className="ws ws-billing-plan">
@@ -93,6 +94,12 @@ export default function BillingPreview() {
           actions={
             <PlanChange
               asButton
+              onPlanChanged={() => {
+                setPlanState('loading');
+                setOverview(null);
+                setTries(n => n + 1);
+                reloadInvoices();
+              }}
               onInvoice={(id) => {
                 reloadInvoices();
                 openInvoice(id);
@@ -149,7 +156,7 @@ export default function BillingPreview() {
           </div>
         </section>
 
-        {!restricted && <RenewalPanel openInvoice={openInvoice} />}
+        {!restricted && <RenewalPanel refresh={tries} openInvoice={openInvoice} />}
 
         {seats ? (
           <section className="ws-section" aria-labelledby="ws-seats-title">

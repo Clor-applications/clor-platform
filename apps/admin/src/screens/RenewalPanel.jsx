@@ -25,6 +25,7 @@ function Period({ period: p, openInvoice }) {
     {p.offerPrice != null && p.base != null && p.offerPrice !== p.base && <p>
       Plan before GST · {inr(p.offerPrice)} with the offer, {inr(p.base)} at renewal.
     </p>}
+    {p.stopping && inv && inv.status === 'ISSUED' && <p>Turning renewal off leaves this invoice in place. Check with Billing before paying if you expected it to be cancelled.</p>}
     {inv?.held ? <p className="ws-notice">Finance is checking this payment. Please do not pay again.</p> :
       inv?.status === 'ISSUED' && inv.due ? <p>Due {day(inv.due)}</p> : inv?.status === 'PAID' ? <p>Paid</p> : null}
     {inv && <button className="ws-name-link justify-self-start" onClick={() => openInvoice(inv.id)}>Open invoice {inv.number}</button>}
@@ -86,22 +87,22 @@ function Delivery({ data, reload }) {
   </div>;
 }
 
-export function RenewalPanel({ openInvoice }) {
+export function RenewalPanel({ openInvoice, refresh = 0 }) {
   const [state, setState] = useState(null);
   const [request, setRequest] = useState({ id: 0, saved: false });
   const reload = saved => { setState(null); setRequest(prev => ({ id: prev.id + 1, saved })); };
   useEffect(() => {
     let live = true;
     apiFetch('/billing/renewal').then(result => {
-      if (live) setState(result?.preferences ? result : { error: true });
+      if (live) setState(result?.preferences ? { ...result, refresh } : { error: true });
     }).catch(err => { if (live) setState({ error: true, denied: err.status === 403 }); });
     return () => { live = false; };
-  }, [request]);
+  }, [request, refresh]);
   if (!state) return <p role="status">Checking your next bill…</p>;
   if (state.denied) return null;
   if (state.error) return <LoadError onRetry={() => reload(false)}>Your next bill and reminder settings could not be loaded.</LoadError>;
   return <section className="ws-billing-summary" aria-label="Renewal and reminders" style={{ overflowWrap: 'anywhere' }}>
-    {state.period ? <Period period={state.period} openInvoice={openInvoice} /> : <p>No subscription to renew.</p>}
+    {state.refresh !== refresh ? <p role="status">Checking your next bill…</p> : state.period ? <Period period={state.period} openInvoice={openInvoice} /> : <p>No subscription to renew.</p>}
     <div>{request.saved && <p role="status">Reminder settings saved.</p>}<Delivery data={state} reload={reload} /></div>
   </section>;
 }
