@@ -85,7 +85,7 @@ export default function ClientSetup({ requestId, account }) {
           : null}
         {selected && <span>{selected.name} · <span className="ui-mono">{code}</span></span>}
         {unavailable.length > 0 && <p role="status">
-          On the plan but off for this company · <strong>{names(unavailable)}</strong>. Ask the account administrator to check Apps in Admin Centre. The link will not switch them on.
+          On the plan but off for this company · <strong>{names(unavailable)}</strong>. Ask the account administrator to check Apps in Admin Centre. The link leaves those settings unchanged.
         </p>}
         {note && <p className="ops-client-note">{note}</p>}
       </>}
