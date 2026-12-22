@@ -205,3 +205,15 @@ it('opens a handover for review without silently claiming it and tells a reader 
   expect(screen.queryByRole('button', { name: /Take ticket|Review handover/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'View ticket' })).toBeInTheDocument();
 });
+
+it('distinguishes a failed result from a question and a check still with the client', async () => {
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([
+    { ...ticket, checkState: 'FAILED' },
+    { ...ticket, id: 't2', checkState: 'PENDING', waiting: false },
+    { ...ticket, id: 't3', checkState: 'PENDING', waiting: true },
+  ]));
+  render(<MyWork me={me} go={vi.fn()} />);
+  expect(await screen.findByText('Client check failed')).toBeVisible();
+  expect(screen.getByText('Reply needed during check')).toBeVisible();
+  expect(screen.getByText('Check requested')).toBeVisible();
+});

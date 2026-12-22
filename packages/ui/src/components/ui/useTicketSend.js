@@ -27,6 +27,7 @@ export function useTicketSend() {
         throw error;
       }
       setRetry(attempt);
+      if (attempt.result) throw new Error('We could not confirm your result. Retry the same result here to check whether it was saved.');
       throw new Error('We could not confirm the save. Retry the same message here. If it was saved, CLOR will show it without sending it again.');
     } finally {
       active.current = false;

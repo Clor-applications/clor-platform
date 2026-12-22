@@ -103,6 +103,7 @@ it('explains independent client checks after recovery and prepares one private f
   expect(screen.getByText(/Console does not show client replies/)).toBeVisible();
   expect(screen.queryByText('Service check pending')).toBeNull();
   fireEvent.click(screen.getByText('What do the client results mean?'));
+  expect(screen.getByText(/reply to their question first/)).toBeVisible();
   expect(screen.getByText(/Silence does not confirm/)).toBeVisible();
   expect(screen.getByText(/Keep that ticket open/)).toBeVisible();
   const toggle = screen.getByText('Ask Support about T-56');

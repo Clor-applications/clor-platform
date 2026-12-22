@@ -151,7 +151,7 @@ describe('customer tickets', () => {
     for (const filters of [{ view: 'waiting' }, { q: '75%_' }, { q: 't ' + number }, { q: oldest.code }, { view: 'open', q: 'JUNE' }]) {
       const result = (await search(owner, filters).expect(200)).body;
       expect(result).toMatchObject({ total: 1, tickets: [{ id: oldest.id, code: oldest.code, status: 'WAITING' }] });
-      expect(Object.keys(result.tickets[0]).sort()).toEqual(['app', 'code', 'id', 'openedBy', 'status', 'subject', 'updatedAt']);
+      expect(Object.keys(result.tickets[0]).sort()).toEqual(['app', 'checkState', 'code', 'id', 'openedBy', 'status', 'subject', 'updatedAt']);
     }
     expect((await search(colleague, {}).expect(200)).body).toMatchObject({ wholeAccount: false, total: 1, counts: { CLOSED: 0 } });
     const noMatch = { total: 0, tickets: [], counts: { WAITING: 0, OPEN: 0, CLOSED: 0, SOLVED: 0 } };
@@ -436,6 +436,65 @@ describe('Support handover and recovery', () => {
       const allowed = (await choice(stopped.updatedAt, true).expect(200)).body.ticket;
       await prepare(allowed).expect(200);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('recovers the original check once after a lost response and never applies it to a later attempt', async () => {
+    const c = await company('result'), other = await company('other'), op = await staff('SUPPORT');
+    const t = (await open(c).expect(201)).body.ticket;
+    const path = '/api/support/tickets/' + t.id;
+    const ops = '/api/ops/tickets/' + t.id;
+    const ask = async (reviewedAt: string) => (await request(app).post(ops + '/reply').set(op.h)
+      .send({ requestCheck: true, reviewedAt, body: 'Check the month shown on the existing payslip.' }).expect(200)).body.ticket;
+    const attempt = await ask(t.updatedAt);
+    const original = { result: 'FAILED', reviewedAt: attempt.updatedAt, note: 'Month still missing', submissionId: randomUUID() };
+    const send = (patch = {}, user = c) => request(app).post(path + '/check').set(at(user)).send({ ...original, ...patch });
+    const results = await Promise.all([send().expect(200), send().expect(200)]);
+    expect(results.filter(r => r.body.replayed)).toHaveLength(1);
+    const failed = results[0].body.ticket;
+    expect(failed.checkState).toBe('FAILED');
+    await send({ note: 'Different text' }).expect(409);
+    await send({ result: 'PASSED' }).expect(409);
+    await send({}, other).expect(404);
+    const next = await ask(failed.updatedAt);
+    const latest = (await send().expect(200)).body;
+    expect(latest).toMatchObject({ replayed: true, ticket: { updatedAt: next.updatedAt, checkState: 'PENDING' } });
+    expect(latest.ticket.messages.filter(m => m.body.includes(original.note))).toHaveLength(1);
+    expect(JSON.stringify(latest)).not.toMatch(/submissionHash|submissionId/);
+    const passed = { submissionId: randomUUID(), reviewedAt: next.updatedAt, note: '', result: 'PASSED' };
+    await send(passed).expect(200);
+    await request(app).patch(ops).set(op.h).send({ status: 'OPEN' }).expect(200);
+    const recovered = (await send(passed).expect(200)).body;
+    expect(recovered).toMatchObject({ replayed: true, ticket: { status: 'OPEN', checkState: null, checkedAt: null, checkRequestedAt: null } });
+    expect(recovered.ticket.messages.filter(m => m.body.includes('works now'))).toHaveLength(1);
+  });
+
+  it('shows current failed checks and questions in the right queues, clearing confirmation when staff reopen', async () => {
+    const c = await company('followup'), op = await staff('SUPPORT'), viewer = await staff('READ_ONLY');
+    const t = (await open(c).expect(201)).body.ticket;
+    const client = '/api/support/tickets/' + t.id;
+    const ops = '/api/ops/tickets/' + t.id;
+    const list = async (status: string) => (await request(app).get('/api/ops/tickets').set(viewer.h)
+      .query({ status, accountId: c.accountId, page: 0, q: t.code }).expect(200)).body;
+    const queue = async () => (await request(app).get('/api/ops/my-work').set(op.h)
+      .query({ accountId: c.accountId, view: 'mine' }).expect(200)).body.items;
+    const history = async () => (await request(app).post('/api/support/tickets/search').set(at(c)).send({ q: t.code }).expect(200)).body.tickets;
+    const reply = async (requestCheck: boolean, reviewedAt: string) => (await request(app).post(ops + '/reply').set(op.h)
+      .send({ body: 'Please look again at the original task.', requestCheck, reviewedAt }).expect(200)).body.ticket;
+    await reply(true, t.updatedAt);
+    const pending = (await request(app).post(client + '/reply').set(at(c)).send({ body: 'Where should I look?' }).expect(200)).body.ticket;
+    expect((await list('pending-checks')).tickets).toMatchObject([{ id: t.id, status: 'OPEN', checkState: 'PENDING' }]);
+    expect((await list('failed-checks')).total).toBe(0);
+    expect(await queue()).toMatchObject([{ checkState: 'PENDING', waiting: false }]);
+    expect(await history()).toMatchObject([{ checkState: 'PENDING' }]);
+    const failed = (await request(app).post(client + '/check').set(at(c)).send({ result: 'FAILED', reviewedAt: pending.updatedAt }).expect(200)).body.ticket;
+    expect((await list('failed-checks')).tickets).toMatchObject([{ id: t.id }]);
+    expect((await list('pending-checks')).total).toBe(0);
+    expect(await queue()).toMatchObject([{ checkState: 'FAILED', waiting: false }]);
+    expect(await history()).toMatchObject([{ checkState: 'FAILED' }]);
+    const passed = (await request(app).post(client + '/check').set(at(c)).send({ result: 'PASSED', reviewedAt: failed.updatedAt }).expect(200)).body.ticket;
+    expect((await list('failed-checks')).total).toBe(0);
+    expect(await queue()).toEqual([]);
+    expect(await reply(false, passed.updatedAt)).toMatchObject({ status: 'WAITING', checkState: null, checkRequestedAt: null, checkedAt: null });
   });
 
   it('keeps a failed check active until the customer verifies recovery, with one outcome per attempt', async () => {

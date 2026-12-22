@@ -268,7 +268,7 @@ export async function customerTicketPage(accountId: string, userId: string, whol
         where: { ...scope, ...(status ? { status: { in: status } } : {}) },
         orderBy: [{ updatedAt: 'desc' }, { number: 'desc' }],
         skip: filters.page * pageSize, take: pageSize,
-        select: { id: true, number: true, subject: true, status: true, app: true, updatedAt: true, openedByUserId: true },
+        select: { id: true, number: true, subject: true, status: true, checkState: true, app: true, updatedAt: true, openedByUserId: true },
       }),
     ], { isolationLevel: 'RepeatableRead' });
     const counts = { OPEN: 0, WAITING: 0, SOLVED: 0, CLOSED: 0 };
@@ -298,6 +298,8 @@ export async function ticketForCustomer(accountId: string, userId: string, whole
   return t;
 }
 
+// A past success stays in the conversation. It cannot verify work after reopening.
+export const clearConfirmation = { checkState: null, checkedAt: null, checkRequestedAt: null };
 export const clearFollowUp = { followUpAt: null, followUpAction: null };
 // Advance even when two writes land in the same millisecond.
 export const nextTime = (t: SupportTicket) => new Date(Math.max(Date.now(), +t.updatedAt + 1));
@@ -314,7 +316,7 @@ export async function customerReply(t: SupportTicket, userId: string, body: stri
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
       data: { status: 'OPEN', lastCustomerAt: now, solvedAt: null, updatedAt: now,
-        ...(t.checkState === 'PASSED' ? { checkState: null, checkedAt: null, checkRequestedAt: null } : {}) },
+        ...(t.checkState === 'PASSED' ? clearConfirmation : {}) },
     });
     if (!changed.count) throw ticketChanged();
     await tx.supportMessage.create({ data: { ticketId: t.id, authorUserId: userId, body, ...receipt.data } });
@@ -331,11 +333,15 @@ export async function customerSolved(t: SupportTicket) {
   if (!changed.count) throw ticketChanged();
 }
 
-export async function customerCheck(t: SupportTicket, userId: string, result: 'PASSED' | 'FAILED', reviewedAt: string, note?: string) {
-  if (!needsCheck(t) || t.status === 'CLOSED' || +t.updatedAt !== Date.parse(reviewedAt)
-      || (result === 'FAILED' && t.checkState === 'FAILED')) throw ticketChanged();
+export async function customerCheck(t: SupportTicket, userId: string, result: 'PASSED' | 'FAILED', reviewedAt: string, note?: string, submissionId?: string) {
   const passed = result === 'PASSED';
   return outsideTenant('support: customer checked the original task', () => platformPrisma.$transaction(async tx => {
+    // Look up an acknowledged attempt before validating the current state. A
+    // newer check may already be pending and must never receive the old answer.
+    const receipt = await submission(tx, userId, submissionId, ['check', t.accountId, t.id, reviewedAt, result, note || '']);
+    if (receipt.earlier) return true;
+    if (!needsCheck(t) || t.status === 'CLOSED' || +t.updatedAt !== Date.parse(reviewedAt)
+        || (result === 'FAILED' && t.checkState === 'FAILED')) throw ticketChanged();
     const now = nextTime(t);
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
@@ -344,7 +350,8 @@ export async function customerCheck(t: SupportTicket, userId: string, result: 'P
     });
     if (!changed.count) throw ticketChanged();
     const outcome = passed ? 'I checked the original task and it works now.' : 'I checked the original task and it still fails.';
-    await tx.supportMessage.create({ data: { ticketId: t.id, authorUserId: userId, body: note ? outcome + '\n' + note : outcome } });
+    await tx.supportMessage.create({ data: { ticketId: t.id, authorUserId: userId, body: note ? outcome + '\n' + note : outcome, ...receipt.data } });
+    return false;
   }));
 }
 
@@ -371,6 +378,7 @@ export async function staffReply(t: SupportTicket, operatorId: string, input: {
           where: { id: t.id, updatedAt: t.updatedAt, status: { not: 'CLOSED' } },
           data: { ...(solve && clearFollowUp), status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
             assignedOperatorId: t.assignedOperatorId || operatorId,
+            ...(!solve && t.checkState === 'PASSED' && clearConfirmation),
             ...(requestCheck ? { checkState: 'PENDING', checkRequestedAt: now, checkedAt: null } : {}) },
         });
         if (!changed.count) throw ticketChanged();

@@ -20,7 +20,7 @@ type WorkItem = {
   title: string; customer: string | null; owner: string | null; mine: boolean; unassigned: boolean; needsHandover: boolean;
   urgent: boolean; waiting: boolean; timing: 'overdue' | 'today' | 'later' | null;
   followUp: { cycle: string; version: number; attention: boolean; contactAt: string | null } | null;
-  ticketAction: string | null; dueAt: string | null; updatedAt: string; amount: number | null; demoMinutes: number | null;
+  checkState: string | null; ticketAction: string | null; dueAt: string | null; updatedAt: string; amount: number | null; demoMinutes: number | null;
 };
 type WorkPage = {
   counts: Record<'all' | 'mine' | 'unassigned' | 'handover' | 'due' | 'overdue' | 'waiting', number>;
@@ -53,7 +53,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
                ORDER BY o."createdAt", o.id LIMIT 1), w."accountName"),
              w."ownerId", false, false, w."workDue", coalesce(w."lastChange", w."updatedAt"), NULL, NULL,
              json_build_object('cycle', w.cycle, 'version', coalesce(w.version, 0), 'attention', w.attention,
-               'contactAt', w."contactAt" AT TIME ZONE 'UTC'), NULL
+               'contactAt', w."contactAt" AT TIME ZONE 'UTC'), NULL, NULL
       FROM (${renewalCandidates(now, accountId)}) w WHERE w."refusedAt" IS NULL
     ` : Prisma.empty;
   const report = workload(filters.report, now);
@@ -61,26 +61,26 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
     WITH sources AS (
       SELECT t.id, 'ticket' AS kind, t."accountId", 'T-' || t.number || ' · ' || t.subject AS title,
              NULL::text AS company, t."assignedOperatorId" AS assignee, t.priority = 'URGENT' AS urgent,
-             t.status = 'WAITING' AS waiting, t."followUpAt" AS "dueAt", t."updatedAt", NULL::int AS amount, NULL::int AS "demoMinutes", NULL::json AS "followUp", t."followUpAction" AS "ticketAction"
+             t.status = 'WAITING' AS waiting, t."followUpAt" AS "dueAt", t."updatedAt", NULL::int AS amount, NULL::int AS "demoMinutes", NULL::json AS "followUp", t."followUpAction" AS "ticketAction", t."checkState"
       FROM "SupportTicket" t WHERE t.status IN ('OPEN', 'WAITING')
       UNION ALL
       SELECT d.id, 'demo', d."accountId", d.name, d.company, d."assignedToUserId", false, false,
-             d."followUpAt", d."updatedAt", NULL, NULL, NULL, NULL
+             d."followUpAt", d."updatedAt", NULL, NULL, NULL, NULL, NULL
       FROM "DemoRequest" d WHERE
         (d.status IN ('NEW', 'CONTACTED', 'DEMO_DONE') AND (d."followUpAt" IS NOT NULL OR d."demoAt" IS NULL))
         OR (d.status = 'ACCOUNT_CREATED' AND d."followUpAt" IS NOT NULL)
       UNION ALL
       SELECT d.id, 'demo', d."accountId", d.name, d.company, d."assignedToUserId", false, false,
-             d."demoAt", d."updatedAt", NULL, d."demoMinutes", NULL, NULL
+             d."demoAt", d."updatedAt", NULL, d."demoMinutes", NULL, NULL, NULL
       FROM "DemoRequest" d WHERE d."demoAt" IS NOT NULL AND d.status <> 'NOT_A_FIT'
       UNION ALL
       SELECT i.id, 'invoice', i."accountId", coalesce(i.number, 'Invoice'), NULL, NULL, false, false,
-             i."dueDate", i."updatedAt", i.total, NULL, NULL, NULL
+             i."dueDate", i."updatedAt", i.total, NULL, NULL, NULL, NULL
       FROM "BillingInvoice" i WHERE i.status = 'ISSUED' AND i."dueDate" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND i."paymentReviewId" IS NULL
       UNION ALL
       SELECT a.id, 'approval', a."accountId", a.summary, NULL, NULL, false, false,
-             a."expiresAt", a."updatedAt", NULL, NULL, NULL, NULL
+             a."expiresAt", a."updatedAt", NULL, NULL, NULL, NULL, NULL
       FROM "OpsApproval" a WHERE a.status = 'PENDING' AND a."expiresAt" > (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND a."requestedBy" <> ${userId} AND ${canReview}
       ${renewals}
@@ -106,7 +106,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
              s.owner, s."needsHandover", NOT s."needsHandover" AND coalesce(s.assignee = ${userId}, false) AS mine,
              -- Older clients offer one-click claims for unassigned rows. Only allow that for a vacant record.
              s.kind IN ('ticket', 'demo', 'renewal') AND s.assignee IS NULL AS unassigned,
-             s.urgent, s.waiting, s."ticketAction", s."dueAt" AT TIME ZONE 'UTC' AS "dueAt", s."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt", s.amount, s."demoMinutes", s."followUp",
+             s.urgent, s.waiting, s."checkState", s."ticketAction", s."dueAt" AT TIME ZONE 'UTC' AS "dueAt", s."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt", s.amount, s."demoMinutes", s."followUp",
              CASE WHEN s.kind = 'ticket' AND s."dueAt" <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'overdue'
                   WHEN s."demoMinutes" IS NOT NULL AND s."dueAt" + s."demoMinutes" * interval '1 minute' <= (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'overdue'
                   WHEN s."demoMinutes" IS NULL AND s."dueAt" < (${today.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'overdue' WHEN s."dueAt" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'today'

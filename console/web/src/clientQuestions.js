@@ -249,6 +249,15 @@ export const clientQuestions = [
   },
   {
     title: 'A client is waiting for a ticket update',
+    match: /\b(client check failed|still not working|retry same result|check requested|checks requested|ticket reopened|it works now|support check|reply needed during check|failed checks?)\b/,
+    id: 'client-check', label: 'Check a fix', team: 'Support', workspace: 'Tickets', destination: 'tickets',
+    caller: 'In Admin Centre → Support, open the original ticket. Did the task still fail, or did the page stop before it confirmed your answer? Please keep the ticket open.',
+    first: 'If confirmation is missing, choose Retry same result on that page. It checks the original answer and cannot answer a later request. If the page was closed, read the latest conversation first. Never repeat a payment or create another record to test a fix.',
+    contact: 'Ask Support to find the ticket number in Ops → Tickets → All statuses. In Checks requested, reply to any question first. In Failed checks, keep the ticket open and tell the engineer on duty which step failed. Console cannot read replies or answer for the client.',
+    verify: 'Still not working keeps the case with Support. Wait for safe steps after the next fix. It works now solves only this ticket. Silence is not confirmation. If the ticket reopened, check the latest message with Support.',
+    note: 'Please check this ticket in Ops. Confirm who needs to reply, whether the client could check the task safely and when you will follow up. Please share the status only.',
+  },
+  {
     match: /\b(tickets?|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
     id: 'client-ticket', label: 'Existing ticket', team: 'Support', workspace: 'Tickets', destination: 'tickets',
     caller: 'Please open Admin Centre → Support. Can you see a number starting with T and the status next to it? You can keep the message private.',
@@ -280,6 +289,7 @@ export function clientMatches(query) {
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
     || matches.find(q => q.id === 'client-accountant')

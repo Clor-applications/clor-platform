@@ -303,3 +303,17 @@ it('helps a support agent check a role without acting for the client', async () 
   expect(api.opsTicketChange).not.toHaveBeenCalled();
   expect(api.opsTicketReply).not.toHaveBeenCalled();
 });
+
+it('finds failed checks and unanswered questions without losing the ticket reference', async () => {
+  api.opsTickets.mockImplementation(async ({ status }) => ({
+    tickets: [T({ checkState: status === 'failed-checks' ? 'FAILED' : 'PENDING' })], counts: { open: 11, waiting: 4 }, total: 1,
+  }));
+  render(<Tickets me={me} openTicket={vi.fn()} />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Failed checks' }));
+  await screen.findByText('Client check failed');
+  expect(screen.getByText('1 matching ticket')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Find a ticket'), { target: { value: 'T-1001' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Checks requested' }));
+  expect(await screen.findByText('Reply needed during check')).toBeVisible();
+  expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'pending-checks', q: 'T-1001', page: 0 });
+});

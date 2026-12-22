@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { apiFetch } from '../http';
-import { listInvitations, listTickets } from './account';
+import { listInvitations, listTickets, ticketCheck } from './account';
 
 vi.mock('../http', () => ({ apiFetch: vi.fn() }));
 
@@ -19,4 +19,12 @@ it('keeps ticket subjects out of the URL and checks the requested page and full 
   expect(apiFetch).toHaveBeenLastCalledWith('/support/tickets/search', { method: 'POST', skipWarehouseHeader: true, body: filters });
   await expect(listTickets(filters)).rejects.toThrow('Could not confirm the ticket list');
   await expect(listTickets()).rejects.toThrow('Could not confirm the ticket list');
+});
+
+it('keeps the original check receipt separate from the current ticket status', async () => {
+  const body = { submissionId: 'reference', result: 'FAILED' };
+  const ticket = { id: 't1', checkState: 'PENDING' };
+  apiFetch.mockResolvedValueOnce({ ticket, replayed: true });
+  await expect(ticketCheck('t1', body)).resolves.toEqual({ ...ticket, replayed: true });
+  expect(apiFetch).toHaveBeenLastCalledWith('/support/tickets/t1/check', { method: 'POST', body, skipWarehouseHeader: true });
 });

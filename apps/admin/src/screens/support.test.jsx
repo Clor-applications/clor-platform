@@ -249,7 +249,7 @@ it('keeps a failed check on the same ticket and sends optional context with the 
   fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'The month is still wrong.' } });
   fireEvent.click(fail);
   expect(await screen.findByText('With Support again')).toBeInTheDocument();
-  expect(api.ticketCheck).toHaveBeenCalledWith('t1', { result: 'FAILED', reviewedAt: t.updatedAt, note: 'The month is still wrong.' });
+  expect(api.ticketCheck).toHaveBeenCalledWith('t1', { submissionId: expect.any(String), result: 'FAILED', reviewedAt: t.updatedAt, note: 'The month is still wrong.' });
   expect(screen.getByLabelText('Reply')).toHaveValue('');
   expect(api.ticketSolved).not.toHaveBeenCalled();
 });
@@ -362,4 +362,30 @@ it('retries the original reply after a refresh and assigns a fresh reference to 
   fireEvent.click(screen.getByText('Send reply'));
   await screen.findByText('Your reply was saved.');
   expect(api.replyTicket.mock.calls[2][2].submissionId).not.toBe(api.replyTicket.mock.calls[0][2].submissionId);
+});
+
+it.each([
+  ['It works now', 'PASSED', ''],
+  ['Still not working', 'FAILED', 'The month is wrong.'],
+])('checks the original %s answer after a lost confirmation and a new request', async (button, result, note) => {
+  const t = T({ messages: [], updatedAt: '2026-12-01T10:00:00Z', checkState: 'PENDING', status: 'WAITING' });
+  const later = { ...t, updatedAt: '2026-12-02T10:00:00Z' };
+  api.getTicket.mockResolvedValueOnce(t).mockResolvedValue(later);
+  api.ticketCheck.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...later, replayed: true });
+  render(<Support params={{ ticket: t.id }} />);
+  const reply = await screen.findByLabelText('Reply');
+  if (note) fireEvent.change(reply, { target: { value: note } });
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  await screen.findByText('Retry same result');
+  expect(screen.queryByLabelText('Reply')).toBeNull();
+  if (note) expect(screen.getByText(note)).toBeVisible();
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  await waitFor(() => expect(screen.getByText('Retry same result')).toBeEnabled());
+  fireEvent.click(screen.getByText('Retry same result'));
+  await screen.findByText(/earlier result was already saved/);
+  expect(api.ticketCheck.mock.calls[0]).toEqual([t.id, { result, note: note || undefined, reviewedAt: t.updatedAt, submissionId: expect.any(String) }]);
+  expect(api.ticketCheck.mock.calls[1]).toEqual(api.ticketCheck.mock.calls[0]);
+  expect(api.replyTicket).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Reply')).toHaveValue('');
+  expect(screen.getByText('Check the original task')).toBeVisible();
 });

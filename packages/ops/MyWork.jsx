@@ -137,7 +137,9 @@ function WorkList({ accountId, me, go, views, fromWork }) {
           <div className="ops-work-tags"><span>{row.demoMinutes ? 'Scheduled demo' : row.kind === 'demo' && row.dueAt ? (row.accountId ? 'Account callback' : 'Follow-up') : kinds[row.kind]}</span>
             {row.followUp?.attention && <span className="ws-pill ws-pill--warn">Needs review</span>}
             {row.urgent && <span className="ws-pill ws-pill--danger">Urgent</span>}
-            {row.waiting && <span className="ws-pill ws-pill--warn">Waiting on client</span>}
+            {row.checkState === 'FAILED' && <span className="ws-pill ws-pill--warn">Client check failed</span>}
+            {row.checkState === 'PENDING' && <span className="ws-pill ws-pill--warn">{row.waiting ? 'Check requested' : 'Reply needed during check'}</span>}
+            {row.waiting && !row.checkState && <span className="ws-pill ws-pill--warn">Waiting on client</span>}
             {row.amount != null && <strong>{inr(row.amount)}</strong>}
           </div>
           <button type="button" className="ws-name-link" onClick={() => open(row)}>{row.title}</button>

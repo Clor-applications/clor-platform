@@ -17,7 +17,7 @@ function ReportDetails({ report }) {
 
 function FollowUp({ code }) {
   const brief = `Internal request for Support · ${code}
-Please check this ticket in Ops. Has the client confirmed the original task works? If a check is already pending, wait for their reply. If it failed, tell the engineer on duty which step failed. Please send me the status only.`;
+Please check this ticket in Ops. Has the client confirmed the original task works? If the client has a question, reply first. Otherwise wait for their answer to the pending check. If it failed, tell the engineer on duty which step failed. Please send me the status only.`;
   return <details className="con-handover">
     <summary>Ask Support about {code}</summary>
     <p>Share privately with Support. Copying sends nothing.</p>
@@ -35,7 +35,7 @@ export function LinkedReports({ reports, verified, checked = [], onCheck, busy, 
         : <details className="con-handover">
           <summary>What do the client results mean?</summary>
           <p><strong>No check yet.</strong> Ask Support to send safe steps using “Ask client to check” in Ops. Avoid repeating payments or creating duplicate records.</p>
-          <p><strong>Check requested.</strong> Wait for the client’s reply in Admin Centre. Silence does not confirm a fix.</p>
+          <p><strong>Check requested.</strong> Ask Support to reply to their question first if the client needs help. Otherwise wait for the client’s reply in Admin Centre. Silence does not confirm a fix.</p>
           <p><strong>Client check failed.</strong> Keep that ticket open. Tell the engineer on duty which step failed and arrange a new check after the next fix.</p>
           <p><strong>It works now.</strong> This confirms only that client’s result. Check the other tickets separately.</p>
         </details>}

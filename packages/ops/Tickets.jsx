@@ -49,7 +49,7 @@ const PAGE = 50;
 
 export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, views }) {
   const [view, setView] = useQueueView(views, 'tickets', initialStatus, {
-    status: ['active', 'all', 'attention', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
+    status: ['active', 'all', 'attention', 'failed-checks', 'pending-checks', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
     q: '', page: 0,
   });
   const { status, q, page } = view;
@@ -90,9 +90,11 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
         <PageHead
           crumbs={['Customers and sales']}
           title="Tickets"
-          description={status === 'all' ? 'All tickets, including solved and closed cases. Most recently updated first.' : 'Search within the selected list. Choose All statuses to include solved and closed tickets.'}
+          description={status === 'failed-checks' ? 'Clients who tried the task and still need help. Investigate before asking them to check again.'
+            : status === 'pending-checks' ? 'Read any new questions first. Keep the ticket open until the client confirms the result.'
+            : status === 'all' ? 'All tickets, including solved and closed cases. Most recently updated first.' : 'Search within the selected list. Choose All statuses to include solved and closed tickets.'}
           actions={newTicket && may(me?.role, 'SUPPORT') ? <button type="button" className="ws-btn ws-btn--primary" onClick={newTicket}>New ticket</button> : null}
-          counts={d && (needle || status === 'all') ? `${total} matching ${total === 1 ? 'ticket' : 'tickets'}` : d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
+          counts={d && (needle || ['all', 'failed-checks', 'pending-checks'].includes(status)) ? `${total} matching ${total === 1 ? 'ticket' : 'tickets'}` : d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
         <div className="ops-list-panel">
           <div className="ops-ticket-toolbar">
@@ -104,6 +106,8 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                 ['active', 'Active'],
                 ['all', 'All statuses'],
                 ['attention', 'Urgent or unassigned'],
+                ['failed-checks', 'Failed checks'],
+                ['pending-checks', 'Checks requested'],
                 ['OPEN', 'Needs reply'],
                 ['WAITING', 'With customer'],
                 ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
@@ -125,7 +129,8 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                   <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setQ('')}>Clear search</button>
                 </>
               ) : (
-                <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : status === 'CLOSED' ? 'No closed tickets yet.' : 'No tickets here.'}</p>
+                <p>{status === 'failed-checks' ? 'No open tickets with failed checks.' : status === 'pending-checks' ? 'No outstanding check requests.'
+                  : status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : status === 'CLOSED' ? 'No closed tickets yet.' : 'No tickets here.'}</p>
               )}
             </div>
           ) : d ? (
@@ -168,7 +173,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                         <span className="ops-ticket-field-name" aria-hidden="true">Status</span>
                         <RowStatus status={t.status} />
                         {t.checkState === 'FAILED' && <div className="ws-item-sub">Client check failed</div>}
-                        {t.checkState === 'PENDING' && <div className="ws-item-sub">Check requested</div>}
+                        {t.checkState === 'PENDING' && <div className="ws-item-sub">{t.status === 'OPEN' ? 'Reply needed during check' : 'Check requested'}</div>}
                       </td>
                       <td role="cell" data-ticket-col="priority">
                         <span className="ops-ticket-field-name" aria-hidden="true">Priority</span>
@@ -332,8 +337,9 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
         <Err onRetry={() => run(() => opsTicket(id), 'Showing the latest ticket.')}>{error}</Err>
         <div className="ws-layout">
           <div className="ws-main">
-            {t.checkState && <p className="ws-notice" role="status">{t.checkState === 'FAILED'
+            {t.checkState && !(isOpen(t) && t.checkState === 'PASSED') && <p className="ws-notice" role="status">{t.checkState === 'FAILED'
               ? 'The customer tried the task and it still fails. Investigate, then send a new check. This ticket stays open.'
+              : t.checkState === 'PENDING' && t.status === 'OPEN' ? 'Read the latest message. Answer any questions before asking the customer to continue. The original check is still open.'
               : t.checkState === 'PENDING' ? 'Waiting for the customer to check the original task. You can still answer questions.'
               : 'The customer confirmed the task works.'}</p>}
             <ol className="ws-thread" aria-label="Conversation">

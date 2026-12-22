@@ -168,6 +168,7 @@ supportRouter.post('/support/tickets/:id/solved', async (req, res) => {
 });
 
 const checkSchema = z.strictObject({
+  submissionId: z.uuid().optional(),
   result: z.enum(['PASSED', 'FAILED']), reviewedAt: z.iso.datetime(), note: z.string().trim().max(8000).optional(),
 });
 
@@ -181,8 +182,8 @@ supportRouter.post('/support/tickets/:id/check', async (req, res) => {
     const { userId } = req.auth!;
     const t = await ticketForCustomer(accountId, userId, all, String(req.params.id));
     const { result, reviewedAt, note } = parsed.data;
-    await customerCheck(t, userId, result, reviewedAt, note);
-    res.json({ ticket: await customerTicket(await ticketForCustomer(accountId, userId, all, t.id)) });
+    const replayed = await customerCheck(t, userId, result, reviewedAt, note, parsed.data.submissionId);
+    res.json({ ...(replayed && { replayed }), ticket: await customerTicket(await ticketForCustomer(accountId, userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }

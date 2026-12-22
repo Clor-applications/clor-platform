@@ -266,6 +266,8 @@ export default function Support({ params }) {
                           <div className="ws-card-blurb">
                             <span className="ui-num">{t.code}</span>
                             {t.app && whole ? ` · ${APP_NAME[t.app]}` : ''}
+                            {t.checkState === 'FAILED' && ' · With Support again'}
+                            {t.checkState === 'PENDING' && (t.status === 'OPEN' ? ' · With Support' : ' · Check requested')}
                           </div>
                         </td>
                         <td className="ws-ticket-person" role="cell">
@@ -488,7 +490,7 @@ function TicketView({ id, onBack, unsent }) {
       const latest = await fn();
       setT(latest);
       if (key === 'reply') setReceipt(latest.replayed ? 'Your reply was already saved. Nothing was sent again.' : 'Your reply was saved.');
-      else setReceipt('');
+      else if (key === 'check' && latest.replayed) setReceipt('Your earlier result was already saved. Read the latest update before doing anything else.');
       if (key === 'reply' || key === 'check') setReply('');
     } catch (e) {
       if ([401, 403, 404].includes(e.status)) {
@@ -503,9 +505,10 @@ function TicketView({ id, onBack, unsent }) {
 
   const closed = t?.status === 'CLOSED';
   const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
-  const report = result => act('check', () => ticketCheck(t.id, {
+  const retryResult = delivery.retry?.result;
+  const report = result => act('check', () => delivery.send({
     reviewedAt: t.updatedAt, result, note: reply.trim() || undefined,
-  }), 'record the check');
+  }, fields => ticketCheck(t.id, fields)), 'record the check');
 
   async function backToTickets() {
     if (!busy && await (delivery.retry ? confirmDialog(closeTicketPrompt) : askDiscard(Boolean(reply.trim())))) onBack(denied);
@@ -537,7 +540,8 @@ function TicketView({ id, onBack, unsent }) {
           </div>
         </header>
 
-        {error ? <LoadError onRetry={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{error}</LoadError> : null}
+        {error && retryResult ? <p role="alert" className="ws-support-notice">{error}</p>
+          : error ? <LoadError onRetry={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{error}</LoadError> : null}
         {loadError ? <LoadError onRetry={() => { setLoadError(''); loadTicket(); }}>{loadError}</LoadError> : null}
         {!t && !loadError ? <Loading shape="card" label="Loading the ticket…" /> : null}
 
@@ -574,9 +578,17 @@ function TicketView({ id, onBack, unsent }) {
                 {t.engineeringConsentAt ? 'Stop future reports' : 'Allow limited reports'}
               </button>
             </details>}
-            {t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
+            {t.status === 'SOLVED' && t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
             {receipt && <p role="status" className="ws-support-notice">{receipt}</p>}
-            {closed && !delivery.retry ? (
+            {retryResult ? (
+              <div className="ws-support-reply grid gap-3">
+                <h2 className="ws-h2">Check your answer · {retryResult === 'PASSED' ? 'It works now' : 'Still not working'}</h2>
+                {delivery.retry.note && <p className="ws-msg-body">{delivery.retry.note}</p>}
+                <p id="ws-result-help">Retrying checks your original answer and saves it if the request is unchanged. It won’t answer a newer request. Don’t repeat a payment or create another record.</p>
+                <div><button type="button" className="ws-btn ws-btn--primary" aria-describedby="ws-result-help"
+                  disabled={Boolean(busy)} onClick={() => report(retryResult)}>{busy === 'check' ? 'Checking…' : 'Retry same result'}</button></div>
+              </div>
+            ) : closed && !delivery.retry ? (
               <p className="ws-support-notice">This ticket is closed. If you need more help, open a new ticket and mention {t.code}.</p>
             ) : (
               <form
@@ -593,6 +605,7 @@ function TicketView({ id, onBack, unsent }) {
                   <p role="status">{t.checkState === 'FAILED'
                     ? 'We recorded the failure. Your ticket stays open with the same number. You can add details below.'
                     : 'Read the latest reply and check the result. Avoid repeating a payment or creating a record twice. If you’re unsure, send a question instead.'}</p>
+                  {t.checkState === 'PENDING' && t.status === 'OPEN' && <p>Support has the next step. If you asked a question, wait for their reply before confirming.</p>}
                   <p className="ws-card-blurb">Your answer includes any text below. Confirming success marks the ticket solved.</p>
                 </div>}
                 <div className="grid">

@@ -7,7 +7,7 @@ import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { signSupportReport } from '../services/consoleGrant.js';
-import { clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
+import { clearConfirmation, clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -20,7 +20,7 @@ export const opsTicketsRouter = Router();
 opsTicketsRouter.use('/ops/tickets', requireAuth, requireOperator);
 
 const listQuery = z.object({
-  status: z.enum(['active', 'all', ...STATUSES]).optional(),
+  status: z.enum(['active', 'all', 'failed-checks', 'pending-checks', ...STATUSES]).optional(),
   accountId: z.string().trim().max(64).optional(),
   mine: z.enum(['1']).optional(),
   page: z.coerce.number().int().min(0).max(10000).optional(),
@@ -35,7 +35,9 @@ opsTicketsRouter.get('/ops/tickets', (req, res) =>
     if (!q.success) return res.status(400).json({ error: 'Check the filters.' });
     const { status = 'active', accountId, mine, attention, page, q: text } = q.data;
     const where: any = {};
-    if (status === 'active') where.status = { in: ['OPEN', 'WAITING'] };
+    const checks = status === 'failed-checks' || status === 'pending-checks';
+    if (checks) where.checkState = status === 'failed-checks' ? 'FAILED' : 'PENDING';
+    if (status === 'active' || checks) where.status = { in: ['OPEN', 'WAITING'] };
     else if (status !== 'all') where.status = status;
     if (accountId) where.accountId = accountId;
     if (mine) where.assignedOperatorId = req.auth!.userId;
@@ -47,8 +49,8 @@ opsTicketsRouter.get('/ops/tickets', (req, res) =>
     const pageSize = page == null ? 200 : 50;
     const [rows, total, open, waiting, mineOpen] = await Promise.all([
       platformPrisma.supportTicket.findMany({ where, orderBy: [
-        ...(status === 'active' ? [{ status: 'asc' as const }] : []),
-        { updatedAt: status === 'active' ? 'asc' : 'desc' }, { id: 'asc' },
+        ...(status === 'active' || checks ? [{ status: 'asc' as const }] : []),
+        { updatedAt: status === 'active' || checks ? 'asc' : 'desc' }, { id: 'asc' },
       ], skip: (page ?? 0) * pageSize, take: pageSize }),
       platformPrisma.supportTicket.count({ where }),
       platformPrisma.supportTicket.count({ where: { status: 'OPEN' } }),
@@ -285,6 +287,7 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     const data: any = { updatedAt: nextTime(t) };
     if (d.status === 'SOLVED' || d.status === 'CLOSED') Object.assign(data, clearFollowUp);
     if (d.status) {
+      if (t.checkState === 'PASSED' && (d.status === 'OPEN' || d.status === 'WAITING')) Object.assign(data, clearConfirmation);
       data.status = d.status;
       data.solvedAt = d.status === 'SOLVED' || d.status === 'CLOSED' ? t.solvedAt || new Date() : null;
     }
