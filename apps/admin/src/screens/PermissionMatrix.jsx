@@ -39,7 +39,7 @@ export default function PermissionMatrix({ modules: given, granted, onToggle, on
   const keysOf = moduleKeys;
 
   return (
-    <div className="grid gap-3">
+    <div className="ws-pm grid gap-3">
       {modules.map((mod) => {
         const keys = keysOf(mod);
         const on = keys.filter((k) => granted.has(k)).length;
@@ -91,15 +91,15 @@ export default function PermissionMatrix({ modules: given, granted, onToggle, on
             </div>
 
             {isOpen ? (
-              <div className="ws-table-wrap">
-              <table className="ws-table ws-pm-table">
+              <div className="ws-pm-body">
+              <table className="ws-pm-table" aria-label={mod.label}>
                 <thead>
                   <tr>
                     <th scope="col">Area</th>
                     {ACTION_ORDER.map((a) => (
-                      <th key={a} scope="col" style={{ textAlign: 'center' }}>{actionLabel[a]}</th>
+                      <th key={a} scope="col">{actionLabel[a]}</th>
                     ))}
-                    <th scope="col" style={{ textAlign: 'center' }}>Row</th>
+                    <th scope="col">All</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -108,34 +108,40 @@ export default function PermissionMatrix({ modules: given, granted, onToggle, on
                     const rowAll = rowKeys.every((k) => granted.has(k));
                     return (
                       <tr key={r.key}>
-                        <td style={{ whiteSpace: 'normal', minWidth: 180 }}>
+                        <th scope="row">
                           <div style={{ fontWeight: 600 }}>{r.label}</div>
                           {r.description ? <div className="ui-caption">{r.description}</div> : null}
-                        </td>
+                        </th>
                         {ACTION_ORDER.map((a) => {
                           const supported = r.actions.includes(a);
                           const k = key(mod.key, r.key, a);
                           return (
-                            <td key={a} style={{ textAlign: 'center' }}>
+                            <td key={a} className={supported ? undefined : 'ws-pm-unavailable'}>
                               {supported ? (
-                                <input type="checkbox" checked={granted.has(k)} disabled={readOnly} onChange={() => onToggle(k)} aria-label={`${actionLabel[a]} ${r.label}`} />
+                                <label>
+                                  <input type="checkbox" checked={granted.has(k)} disabled={readOnly} onChange={() => onToggle(k)} aria-label={`${actionLabel[a]} ${r.label}`} />
+                                  <span aria-hidden="true">{actionLabel[a]}</span>
+                                </label>
                               ) : (
                                 <span style={{ color: 'rgb(var(--ws-muted))' }} aria-label="Not applicable">–</span>
                               )}
                             </td>
                           );
                         })}
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={rowAll}
-                            disabled={readOnly}
-                            ref={(el) => {
-                              if (el) el.indeterminate = !rowAll && rowKeys.some((k) => granted.has(k));
-                            }}
-                            onChange={(e) => onSetMany(rowKeys, e.target.checked)}
-                            aria-label={`Grant every action on ${r.label}`}
-                          />
+                        <td className="ws-pm-all">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={rowAll}
+                              disabled={readOnly}
+                              ref={(el) => {
+                                if (el) el.indeterminate = !rowAll && rowKeys.some((k) => granted.has(k));
+                              }}
+                              onChange={(e) => onSetMany(rowKeys, e.target.checked)}
+                              aria-label={`Grant every action on ${r.label}`}
+                            />
+                            <span aria-hidden="true">All actions</span>
+                          </label>
                         </td>
                       </tr>
                     );
