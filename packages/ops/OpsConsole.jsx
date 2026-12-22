@@ -222,6 +222,7 @@ function Console({ onForgot }) {
   }, [me, countsTick]);
 
   /* A new page puts the keyboard and the screen reader at its top, not back in the menu (WCAG 2.4.3). */
+  const pageRef = useRef(null);
   const mainRef = useRef(null);
   const menuButton = useRef(null);
   const menu = useRef(null);
@@ -319,7 +320,8 @@ function Console({ onForgot }) {
   const roleName = ROLE[me.role] || me.role;
   const name = me.user?.fullName || me.user?.email || 'You';
   return (
-    <div className="ops">
+    <>
+    <div className="ops" ref={pageRef}>
       <a href="#ops-main" className="ops-skip" onClick={(event) => { event.preventDefault(); setMenuOpen(false); mainRef.current?.focus(); }}>Skip to main content</a>
       {/* Always drawn, never closable: whoever is looking knows this is the staff console and that every change is on the record. */}
       <div className="ops-staffbar" role="note" aria-label="Staff console">
@@ -380,8 +382,9 @@ function Console({ onForgot }) {
           </div>
         </main>
       </div>
-      <Toaster />
     </div>
+    <Toaster backgroundRef={pageRef} />
+    </>
   );
 }
 

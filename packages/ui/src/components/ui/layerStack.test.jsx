@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import Drawer from '@ui/components/ui/Drawer';
@@ -131,6 +131,29 @@ describe('one stack of open layers', () => {
     expect(screen.getByText('This needs your code.')).toBeInTheDocument();
     act(() => detail.settle('ok'));
     await waitFor(() => expect(screen.queryByText('This needs your code.')).toBeNull());
+  });
+
+  it('keeps the Ops page inert while confirming, then returns to the original control', async () => {
+    const page = createRef();
+    render(<><main ref={page}><button>Save ticket</button></main><Toaster backgroundRef={page} /></>);
+    const trigger = screen.getByText('Save ticket');
+    trigger.focus();
+    act(() => { confirmDialog({ title: 'Solve ticket?', confirmLabel: 'Solve' }); });
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    expect(page.current).toHaveAttribute('inert');
+    expect(cancel.closest('[inert]')).toBeNull();
+    escape(cancel);
+    await waitFor(() => expect(page.current).not.toHaveAttribute('inert'));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    const detail = { message: 'Check the code', resolve: vi.fn() };
+    act(() => { window.dispatchEvent(new CustomEvent('clor:step-up', { detail })); });
+    const input = await screen.findByLabelText('Code from your authenticator app');
+    expect(page.current).toHaveAttribute('inert');
+    expect(input.closest('[inert]')).toBeNull();
+    escape(input);
+    await waitFor(() => expect(page.current).not.toHaveAttribute('inert'));
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it('Tab stays inside the confirm', async () => {
