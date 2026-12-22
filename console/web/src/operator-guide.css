@@ -100,7 +100,7 @@
 .con-client-help { padding: 0 6px; }
 .con-caller-example { margin: 10px 0; padding: 12px 14px; border-inline-start: 3px solid rgb(var(--fg-muted)); border-radius: 0 8px 8px 0; background: rgb(var(--surface-sunken)); }
 .con-invoice-advice { margin-top: 14px; }
-.con-invoice-advice label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); font-weight: 600; }
+.con-invoice-advice label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); font-weight: 600; font-size: 15px; }
 .con-invoice-advice select {
   min-width: 0; width: 100%; max-width: 26rem; min-height: 44px; padding: 6px 8px;
   color: rgb(var(--fg)); background: rgb(var(--surface)); border: 1px solid rgb(var(--fg-subtle));

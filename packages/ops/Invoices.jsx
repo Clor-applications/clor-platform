@@ -257,7 +257,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
                   <td data-label="Customer" style={{ whiteSpace: 'normal' }}>{r.buyerName || r.account?.name || '—'}</td>
                   <td data-label="Issued">{day(r.issueDate)}</td>
                   <td data-label="Due">{day(r.dueDate)}</td>
-                  <td data-label="Amount" className="ui-num" style={{ textAlign: 'right' }}>
+                  <td data-label="Amount" className="num">
                     {inr(r.total)}
                   </td>
                   <td data-label="Status">
@@ -265,7 +265,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
                   </td>
                   {chasing ? (
                     <>
-                      <td data-label="Days late" className="ui-num" style={{ textAlign: 'right' }}>
+                      <td data-label="Days late" className="num">
                         {daysLate(r.dueDate)}
                       </td>
                       <td data-label="Last reminded" style={{ whiteSpace: 'normal' }}>

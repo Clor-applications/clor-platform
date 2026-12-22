@@ -971,7 +971,7 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
                       </td>
                       <td data-label="Issued">{day(r.issueDate)}</td>
                       <td data-label="Due">{day(r.dueDate)}</td>
-                      <td data-label="Amount" className="ui-num" style={{ textAlign: 'right' }}>
+                      <td data-label="Amount" className="num">
                         {inr(r.total)}
                       </td>
                       <td data-label="Status">
