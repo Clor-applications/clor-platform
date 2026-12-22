@@ -217,7 +217,6 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
 function useCustomerContext(accountId, ticketId) {
   const [c, setC] = useState({});
   useEffect(() => {
-    setC({});
     if (!accountId) return undefined;
     let live = true;
     const put = (k) => (v) => live && setC((cur) => ({ ...cur, [k]: v }));
@@ -229,7 +228,7 @@ function useCustomerContext(accountId, ticketId) {
       live = false;
     };
   }, [accountId, ticketId]);
-  return c;
+  return [c, () => setC({})];
 }
 
 export function TicketPage(props) {
@@ -273,9 +272,10 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     return () => { live = false; };
   }, [id]);
   useEffect(loadTicket, [loadTicket]);
-  const about = useCustomerContext(t?.account?.id, id);
+  const [about, clearCustomer] = useCustomerContext(t?.account?.id, id);
 
   const forgetTicket = () => {
+    clearCustomer();
     setT(null);
     setError(accessLost);
     setReply('');
