@@ -194,6 +194,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.ws-role-preview { scroll-margin-top: 7rem; }
+@media (min-width: 1000px) {
+  .ws-roles-layout .ws-role-return { display: none; }
+}
 .ws-role-list {
   list-style: none;
   margin: 0;
