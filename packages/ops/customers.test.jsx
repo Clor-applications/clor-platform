@@ -337,6 +337,16 @@ describe('a customer’s page', () => {
     expect(openLink).toHaveBeenCalledWith({ page: 'invoices', id: 'i2' });
   });
 
+  it('does not list a held payment as money to collect on an older service', async () => {
+    api.opsAccount.mockResolvedValue(detail());
+    api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [] });
+    api.opsInvoices.mockResolvedValue({ invoices: [{ id: 'i1', accountId: 'a1', number: 'INV-42', status: 'ISSUED', total: 118000, checkingPayment: true }] });
+    render(<CustomerPage id="a1" tab="money" role="BILLING" back={vi.fn()} setTab={vi.fn()} openDemo={vi.fn()} />);
+    const table = await screen.findByRole('table', { name: 'Invoices' });
+    expect(within(table).getByText('Finance review')).toBeVisible();
+    expect(screen.queryByText(/unpaid/i)).toBeNull();
+  });
+
   it('says nothing about unpaid money when every invoice is paid, and keeps the page when invoices cannot be read', async () => {
     api.opsAccount.mockResolvedValue(detail());
     api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [] });

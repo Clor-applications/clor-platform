@@ -205,6 +205,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
   const runRate = overview ? overview.runRate : undefined;
   const renewal = overview?.renewal || null;
   const bills = renewal?.invoices || null;
+  const checkPayment = seesPlan && Boolean(bills?.underReview || bills?.paymentStarted);
   const security = directory ? securityOf(directory) : null;
   const privilegedNo2fa = security?.privilegedNo2fa || 0;
   /*
@@ -275,15 +276,21 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
   const localSync = health?.alerts?.find((alert) => alert.orgId === tenant?.id);
   /* Needs your attention: only what is true and actionable, the most urgent first. */
   const attention = [
-    planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: planSentence(plan.status), go: go('billing') || go('account') } : null,
-    seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Invoices to see how to pay.</>, go: go('invoices') || go('billing') } : null,
+    planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: checkPayment ? 'Check the plan and payment status before paying again.' : planSentence(plan.status), go: go('billing') || go('account') } : null,
+    checkPayment ? {
+      key: 'unpaid-review', action: 'View invoices', icon: ICON.plan, tone: 'warn',
+      title: bills.underReview ? `Finance is checking ${plural(bills.underReview, 'payment')}` : 'Check payment status',
+      sub: bills.underReview ? 'Do not pay an invoice under review again. Open Invoices for updates.' : 'A payment link was created. Check the invoice before paying again.',
+      go: go('invoices') || go('billing'),
+    } : null,
+    seesPlan && bills?.overdue && !bills.paymentStarted ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Invoices to see how to pay.</>, go: go('invoices') || go('billing') } : null,
     renewalLine ? { key: 'renewal', tag: 'Plan', action: 'Choose plan', icon: ICON.plan, ...renewalLine, go: go('billing') || go('account') } : null,
     ...seatLines,
     ...endingLines,
     ...waitingLines,
     health?.status === 'attention' ? { key: 'sync', tag: 'Sync', icon: ICON.data, tone: 'warn', title: `${plural(health.issues, 'sync problem')}`, sub: localSync?.title || health.alerts?.[0]?.title || health.sources.filter((x) => x.issues).map((x) => x.label).join(', '), action: 'Review integrations', go: localSync ? go('integrations') : null } : null,
     privilegedNo2fa ? { key: '2fa', tag: 'Security', action: 'Review members', icon: ICON.warning, tone: 'warn', title: `${privilegedNo2fa} administrator${privilegedNo2fa === 1 ? '' : 's'} without an authenticator`, sub: 'They can change who has access; ask them to switch it on.', go: go('members', { risk: 'no2fa' }) } : null,
-    seesPlan && bills?.unpaid && !bills.overdue ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('invoices') || go('billing') } : null,
+    seesPlan && bills?.unpaid && !bills.overdue && !bills.paymentStarted ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('invoices') || go('billing') } : null,
     pending ? { key: 'inv', tag: 'Invited', action: 'View invitations', icon: ICON.invite, tone: null, title: `${pending} pending invitation${pending === 1 ? '' : 's'}`, sub: 'Waiting for people to accept.', go: go('invitations') } : null,
     notAssigned.length ? { key: 'na', tag: 'Access', icon: ICON.person, tone: null, title: `You can’t open ${notAssigned.map((s) => s.app.name).join(', ')} yet`, sub: 'An administrator gives access with a role.', go: null } : null,
     noGstin.length ? { key: 'gstin', tag: 'Missing', pill: 'danger', action: 'Add GSTIN', icon: ICON.company, tone: null, title: noGstin.length === 1 ? `${noGstin[0].name} has no GSTIN` : `${noGstin.length} companies have no GSTIN`, sub: noGstin.length === 1 ? 'Invoices from this company cannot be e-invoiced until it is added.' : `${noGstin.map((c) => c.name).join(', ')}: invoices cannot be e-invoiced until each is added.`, go: go('companies') } : null,
@@ -606,7 +613,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
                       note={[
                         plan.name,
                         renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dateWords(renewal.endsAt)) : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
-                        seesPlan && bills ? (bills.unpaid ? `${rupees(bills.due)} to pay` : 'nothing to pay') : null,
+                        seesPlan && bills ? (bills.paymentStarted ? 'check payment status' : bills.unpaid ? `${rupees(bills.due)} to pay` : bills.underReview ? 'payment under review' : 'nothing to pay') : null,
                       ].filter(Boolean).join(' · ')}
                       link={{ label: 'Manage billing', go: go('billing') || go('account') }}
                     />

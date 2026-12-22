@@ -24,8 +24,10 @@ const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric'
 const dateText = (iso) => (iso ? day(`${iso}T00:00:00+05:30`) : null);
 
 export const STATUS_WORD = { DRAFT: 'Draft', ISSUED: 'Unpaid', PAID: 'Paid', VOID: 'Cancelled' };
-/** The status as a pill: overdue beats unpaid. */
-export function InvoiceStatus({ status, overdue }) {
+/** A payment check takes priority over prompting for another payment. */
+export function InvoiceStatus({ status, overdue, checkingPayment, paymentStarted }) {
+  if (status === 'ISSUED' && checkingPayment) return <span className="ws-pill ws-pill--warn">Finance review</span>;
+  if (status === 'ISSUED' && paymentStarted) return <span className="ws-pill ws-pill--warn">Check payment</span>;
   if (status === 'ISSUED' && overdue) return <span className="ws-pill ws-pill--danger">Overdue</span>;
   const tone = { PAID: 'ws-pill ws-pill--ok', ISSUED: 'ws-pill ws-pill--warn', VOID: 'ws-pill ws-pill--off', DRAFT: 'ws-pill' }[status] || 'ws-pill';
   return <span className={tone}>{STATUS_WORD[status] || status}</span>;

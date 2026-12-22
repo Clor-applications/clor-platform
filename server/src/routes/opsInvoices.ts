@@ -113,7 +113,7 @@ async function emailOutcome(req: Request, id: string, kind: SendKind): Promise<{
 opsInvoicesRouter.get('/ops/invoices', (req, res) =>
   outsideTenant('ops: invoices', async () => {
     const q = req.query as Record<string, string | undefined>;
-    const list = await listInvoices({ status: q.status, accountId: q.accountId, before: q.before });
+    const list = await listInvoices({ status: q.status, accountId: q.accountId, before: q.before, beforeId: q.beforeId });
     /* The emails about each invoice on this page: who the last went to, and where its reminders stand. */
     const ids = list.invoices.map((i) => i.id);
     const [last, state] = await Promise.all([lastSends(ids), ids.length ? platformPrisma.billingInvoice.findMany({ where: { id: { in: ids } }, select: { id: true, lastRemindedAt: true, reminderCount: true, remindersOff: true } }) : []]);

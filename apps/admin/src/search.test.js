@@ -63,6 +63,15 @@ describe('Workspace search', () => {
     expect((await findInWorkspace('ravi')).some((r) => r.group === 'Invoices')).toBe(false);
   });
 
+  it('finds older invoices by number and explains payment checks', async () => {
+    api.apiFetch.mockResolvedValueOnce({ invoices: [{ id: 'new' }], next: 'new' }).mockResolvedValueOnce({ invoices: [
+      { id: 'older', number: 'INV-0001', status: 'ISSUED', checkingPayment: true },
+      { id: 'other', number: 'INV-0002', status: 'ISSUED', paymentStarted: true },
+    ] });
+    const found = await findInWorkspace('INV-000');
+    expect(found.map(i => i.detail)).toEqual(['Finance review', 'Check payment']);
+  });
+
   it('finds an invitation by the address it went to, and leaves out the ones who joined', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [

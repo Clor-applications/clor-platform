@@ -133,8 +133,8 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
     accountEntities(accountId, openIds),
     getSubscription(accountId),
     dataHealth(accountId, openIds),
-    /* CLOR's own invoices to this account that still want paying (roadmap item 8). */
-    platformPrisma.billingInvoice.findMany({ where: { accountId, status: 'ISSUED', paymentReviewId: null }, select: { status: true, dueDate: true, total: true } }),
+    // Include held invoices in the status check, never in the amount to collect.
+    platformPrisma.billingInvoice.findMany({ where: { accountId, status: 'ISSUED' }, select: { status: true, dueDate: true, total: true, paymentReviewId: true, payLinkId: true } }),
   ]);
 
   const headByOrg = new Map(headOffices.map((b) => [b.orgId, b]));

@@ -1,6 +1,6 @@
 import { platformContext } from '@platform/context';
 import { listInvitations, memberDirectory } from '@platform/admin/account';
-import { apiFetch } from '@platform/http';
+import { invoiceHistory } from './invoiceHistory';
 
 /**
  * People and companies of this account, for the search bar (owner, 17 Nov 2026:
@@ -30,7 +30,11 @@ const keep = (name, read) => () => {
 };
 
 const directory = keep('directory', () => memberDirectory());
-const invoices = keep('invoices', () => apiFetch('/billing/invoices'));
+const invoices = keep('invoices', () => {
+  const start = currentScope();
+  const caller = identity;
+  return invoiceHistory(() => currentScope() === start && caller === identity);
+});
 // Keep names and invoices within one sign-in and company. Invitation matches
 // are always read from the full account history, without keeping email queries.
 let scope;
@@ -98,7 +102,7 @@ export async function findInWorkspace(q) {
     .map((i) => ({
       key: `invoice:${i.id}`,
       label: i.number,
-      detail: [rupees(i.total), i.overdue ? 'Overdue' : INVOICE_STATE[i.status] || null, DAY(i.issueDate)].filter(Boolean).join(' · '),
+      detail: [rupees(i.total), i.checkingPayment ? 'Finance review' : i.paymentStarted ? 'Check payment' : i.overdue ? 'Overdue' : INVOICE_STATE[i.status] || null, DAY(i.issueDate)].filter(Boolean).join(' · '),
       group: 'Invoices',
       screen: 'invoices',
       params: { invoice: i.id },

@@ -140,6 +140,16 @@ describe('operator console: tickets', () => {
     expect(await screen.findByText('No solved tickets yet.')).toBeInTheDocument();
   });
 
+  it('warns Support about a Finance hold outside the first page without treating it as unpaid', async () => {
+    api.opsTicket.mockResolvedValue(T());
+    api.opsAccount.mockResolvedValue(account);
+    api.opsInvoices.mockResolvedValue({ invoices: [], balance: { count: 0, amount: 0, overdue: 0, underReview: 1, paymentStarted: 0 } });
+    api.opsTickets.mockResolvedValue({ tickets: [], counts: {} });
+    render(<TicketPage id="t1" me={me} back={() => {}} openCustomer={vi.fn()} openTicket={vi.fn()} lookUp={vi.fn()} />);
+    expect(await screen.findByText(/Do not request payment/)).toBeVisible();
+    expect(screen.queryByText('Unpaid')).toBeNull();
+  });
+
   it('shows who is asking: plan, apps, unpaid invoices and the account’s other open tickets', async () => {
     api.opsTicket.mockResolvedValue(T());
     api.opsAccount.mockResolvedValue(account);

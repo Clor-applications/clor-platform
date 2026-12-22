@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { invoiceHistory } from '../invoiceHistory';
 import { notify } from '@ui/components/ui/notify';
 import { requestOpenScreen } from '@platform/context';
 import { apiFetch } from '@platform/http';
@@ -33,8 +34,8 @@ export function useInvoices() {
   const listInvoices = useCallback(async () => {
     const request = ++listRequest.current;
     try {
-      const r = await apiFetch('/billing/invoices');
-      if (!live.current || request !== listRequest.current) return;
+      const r = await invoiceHistory(() => live.current && request === listRequest.current);
+      if (!r || !live.current || request !== listRequest.current) return;
       setFailure(null);
       setInvoices(r.invoices);
       setPayOnline(Boolean(r.payOnline));

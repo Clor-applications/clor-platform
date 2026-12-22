@@ -21,6 +21,23 @@ const invoice = {
 };
 
 describe('invoices in Workspace, Billing', () => {
+  it('includes older invoices and explains a hold separately from the amount due', async () => {
+    fetches.call.mockImplementation(async path => path === '/billing/invoices'
+      ? { invoices: [{ ...invoice, status: 'PAID' }], next: 'i1' }
+      : { invoices: [{ ...invoice, id: 'old', number: 'Old' }, { ...invoice, id: 'held', number: 'Held', checkingPayment: true }] });
+    render(<BillingPreview />);
+    expect(await screen.findByText(/One invoice is unpaid/)).toBeVisible();
+    expect(fetches.call).toHaveBeenCalledWith('/billing/invoices?after=i1');
+    expect(screen.getByText(/Do not pay the invoice under review again/)).toBeVisible();
+  });
+
+  it('never reports nothing unpaid when an older page fails or repeats', async () => {
+    fetches.call.mockResolvedValue({ invoices: [{ ...invoice, status: 'PAID' }], next: 'i1' });
+    render(<BillingPreview />);
+    expect(await screen.findByText(/Invoices could not be loaded/)).toBeVisible();
+    expect(screen.queryByText('Nothing unpaid')).toBeNull();
+  });
+
   it('removes every payment prompt while Finance is reviewing an invoice', async () => {
     const held = { ...invoice, checkingPayment: true, payOnline: true };
     fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [held] } : held);

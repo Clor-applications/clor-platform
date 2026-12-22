@@ -48,7 +48,8 @@ const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10
 const FILTERS = [
   ['all', 'All'],
   ['DRAFT', 'Drafts'],
-  ['ISSUED', 'Unpaid'],
+  ['UNPAID', 'Unpaid'],
+  ['REVIEW', 'Under review'],
   ['OVERDUE', 'Overdue'],
   ['PAID', 'Paid'],
   ['VOID', 'Cancelled'],
@@ -121,7 +122,7 @@ export function markPaidWords(inv, amount, tds = 0) {
 
 /* ------------------------------------------------------------------ list */
 export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
-  const [status, setStatus] = useState(initialStatus);
+  const [status, setStatus] = useState(initialStatus === 'ISSUED' ? 'UNPAID' : initialStatus);
   const [data, setData] = useState(null);
   const [pages, setPages] = useState([null]);
   const [error, setError] = useState('');
@@ -132,17 +133,23 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
   const [shownKey, setShownKey] = useState('');
   const tableRef = useRef(null);
   const paged = useRef(false);
-  const before = pages[pages.length - 1];
-  const wantKey = `${status}|${before || ''}|${again}`;
+  const cursor = pages[pages.length - 1];
+  const wantKey = `${status}|${cursor?.before || ''}|${cursor?.beforeId || ''}|${again}`;
   const loading = shownKey !== wantKey;
   useEffect(() => {
     let live = true;
-    opsInvoices({ status: status === 'all' ? '' : status, before })
+    opsInvoices({ status: status === 'all' ? '' : status, ...(cursor || { before: null }) })
       .then((r) => {
         if (!live) return;
+        if ((status === 'REVIEW' || status === 'UNPAID') && !r.balance) {
+          setData(null);
+          setError('This filter is unavailable. Open All invoices and check each payment status.');
+          setShownKey(wantKey);
+          return;
+        }
         setData(r);
         setError('');
-        setShownKey(`${status}|${before || ''}|${again}`);
+        setShownKey(wantKey);
         /* Another page: the keyboard and the eye go to the top of the table, not left at the pager. */
         if (paged.current) {
           paged.current = false;
@@ -152,12 +159,12 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
       .catch((e) => {
         if (!live) return;
         setError(errorWords(e, 'load the invoices'));
-        setShownKey(`${status}|${before || ''}|${again}`);
+        setShownKey(wantKey);
       });
     return () => {
       live = false;
     };
-  }, [status, before, again]);
+  }, [status, cursor, wantKey]);
   /* The rows on screen stay while the next page is read, dimmed, so the page does not jump. */
   const turn = (next) => {
     paged.current = true;
@@ -173,13 +180,19 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
     if (sent) setAgain((n) => n + 1);
   };
   const t = data?.totals || {};
-  const unpaid = t.ISSUED;
+  const unpaid = data?.balance || t.ISSUED;
+  const overdue = data?.balance?.overdue ?? t.OVERDUE?.count;
+  const counts = [
+    unpaid?.count && `${unpaid.count} unpaid, ${inr(unpaid.amount)}`,
+    overdue && `${overdue} overdue`,
+    unpaid?.underReview && `${unpaid.underReview} under Finance review`,
+  ].filter(Boolean).join(' · ');
   return (
     <>
       <PageHead
         crumbs={['Billing and setup']}
         title="Invoices"
-        counts={!data ? null : unpaid?.count ? `${unpaid.count} unpaid, ${inr(unpaid.amount)}${t.OVERDUE?.count ? ` · ${t.OVERDUE.count} overdue` : ''}` : 'Nothing unpaid'}
+        counts={data ? counts || 'Nothing unpaid' : null}
         actions={
           mayChange ? (
             <button type="button" className="ws-btn ws-btn--primary" onClick={() => setMaking(true)}>
@@ -248,7 +261,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
                     {inr(r.total)}
                   </td>
                   <td>
-                    {r.checkingPayment ? <span className="ws-pill ws-pill--warn">Finance review</span> : <InvoiceStatus status={r.status} overdue={r.overdue} />}
+                    <InvoiceStatus status={r.status} overdue={r.overdue} checkingPayment={r.checkingPayment} paymentStarted={r.paymentStarted} />
                   </td>
                   {chasing ? (
                     <>
@@ -264,9 +277,13 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
                   <td className="ws-item-sub">{r.status === 'DRAFT' ? '—' : BOOKS_WORD[r.booksStatus] || '—'}</td>
                   {chasing && mayChange ? (
                     <td style={{ textAlign: 'right' }}>
-                      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label={`Send reminder for ${r.number}`} disabled={reminding === r.id} onClick={() => remind(r)}>
-                        Send reminder
-                      </button>
+                      {r.paymentStarted || r.checkingPayment ? (
+                        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openInvoice(r.id)}>Check payment</button>
+                      ) : (
+                        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label={`Send reminder for ${r.number}`} disabled={reminding === r.id} onClick={() => remind(r)}>
+                          Send reminder
+                        </button>
+                      )}
                     </td>
                   ) : null}
                 </tr>
@@ -280,7 +297,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={loading || pages.length === 1} onClick={() => turn((p) => p.slice(0, -1))}>
             Previous
           </button>
-          <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={loading || !data.hasMore} onClick={() => turn((p) => [...p, data.invoices[data.invoices.length - 1].createdAt])}>
+          <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={loading || !data.hasMore} onClick={() => turn((p) => [...p, { before: data.invoices.at(-1).createdAt, beforeId: data.invoices.at(-1).id }])}>
             Next
           </button>
           {loading ? <span className="ws-head-meta" role="status">Loading…</span> : null}
@@ -620,7 +637,7 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
         title={inv.number || 'Draft invoice'}
         counts={
           <span className="flex items-center gap-2 flex-wrap">
-            {inv.checkingPayment ? <span className="ws-pill ws-pill--warn">Finance review</span> : <InvoiceStatus status={inv.status} overdue={inv.overdue} />}
+            <InvoiceStatus status={inv.status} overdue={inv.overdue} checkingPayment={inv.checkingPayment} paymentStarted={inv.paymentStarted || inv.payLinkId} />
             <span>
               {inv.account ? (
                 <button type="button" className="ws-name-link" onClick={() => openCustomer(inv.account.id)}>
@@ -736,6 +753,9 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
 
         {inv.status === 'ISSUED' && !inv.emailTo ? <p className="ws-item-sub">No email on this invoice and no owner to send to, so it cannot be emailed or reminded.</p> : null}
 
+        {inv.status === 'ISSUED' && !inv.checkingPayment && (inv.paymentStarted || inv.payLinkId) && (
+          <p className="ws-notice">A payment link was created. Check Payments with Finance before sending a reminder or recording another payment.</p>
+        )}
         {inv.checkingPayment && openReviews && <button className="ws-btn ws-btn--quiet" onClick={openReviews}>Open Finance reviews</button>}
         <InvoiceDocument invoice={inv} />
 

@@ -4,7 +4,7 @@ import { TrialExtension } from './TrialExtension';
 import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
 import { activityLabel } from './connectionActivity';
-import { customerStatus, unpaidOf } from './customerStatus';
+import { customerStatus, paymentCaution, unpaidOf } from './customerStatus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
 
@@ -338,7 +338,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
   useEffect(() => {
     let live = true;
     opsInvoices({ accountId: id })
-      .then((r) => live && setInv({ forId: id, invoices: r?.invoices || [], hasMore: Boolean(r?.hasMore) }))
+      .then((r) => live && setInv({ forId: id, balance: r?.balance, invoices: r?.invoices || [], hasMore: Boolean(r?.hasMore) }))
       .catch((e) => live && setInv({ forId: id, error: errorWords(e, 'load the invoices') }));
     return () => {
       live = false;
@@ -361,7 +361,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
   const trialFact = s?.status === 'trialing' && s.trialEndsAt ? `trial ${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'ended' : 'ends'} ${day(s.trialEndsAt)}` : null;
   const cancelling = Boolean(s?.cancelAtPeriodEnd) && s.status !== 'cancelled';
   const renewFact = s?.status === 'active' && s.currentPeriodEnd && !cancelling ? `renews ${day(s.currentPeriodEnd)}` : null;
-  const owed = unpaidOf(inv?.invoices);
+  const owed = unpaidOf(inv?.invoices, inv?.balance);
   return (
     <>
       <div>
@@ -387,7 +387,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
         {owner?.email ? <span>owner {owner.email}</span> : null}
         {trialFact ? <span className="tabular-nums">{trialFact}</span> : null}
         {renewFact ? <span className="tabular-nums">{renewFact}</span> : null}
-        {owed.amount ? <span className="tabular-nums">{inr(owed.amount)} unpaid</span> : null}
+        {owed.amount ? <span className="tabular-nums">{inr(owed.amount)} unpaid{inv?.hasMore && !inv.balance ? ' on this page' : ''}</span> : null}
       </div>
       <div className="ops-pills">
         <StatusPill status={plan} />
@@ -914,13 +914,13 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
   }, [id]);
   useEffect(loadPayments, [loadPayments]);
   const rows = inv?.invoices || [];
-  const owed = unpaidOf(rows);
+  const owed = unpaidOf(rows, inv?.balance);
   /* The list comes fifty at a time, newest first; older ones are added under the ones already shown. */
   const older = async () => {
     setBusy(true);
     try {
-      const r = await opsInvoices({ accountId: id, before: rows[rows.length - 1].createdAt });
-      setInv({ forId: id, invoices: [...rows, ...(r?.invoices || [])], hasMore: Boolean(r?.hasMore) });
+      const r = await opsInvoices({ accountId: id, before: rows.at(-1).createdAt, beforeId: rows.at(-1).id });
+      setInv({ forId: id, balance: r?.balance, invoices: [...rows, ...(r?.invoices || [])], hasMore: Boolean(r?.hasMore) });
     } catch (e) {
       notify.error(errorWords(e, 'load older invoices'));
     } finally {
@@ -939,11 +939,12 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
           <Empty>No invoices yet. One shows here when a new subscription is set up for this account, or a draft is made for it in Billing and setup, Invoices.</Empty>
         ) : (
           <>
+            {paymentCaution(owed) && <p className="ws-notice" role="status">{paymentCaution(owed)}</p>}
             {owed.count ? (
               <p className="ws-head-meta tabular-nums">
                 {inr(owed.amount)} unpaid on {owed.count} {owed.count === 1 ? 'invoice' : 'invoices'}
                 {owed.overdue ? `; ${owed.overdue} overdue` : ''}
-                {inv.hasMore ? ', among the invoices shown' : ''}
+                {inv.hasMore && !inv.balance ? ', among the invoices shown' : ''}
               </p>
             ) : null}
             <div className="ws-table-wrap">
@@ -974,7 +975,7 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
                         {inr(r.total)}
                       </td>
                       <td>
-                        <InvoiceStatus status={r.status} overdue={r.overdue} />
+                        <InvoiceStatus status={r.status} overdue={r.overdue} checkingPayment={r.checkingPayment} paymentStarted={r.paymentStarted} />
                       </td>
                     </tr>
                   ))}

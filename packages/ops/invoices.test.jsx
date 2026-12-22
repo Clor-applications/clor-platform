@@ -85,6 +85,17 @@ describe('Invoices list', () => {
     expect(open).toHaveBeenCalledWith('i1');
   });
 
+  it('separates held invoices from unpaid totals and opens the Finance review filter', async () => {
+    api.list.mockResolvedValue({ invoices: [{ ...issued, checkingPayment: true }], totals: { ISSUED: { count: 1, amount: 247500 } },
+      balance: { count: 0, amount: 0, overdue: 0, underReview: 1, paymentStarted: 0 } });
+    render(<Invoices role="BILLING" openInvoice={vi.fn()} />);
+    expect(await screen.findByText('1 under Finance review')).toBeVisible();
+    expect(screen.queryByText(/1 unpaid/)).toBeNull();
+    fireEvent.click(screen.getByText('Under review'));
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ status: 'REVIEW' })));
+    expect(screen.getByText('Finance review')).toBeVisible();
+  });
+
   it('a read-only operator has no New invoice', async () => {
     api.list.mockResolvedValue({ invoices: [], hasMore: false, totals: {} });
     render(<Invoices role="READ_ONLY" openInvoice={() => {}} />);
@@ -323,6 +334,15 @@ describe('the Overdue view', () => {
     expect(within(rows[1]).getByText('Automatic reminders stopped')).toBeTruthy();
     expect(within(rows[2]).getByText('Never')).toBeTruthy();
     expect(within(rows[2]).queryByText('Automatic reminders stopped')).toBeNull();
+  });
+
+  it('opens payment details before chasing an invoice with a payment link', async () => {
+    api.list.mockResolvedValue({ ...reply, invoices: [{ ...late, paymentStarted: true }] });
+    const open = vi.fn();
+    render(<Invoices role="BILLING" openInvoice={open} initialStatus="OVERDUE" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check payment' }));
+    expect(open).toHaveBeenCalledWith(late.id);
+    expect(screen.queryByRole('button', { name: /Send reminder/ })).toBeNull();
   });
 
   it('Send reminder on a row asks first, sends, and reads the list again', async () => {

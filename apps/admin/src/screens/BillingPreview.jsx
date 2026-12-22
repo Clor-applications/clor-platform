@@ -180,6 +180,9 @@ export default function BillingPreview() {
           ) : (
             <InvoiceTable invoices={invoices.slice(0, RECENT)} onOpen={openInvoice} />
           )}
+          {invoices?.some(i => i.checkingPayment) && (
+            <p className="ws-notice">Finance is checking a payment. Do not pay the invoice under review again. View all invoices to check its status.</p>
+          )}
           {pending ? <p className="ws-notice">Open the invoice to check the payment before paying again.</p> : unpaid.length ? (
             <p className="ws-foot-note">
               {`${unpaid.length === 1 ? 'One invoice is' : `${unpaid.length} invoices are`} unpaid. ${payOnline ? 'Open an invoice to pay online by card, UPI or netbanking, or use the UPI QR or bank details.' : 'Card payments are unavailable. Open an invoice to see the UPI QR and bank details.'}`}

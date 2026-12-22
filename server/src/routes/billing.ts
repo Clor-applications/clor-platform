@@ -214,8 +214,11 @@ billingRouter.put('/billing/renewal/reminders', async (req, res) => {
 
 billingRouter.get('/billing/invoices', async (req, res) => {
   if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Only the people who look after this account see its invoices.' });
-  const [invoices, online, mayPay] = await Promise.all([invoicesForAccount(req.tenant!.accountId), onlinePayment(), mayPayInvoices(req)]);
-  res.json({ invoices, payOnline: online.available && mayPay });
+  const after = req.query.after;
+  if (after !== undefined && (typeof after !== 'string' || !after)) return res.status(400).json({ error: 'Reload the invoice list.' });
+  const [page, online, mayPay] = await Promise.all([invoicesForAccount(req.tenant!.accountId, after), onlinePayment(), mayPayInvoices(req)]);
+  if (!page) return res.status(400).json({ error: 'Reload the invoice list.' });
+  res.json({ ...page, payOnline: online.available && mayPay });
 });
 
 billingRouter.get('/billing/invoices/:id', async (req, res) => {

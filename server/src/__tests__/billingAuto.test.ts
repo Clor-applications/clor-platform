@@ -128,7 +128,9 @@ describe('paying an invoice online', () => {
     __setGateway(rzp.gateway);
     const { cust, inv } = await customerWithInvoice();
     const path = '/api/billing/invoices/' + inv.id;
+    const ownerBalance = async () => (await request(app).get('/api/account/overview').set(at(cust)).expect(200)).body.renewal.invoices;
     await request(app).post(path + '/pay').set(at(cust)).send({}).expect(200);
+    expect(await ownerBalance()).toMatchObject({ unpaid: 1, due: inv.total, paymentStarted: 1 });
     const link = (await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } })).payLinkId!;
     const ref = 'pay_' + tag();
     const missing = paidWebhook(link, inv.id, inv.total, ref);
@@ -151,6 +153,14 @@ describe('paying an invoice online', () => {
     const other = await staff('BILLING');
     const reader = await staff('READ_ONLY');
     const queue = async (op: typeof first) => (await request(app).get('/api/ops/payments/events?status=REVIEW').set(op.h).expect(200)).body.events.find((r: any) => r.reference === ref);
+    const staffBalance = async (status = '') => (await request(app).get('/api/ops/invoices').query({ accountId: cust.accountId, status }).set(reader.h).expect(200)).body;
+    const health = async () => (await request(app).get('/api/ops/accounts/' + cust.accountId).set(reader.h).expect(200)).body.health.reasons[0];
+    expect(await ownerBalance()).toEqual({ unpaid: 0, overdue: 0, due: 0, underReview: 1 });
+    const heldList = await staffBalance('REVIEW');
+    expect(heldList.invoices.map((row: any) => row.id)).toEqual([inv.id]);
+    expect(heldList.balance).toEqual({ count: 0, amount: 0, overdue: 0, underReview: 1, paymentStarted: 0 });
+    expect((await staffBalance('UNPAID')).invoices).toHaveLength(0);
+    expect(await health()).toMatchObject({ key: 'payment', level: 'watch', action: expect.stringContaining('Do not request payment') });
     const item = await queue(first);
     expect(item).toMatchObject({ invoice: { number: inv.number, held: true, receipt: null }, review: { canMatch: true, mine: false } });
     const act = (op: typeof first, action: string, version: number, more = {}) => request(app)
@@ -169,6 +179,9 @@ describe('paying an invoice online', () => {
     expect(settled).toMatchObject({ status: 'PAID', checkingPayment: false, receipt: 'RCPT-' + inv.number, paymentReference: ref });
     expect(await platformPrisma.paymentEvent.count({ where: { matchedInvoiceId: inv.id } })).toBe(1);
     expect(await queue(other)).toBeUndefined();
+    expect(await ownerBalance()).toEqual({ unpaid: 0, overdue: 0, due: 0 });
+    expect((await staffBalance('REVIEW')).balance).toMatchObject({ count: 0, underReview: 0, paymentStarted: 0 });
+    expect((await health()).level).toBe('good');
   }, 120000);
 
   it('recovers an interrupted payment without a second collection and only releases an unsafe match after independent review', async () => {

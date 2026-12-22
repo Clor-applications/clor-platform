@@ -206,6 +206,20 @@ describe('Home', () => {
     expect(chart.getAllByRole('listitem').map(row => row.textContent)).toEqual(['Neev Steels2', 'Neev Exports1', 'Empty Co0']);
   });
 
+  it.each([
+    [{ unpaid: 0, overdue: 0, due: 0, underReview: 1 }, 'Finance is checking 1 payment'],
+    [{ unpaid: 1, overdue: 1, due: 50000, paymentStarted: 1 }, 'Check payment status'],
+  ])('asks the owner to check an unresolved payment before paying again (%j)', async (invoices, title) => {
+    const data = await api.getAccountOverview();
+    api.getAccountOverview.mockResolvedValue({ ...data, renewal: { ...data.renewal, invoices } });
+    const openScreen = vi.fn();
+    render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={openScreen} openApp={() => {}} />);
+    const item = await screen.findByRole('heading', { name: title });
+    expect(screen.queryByText(/nothing to pay|no outstanding CLOR invoices|pay now/i)).toBeNull();
+    fireEvent.click(within(item.closest('li')).getByRole('button'));
+    expect(openScreen).toHaveBeenCalledWith('billing');
+  });
+
   it('puts a trial about to end and an overdue CLOR invoice at the top', async () => {
     api.getAccountOverview.mockResolvedValue({ plan: { name: 'Growth', inGoodStanding: true, limits: {} }, usage: {}, companies: [], dataHealth: { status: 'none', issues: 0, sources: [], alerts: [] },
       runRate: { monthly: null, unpriced: ['payroll'] },

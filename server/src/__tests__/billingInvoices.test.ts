@@ -81,6 +81,49 @@ describe('invoices to customers', () => {
     expect((await request(app).post('/api/ops/invoices').set(bearer(op)).send({ accountId: 'x', lines: LINES }).expect(403)).body.code).toBe('STEP_UP_REQUIRED');
   });
 
+  it('keeps old unpaid and held invoices visible across tied dates, without drafts or other accounts', async () => {
+    const { h, op } = await operator();
+    const cust = await company();
+    const accountId = await accountOf(cust);
+    const other = await accountOf(op);
+    const createdAt = new Date('2026-01-10T00:00:00Z');
+    const newer = { accountId, createdAt, issueDate: createdAt, status: 'PAID', total: 1000 };
+    const older = { ...newer, status: 'ISSUED', issueDate: new Date('2025-01-01'), dueDate: new Date('2025-02-01') };
+    const held = randomUUID();
+    const foreign = randomUUID();
+    const draft = randomUUID();
+    await db(() => platformPrisma.billingInvoice.createMany({ data: [
+      ...Array.from({ length: 101 }, () => newer),
+      { ...older, total: 5500 }, { ...older, id: held, paymentReviewId: 'private-check' },
+      { ...newer, id: draft, status: 'DRAFT', issueDate: null },
+      { ...older, accountId: other, id: foreign, total: 99000 },
+    ] }));
+    const history = (after?: string) => request(app).get('/api/billing/invoices').set(at(cust)).query({ after });
+    const first = (await history().expect(200)).body;
+    expect(first.invoices).toHaveLength(100);
+    expect(first.next).toBe(first.invoices[99].id);
+    const last = (await history(first.next).expect(200)).body;
+    expect(last.next).toBeNull();
+    const rows = [...first.invoices, ...last.invoices];
+    expect(new Set(rows.map(i => i.id)).size).toBe(103);
+    expect(rows.find(i => i.id === held)).toMatchObject({ checkingPayment: true, overdue: false });
+    expect(JSON.stringify(rows)).not.toContain('private-check');
+    for (const id of [foreign, draft]) {
+      expect(rows.some(i => i.id === id)).toBe(false);
+      await history(id).expect(400);
+    }
+    const staffList = async (query = {}) => (await request(app).get('/api/ops/invoices').set(h).query({ accountId, ...query }).expect(200)).body;
+    const page = await staffList();
+    expect(page.balance).toEqual({ amount: 5500, count: 1, overdue: 1, paymentStarted: 0, underReview: 1 });
+    expect(page.hasMore).toBe(true);
+    const next = (row: { id: string; createdAt: string }) => staffList({ beforeId: row.id, before: row.createdAt });
+    const second = await next(page.invoices.at(-1));
+    const third = await next(second.invoices.at(-1));
+    expect(new Set([...page.invoices, ...second.invoices, ...third.invoices].map(i => i.id)).size).toBe(104);
+    expect((await staffList({ status: 'REVIEW' })).invoices.map((i: any) => i.id)).toEqual([held]);
+    expect((await staffList({ status: 'UNPAID' })).invoices).toMatchObject([{ total: 5500 }]);
+  });
+
   it('start from the subscription’s apps and the customer’s head office', async () => {
     const { h } = await operator();
     const cust = await company('Kaveri Traders');

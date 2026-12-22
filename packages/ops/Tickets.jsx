@@ -11,7 +11,7 @@ import { useTicketSend } from '@ui/components/ui/useTicketSend';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
-import { customerStatus, unpaidOf } from './customerStatus';
+import { customerStatus, paymentCaution, unpaidOf } from './customerStatus';
 import { inr } from './money';
 import { useQueueView } from './useQueue';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
@@ -208,7 +208,7 @@ function useCustomerContext(accountId, ticketId) {
     const put = (k) => (v) => live && setC((cur) => ({ ...cur, [k]: v }));
     const quiet = () => {};
     opsAccount(accountId).then(put('account')).catch(quiet);
-    opsInvoices({ accountId, status: 'ISSUED' }).then((r) => put('owed')(unpaidOf(r?.invoices))).catch(quiet);
+    opsInvoices({ accountId, status: 'ISSUED' }).then((r) => put('owed')(unpaidOf(r?.invoices, r?.balance))).catch(quiet);
     opsTickets({ accountId, status: 'active' }).then((r) => put('others')((r?.tickets || []).filter((x) => x.id !== ticketId).slice(0, 5))).catch(quiet);
     return () => {
       live = false;
@@ -483,6 +483,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                   </div>
                 ) : null}
               </dl>
+              {paymentCaution(about.owed) && <p className="ws-notice" role="status">{paymentCaution(about.owed)}</p>}
               {about.others?.length ? (
                 <div className="grid gap-1" style={{ marginTop: 8 }}>
                   <h3 id="tk-others" className="text-sm font-semibold">Other open tickets</h3>

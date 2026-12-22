@@ -1,3 +1,4 @@
+import { invoiceBalances } from './invoiceBalance.js';
 import { requestAdjustment } from './paymentReview.js';
 import { Prisma } from '../generated/platform/index.js';
 import QRCode from 'qrcode';
@@ -347,24 +348,32 @@ export async function collectedInvoiceRows(from: Date, before?: Date) {
 export const isOverdue = (inv: { status: string; dueDate: Date | null }, now = new Date()) => inv.status === 'ISSUED' && Boolean(inv.dueDate && inv.dueDate < now);
 
 const PAGE = 50;
-export async function listInvoices(q: { status?: string; accountId?: string; before?: string }) {
+export async function listInvoices(q: { status?: string; accountId?: string; before?: string; beforeId?: string }) {
   return outsideTenant('billing: invoices', async () => {
     const where: any = {};
-    if (q.status === 'OVERDUE') Object.assign(where, { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date() } });
+    if (q.status === 'REVIEW') Object.assign(where, { status: 'ISSUED', paymentReviewId: { not: null } });
+    else if (q.status === 'UNPAID') Object.assign(where, { status: 'ISSUED', paymentReviewId: null });
+    else if (q.status === 'OVERDUE') Object.assign(where, { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date() } });
     else if (q.status && (INVOICE_STATUSES as readonly string[]).includes(q.status)) where.status = q.status;
     if (q.accountId) where.accountId = q.accountId;
-    if (q.before && !Number.isNaN(Date.parse(q.before))) where.createdAt = { lt: new Date(q.before) };
-    const rows = await platformPrisma.billingInvoice.findMany({ where, orderBy: { createdAt: 'desc' }, take: PAGE + 1 });
+    if (q.before && !Number.isNaN(Date.parse(q.before))) {
+      const before = new Date(q.before);
+      where.OR = [{ createdAt: { lt: before } }];
+      if (typeof q.beforeId === 'string' && q.beforeId) where.OR.push({ createdAt: before, id: { lt: q.beforeId } });
+    }
+    const rows = await platformPrisma.billingInvoice.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: PAGE + 1 });
     const names = await platformPrisma.account.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId))] } }, select: { id: true, name: true, code: true } });
     const nameOf = new Map(names.map((a) => [a.id, a]));
-    const counts = await platformPrisma.billingInvoice.groupBy({ by: ['status'], _count: { _all: true }, _sum: { total: true } });
-    const overdue = await platformPrisma.billingInvoice.aggregate({ where: { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date() } }, _count: { _all: true }, _sum: { total: true } });
+    const counts = await platformPrisma.billingInvoice.groupBy({ by: ['status'], where: q.accountId ? { accountId: q.accountId } : {}, _count: { _all: true }, _sum: { total: true } });
+    const [balance] = await invoiceBalances(q.accountId ? [q.accountId] : undefined);
+    const { count = 0, amount = 0, overdue = 0, overdueAmount = 0, underReview = 0, paymentStarted = 0 } = balance || {};
     return {
+      balance: { count, amount, overdue, underReview, paymentStarted },
       invoices: rows.slice(0, PAGE).map((r) => ({ ...summary(r), account: nameOf.get(r.accountId) || null })),
       hasMore: rows.length > PAGE,
       totals: {
         ...Object.fromEntries(counts.map((c) => [c.status, { count: c._count._all, amount: c._sum.total || 0 }])),
-        OVERDUE: { count: overdue._count._all, amount: overdue._sum.total || 0 },
+        OVERDUE: { count: overdue, amount: overdueAmount },
       },
     };
   });
@@ -398,11 +407,26 @@ export const summary = (r: any) => ({
 /* ------------------------------------------------- the customer's own view */
 
 /** A customer sees its own issued, paid and cancelled invoices; never a draft. */
-export async function invoicesForAccount(accountId: string) {
-  const rows = await outsideTenant('billing: an account’s own invoices', () =>
-    platformPrisma.billingInvoice.findMany({ where: { accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } }, orderBy: { issueDate: 'desc' }, take: 100 }),
-  );
-  return rows.map(summary);
+export async function invoicesForAccount(accountId: string, after?: string) {
+  return outsideTenant('billing: an account’s own invoices', async () => {
+    const where = { accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } };
+    const limit = 100;
+    // The cursor must itself be a document this customer may read.
+    const anchor = after && await platformPrisma.billingInvoice.findFirst({ where: { ...where, id: after }, select: { issueDate: true } });
+    if (after && !anchor) return null;
+    const rows = await platformPrisma.billingInvoice.findMany({
+      where: {
+        ...where,
+        ...(anchor && { OR: [
+          { issueDate: anchor.issueDate, id: { lt: after } },
+          ...(anchor.issueDate ? [{ issueDate: { lt: anchor.issueDate } }, { issueDate: null }] : []),
+        ] }),
+      },
+      orderBy: [{ issueDate: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+      take: limit + 1,
+    });
+    return { invoices: rows.slice(0, limit).map(summary), next: rows.length > limit ? rows[limit - 1].id : null };
+  });
 }
 
 export async function invoiceForAccount(accountId: string, id: string) {
