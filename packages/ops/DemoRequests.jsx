@@ -1,4 +1,5 @@
 import ClientSetup from './ClientSetup';
+import { accessApps, appList } from './quoteApps';
 import { SavedQuote, LinkTrial } from './SavedQuote';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
@@ -493,7 +494,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     }
   };
 
-  const preview = quote && (() => quote({ request: r.id, app: r.apps?.[0], users: r.users }));
+  const preview = quote && (() => quote({ request: r.id }));
   return (
     <>
       <div>
@@ -527,7 +528,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       )}
       {closed && d.account ? (
         <p className="ws-notice" role="status">
-          {d.trialLinkedAt ? 'Linked trial' : 'Account made'}: {d.account.name} (<span className="ui-mono">{d.account.code || '—'}</span>). {d.trialLinkedAt ? 'Linking kept their existing access and billing unchanged.' : 'The owner was emailed a link to set their password.'}
+          {d.trialLinkedAt ? 'Linked trial' : 'Account made'}: {d.account.name} (<span className="ui-mono">{d.account.code || '—'}</span>). {d.trialLinkedAt ? 'Linking kept their existing access and billing unchanged.' : 'Ask the owner to check for the email to set their password.'}
         </p>
       ) : null}
 
@@ -707,7 +708,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         countsChanged();
         load();
       }} />}
-      <CreateAccount open={creating} request={d.quote && !d.quote.expired ? { ...r, apps: d.quote.deal.plan.apps } : r} daysBySelection={d.daysBySelection} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
+      <CreateAccount open={creating} request={r} quotedPlan={d.quote && !d.quote.expired ? d.quote.deal.plan : null} daysBySelection={d.daysBySelection} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
     </>
   );
 }
@@ -778,10 +779,11 @@ function ExplorePanel({ id, pass, mayAct, onChange }) {
   );
 }
 
-function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
+function CreateAccount({ open, request, quotedPlan, daysBySelection, onClose, onDone }) {
+  const defaults = quotedPlan?.apps || request.apps;
   const [ownerEmail, setOwnerEmail] = useState('');
   const [state, setState] = useState('');
-  const [apps, setApps] = useState(() => new Set(request.apps));
+  const [apps, setApps] = useState(() => new Set(defaults));
   const [customDays, setCustomDays] = useState(null);
   const suggestedDays = daysBySelection?.[[...apps].sort().join(',')] ?? (daysBySelection ? 0 : 30);
   const trialDays = customDays ?? (suggestedDays || '');
@@ -792,12 +794,17 @@ function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
     setOwnerEmail('');
     setState('');
     setCustomDays(null);
-    setApps(new Set(request.apps));
+    setApps(new Set(defaults));
     setError('');
-  }, [open, request.apps]);
+  }, [open, defaults]);
   const days = Number(trialDays);
   const daysOk = /^\d+$/.test(String(trialDays)) && Number.isInteger(days) && days >= 1 && days <= 90;
-  const dirty = Boolean(state || ownerEmail) || customDays !== null || apps.size !== request.apps.length || request.apps.some((k) => !apps.has(k));
+  const dirty = Boolean(state || ownerEmail) || customDays !== null || apps.size !== defaults.length || defaults.some((k) => !apps.has(k));
+  const trialApps = accessApps([...apps]);
+  const missing = request.apps.filter(app => !trialApps.includes(app));
+  const quoted = accessApps(quotedPlan?.apps);
+  const trialOnly = quotedPlan ? trialApps.filter(app => !quoted.includes(app)) : [];
+  const quoteOnly = quoted.filter(app => !trialApps.includes(app));
   const close = () => { if (!busy) onClose(); };
   const submit = async (e) => {
     e.preventDefault();
@@ -806,7 +813,7 @@ function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
     setError('');
     try {
       const r = await opsCreateDemoAccount(request.id, { ...(request.email ? {} : { ownerEmail }), state, apps: APPS.map(([k]) => k).filter((k) => apps.has(k)), trialDays: Number(trialDays) });
-      notify.success(r.created ? `Account made. ${r.owner?.email} has the set-password email.` : 'This account was already made.');
+      notify.success(r.created ? 'Account made. Ask the owner to check for the setup email.' : 'This account was already made.');
       onDone();
     } catch (err) {
       setError(errorWords(err, 'create the account'));
@@ -850,6 +857,13 @@ function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
             </label>
           ))}
         </fieldset>
+        <div role="status" className="grid gap-2 text-sm">
+          {quotedPlan && <p>Saved quote · {quotedPlan.name} · {appsText(quoted)}</p>}
+          {missing.length > 0 && <p className="ws-notice">Requested but missing from this trial: {appList(missing)}.</p>}
+          {trialOnly.length > 0 && <p className="ws-notice">In the trial only: {appList(trialOnly)}. Billing should review the quote before starting a paid plan.</p>}
+          {quoteOnly.length > 0 && <p className="ws-notice">Quoted but missing from the trial: {appList(quoteOnly)}.</p>}
+          {quotedPlan && <p>Changing the trial apps leaves the saved quote unchanged.</p>}
+        </div>
         <label className="grid gap-1">
           <span className="text-sm font-semibold">Trial length, days</span>
           <input
@@ -865,7 +879,7 @@ function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
           <span id="ops-demo-days-hint" className="text-xs" style={{ color: daysOk ? 'rgb(var(--fg-muted))' : 'rgb(var(--ws-danger))' }}>{suggestedDays ? `Standard trial is ${suggestedDays} days. ` : 'No standard trial for this selection. '}Enter 1 to 90 days.</span>
         </label>
         <p className="ws-card-blurb">
-          {apps.size ? `They will open ${appName(request.apps.find((k) => apps.has(k)) || APPS.map(([k]) => k).find((k) => apps.has(k)))} first. ` : 'Tick at least one app. '}
+          {apps.size ? `They will open ${appName(request.apps.find((k) => trialApps.includes(k)) || APPS.map(([k]) => k).find((k) => apps.has(k)))} first. ` : 'Tick at least one app. '}
           No payment is taken.
         </p>
       </form>

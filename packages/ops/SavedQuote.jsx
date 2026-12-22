@@ -3,6 +3,8 @@ import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { Err, ReasonDrawer, appsText, errorWords } from './kit';
 import { needsQuoteCheck, opsDealQuote, opsDemoRequest, opsLinkDemoTrial, opsSetDeal } from './api';
 import { inr } from './money';
+import { accessApps, appList } from './quoteApps';
+import { ClientRequest, QuoteCoverage } from './QuoteCoverage';
 
 export function LinkTrial({ data, disabled, reload }) {
   const [open, setOpen] = useState(false);
@@ -137,11 +139,11 @@ export function SavedQuote({ data, billing, reload, preview }) {
   };
   const current = review?.current;
   const approval = review?.needsApproval;
-  const apps = [...new Set([...deal.plan.apps, ...(deal.plan.apps.includes('people') ? ['attendance'] : [])])];
+  const apps = accessApps(deal.plan.apps);
   const title = approval ? 'Request approval' : 'Start paid subscription';
   const total = inr(deal.total) + ' per ' + interval(deal);
   const after = renewal == null ? '' : 'After the offer, ' + inr(renewal) + ' per ' + interval(deal) + ' at current rates.';
-  const lost = current?.items.map(i => i.appCode).filter(app => !apps.includes(app)) || [];
+  const lost = accessApps(current?.items.map(i => i.appCode)).filter(app => !apps.includes(app));
   const confirm = async reason => {
     let result;
     try {
@@ -163,6 +165,7 @@ export function SavedQuote({ data, billing, reload, preview }) {
       <p className="ws-card-blurb">Saved {day(quote.createdAt)} · Valid through {day(quote.validThrough)} in India · Price book v{quote.version}</p>
       <dl className="ops-saved-terms">{describe(deal).slice(0, -1).map(([label, value]) =>
         <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
+      {!convertedAt && <QuoteCoverage request={request} plan={deal.plan} quantity={deal.quantity} />}
       {expired && !convertedAt && <p role="status">Quote expired. Agree a new end date with the client before replacing it.</p>}
       {convertedAt ? <p role="status">Subscription started on {day(convertedAt)}. Open the account to check access and billing.</p>
         : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href={quote.approvalId ? '#/approvals/' + encodeURIComponent(quote.approvalId) : '#/approvals'}>Check approvals</a></p>
@@ -191,8 +194,9 @@ export function SavedQuote({ data, billing, reload, preview }) {
             {!expired && review?.matches && current?.status === 'trialing' && <ReasonDrawer open title={title} confirmLabel={title} onClose={() => setReview(null)} onConfirm={confirm}
               what={<span className="grid gap-3">
                 <span><b>{account.name}</b> · {account.code || 'No client code'}</span>
+                <ClientRequest request={request} />
                 <span>{approval ? 'Another person must approve. Approval' : 'Confirming'} ends the trial{current.trialEndsAt ? ' scheduled through ' + day(current.trialEndsAt) : ''} and starts {appsText(apps)}.</span>
-                {lost.length > 0 && <span><b>Access ends for {appsText(lost)}.</b></span>}
+                {lost.length > 0 && <span><b>Access ends for {appList(lost)}.</b></span>}
                 <span>{deal.plan.name} · {quantity(deal)}<br /><b>{total}</b> including applicable GST. {deal.offer && deal.offer.words + '. '}{after}</span>
                 <span>No payment is taken or invoice sent here. Confirm the client agreed. To correct a mistake, contact Billing with the client code.</span>
               </span>} />}

@@ -95,7 +95,7 @@ describe('Demo requests in the operator console', () => {
     const quote = vi.fn();
     render(<DemoRequestDetail id="d1" role="SALES" quote={quote} />);
     fireEvent.click(await screen.findByText('Preview price'));
-    expect(quote).toHaveBeenCalledWith({ request: 'd1', app: 'people', users: 3 });
+    expect(quote).toHaveBeenCalledWith({ request: 'd1' });
     fireEvent.click(screen.getByText('Create account'));
     await pickOption(await screen.findByLabelText('State of the head office'), 'Karnataka');
     const days = screen.getByLabelText(/Trial length/);
@@ -451,4 +451,23 @@ describe('Calls after account setup', () => {
     await waitFor(() => expect(screen.queryByText('Rao Textiles')).toBeNull());
     expect(screen.queryByText(asha.email)).toBeNull();
   });
+});
+
+it('keeps the original client request distinct from a saved plan when staff create the trial', async () => {
+  const plan = { name: 'Books Starter', unit: 'USER', apps: ['accounting'] };
+  const quote = { id: 'q', version: 1, createdAt: '2026-12-20', validThrough: '2027-01-31', deal: {
+    plan, quantity: 3, total: 90000, period: 'MONTHLY', listAmount: 90000, discount: 0, tax: { amount: 0 },
+  } };
+  api.one.mockResolvedValue({ request: asha, quote, history: [] });
+  render(<DemoRequestDetail id="d1" role="SALES" />);
+  fireEvent.click(await screen.findByText('Create account'));
+  expect(await screen.findByText(/Requested but missing from this trial/)).toHaveTextContent('People');
+  const people = screen.getByRole('checkbox', { name: /People.*asked for/ });
+  expect(people).not.toBeChecked();
+  fireEvent.click(people);
+  expect(screen.queryByText(/Requested but missing from this trial/)).toBeNull();
+  expect(screen.getByText(/In the trial only/)).toHaveTextContent('People, Attendance');
+  fireEvent.click(screen.getByRole('checkbox', { name: /Books/ }));
+  expect(screen.getByText(/Quoted but missing/)).toHaveTextContent('Books');
+  expect(api.create).not.toHaveBeenCalled();
 });

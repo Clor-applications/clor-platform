@@ -6,6 +6,8 @@ import { Err, Loading, PageFeedback, appsText, errorWords } from './kit';
 import { quoteOrigin } from './trialQuoteRoute';
 import { QuoteCheck, QuoteToReplace } from './SavedQuote';
 import { inr } from './money';
+import { accessApps } from './quoteApps';
+import { QuoteCoverage } from './QuoteCoverage';
 
 export function DemoPricing({ go, role, initial = {} }) {
   const [data, setData] = useState(null);
@@ -14,25 +16,49 @@ export function DemoPricing({ go, role, initial = {} }) {
   useEffect(() => {
     let live = true;
     Promise.all([opsDemoPricing(), initial.request ? opsDemoRequest(initial.request) : null])
-      .then(([r, lead]) => { if (live) setData({ ...r, lead }); })
+      .then(([r, lead]) => {
+        if (!live) return;
+        if (initial.request && lead?.request?.id !== initial.request) {
+          setError('We could not confirm this demo request. Reopen the request or try again.');
+          return;
+        }
+        setData({ ...r, lead });
+      })
       .catch((e) => { if (live) setError(errorWords(e, 'load demo prices')); });
     return () => { live = false; };
   }, [revision, initial.request]);
   const reload = () => { setError(''); setData(null); refresh(x => x + 1); };
   if (!data) return <PageFeedback title="Demo pricing" error={error} onRetry={reload} />;
-  return <>
-    <PageHead crumbs={['Sales']} title="Demo pricing" description="Estimate one subscription without creating an account, reserving an offer or sending an invoice."
-      actions={<button className="ws-btn ws-btn--quiet" onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh prices</button>} />
-    {data.lead && <button className="ws-name-link" onClick={() => go('demos', quoteOrigin(initial), initial.request)}>Return to {data.lead.request.company}</button>}
-    <Calculator data={data} initial={initial} go={go} role={role} />
-  </>;
+  return <Calculator data={data} initial={initial} go={go} role={role} reload={reload} />;
 }
 
 const units = { USER: 'Users', EMPLOYEE: 'Employees', COMPANY: 'Companies' };
 const firstPeriod = p => p?.monthly ? 'MONTHLY' : 'YEARLY';
 const applies = (o, plan, period) => (!o.planCodes.length || o.planCodes.includes(plan?.ref)) && (!o.periods.length || o.periods.includes(period));
 
-function Calculator({ data, initial, go, role }) {
+function startingChoice(data, initial, sample) {
+  const request = data.lead?.request;
+  const saved = !sample && data.lead?.quote?.deal;
+  const plans = sample ? data.samples : data.plans;
+  const wanted = !sample && (saved?.offer?.code || initial.offer);
+  const offer = data.offers.find(o => o.code === wanted);
+  const apps = accessApps(request ? request.apps : initial.app ? [initial.app] : []);
+  const covers = p => apps.every(app => accessApps(p.apps).includes(app));
+  const matches = plans.filter(covers);
+  const eligible = offer && matches.filter(p => (p.monthly && applies(offer, p, 'MONTHLY')) || (p.yearly && applies(offer, p, 'YEARLY')));
+  const choices = eligible?.length ? eligible : matches;
+  // Preserve book order for equivalent plans. Prefer an exact app set over a larger bundle.
+  const plan = saved ? plans.find(p => p.ref === saved.plan.ref)
+    : choices.find(p => accessApps(p.apps).length === apps.length) || choices[0];
+  const users = request ? request.users : initial.users;
+  const quantities = { USER: String(users || (request ? '' : 1)), COMPANY: '1', EMPLOYEE: request ? '' : '1' };
+  if (saved) quantities[saved.plan.unit] = String(saved.quantity);
+  const period = !plan ? '' : saved ? (plan[saved.period.toLowerCase()] ? saved.period : '')
+    : offer && plan.yearly && !applies(offer, plan, 'MONTHLY') ? 'YEARLY' : firstPeriod(plan);
+  return { ref: plan?.ref, period, quantities, code: offer?.code || '' };
+}
+
+function Calculator({ data, initial, go, role, reload }) {
   const previous = data.lead?.quote;
   const saved = previous?.deal;
   const [validThrough, setValidThrough] = useState('');
@@ -42,17 +68,17 @@ function Calculator({ data, initial, go, role }) {
   const [saveError, setSaveError] = useState(null);
   const [sample, setSample] = useState(!data.plans.length);
   const plans = sample ? data.samples : data.plans;
-  const wanted = saved?.offer?.code || initial.offer;
-  const requested = data.offers.find(o => o.code === wanted);
-  const preset = data.plans.find(p => p.ref === saved?.plan.ref);
-  const start = saved && !sample ? preset : plans.find(p => requested
-    ? (p.monthly && applies(requested, p, 'MONTHLY')) || (p.yearly && applies(requested, p, 'YEARLY'))
-    : p.apps.includes(initial.app)) || plans[0];
-  const [ref, setRef] = useState(start?.ref);
+  // Keep practice inputs separate, including the quantity for each billing unit.
+  const [choices, setChoices] = useState(() => ({
+    live: startingChoice(data, initial, false), practice: startingChoice(data, initial, true),
+  }));
+  const source = sample ? 'practice' : 'live';
+  const { ref, period, quantities, code } = choices[source];
+  const update = patch => setChoices(prev => ({ ...prev, [source]: { ...prev[source], ...patch } }));
   const plan = plans.find(p => p.ref === ref);
-  const [period, setPeriod] = useState(preset ? (start[saved.period.toLowerCase()] ? saved.period : '') : requested && start?.yearly && !applies(requested, start, 'MONTHLY') ? 'YEARLY' : firstPeriod(start));
-  const [quantity, setQuantity] = useState(preset ? String(saved.quantity) : start?.unit === 'USER' && initial.users ? initial.users : '1');
-  const [code, setCode] = useState(requested?.code || '');
+  const quantity = plan ? quantities[plan.unit] : '';
+  const wanted = saved?.offer?.code || initial.offer;
+  const replacing = Boolean(saved && !sample);
   const offers = sample ? [] : data.offers.filter(o => applies(o, plan, period));
   const offerCode = offers.find(o => o.code === code)?.code || null;
   const [answer, setAnswer] = useState(null);
@@ -73,18 +99,7 @@ function Calculator({ data, initial, go, role }) {
     return () => { live = false; clearTimeout(timer); };
   }, [key, valid, sample, version, ref, period, quantity, offerCode, initial.request]);
   function choose(p) {
-    setRef(p?.ref);
-    setPeriod(firstPeriod(p));
-    setCode('');
-    if (p?.unit !== plan?.unit) setQuantity('1');
-  }
-  function published() {
-    setSample(false);
-    if (!saved) return choose(data.plans[0]);
-    setRef(preset?.ref);
-    setPeriod(preset?.[saved.period.toLowerCase()] ? saved.period : '');
-    setQuantity(String(saved.quantity));
-    setCode(requested?.code || '');
+    update({ ref: p?.ref, period: p ? firstPeriod(p) : '', code: '' });
   }
   const deal = current?.deal;
   async function save() {
@@ -105,30 +120,37 @@ function Calculator({ data, initial, go, role }) {
   }
   const per = period === 'MONTHLY' ? 'month' : 'year';
   return <>
+    <PageHead crumbs={['Sales']} title="Demo pricing" description="Estimate one subscription without creating an account, reserving an offer or sending an invoice."
+      actions={<button className="ws-btn ws-btn--quiet" disabled={locked} onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh prices</button>} />
+    {data.lead && <button className="ws-name-link" disabled={pending} onClick={() => go('demos', quoteOrigin(initial), initial.request)}>Return to {data.lead.request.company}</button>}
     <div className="ops-price-actions">
       <div className="ops-segment" role="group" aria-label="Price source">
-        <button disabled={locked || !data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) published(); }}>Published prices</button>
-        <button disabled={locked} aria-pressed={sample} onClick={() => { if (!sample) { setSample(true); choose(data.samples[0]); } }}>Sample prices</button>
+        <button disabled={locked || !data.plans.length} aria-pressed={!sample} onClick={() => setSample(false)}>Published prices</button>
+        <button disabled={locked || !data.samples.length} aria-pressed={sample} onClick={() => setSample(true)}>Sample prices</button>
       </div>
-      <button className="ws-name-link" onClick={() => go('pricing')}>Open price books</button>
+      <button className="ws-name-link" disabled={locked} onClick={() => go('pricing')}>Open price books</button>
     </div>
     {sample && <p className="ws-notice" role="status">{!data.plans.length && 'There is no published price list. '}Sample prices are for practice only. Live offers are disabled.</p>}
     {wanted && !offerCode && !sample && <p role="status" className="ws-notice">No offer applied. Check the selected plan, billing period and offer availability.</p>}
     <div className="ops-quote-grid">
       <Panel title="Plan details">
         <fieldset disabled={locked} className="ops-quote-fields">
+          <QuoteCoverage request={data.lead?.request} plan={plan} quantity={quantity} />
           <label>Plan<select className="ui-select" value={ref || ''} onChange={e => choose(plans.find(p => p.ref === e.target.value))}>
-            {!plan && <option value="">Choose a replacement plan</option>}
+            {!plan && <option value="">{replacing ? 'Choose a replacement plan' : 'Choose a plan'}</option>}
             {plans.map(p => <option key={p.ref} value={p.ref}>{p.name}</option>)}
           </select></label>
           {plan && <p className="ws-card-blurb">{appsText(plan.apps)} · {plan.includedUnits} {plan.includedUnits === 1 ? plan.unit.toLowerCase() : units[plan.unit].toLowerCase()} included</p>}
-          <label className="ops-price-input">Billing period<select className="ui-select" value={period} onChange={e => { setPeriod(e.target.value); setCode(''); }}>
-            {!period && <option value="">Choose a new billing period</option>}
+          <label className="ops-price-input">Billing period<select className="ui-select" disabled={!plan} value={period} onChange={e => update({ period: e.target.value, code: '' })}>
+            {!period && <option value="">{plan ? 'Choose a new billing period' : 'Choose a plan first'}</option>}
             <option value="MONTHLY" disabled={!plan?.monthly}>Monthly</option><option value="YEARLY" disabled={!plan?.yearly}>Yearly</option>
           </select></label>
-          <label className="ops-price-input">{units[plan?.unit] || 'Quantity'}<input className="ui-input ui-num" inputMode="numeric" value={quantity} aria-invalid={selection && !valid} aria-describedby={selection && !valid ? 'demo-units-error' : undefined} onChange={e => setQuantity(e.target.value)} /></label>
-          {selection && !valid && <span id="demo-units-error" role="alert">Enter a whole number from 1 to 100,000.</span>}
-          {!sample && <label>Offer<select className="ui-select" value={offerCode || ''} onChange={e => setCode(e.target.value)}>
+          <label className="ops-price-input">{units[plan?.unit] || 'Quantity'}<input className="ui-input ui-num" inputMode="numeric" disabled={!plan} value={quantity} aria-invalid={selection && !valid && Boolean(quantity)} aria-describedby={selection && !valid ? 'demo-units-error' : undefined} onChange={e => update({ quantities: { ...quantities, [plan.unit]: e.target.value } })} /></label>
+          {selection && !valid && <span id="demo-units-error" role={quantity ? 'alert' : 'status'}>
+            {!quantity && plan.unit === 'EMPLOYEE' ? 'Enter the employee count. The number of people who sign in can be different.' :
+              !quantity && plan.unit === 'USER' ? 'Enter how many people will sign in.' : 'Enter a whole number from 1 to 100,000.'}
+          </span>}
+          {!sample && <label>Offer<select className="ui-select" disabled={!selection} value={offerCode || ''} onChange={e => update({ code: e.target.value })}>
             <option value="">No offer</option>{offers.map(o => <option key={o.code} value={o.code}>{o.code} · {o.words}</option>)}
           </select></label>}
           {!sample && <button className="ws-name-link" onClick={() => go('offers')}>View all offers</button>}
@@ -136,7 +158,8 @@ function Calculator({ data, initial, go, role }) {
       </Panel>
       <Panel title={sample ? 'Sample estimate' : 'Price estimate'}>
         <div className="ops-quote-summary" aria-live="polite">
-          {!plan ? <p>The saved plan is no longer published. Choose a replacement with the client.</p> :
+          {!plan && replacing ? <p>The saved plan is no longer published. Choose a replacement with the client.</p> :
+          !plan ? <p>No single {sample ? 'sample' : 'published'} plan covers all requested apps. Choose a plan to check what it includes.</p> :
           !period ? <p>The saved billing period is unavailable. Choose a new period with the client.</p> :
           !valid ? <p>Check the quantity to see an estimate.</p> : current?.error ? <Err onRetry={() => setRetry(n => n + 1)}>{current.error}</Err> : !deal ? <Loading label="Calculating price…" /> :
             <>

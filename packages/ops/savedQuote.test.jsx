@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from './api';
 import { DemoPricing } from './DemoPricing';
@@ -10,7 +10,7 @@ const plan = { name: 'Books Starter', ref: 'books', unit: 'USER', apps: ['accoun
 const offer = { code: 'START20', words: '20% off for 2 months', periods: ['MONTHLY'], planCodes: ['books'] };
 const deal = { plan, quantity: 3, period: 'MONTHLY', total: 72000, listAmount: 90000, discount: 18000, tax: { amount: 0 }, offer };
 const quote = { id: 'q1', deal, createdAt: '2026-12-19', validThrough: '2027-01-01', version: 1, renewal: 90000 };
-const data = { request: { id: 'd1', company: 'Asha Books' }, account: { id: 'a1', name: 'Asha Books' }, quote };
+const data = { request: { id: 'd1', company: 'Asha Books', users: 3 }, account: { id: 'a1', name: 'Asha Books' }, quote };
 const click = name => fireEvent.click(screen.getByRole('button', { name }));
 
 it('prefills the previous quote and saves a new revision only after reviewing published prices and choosing an end date', async () => {
@@ -121,6 +121,7 @@ it.each([false, true])('checks an interrupted save without replaying it (replace
   click(action);
   expect(await screen.findByText('Check saved quote')).toHaveFocus();
   expect(screen.queryByText(action)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Refresh prices' })).toBeDisabled();
   expect(screen.getByLabelText('Valid through (India)')).toBeDisabled();
   click('Check saved quote');
   expect(await screen.findByText(/could not read the latest status/)).toBeVisible();
@@ -156,4 +157,107 @@ it.each([
   expect(submit).toHaveBeenCalledOnce();
   expect(screen.queryByText('Review subscription')).toBeNull();
   expect(screen.queryByLabelText('Why')).toBeNull();
+});
+
+const people = { ...plan, name: 'People Starter', ref: 'people', apps: ['people'], unit: 'EMPLOYEE', includedUnits: 10 };
+const time = { ...people, name: 'Attendance', ref: 'attendance', apps: ['attendance'] };
+const bundle = { ...plan, name: 'Team plan', ref: 'team', apps: ['people', 'accounting'] };
+
+function openPricing(apps, plans, extra = {}, users = 7) {
+  const request = { id: 'd1', company: 'Practice company', users, apps };
+  vi.spyOn(api, 'opsDemoRequest').mockResolvedValue({ request });
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans, samples: [plan, people], offers: [offer] });
+  const price = vi.spyOn(api, 'opsDemoQuote').mockImplementation(async input => ({
+    deal: { ...deal, offer: null, plan: plans.find(p => p.ref === input.ref) || plan, quantity: input.quantity },
+  }));
+  const save = vi.spyOn(api, 'opsSaveDemoQuote').mockResolvedValue({ quoteId: 'q1' });
+  render(<DemoPricing initial={{ request: 'd1', ...extra }} role="SALES" go={vi.fn()} />);
+  return { price, save };
+}
+
+const select = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+
+it('uses all requested apps and the current sign-in count even when a pricing link is outdated', async () => {
+  const { price } = openPricing(['accounting', 'people', 'attendance'], [plan, people, bundle], { app: 'accounting', users: '1' });
+  expect(await screen.findByLabelText('Plan')).toHaveValue('team');
+  expect(screen.getByLabelText('Users')).toHaveValue('7');
+  await waitFor(() => expect(price).toHaveBeenCalledWith(expect.objectContaining({ ref: 'team', quantity: 7 })));
+  expect(price).toHaveBeenCalledOnce();
+});
+
+it('requires a plan choice for partial coverage and separates employee counts from users', async () => {
+  const { price, save } = openPricing(['accounting', 'people'], [plan, people]);
+  expect(await screen.findByLabelText('Plan')).toHaveValue('');
+  expect(screen.getByText(/No single published plan/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Save quote' })).toBeDisabled();
+  select('Plan', 'people');
+  expect(screen.getByText(/Missing from this plan/)).toHaveTextContent('Books');
+  expect(screen.getByLabelText('Employees')).toHaveValue('');
+  expect(price).not.toHaveBeenCalled();
+  select('Employees', '28');
+  await waitFor(() => expect(price).toHaveBeenCalledWith(expect.objectContaining({ ref: 'people', quantity: 28 })));
+  select('Plan', 'books');
+  expect(screen.getByLabelText('Users')).toHaveValue('7');
+  select('Users', '6');
+  expect(screen.getByText(/asked for 7 sign-ins/)).toBeVisible();
+  select('Plan', 'people');
+  expect(screen.getByLabelText('Employees')).toHaveValue('28');
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('keeps practice pricing separate when returning to a live request', async () => {
+  const { price } = openPricing(['accounting'], [plan, people]);
+  await screen.findByLabelText('Plan');
+  select('Users', '9');
+  select('Offer', offer.code);
+  click('Sample prices');
+  select('Users', '25');
+  expect(screen.queryByText('Save quote')).toBeNull();
+  click('Published prices');
+  expect(screen.getByLabelText('Users')).toHaveValue('9');
+  expect(screen.getByLabelText('Offer')).toHaveValue(offer.code);
+  await waitFor(() => expect(price).toHaveBeenLastCalledWith(expect.objectContaining({ ref: 'books', quantity: 9, offerCode: offer.code, sample: false })));
+});
+
+it('prefers a standalone Attendance plan and never lists retained Attendance as lost', async () => {
+  const { unmount } = render(<SavedQuote billing data={{ ...data, quote: { ...quote, deal: { ...deal, plan: time } } }} />);
+  vi.spyOn(api, 'opsDealQuote').mockResolvedValue({ matches: true, needsApproval: false, current: { status: 'trialing', items: [{ appCode: 'people' }, { appCode: 'attendance' }], updatedAt: 'seen' } });
+  click('Review subscription');
+  expect(await screen.findByText(/Access ends for/)).toHaveTextContent(/^Access ends for People\.$/);
+  unmount();
+  openPricing(['attendance'], [people, time]);
+  expect(await screen.findByLabelText('Plan')).toHaveValue('attendance');
+});
+
+it('does not quote a different company if the requested record cannot be confirmed', async () => {
+  vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(data);
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [plan], samples: [], offers: [] });
+  const price = vi.spyOn(api, 'opsDemoQuote');
+  render(<DemoPricing initial={{ request: 'other' }} role="SALES" go={vi.fn()} />);
+  expect(await screen.findByText(/could not confirm this demo request/)).toBeVisible();
+  expect(screen.queryByText(data.request.company)).toBeNull();
+  expect(price).not.toHaveBeenCalled();
+});
+
+it('asks for the missing sign-in count before pricing a real request', async () => {
+  const { price } = openPricing(['accounting'], [plan], { users: '1' }, null);
+  expect(await screen.findByText('Enter how many people will sign in.')).toBeVisible();
+  expect(screen.getByLabelText('Users')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Save quote' })).toBeDisabled();
+  expect(price).not.toHaveBeenCalled();
+  select('Users', '11');
+  await waitFor(() => expect(price).toHaveBeenCalledWith(expect.objectContaining({ quantity: 11 })));
+});
+
+it('keeps the original request in the final billing decision alongside the actual paid terms', async () => {
+  const request = { ...data.request, apps: ['accounting', 'people'], users: 7, companySize: '21-50' };
+  vi.spyOn(api, 'opsDealQuote').mockResolvedValue({ matches: true, needsApproval: false,
+    current: { status: 'trialing', items: [{ appCode: 'accounting' }, { appCode: 'people' }], updatedAt: 'seen' } });
+  render(<SavedQuote billing data={{ ...data, request }} />);
+  click('Review subscription');
+  const review = within(await screen.findByRole('dialog'));
+  expect(review.getByText('Client request').parentElement).toHaveTextContent('Books, People · 7 sign-ins · 21–50 employees');
+  expect(review.getByText(/Books Starter/)).toHaveTextContent('3 users');
+  expect(review.getByText(/Access ends for/)).toHaveTextContent('People, Attendance');
+  expect(review.getByRole('button', { name: 'Start paid subscription' })).toBeDisabled();
 });
