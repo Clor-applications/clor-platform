@@ -230,3 +230,28 @@ it('stops claiming there is no incident once a colleague starts investigating', 
   expect(screen.queryByText(/No open incident/)).toBeNull();
   expect(screen.getByText('Confirm a service warning now')).toBeVisible();
 });
+
+it.each([
+  ['client-ticket', 'A client is waiting for a ticket update', [
+    ['With CLOR', /planned call/], ['Waiting for you', /same ticket/],
+    ['Solved', /reopens/], ['Closed', /new ticket/], ['Cannot find it', /All statuses/],
+  ]],
+  ['client-check', 'Support asked the client to check a fix', [
+    ['Check the original task', /payment/], ['With Support again', /same number/],
+    ['Check your answer', /Retry same result/], ['It works now', /solves/],
+    ['Still not working', /open/],
+  ]],
+])('explains the client’s exact ticket wording in %s without sending an answer', (id, title, options) => {
+  window.history.replaceState({}, '', '/knowledge?guide=' + id);
+  const go = vi.fn();
+  render(<Knowledge go={go} />);
+  expect(screen.getByRole('heading', { name: title })).toHaveFocus();
+  const select = screen.getByRole('combobox', { name: 'What does the ticket say?' });
+  for (const [value, advice] of options) {
+    fireEvent.change(select, { target: { value } });
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(advice);
+  }
+  expect(go).not.toHaveBeenCalled();
+  expect(window.location.search).toBe('?guide=' + id);
+  expect(screen.getByRole('link', { name: /Find Ops shortcuts/ })).toHaveAttribute('href', '/control?task=operations&question=' + id);
+});

@@ -6,7 +6,7 @@ const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
 export const clientQuestions = [
   {
     urgent: true, title: 'A client sees another company’s records',
-    match: /\b(wrong company|another company|another business|other clients? records|different company|someone elses|other company|data leak|wrong client|wrong account)\b/,
+    match: /\b((?:wrong|another|different|other) (?:companys?|companies)|another business|(?:other|different|another) clients? (?:records|invoices?|tickets?|data|payments?)|someone elses|data leak|wrong client|wrong account)\b/,
     id: 'client-privacy', label: 'Wrong company', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
     caller: 'Please stop using that screen. Leave the records closed and avoid taking screenshots. Which app were you using, and when did this happen?',
     first: 'Ask the client to stop using that screen. Do not open more records or ask for screenshots. Note the app and time.',
@@ -298,8 +298,8 @@ export const clientQuestions = [
     note: 'Please check Scheduled activity reports in Ops under Background jobs. Record the time and number of delayed checks. If checks are late, alert the engineer on duty. Confirm the next link with the recipient.',
   },
   {
-    title: 'A client is waiting for a ticket update',
-    match: /\b(client check failed|still not working|retry same result|check requested|checks requested|ticket reopened|it works now|support check|reply needed during check|failed checks?)\b/,
+    title: 'Support asked the client to check a fix',
+    match: /\b(client check failed|check the original task|with support again|check your answer|still not working|retry same result|check requested|checks requested|ticket reopened|it works now|support check|reply needed during check|failed checks?)\b/,
     id: 'client-check', label: 'Check a fix', team: 'Support', workspace: 'Tickets', destination: 'tickets',
     caller: 'In Admin Centre → Support, open the original ticket. Did the task still fail, or did the page stop before it confirmed your answer? Please keep the ticket open.',
     first: 'If confirmation is missing, choose Retry same result on that page. It checks the original answer and cannot answer a later request. If the page was closed, read the latest conversation first. Never repeat a payment or create another record to test a fix.',
@@ -308,7 +308,8 @@ export const clientQuestions = [
     note: 'Please check this ticket in Ops. Confirm who needs to reply, whether the client could check the task safely and when you will follow up. Please share the status only.',
   },
   {
-    match: /\b(tickets?|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
+    title: 'A client is waiting for a ticket update',
+    match: /^(?:with clor|waiting for you)$|\b(tickets?|retry same reply|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
     id: 'client-ticket', label: 'Existing ticket', team: 'Support', workspace: 'Tickets', destination: 'tickets',
     caller: 'Please open Admin Centre → Support. Can you see a number starting with T and the status next to it? You can keep the message private.',
     first: 'If the client lost confirmation and the form is still open, use Retry same ticket or Retry same reply. Otherwise, check the history first. Check the account and choose All in Support. Search by the full ticket number or subject. Members see tickets they opened. Owners and administrators can check the account’s tickets.',
@@ -323,8 +324,14 @@ export const clientHelpHref = question => `/control?task=operations&question=${q
 export const helpWords = query => query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 export const staffLogin = /\b(console|staff)\b.*\b(log ?in|sign ?in|locked out|password|otp)\b|\b(log ?in|sign ?in|locked out|password|otp)\b.*\b(console|staff)\b/;
 
+// A label from the question picker and its article title must lead to the same answer.
+export const isQuestionName = (question, words) =>
+  helpWords(question.label) === words || helpWords(question.title) === words;
+
 export function clientMatches(query) {
   const words = helpWords(query);
+  const named = clientQuestions.find(question => isQuestionName(question, words));
+  if (named) return [named];
   // The label “Renewal payment reminders” alone does not report a charge.
   const payment = paymentWords.test(words.replace(/\bpayment reminders?\b/g, 'reminders'));
   const booksPayment = payment && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);

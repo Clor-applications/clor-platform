@@ -1,4 +1,4 @@
-import { clientMatches, clientQuestions, helpWords, staffLogin } from './clientQuestions';
+import { clientMatches, clientQuestions, helpWords, isQuestionName, staffLogin } from './clientQuestions';
 
 // Local help only. These are suggested checks, never a diagnosis or a live status.
 const questions = [
@@ -118,6 +118,7 @@ export function operatorQuestions(query, screens) {
   const client = clientMatches(query);
   // Give possible exposure of another company's records priority over routine checks.
   if (client.some(q => q.urgent)) return client.filter(q => q.urgent && available(q));
+  if (client.length === 1 && isQuestionName(client[0], words) && available(client[0])) return client;
   const explicitRelease = /\b(software|release|deployment|deploy|production|staging|pull request|github)\b/.test(words);
   const teamUpdate = /\b((overdue|missed|next|late|team|incident) update|update (?:is )?(?:overdue|late|missed)|who is handling|handling this)\b/.test(words);
   if (teamUpdate && !explicitRelease && !client.length) {

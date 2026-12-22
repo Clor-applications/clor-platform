@@ -13,6 +13,8 @@ import IncidentBrief from './IncidentBrief';
 import { GuardProvider, useLoad } from './kit';
 import { useNotifications } from './Notifications';
 import { guides, roleNotes } from './operatorGuides';
+import { clientQuestions, clientHelpHref } from './clientQuestions';
+import { suggestedGuides, knowledgeArticles } from './knowledgeArticles';
 import { operatorQuestions } from './operatorQuestions';
 import { shiftAdvice } from './operatorStatus';
 
@@ -43,7 +45,8 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   const paths = Object.keys(guides).filter(path => path !== '/' && (role === 'OWNER' || path !== '/members'));
   const directory = within(guide.getByRole('group', { name: 'Guide pages and definitions' }));
   expect(directory.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
-  for (const link of guide.getAllByRole('link')) expect(paths).toContain(link.getAttribute('href'));
+  const allowedLinks = [...paths, ...clientQuestions.map(clientHelpHref)];
+  for (const link of guide.getAllByRole('link')) expect(allowedLinks).toContain(link.getAttribute('href'));
   for (const path of paths) {
     expect(guides[path].steps).toHaveLength(3);
     expect(guides[path].verify).toBeTruthy();
@@ -153,6 +156,14 @@ it.each([
   ['UPI is pending', 'client-payment', 'payments'],
   ['Books supplier UPI failed', 'client-books-payment', 'tickets'],
   ['other client’s records after payment', 'client-privacy', 'tickets'],
+  ['Another company’s invoice has a double charge', 'client-privacy', 'tickets'],
+  ["I can see a different company's ticket", 'client-privacy', 'tickets'],
+  ['Check the original task', 'client-check', 'tickets'],
+  ['With Support again', 'client-check', 'tickets'],
+  ['Check your answer', 'client-check', 'tickets'],
+  ['Waiting for you', 'client-ticket', 'tickets'],
+  ['With CLOR', 'client-ticket', 'tickets'],
+  ['Retry same reply', 'client-ticket', 'tickets'],
   ['Still not working', 'client-check', 'tickets'],
   ['Retry same result', 'client-check', 'tickets'],
   ['ticket reopened', 'client-check', 'tickets'],
@@ -546,4 +557,31 @@ it('prioritises privacy over ticket search', () => {
 
 it('keeps Console team roles separate from client company roles', () => {
   expect(operatorQuestions('Console role change', Object.keys(guides).map(path => ({ path }))).some(q => q.id === 'client-role')).toBe(false);
+});
+
+it.each(clientQuestions)('finds $id by both its displayed title and its shortcut label', q => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  for (const text of [q.label, q.title]) {
+    expect(text).toEqual(expect.stringMatching(/\S/));
+    expect(suggestedGuides(text)).toEqual([q.id]);
+    expect(operatorQuestions(text, screens)).toMatchObject([{ id: q.id, destination: q.destination }]);
+  }
+  expect(knowledgeArticles.find(a => a.id === q.id)).toMatchObject({
+    title: q.title, links: [['Find Ops shortcuts', clientHelpHref(q)]],
+  });
+});
+
+it('lets a Viewer browse a named ticket question and open only that handoff without searching', async () => {
+  const screens = Object.keys(guides).map(path => ({ path, label: path }));
+  const go = vi.fn();
+  const user = userEvent.setup();
+  render(<OperatorGuide role="VIEWER" current={screens[0]} screens={screens} go={go} />);
+  await user.click(screen.getByText('How to use this page'));
+  await user.click(screen.getByText('Common questions'));
+  const summary = screen.getByText('A client is waiting for a ticket update');
+  await user.click(summary);
+  const ticket = within(summary.closest('details'));
+  expect(ticket.getByText(/With CLOR means Support/)).toBeVisible();
+  await user.click(ticket.getByRole('link', { name: 'Find Ops shortcuts' }));
+  expect(go).toHaveBeenCalledWith('/control?task=operations&question=client-ticket');
 });

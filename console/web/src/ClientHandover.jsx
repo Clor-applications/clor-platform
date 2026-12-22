@@ -12,16 +12,32 @@ const invoiceAdvice = {
   'Cannot find it': 'Check the company and invoice number with the account owner without asking for a screenshot. Ask the owner to open the full Invoices list. If it is still missing, contact Billing.',
 };
 
-function InvoiceAdvice() {
+const ticketAdvice = {
+  'With CLOR': 'Support has the next step. Check the latest message and any planned call. Mark solved ends the follow-up, so leave the ticket open if the client still needs help.',
+  'Waiting for you': 'Ask the client to reply on the same ticket. If a reply disappeared, check the conversation before sending it again.',
+  'Solved': 'Ask whether the original problem is fixed. If it continues, a reply reopens the same ticket.',
+  'Closed': 'If help is still needed, ask the client to open a new ticket and mention the old number.',
+  'Cannot find it': 'Check the company and the All filter with the person who opened it. Ask Support to search the number in Ops under All statuses before opening another ticket.',
+};
+
+const checkAdvice = {
+  'Check the original task': 'Read the latest instructions first. Never repeat a payment or create another record as a test. If unsure, ask Support a question on the ticket.',
+  'With Support again': 'The failed check was recorded. The ticket stays open under the same number. Support should confirm the next step before the client tries again.',
+  'Check your answer': 'Choose Retry same result to check the original answer. If the page was closed, read the latest reply before answering.',
+  'It works now': 'Only the client should choose this after verifying the result. It includes any typed reply and solves this ticket.',
+  'Still not working': 'This keeps the ticket open with Support. Ask the client to describe the step that failed without sharing passwords or codes.',
+};
+
+function StatusAdvice({ label, choices, hint }) {
   const [status, setStatus] = useState('');
-  return <div className="con-invoice-advice">
-    <label>What does the CLOR invoice say?
+  return <div className="con-status-advice">
+    <label>{label}
       <select value={status} onChange={event => setStatus(event.target.value)}>
         <option value="">Choose a status</option>
-        {Object.keys(invoiceAdvice).map(label => <option key={label}>{label}</option>)}
+        {Object.keys(choices).map(label => <option key={label}>{label}</option>)}
       </select>
     </label>
-    <p role="status">{invoiceAdvice[status] || 'Ask the account owner to open Admin Centre → Invoices. Choosing here only shows advice.'}</p>
+    <p role="status" aria-label="Suggested next step">{choices[status] || hint}</p>
   </div>;
 }
 
@@ -30,7 +46,11 @@ export function CallerExample({ question }) {
   return <div className="con-caller-example">
     <strong>What you can say</strong>
     <p>{question.caller}</p>
-    {question.id === 'client-payment' && <InvoiceAdvice />}
+    {question.id === 'client-payment' && <StatusAdvice label="What does the CLOR invoice say?" choices={invoiceAdvice}
+      hint="Ask the account owner to open Admin Centre → Invoices. Choosing here only shows advice." />}
+    {(question.id === 'client-ticket' || question.id === 'client-check') && <StatusAdvice key={question.id}
+      label="What does the ticket say?" choices={question.id === 'client-ticket' ? ticketAdvice : checkAdvice}
+      hint="Ask the client to read the wording in Admin Centre → Support. Choosing here leaves the ticket unchanged." />}
   </div>;
 }
 
