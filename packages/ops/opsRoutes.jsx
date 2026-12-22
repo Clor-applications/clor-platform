@@ -331,7 +331,7 @@ export const SCREENS = {
     ) : (
       <Tickets views={views} key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', route.params, id)} />
     ),
-  alerts: ({ go, me, views }) => <Alerts go={go} me={me} views={views} />,
+  alerts: ({ go, me, views, route }) => <Alerts showChecks={route.params.section === 'automations'} go={go} me={me} views={views} />,
   announcements: ({ me }) => <Announcements me={me} />,
   insights: ({ views, go }) => <Insights views={views} go={go} />,
   savedReplies: ({ me }) => <SavedReplies me={me} />,

@@ -81,7 +81,7 @@ function AlertRules({ rules, onSaved }) {
   </details>;
 }
 
-export function Alerts({ go, me, views }) {
+export function Alerts({ go, me, views, showChecks }) {
   const [view, setView] = useQueueView(views, 'alerts', 'all', { tab: 'open', page: 0, q: '' });
   const { tab, q, page } = view;
   const [answer, setAnswer] = useState(null);
@@ -134,7 +134,8 @@ export function Alerts({ go, me, views }) {
           description="Checked every ten minutes. Choose “I am on it” to claim an alert for your team."
           counts={d ? countLine([[d.counts.open, 'open'], [d.counts.critical, 'urgent'], [d.counts.unacknowledged, 'not acknowledged']], 'No open alerts') : null}
         />
-        <StaffChecks rows={automations} canEdit={me?.role === 'SUPER_ADMIN'} reload={load} />
+        {showChecks && d && !automations.length && <p className="ws-notice" role="status">Staff automation details are unavailable. Refresh Alerts or ask an Ops owner to check the rules.</p>}
+        <StaffChecks rows={automations} expanded={showChecks} fresh={Boolean(d)} canEdit={me?.role === 'SUPER_ADMIN'} reload={load} />
         <Tabs
           label="Which alerts"
           value={tab}

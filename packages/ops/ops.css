@@ -1315,6 +1315,13 @@ html[data-portal='ops'] #ops-main .ops-service > .ws-pill {
 .ops-plugin-grid { margin-top: 16px; }
 .ops-plugin-grid article { display: grid; gap: 6px; padding: 16px; border-radius: 10px; border: 1px solid rgb(var(--border)); }
 .ops-plugin-grid h3 { font-weight: 600; }
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ops-workflow-tools :is(input, select) {
+    min-height: 44px !important;
+    height: auto !important;
+    font-size: 16px !important;
+  }
+}
 @media (max-width: 760px) {
   .ops-task-tools { grid-template-columns: minmax(0, 1fr); }
   .ops-service { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
@@ -1582,7 +1589,8 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats :is(.ws-stat-label, .ws-sta
   text-overflow: clip;
 }
 html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !important; }
-@media (max-width: 760px) {
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ops-staff-check summary { min-height: 44px !important; padding-block: 12px; }
   html[data-portal='ops'] #ops-main :is(.ops-alerts-list, .ops-staff-check, .ops-report-controls) :is(.ws-btn, .ui-select, .ui-input) { min-height: 44px !important; height: auto !important; }
 }
 

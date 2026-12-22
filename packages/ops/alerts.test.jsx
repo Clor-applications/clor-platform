@@ -112,3 +112,29 @@ it('targets one failed check and confirms the consequences before pausing', asyn
   await screen.findByText(/Alerts closed here only/);
   expect(api.opsPublishStaffCheck).toHaveBeenCalledWith({ enabled: false, draft: { key: 'lead', version: 4, rule: { team: 'SALES', minutes: 240, scope: 'all' } } });
 });
+
+it('opens the requested rules and checks a lost pause response without replaying it', async () => {
+  api.opsAlerts.mockResolvedValueOnce(queue(failed))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(queue({ ...failed, current: { ...failed.current, version: 5, enabled: false } }));
+  api.opsPublishStaffCheck.mockRejectedValue({ status: 503 });
+  render(<Alerts showChecks me={{ role: 'SUPER_ADMIN' }} />);
+  const summary = await screen.findByText(/Staff automations/);
+  expect(summary.closest('details')).toHaveProperty('open', true);
+  fireEvent.click(screen.getByText('Pause'));
+  fireEvent.click(screen.getByText('Confirm pause'));
+  await screen.findByText(/could not confirm the result/);
+  expect(await screen.findByText(/last known settings/)).toBeVisible();
+  expect(screen.getByText('Pause')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh'));
+  expect(await screen.findByText('Review and resume')).toBeEnabled();
+  expect(api.opsPublishStaffCheck).toHaveBeenCalledTimes(1);
+  expect(api.opsRetryStaffCheck).not.toHaveBeenCalled();
+});
+
+it('distinguishes unavailable staff checks from rules that are off', async () => {
+  api.opsAlerts.mockResolvedValue({ ...queue(check), automations: [] });
+  render(<Alerts showChecks me={{ role: 'READ_ONLY' }} />);
+  expect(await screen.findByText(/Staff automation details are unavailable/)).toBeVisible();
+  expect(screen.queryByText('Set up check')).toBeNull();
+});

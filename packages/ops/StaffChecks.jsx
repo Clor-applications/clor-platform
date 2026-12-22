@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { opsPreviewStaffCheck, opsPublishStaffCheck, opsRetryStaffCheck } from './api';
 import { Err, countsChanged, errorWords, when } from './kit';
@@ -77,6 +77,10 @@ function StaffRule({ row, canEdit, reload }) {
         edit(null);
         reload();
         setError('Another check or edit came first. Review the latest result before trying again.');
+      } else if (action !== 'preview' && (!e?.status || e.status === 408 || e.status >= 500)) {
+        edit(null);
+        setError('We could not confirm the result. Check the latest version and check history before repeating this action.');
+        reload();
       } else setError(errorWords(e, 'complete this check'));
     } finally {
       setBusy(false);
@@ -141,11 +145,20 @@ function StaffRule({ row, canEdit, reload }) {
   </section>;
 }
 
-export default function StaffChecks({ rows, canEdit, reload }) {
+export default function StaffChecks({ rows, canEdit, reload, expanded, fresh }) {
+  const panel = useRef(null);
+  const available = rows.length > 0;
+  useEffect(() => {
+    if (expanded && panel.current) panel.current.open = true;
+  }, [expanded, available]);
   if (!rows.length) return null;
-  return <details className="ops-more">
+  return <details className="ops-more" ref={panel}>
     <summary>Staff automations · {rows.filter(r => r.current.enabled).length} on{rows.some(failed) && ' · Check failed'}</summary>
     <p>Every ten minutes, these rules update alerts in Ops only. They never contact a client or resend records. Only owners can change or retry them.</p>
-    {rows.map(row => <StaffRule key={row.key} row={row} canEdit={canEdit} reload={reload} />)}
+    {!fresh && <p role="status">These are the last known settings. Wait for the latest check or refresh Alerts before making changes.</p>}
+    <fieldset className="min-w-0" disabled={!fresh}>
+      <legend className="sr-only">Staff automation rules</legend>
+      {rows.map(row => <StaffRule key={row.key} row={row} canEdit={canEdit} reload={reload} />)}
+    </fieldset>
   </details>;
 }
