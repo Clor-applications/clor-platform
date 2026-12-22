@@ -40,6 +40,10 @@
   min-height: 44px;
 }
 
+.con-knowledge .con-client-help summary {
+  padding-block: 12px;
+}
+
 .con-knowledge-filters a {
   padding: 6px 12px;
   border: 1px solid var(--border, #94a3b8);
