@@ -242,6 +242,8 @@ it('keeps another account out of the pending phone screen on return', async () =
   render(<App />);
   await screen.findByLabelText('Six-digit code');
   fireEvent.focus(window);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][1]).toMatchObject({ method: 'GET', headers: { 'x-console-view': 'staff:VIEWER' } });
   await screen.findByRole('heading', { name: 'Another account is signed in' });
   expect(screen.queryByRole('navigation')).toBeNull();
   expect(screen.queryByLabelText('Six-digit code')).toBeNull();

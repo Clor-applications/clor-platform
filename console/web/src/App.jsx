@@ -212,7 +212,9 @@ function ReturnCheck({ me, onProgress }) {
     }
   }, [me, onProgress]);
 
-  useEffect(() => {
+  // Listen before the code field is painted. A quick return from the phone
+  // can otherwise land between showing the field and subscribing to focus.
+  useLayoutEffect(() => {
     const resume = event => { if (event.persisted) check(); };
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
