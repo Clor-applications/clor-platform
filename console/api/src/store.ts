@@ -65,6 +65,10 @@ type AccessPatch = Pick<Member, 'role' | 'active'> & {
 };
 type AuditInput = Omit<AuditEvent, 'id' | 'at'>;
 
+export class MemberExistsError extends Error {
+  constructor() { super('That sign-in already belongs to a member.'); }
+}
+
 /** Everything the Console keeps for itself. Two implementations: Postgres, and memory for tests and local preview. */
 export interface Store {
   ping(): Promise<void>;
@@ -75,7 +79,7 @@ export interface Store {
   /** A member added by this address who has not signed in with CLOR yet. */
   findWaitingByClorEmail(email: string): Promise<Member | null>;
   listMembers(): Promise<Member[]>;
-  createMember(m: NewMember): Promise<Member>;
+  createMember(m: NewMember, event?: AuditInput): Promise<Member>;
   updateMember(id: string, patch: MemberPatch): Promise<Member>;
   changeAccess(id: string, revision: number, patch: AccessPatch, event: AuditInput): Promise<Member | null>;
   setTotp(id: string, t: { secretEnc: string | null; enabledAt: Date | null; lastStep: number | null }): Promise<void>;
@@ -121,14 +125,16 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
     async listMembers() {
       return [...members.values()].map((m) => ({ ...m })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     },
-    async createMember(m) {
+    async createMember(m, event) {
       for (const other of members.values()) {
-        if (m.githubUserId && other.githubUserId === m.githubUserId) throw new Error('That GitHub account already belongs to a member.');
-        if (m.clorUserId && other.clorUserId === m.clorUserId) throw new Error('That CLOR login already belongs to a member.');
-        if (m.email && same(other.email, m.email)) throw new Error('That email address already belongs to a member.');
+        if ((m.githubUserId && other.githubUserId === m.githubUserId) ||
+          (m.clorUserId && other.clorUserId === m.clorUserId) ||
+          (m.email && same(other.email, m.email)) ||
+          (m.clorEmail && !m.clorUserId && same(other.clorEmail, m.clorEmail))) throw new MemberExistsError();
       }
       const row: Member = { revision: 1, email: null, setupCodeHash: null, setupExpiresAt: null, ...m, passwordHash: null, id: randomUUID(), active: true, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null, createdAt: new Date(now()) };
       members.set(row.id, row);
+      if (event) audit.push({ ...event, id: String(audit.length + 1), at: new Date(now()) });
       return { ...row };
     },
     async updateMember(id, patch) {
@@ -293,12 +299,22 @@ export function pgStore(pool: Pool): Store {
     async listMembers() {
       return (await q('SELECT * FROM console_member ORDER BY created_at')).rows.map(toMember);
     },
-    async createMember(m) {
-      const r = await q(
-        `INSERT INTO console_member (id, name, role, github_user_id, github_login, clor_user_id, clor_email, added_by, email, setup_code_hash, setup_expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-        [randomUUID(), m.name, m.role, m.githubUserId, m.githubLogin, m.clorUserId, m.clorEmail, m.addedBy, m.email ?? null, m.setupCodeHash ?? null, m.setupExpiresAt ?? null],
-      ).catch(taken);
-      return toMember(r!.rows[0]);
+    async createMember(m, event) {
+      const values: unknown[] = [randomUUID(), m.name, m.role, m.githubUserId, m.githubLogin, m.clorUserId, m.clorEmail,
+        m.addedBy, m.email ?? null, m.setupCodeHash ?? null, m.setupExpiresAt ?? null];
+      // Invitations must not claim a CLOR address already bound to a staff login.
+      // The unique indexes also settle competing inserts after the lookup.
+      const insert = `INSERT INTO console_member (id, name, role, github_user_id, github_login, clor_user_id, clor_email, added_by, email, setup_code_hash, setup_expires_at)
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+        WHERE $6::text IS NOT NULL OR $7::text IS NULL OR NOT EXISTS (SELECT 1 FROM console_member WHERE lower(clor_email) = lower($7))
+        ON CONFLICT DO NOTHING RETURNING *`;
+      if (event) values.push(event.memberId, event.actor, event.action, event.target, event.reason, JSON.stringify(event.detail), event.ip);
+      const row = await one(event ? `WITH added AS (${insert}), logged AS (
+        INSERT INTO console_audit_event (member_id, actor, action, target, reason, detail, ip)
+        SELECT $12, $13, $14, $15, $16, $17, $18 FROM added
+      ) SELECT * FROM added` : insert, values);
+      if (!row) throw new MemberExistsError();
+      return row;
     },
     async updateMember(id, patch) {
       const keys = Object.keys(patch) as Array<keyof MemberPatch>;

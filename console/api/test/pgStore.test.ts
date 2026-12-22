@@ -36,6 +36,25 @@ describe.skipIf(!server)('the Postgres store', () => {
     await admin?.end();
   });
 
+  it('commits each new member and its history together, including simultaneous invitations', async () => {
+    const member = { name: 'Shift', role: 'VIEWER' as const, githubUserId: null, githubLogin: null, clorUserId: null, clorEmail: null, addedBy: 'owner' };
+    const event = { action: 'MEMBER_ADDED', memberId: 'owner', actor: 'Team lead', target: member.name, detail: {}, reason: 'New shift', ip: null };
+    for (const identity of [{ email: 'a@example.org' }, { clorEmail: 'b@example.org' }, { githubUserId: '8525', githubLogin: 'shift' }]) {
+      const add = () => store.createMember({ ...member, ...identity }, event);
+      const results = await Promise.allSettled([add(), add()]);
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.find(r => r.status === 'rejected')?.reason.message).toMatch(/already belongs/);
+    }
+    const waiting = (await store.findWaitingByClorEmail('b@example.org'))!;
+    await store.updateMember(waiting.id, { clorUserId: 'b' });
+    await expect(store.createMember({ ...member, clorEmail: 'B@example.org' }, event)).rejects.toThrow(/already belongs/);
+    await pool.query("ALTER TABLE console_audit_event ADD CONSTRAINT reject_test_action CHECK (action <> 'FAIL_TEST')");
+    await expect(store.createMember({ ...member, email: 'third@example.org' }, { ...event, action: 'FAIL_TEST' })).rejects.toThrow(/reject_test_action/);
+    expect(await store.findByEmail('third@example.org')).toBeNull();
+    expect(await store.listMembers()).toHaveLength(3);
+    expect(await store.listAudit({ limit: 10 })).toHaveLength(3);
+  });
+
   it('saves only one reviewed access change and its audit entry under contention', async () => {
     const m = await store.createMember({ name: 'On duty', role: 'VIEWER', githubUserId: null, githubLogin: null, clorUserId: null, clorEmail: 'shift@example.org', addedBy: null });
     const event = { action: 'MEMBER_CHANGED', memberId: 'owner', actor: 'Team lead', target: m.name, detail: {}, reason: 'Change shift', ip: null };

@@ -125,7 +125,7 @@ export const guides = {
     goal: 'Manage staff access to Console',
     purpose: 'Give a verified colleague only the Console access their work requires.',
     steps: [
-      'Check their identity and approval through your normal staff process. Look for an existing member first.',
+      'Check their identity and approval through your normal staff process. Look for an existing member first. If the sign-in already belongs to someone, refresh and check that person’s access. Do not create a second account to get around it.',
       'Choose Viewer for monitoring. Engineers can make changes including rollback. Owners can also approve production and manage access.',
       'Review the account and role before confirming. Deliver any setup code privately to that person only.',
     ],

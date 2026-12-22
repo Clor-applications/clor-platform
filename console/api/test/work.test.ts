@@ -422,3 +422,34 @@ describe('reviewing Console access', () => {
     expect(w.store.audit.filter(e => e.action === 'MEMBER_CHANGED')).toHaveLength(1);
   });
 });
+
+describe('adding staff to Console', () => {
+  it.each([{ email: 'review@example.org' }, { clorEmail: 'review@example.org' }, { githubLogin: 'new-dev' }])(
+    'records one addition for overlapping member requests with %o', async identity => {
+      const w = await world();
+      const { agent } = await w.as('OWNER');
+      w.github.state.users['new-dev'] = '2001';
+      const earlier = await w.store.listMembers();
+      const add = () => w.post(agent, '/members', { ...identity, role: 'VIEWER', reason: 'Check service notices' });
+      const responses = await Promise.all([add(), add()]);
+      const [first, again] = responses.sort((a, b) => a.status - b.status);
+      expect([first.status, again.status]).toEqual([201, 409]);
+      expect(again.body.code).toBe('MEMBER_EXISTS');
+      expect(again.body.setupCode).toBeUndefined();
+      expect(await w.store.listMembers()).toHaveLength(earlier.length + 1);
+      const events = w.store.audit.filter(e => e.action === 'MEMBER_ADDED');
+      expect(events).toHaveLength(1);
+      if (first.body.setupCode) expect(JSON.stringify(events)).not.toContain(first.body.setupCode);
+    });
+
+  it('refuses to create ordinary access for an identity reserved for a Console owner', async () => {
+    const w = await world({ ownerClor: 'lead@example.org' });
+    const { agent } = await w.as('OWNER');
+    for (const identity of [{ email: 'Owner@clor.in' }, { clorEmail: 'Lead@example.org' }]) {
+      const response = await w.post(agent, '/members', { ...identity, role: 'VIEWER', reason: 'Daily overview' }).expect(409);
+      expect(response.body.code).toBe('MANAGED_OWNER');
+      expect(response.body.setupCode).toBeUndefined();
+    }
+    expect(w.store.audit.filter(e => e.action === 'MEMBER_ADDED')).toHaveLength(0);
+  });
+});

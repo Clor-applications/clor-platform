@@ -21,7 +21,7 @@ import { decision, inspectShell, releaseEvidence } from './releaseEvidence.js';
 import { assessReleaseHealth, RELEASE_ALARMS, RELEASE_LOG_RETENTION_MS, RELEASE_MIN_REQUESTS, RELEASE_SETTLE_MS, RELEASE_WINDOW_MINUTES, RELEASE_WINDOW_MS, type ReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
 import { seal, unseal } from './seal.js';
-import { atLeast, type Member, type Role, type Store } from './store.js';
+import { atLeast, MemberExistsError, type Member, type Role, type Store } from './store.js';
 import { newSecret, otpauthUri, verifyCode } from './totp.js';
 
 export interface Deps {
@@ -1358,16 +1358,26 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (clorEmail && !clorOn) return res.status(409).json({ error: 'Sign-in with CLOR is not set up yet. Add them another way.' });
     const who = githubLogin ? await github.userByLogin(githubLogin) : null;
     if (githubLogin && !who) return res.status(404).json({ error: 'GitHub has no person with that username.' });
-    const all = await store.listMembers();
-    if (email && all.some((m) => (m.email || '').toLowerCase() === email)) return res.status(409).json({ error: 'That email address is already a member.' });
-    if (who && all.some((m) => m.githubUserId === who.id)) return res.status(409).json({ error: 'That GitHub account is already a member.' });
-    if (clorEmail && all.some((m) => (m.clorEmail || '').toLowerCase() === clorEmail)) return res.status(409).json({ error: 'That CLOR login is already a member.' });
+    if ((email && ownerEmail(email)) || (who && config.ownerGithubIds.includes(who.id)) || (clorEmail && ownerClor(clorEmail))) {
+      return res.status(409).json({ code: 'MANAGED_OWNER', error: 'This sign-in is reserved for a Console owner. No member was added. Ask the team responsible for Console access to check it.' });
+    }
     const name = email || who?.login || clorEmail!;
     /* Shown once, here; only its hash is kept. Good for three days. */
     const setupCode = email ? newSetupCode() : null;
-    await logLine(me(res), req, 'MEMBER_ADDED', name, { email: email || null, githubUserId: who?.id || null, clorEmail: clorEmail || null, role }, parsed.data.reason);
-    const row = await store.createMember({ name, role, githubUserId: who?.id || null, githubLogin: who?.login || null, clorUserId: null, clorEmail: clorEmail || null, addedBy: me(res).id, email: email || null, setupCodeHash: setupCode ? hashSetupCode(setupCode) : null, setupExpiresAt: setupCode ? new Date(now() + 3 * 86_400_000) : null });
-    res.status(201).json({ member: publicMember(row), setupCode });
+    try {
+      const row = await store.createMember({
+        name, role, githubUserId: who?.id || null, githubLogin: who?.login || null, clorUserId: null, clorEmail: clorEmail || null,
+        addedBy: me(res).id, email: email || null, setupCodeHash: setupCode ? hashSetupCode(setupCode) : null,
+        setupExpiresAt: setupCode ? new Date(now() + 3 * 86_400_000) : null,
+      }, {
+        memberId: me(res).id, actor: me(res).name, action: 'MEMBER_ADDED', target: name, reason: parsed.data.reason, ip: req.ip || null,
+        detail: { email: email || null, githubUserId: who?.id || null, clorEmail: clorEmail || null, role },
+      });
+      res.status(201).json({ member: publicMember(row), setupCode });
+    } catch (e) {
+      if (!(e instanceof MemberExistsError)) throw e;
+      res.status(409).json({ code: 'MEMBER_EXISTS', error: 'This sign-in already belongs to a Console member. Refresh members and check their current access.' });
+    }
   }));
 
   guarded.patch('/members/:id', ...change('OWNER'), wrap(async (req, res) => {

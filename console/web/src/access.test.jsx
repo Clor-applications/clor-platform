@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished as afterCurrentTest, vi } from 'vitest';
 
 import { api, ApiError } from './api';
 import App from './App';
@@ -275,4 +275,63 @@ it('clears an old success and checks a lost confirmation without repeating the c
   expect(screen.queryByText(/Change saved for Operator/)).toBeNull();
   expect(change).toHaveBeenCalledTimes(2);
   expect(change).toHaveBeenLastCalledWith('operator', { active: false, reason: 'End of shift', reviewedRevision: 9 });
+});
+
+const startMember = async (onTestFinished, email) => {
+  supportDialogs(onTestFinished);
+  vi.spyOn(api, 'members').mockResolvedValueOnce({ members: [memberOwner], password: true })
+    .mockResolvedValue({ members: [memberOwner, { ...teammate, email, setupWaiting: true }], password: true });
+  render(<GuardProvider><Members me={memberOwner} /></GuardProvider>);
+  await screen.findByText('Owner', { selector: 'strong' });
+  type('Find a member', 'old search');
+  fireEvent.click(button('Add member'));
+  type('Email address', email);
+  type('Reason', 'Daily overview');
+  fireEvent.click(screen.getByRole('dialog').querySelector('button[type=submit]'));
+};
+
+it.each([
+  [new ApiError('Duplicate', 409, 'MEMBER_EXISTS'), /already belongs to a Console member/],
+  [new ApiError('Offline', 0), /could not confirm the result/],
+])('checks an existing member without issuing another code after %s', async (failure, notice) => {
+  const add = vi.spyOn(api, 'addMember').mockRejectedValue(failure);
+  const reset = vi.spyOn(api, 'changeMember');
+  await startMember(afterCurrentTest, 'staff@example.org');
+  expect(await screen.findByText(notice)).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(button('Add member')).toBeDisabled();
+  fireEvent.click(button('Refresh members'));
+  expect(await screen.findByText(/Waiting for them to use their setup code/)).toBeVisible();
+  expect(screen.getByLabelText('Find a member')).toHaveValue('staff@example.org');
+  expect(add).toHaveBeenCalledOnce();
+  expect(reset).not.toHaveBeenCalled();
+});
+
+it('never shows a setup code for a different person', async ({ onTestFinished }) => {
+  vi.spyOn(api, 'addMember').mockResolvedValue({ member: { ...teammate, email: 'other@example.org' }, setupCode: 'TEST-CODE' });
+  await startMember(onTestFinished, 'staff@example.org');
+  expect(await screen.findByText(/could not confirm the result/)).toBeVisible();
+  expect(screen.queryByText('TEST-CODE')).toBeNull();
+});
+
+it('shows the one-time setup code only to the owner who received the matching result', async ({ onTestFinished }) => {
+  const email = 'Staff@example.org';
+  const add = vi.spyOn(api, 'addMember').mockResolvedValue({
+    member: { ...teammate, email: email.toLowerCase(), setupWaiting: true }, setupCode: 'TEST-CODE',
+  });
+  await startMember(onTestFinished, email);
+  expect(await screen.findByText('TEST-CODE')).toBeVisible();
+  expect(add).toHaveBeenCalledWith({ email, role: 'VIEWER', reason: 'Daily overview' });
+  fireEvent.click(button('Done'));
+  expect(screen.queryByText('TEST-CODE')).toBeNull();
+  expect(await screen.findByText('Staff@example.org was added as Viewer.')).toBeVisible();
+  expect(screen.getByLabelText('Find a member')).toHaveValue(email);
+});
+
+it('keeps the form open when an owner-managed sign-in needs a different process', async ({ onTestFinished }) => {
+  vi.spyOn(api, 'addMember').mockRejectedValue(new ApiError('This sign-in is reserved for a Console owner.', 409, 'MANAGED_OWNER'));
+  await startMember(onTestFinished, 'owner@example.org');
+  expect(await screen.findByText(/reserved for a Console owner/)).toBeVisible();
+  expect(screen.getByLabelText('Email address')).toHaveValue('owner@example.org');
+  expect(screen.queryByText('Setup code')).toBeNull();
 });

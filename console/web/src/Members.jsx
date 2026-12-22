@@ -12,6 +12,21 @@ const CAN = {
   OWNER: 'Has engineer access and can also approve live releases, merge code and manage staff access.',
 };
 
+const unconfirmed = () => Object.assign(new Error(), { code: 'UNCONFIRMED' });
+const sameSignIn = (received, submitted) => submitted
+  ? typeof received === 'string' && received.toLowerCase() === submitted.toLowerCase()
+  : received == null;
+
+function checkAddition(result, request) {
+  const member = result?.member;
+  if (!member?.id || member.role !== request.role || member.active !== true ||
+    !sameSignIn(member.email, request.email) || !sameSignIn(member.githubLogin, request.githubLogin) ||
+    !sameSignIn(member.clorEmail, request.clorEmail) ||
+    (request.email ? !member.setupWaiting || typeof result.setupCode !== 'string' || !result.setupCode : result.setupCode != null)) {
+    throw unconfirmed();
+  }
+}
+
 function AddMember({ onClose, onAdd, ways }) {
   const [form, setForm] = useState({ email: '', githubLogin: '', clorEmail: '', role: 'VIEWER', reason: '' });
   const [error, setError] = useState('');
@@ -19,6 +34,7 @@ function AddMember({ onClose, onAdd, ways }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -26,7 +42,7 @@ function AddMember({ onClose, onAdd, ways }) {
       const clorEmail = form.clorEmail.trim();
       const email = form.email.trim();
       if (!email && !githubLogin && !clorEmail) throw new Error('Give at least one way for them to sign in.');
-      await onAdd({ role: form.role, reason: form.reason, ...(email ? { email } : {}), ...(githubLogin ? { githubLogin } : {}), ...(clorEmail ? { clorEmail } : {}) });
+      await onAdd({ role: form.role, reason: form.reason.trim(), ...(email ? { email } : {}), ...(githubLogin ? { githubLogin } : {}), ...(clorEmail ? { clorEmail } : {}) });
       onClose();
     } catch (err) {
       if (!err.cancelled) setError(err.message);
@@ -36,7 +52,7 @@ function AddMember({ onClose, onAdd, ways }) {
   return (
     <Dialog title="Add a member" onClose={onClose}>
       <form onSubmit={submit} className="con-form">
-        <p className="con-quiet">Give at least one way for them to sign in.</p>
+        <p className="con-quiet">Choose at least one sign-in. If you enter more than one, check that they all belong to this person. Each one gives them the same access.</p>
         {ways.password ? (
           <>
             <label className="con-label" htmlFor="m-email">Email address</label>
@@ -61,13 +77,13 @@ function AddMember({ onClose, onAdd, ways }) {
         <select id="m-role" className="con-input" aria-describedby="m-role-help" value={form.role} onChange={set('role')}>
           {Object.keys(ROLE).reverse().map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
         </select>
-        <p className="con-quiet" id="m-role-help">{CAN[form.role]}</p>
+        <p className="con-quiet" id="m-role-help" aria-live="polite">{CAN[form.role]}</p>
         <label className="con-label" htmlFor="m-reason">Reason</label>
         <input id="m-reason" className="con-input" required minLength={3} maxLength={500} value={form.reason} onChange={set('reason')} />
         {error ? <p className="con-error" role="alert">{error}</p> : null}
         <div className="con-dialog-foot">
           <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="ui-btn con-btn-primary" disabled={busy}>Add member</button>
+          <button type="submit" className="ui-btn con-btn-primary" disabled={busy || form.reason.trim().length < 3}>{busy ? 'Adding…' : 'Add member'}</button>
         </div>
       </form>
     </Dialog>
@@ -107,7 +123,7 @@ export default function Members({ me }) {
     return reload();
   };
 
-  const save = async (submit, done) => {
+  const save = async (submit, done, lookup) => {
     if (!ready) return;
     setSaving(true);
     setReceipt('');
@@ -118,9 +134,13 @@ export default function Members({ me }) {
       setAdding(false);
       await reload();
     } catch (e) {
-      if (e.code === 'MEMBER_CHANGED') {
+      if (e.code === 'MEMBER_EXISTS') {
+        setSearch(lookup);
+        setReview('This sign-in already belongs to a Console member. No new access or code was issued. Refresh members and check the existing role before doing anything else.');
+      } else if (e.code === 'MEMBER_CHANGED') {
         setReview('This member changed since you checked. Your change was not applied. Refresh members, check the current role and confirm who needs access.');
-      } else if (!e.cancelled && (e.status === 0 || e.status >= 500 || e.status === 408 || e.status === 404 || e.code === 'UNCONFIRMED')) {
+      } else if (!e.cancelled && (e.status === 0 || e.status >= 500 || e.status === 408 || (e.status === 404 && lookup === undefined) || e.code === 'UNCONFIRMED')) {
+        if (lookup !== undefined) setSearch(lookup);
         setReview('We could not confirm the result. Refresh members and check the audit log before trying again. If a setup code was lost, confirm the person’s identity before resetting the password.');
       } else throw e;
     } finally {
@@ -172,16 +192,22 @@ export default function Members({ me }) {
           ))}
         </ul>
       ) : null}
-      {adding && !expired && !review ? <AddMember ways={{ password: Boolean(data?.password), github: Boolean(data?.github), clor: Boolean(data?.clor) }} onClose={() => setAdding(false)} onAdd={(m) => save(async () => {
-        const r = await api.addMember(m);
-        if (!r?.member?.id || (m.email && !r.setupCode)) throw Object.assign(new Error(), { code: 'UNCONFIRMED' });
-        setSearch('');
-        if (r.setupCode) setCode({ who: m.email, code: r.setupCode });
-      }, `${m.email || m.githubLogin || m.clorEmail} is added.`)} /> : null}
+      {adding && !expired && !review ? <AddMember ways={{ password: Boolean(data?.password), github: Boolean(data?.github), clor: Boolean(data?.clor) }} onClose={() => setAdding(false)} onAdd={(m) => {
+        const logins = [m.email, m.githubLogin, m.clorEmail].filter(Boolean);
+        // A duplicate might be any of several sign-ins. Do not hide the matching account behind an unrelated filter.
+        return save(async () => {
+          const r = await api.addMember(m);
+          checkAddition(r, m);
+          setSearch(logins[0]);
+          if (r.setupCode) setCode({ who: m.email, code: r.setupCode });
+        }, `${logins[0]} was added as ${ROLE[m.role]}.`, logins.length === 1 ? logins[0] : '');
+      }} /> : null}
       {change && !expired && !review ? <ReasonDialog title={change.title} lede={change.lede} confirm={change.confirm} danger={change.danger} onClose={() => setChange(null)} onConfirm={(reason) => save(async () => {
         const r = await api.changeMember(change.m.id, { ...change.body, reason, reviewedRevision: change.m.revision });
         if (r?.member?.id !== change.m.id || !Number.isSafeInteger(r.member.revision) || r.member.revision <= change.m.revision ||
-          (change.body.resetPassword && !r.setupCode)) throw Object.assign(new Error(), { code: 'UNCONFIRMED' });
+          (change.body.resetPassword ? typeof r.setupCode !== 'string' || !r.setupCode || !r.member.setupWaiting || !sameSignIn(r.member.email, change.m.email) : r.setupCode != null)) {
+          throw unconfirmed();
+        }
         if (r.setupCode) setCode({ who: change.m.email, code: r.setupCode });
       }, 'Change saved for ' + change.m.name + '. Check the current access below.')} /> : null}
       {code ? (
