@@ -50,7 +50,7 @@ function Activity({ rule, company }) {
         <strong>{status[a.status]} · {a.recipient}</strong>
         <p>{rule.key === 'workspace.invitationWaiting' ? 'Invitation for ' : 'Access for '}{a.subject}</p>
         <p>{a.reason}</p>
-        <p className="ws-item-sub">{time(a.at)} · Version {a.version} · {a.attempts} {a.attempts === 1 ? 'attempt' : 'attempts'}{a.manual && ' · Staff retry'}</p>
+        <p className="ws-item-sub">{time(a.at)} · Version {a.version} · {a.attempts} {a.attempts === 1 ? 'attempt' : 'attempts'}{a.manual && ' · Manual retry'}</p>
         {a.status === 'FAILED' && !a.retryable && <p>{a.attempts >= 3 ? 'The retry limit was reached. Contact support.' : 'Check the current version and whether the rule is paused.'}</p>}
         {rule.on && a.retryable && (confirm === a.id ? <>
           <p>Check again and post only this notice to {a.recipient} if it still applies?</p>
@@ -142,13 +142,18 @@ function Editor({ rule, users, company, busy, onSave, reload, close }) {
   </div>;
 }
 
-export default function ReminderRule({ rule, users, canEdit, busy, error, onSave, reload }) {
+export default function ReminderRule({ rule, users, canEdit, busy, error, onSave, reload, checkingBlocked }) {
   const [open, setOpen] = useState('');
   const [company] = useState(orgId);
   const invite = rule.key === 'workspace.invitationWaiting';
   const label = invite ? 'Unanswered invitations' : 'Outside access ending';
   const toggle = name => setOpen(open === name ? '' : name);
-  const save = (key, patch) => company === orgId() ? onSave(key, patch) : reload();
+  const save = (key, patch) => {
+    if (busy || error) return;
+    if (company !== orgId()) return reload();
+    setOpen('');
+    return onSave(key, patch);
+  };
   return <li className="ui-automation-rule text-sm" aria-label={label}>
     <div className="flex flex-wrap justify-between items-baseline gap-2">
       <h3 className="ws-h2">{label}</h3>
@@ -158,14 +163,28 @@ export default function ReminderRule({ rule, users, canEdit, busy, error, onSave
       ? 'After ' + days(rule.n) + ', remind the sender in CLOR. If they have left, tell the owner. The invitee gets no message.'
       : 'Remind ' + rule.to?.map(t => t.value === 'OWNER' ? 'the owner' : t.label || 'a selected person').join(', ') + ' in CLOR ' + days(rule.n) + ' before access ends. This does not extend access.'}</p>
     <p className="ws-item-sub">{rule.on ? 'Next check · ' + (rule.nextRun || 'Every morning') : 'No notices while this rule is off.'}</p>
-    {canEdit && <>
+    {canEdit && error && <div className="ws-notice grid gap-2 mt-2">
+      <p role="alert">{error}</p>
+      <p>Check whether the rule is on or paused and review its version in Activity. Checking the saved rule does not publish or retry a notice.</p>
+      <button type="button" className={quiet + ' justify-self-start'} disabled={busy || checkingBlocked} onClick={reload}>Check saved rule</button>
+    </div>}
+    {canEdit && !error && <>
       <div className="flex flex-wrap gap-2 mt-2">
         <button type="button" className={quiet} disabled={busy} aria-expanded={open === 'edit'} onClick={() => toggle('edit')}>Review settings</button>
         <button type="button" className={quiet} disabled={busy} aria-expanded={open === 'activity'} onClick={() => toggle('activity')}>Activity</button>
-        {rule.on && <button type="button" className={quiet} disabled={busy} onClick={() => save(rule.key, { on: false, version: rule.version })}>Pause rule</button>}
+        {rule.on && <button type="button" className={quiet} disabled={busy} aria-expanded={open === 'pause'} onClick={() => toggle('pause')}>Pause rule</button>}
       </div>
       {busy && <p role="status">Saving rule…</p>}
-      {error && <LoadError onRetry={reload}>{error}</LoadError>}
+      {open === 'pause' && <div className="ws-notice grid gap-2 mt-2" role="group" aria-label="Review pause">
+        <strong>Pause {invite ? 'invitation' : 'outside access'} reminders?</strong>
+        <p>{invite ? 'Senders will stop getting reminders about unanswered invitations. This leaves existing invitations unchanged.'
+          : 'The selected people will stop getting reminders. Outside access will still end at the agreed time.'}</p>
+        <p>To resume, open Review settings, preview the notices and publish the next version.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={quiet} disabled={busy} onClick={() => setOpen('')}>Keep rule on</button>
+          <button type="button" className={primary} disabled={busy} onClick={() => save(rule.key, { on: false, version: rule.version })}>Confirm pause</button>
+        </div>
+      </div>}
       {open === 'edit' && <Editor {...{ rule, users, company, busy, reload }} onSave={save} close={() => setOpen('')} />}
       {open === 'activity' && <Activity rule={rule} company={company} />}
     </>}

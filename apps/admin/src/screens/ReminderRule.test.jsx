@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { apiFetch } from '@platform/http';
+import AutomationsList from '@ui/automations/AutomationsList';
 import ReminderRule from './ReminderRule';
 
 vi.mock('@platform/http', async original => ({ ...await original(), apiFetch: vi.fn() }));
@@ -73,5 +74,55 @@ it('recovers from an activity error and retries only the confirmed failed delive
   await waitFor(() => expect(screen.getByText(/Skipped · Ravi/)).toBeVisible());
   expect(screen.queryByText('Review retry')).toBeNull();
   click('Pause rule');
+  expect(screen.getByText(/leaves existing invitations unchanged/)).toBeVisible();
+  click('Keep rule on');
+  expect(save).not.toHaveBeenCalled();
+  click('Pause rule');
+  click('Confirm pause');
   expect(save).toHaveBeenCalledWith(rule.key, { version: 2, on: false });
+});
+
+it('keeps the outside access expiry visible and allows cancelling a pause', () => {
+  show({ on: true, key: 'workspace.outsideAccessEnding', to: [{ value: 'OWNER' }] });
+  click('Pause rule');
+  expect(screen.getByText(/Outside access will still end/)).toBeVisible();
+  click('Keep rule on');
+  expect(save).not.toHaveBeenCalled();
+  expect(screen.queryByText('Confirm pause')).toBeNull();
+});
+
+it.each([{ status: 409 }, { status: 503 }, new Error('Offline')])('checks the saved version after a lost or conflicting pause', async failure => {
+  const enabled = { ...rule, on: true, group: 'Access' };
+  const api = {
+    load: vi.fn().mockResolvedValueOnce({ canEdit: true, automations: [enabled] })
+      .mockResolvedValue({ canEdit: true, automations: [{ ...enabled, version: 3, on: false }] }),
+    save: vi.fn().mockRejectedValue(failure),
+  };
+  render(<AutomationsList module="workspace" api={api} ReviewRow={ReminderRule} />);
+  fireEvent.click(await screen.findByText('Pause rule'));
+  click('Confirm pause');
+  expect(await screen.findByText('Check saved rule')).toBeVisible();
+  expect(screen.queryByText('Pause rule')).toBeNull();
+  click('Check saved rule');
+  expect(await screen.findByText('Paused · Version 3')).toBeVisible();
+  expect(screen.queryByText('Check saved rule')).toBeNull();
+  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(api.load).toHaveBeenCalledTimes(2);
+});
+
+it('hides stale controls and notices when access changes during a status check', async () => {
+  const enabled = { ...rule, on: true, group: 'Access' };
+  const api = {
+    load: vi.fn().mockResolvedValueOnce({ canEdit: true, automations: [enabled] })
+      .mockResolvedValue({ canEdit: false, automations: [enabled] }),
+    save: vi.fn().mockResolvedValue({ automations: [enabled] }),
+  };
+  render(<AutomationsList module="workspace" api={api} ReviewRow={ReminderRule} />);
+  fireEvent.click(await screen.findByText('Pause rule'));
+  click('Confirm pause');
+  fireEvent.click(await screen.findByText('Check saved rule'));
+  expect(await screen.findByText(/Only an admin/)).toBeVisible();
+  expect(screen.queryByText('Pause rule')).toBeNull();
+  expect(screen.queryByText('Activity')).toBeNull();
+  expect(api.save).toHaveBeenCalledOnce();
 });

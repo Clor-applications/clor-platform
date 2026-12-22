@@ -3729,3 +3729,13 @@ button.ws-stat:hover {
 }
 
 .ws-support-ticket .ws-msg--staff .ws-msg-head span { color: rgb(var(--ws-ink)); }
+
+@media (max-width: 768px) {
+  .ws-automations-page :is(.ws-btn, .ui-automation-rule[aria-label] summary, input.ui-input) {
+    min-height: 44px !important;
+    height: auto !important;
+    white-space: normal;
+  }
+  .ws-automations-page .ui-automation-rule summary { padding-block: 12px; }
+  .ws-automations-page .ui-automation-rule input.ui-input { font-size: 16px !important; }
+}
