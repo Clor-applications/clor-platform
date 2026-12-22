@@ -255,3 +255,66 @@ it.each([
   expect(window.location.search).toBe('?guide=' + id);
   expect(screen.getByRole('link', { name: /Find Ops shortcuts/ })).toHaveAttribute('href', '/control?task=operations&question=' + id);
 });
+
+describe('Console guidance for the signed-in role', () => {
+  it.each([
+    ['site is down', 'outage', 'Ask the engineer on duty now'],
+    ['where do I find a request ID', 'find-a-request', 'Only engineers and owners can look it up'],
+    ['invoice won’t save', 'books-save', 'Check for a saved invoice first'],
+    ['release failed', 'release-failure', 'Only an owner can approve'],
+    ['how do I use Console', 'engineering-console', 'Start with Daily overview'],
+    ['site is down and I see another company’s invoice', 'client-privacy', 'Check first'],
+  ])('takes a Viewer from “%s” to instructions they can follow', async (query, id, advice) => {
+    const go = vi.fn();
+    const home = render(<DeveloperHome me={{ role: 'VIEWER' }} go={go} />);
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search the Knowledge base' }), { target: { value: query } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    // A save question starts with the general duplicate check, then links to Books.
+    expect(go).toHaveBeenCalledWith('/knowledge?guide=' + (id === 'books-save' ? 'client-save' : id));
+    home.unmount();
+    window.history.replaceState({}, '', go.mock.calls[0][0]);
+    const view = render(<Knowledge me={{ role: 'VIEWER' }} go={go} />);
+    if (id === 'books-save') {
+      fireEvent.click(screen.getByRole('link', { name: /Books invoice won’t save/ }));
+      expect(go).toHaveBeenLastCalledWith('/knowledge?guide=books-save');
+      window.history.replaceState({}, '', go.mock.lastCall[0]);
+      view.rerender(<Knowledge me={{ role: 'VIEWER' }} go={go} />);
+    }
+    const page = within(screen.getByRole('article'));
+    expect(page.getByText(new RegExp(advice))).toBeVisible();
+    expect(page.queryByRole('link', { name: 'Find request' })).toBeNull();
+    expect(page.queryByText(/Track it if|Check recovery and close|Use the release approval step/)).toBeNull();
+    if (id !== 'client-privacy') {
+      expect(page.getByText(/What you can do as a Viewer/)).toBeVisible();
+      expect(page.getByText(/Prepare a private handover/)).toBeVisible();
+    }
+  });
+
+  it.each(['ENGINEER', 'OWNER'])('links a %s to the actual request field and keeps approvals with owners', role => {
+    window.history.replaceState({}, '', '/knowledge?guide=find-a-request');
+    const go = vi.fn();
+    const view = render(<Knowledge me={{ role }} go={go} />);
+    expect(screen.getByRole('link', { name: 'Find request' })).toHaveAttribute('href', '/monitoring?focus=request');
+    window.history.replaceState({}, '', '/knowledge?guide=release-failure');
+    view.rerender(<Knowledge me={{ role }} go={go} />);
+    expect(screen.getByText(role === 'OWNER' ? /Approval cannot be undone/ : /Only an owner can approve/)).toBeVisible();
+    expect(screen.queryByText(/What you can do as a Viewer/)).toBeNull();
+  });
+
+  it('resets the handover and restores keyboard focus when leaving an article', () => {
+    window.history.replaceState({}, '', '/knowledge?guide=outage');
+    const go = vi.fn();
+    const view = render(<Knowledge go={go} initialQuery="private999" />);
+    const toggle = screen.getByText(/Prepare a private handover/);
+    fireEvent.click(toggle);
+    const note = screen.getByRole('article').querySelector('pre');
+    expect(note.textContent).toMatch(/affected tasks/);
+    expect(note.textContent).not.toContain('private999');
+    window.history.replaceState({}, '', '/knowledge?guide=release-failure');
+    view.rerender(<Knowledge go={go} />);
+    expect(screen.getByText(/Prepare a private handover/).parentElement.open).toBe(false);
+    window.history.replaceState({}, '', '/knowledge');
+    view.rerender(<Knowledge go={go} />);
+    expect(screen.getByLabelText('Search articles')).toHaveFocus();
+  });
+});
