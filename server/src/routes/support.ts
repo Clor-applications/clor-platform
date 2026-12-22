@@ -156,11 +156,14 @@ supportRouter.post('/support/tickets/:id/reply', async (req, res) => {
   }
 });
 
+const solvedSchema = z.strictObject({ reviewedAt: z.iso.datetime().optional() });
 supportRouter.post('/support/tickets/:id/solved', async (req, res) => {
+  const parsed = solvedSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: 'Refresh the ticket before marking it solved.' });
   try {
     const all = await wholeAccount(req);
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, String(req.params.id));
-    await customerSolved(t);
+    await customerSolved(t, parsed.data.reviewedAt);
     res.json({ ticket: await customerTicket(await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
   } catch (e) {
     fail(res, e);

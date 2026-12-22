@@ -324,8 +324,10 @@ export async function customerReply(t: SupportTicket, userId: string, body: stri
   }));
 }
 
-export async function customerSolved(t: SupportTicket) {
+export async function customerSolved(t: SupportTicket, reviewedAt?: string) {
   if (t.status === 'CLOSED' || t.status === 'SOLVED') return;
+  // A newer staff plan must not be cleared by an old customer screen.
+  if ((!reviewedAt && t.followUpAt) || (reviewedAt && Date.parse(reviewedAt) !== +t.updatedAt)) throw ticketChanged();
   if (needsCheck(t)) throw new TicketError('Use the check on this ticket to tell us whether it works.', 409);
   const changed = await outsideTenant('support: customer says solved', () => platformPrisma.supportTicket.updateMany({
     where: { id: t.id, updatedAt: t.updatedAt }, data: { ...clearFollowUp, status: 'SOLVED', solvedAt: new Date(), updatedAt: nextTime(t) },
@@ -357,22 +359,29 @@ export async function customerCheck(t: SupportTicket, userId: string, result: 'P
 
 /** A private note never changes customer status or sends mail. */
 export async function staffReply(t: SupportTicket, operatorId: string, input: {
-  body: string; internal?: boolean; solve?: boolean; requestCheck?: boolean; submissionId?: string; reviewedAt?: string; savedReplyId?: string;
+  body: string; internal?: boolean; solve?: boolean; requestCheck?: boolean; keepWithSupport?: boolean; submissionId?: string; reviewedAt?: string; savedReplyId?: string;
 }) {
   const { body, internal = false, requestCheck = false, reviewedAt, submissionId, savedReplyId } = input;
   const solve = !internal && Boolean(input.solve);
+  const keep = input.keepWithSupport === true;
+  if (keep && (internal || solve || requestCheck)) throw new TicketError('Choose one next step for this reply.');
   return outsideTenant('support: staff reply', async () => {
     const replayed = await platformPrisma.$transaction(async tx => {
       const receipt = await submission(tx, operatorId, submissionId, [
         'staff', t.accountId, t.id, body, internal, solve, requestCheck, reviewedAt, savedReplyId,
+        // Preserve receipts from older clients when the reply asks the client to act.
+        ...(keep ? ['keepWithSupport'] : []),
       ]);
       if (receipt.earlier) return true;
       if (t.status === 'CLOSED' && !internal) throw new TicketError('This ticket is closed. Add an internal note, or open it again first.', 409);
       if ((!reviewedAt && requestCheck) || (reviewedAt && Date.parse(reviewedAt) !== +t.updatedAt)) throw ticketChanged();
+      if (keep && (!reviewedAt || !t.followUpAt || !['CALL', 'CHECK_ENGINEERING'].includes(t.followUpAction || '') ||
+          t.status === 'SOLVED' || needsCheck(t))) throw ticketChanged();
       if (requestCheck && (internal || solve || t.status === 'SOLVED' || t.checkState === 'PENDING')) throw ticketChanged();
       if (solve && needsCheck(t)) throw new TicketError('Wait for the customer to confirm the original task works.', 409);
       const now = nextTime(t);
-      const status = solve ? 'SOLVED' : t.checkState === 'FAILED' && !requestCheck ? 'OPEN' : 'WAITING';
+      const staffNext = keep || (t.checkState === 'FAILED' && !requestCheck);
+      const status = solve ? 'SOLVED' : staffNext ? 'OPEN' : 'WAITING';
       if (!internal) {
         const changed = await tx.supportTicket.updateMany({
           where: { id: t.id, updatedAt: t.updatedAt, status: { not: 'CLOSED' } },
@@ -398,7 +407,7 @@ export async function staffReply(t: SupportTicket, operatorId: string, input: {
       transactional: true,
       relatedType: 'SupportTicket',
       relatedId: t.id,
-      data: { userName: u.fullName || '', ticket: ticketCode(t.number), subject: t.subject, reply: body, ticketUrl: `${APP_URL()}/?app=admin&open=support&ticket=${t.id}`, solved: requestCheck ? 'Please open this ticket in Admin Centre and tell us whether the original task works now.' : solve ? 'We think this is solved. If it is not, reply and the ticket opens again.' : 'Reply from the Admin center (Help and support) if you need anything else.' },
+      data: { userName: u.fullName || '', ticket: ticketCode(t.number), subject: t.subject, reply: body, ticketUrl: `${APP_URL()}/?app=admin&open=support&ticket=${t.id}`, solved: requestCheck ? 'Please open this ticket in Admin Centre and tell us whether the original task works now.' : keep ? 'Support has the next step. You can reply in Admin Centre if anything changes.' : solve ? 'We think this is solved. If it is not, reply and the ticket opens again.' : 'Reply from the Admin center (Help and support) if you need anything else.' },
     }).catch(() => null);
     return { replayed, told: sent?.status === 'SENT' };
   });

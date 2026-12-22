@@ -163,6 +163,7 @@ const replySchema = z.object({
   internal: z.boolean().optional(),
   solve: z.boolean().optional(),
   requestCheck: z.boolean().optional(),
+  keepWithSupport: z.boolean().optional(),
   reviewedAt: z.iso.datetime().optional(),
   /* The saved reply it started from, if any (routes/opsSavedReplies.ts): counted, so the list puts the useful ones first. */
   savedReplyId: z.string().trim().max(64).optional(),
@@ -183,7 +184,7 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
       if (e instanceof TicketError) return res.status(e.status).json({ error: e.message });
       throw e;
     }
-    if (!r.replayed) await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), told: r.told }, { customerLog: false });
+    if (!r.replayed) await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), keepWithSupport: Boolean(parsed.data.keepWithSupport), told: r.told }, { customerLog: false });
     const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: ticketDetails });
     res.json({ ticket: await staffTicket(fresh), told: r.told, ...(r.replayed && { replayed: true }) });
   }),
