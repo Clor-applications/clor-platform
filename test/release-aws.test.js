@@ -1,4 +1,5 @@
 // @vitest-environment node
+import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
