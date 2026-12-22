@@ -119,6 +119,8 @@ it.each([
   ['reader sync stopped', 'client-attendance', 'tickets'],
   ['missing monthly report', 'client-report', 'health'],
   ['scheduled activity links', 'client-report', 'health'],
+  ['schedule a report', 'client-report', 'health'],
+  ['report recipients', 'client-report', 'health'],
   ['activity report for wrong company', 'client-privacy', 'tickets'],
   ['stop invitation reminder emails', 'client-reminder', 'tickets'],
   ['stop renewal reminders', 'client-followup', 'renewals'],

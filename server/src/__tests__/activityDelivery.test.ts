@@ -175,3 +175,59 @@ it('shows staff an overdue count without exposing recipients, branches or filter
   await update('monthly', 42, false);
   expect(signal(await health()).count).toBe(before);
 });
+
+it('schedules two private links and keeps the other delivery running after one person loses branch access', async () => {
+  const { owner, reader, save, list, draft, inbox, branchId, orgId } = await setup();
+  const { periods } = (await list().expect(200)).body;
+  const recipients = [{ recipientId: owner.userId }, { recipientId: reader.userId }];
+  const group = { branchId, cadence: 'monthly', filters: draft.filters, reviewedNextAt: periods.monthly.nextAt, recipients };
+  await save(group, reader).expect(403);
+  await save({ ...group, recipients: Array.from({ length: 26 }, (_, i) => ({ recipientId: 'user-' + i })) }).expect(400);
+  await save({ ...group, recipients: [recipients[0], recipients[0]] }).expect(400);
+  await save({ ...group, recipients: [recipients[0], { recipientId: (await company()).userId }] }).expect(403);
+  await save({ ...group, reviewedNextAt: '2000-01-01T03:30:00.000Z' }).expect(409);
+  expect((await list()).body.schedules).toHaveLength(0);
+  const results = await Promise.all([save(group), save({ ...group, recipients: [...recipients].reverse() })]);
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  expect(results.find(r => r.status === 200)?.body).toMatchObject({ scheduled: true, count: 2, nextAt: group.reviewedNextAt });
+  const rows = (await list().expect(200)).body.schedules;
+  expect(rows).toHaveLength(2);
+  expect((await list(reader).expect(200)).body.schedules).toMatchObject([{ recipientId: reader.userId }]);
+  const when = new Date(group.reviewedNextAt);
+  await runActivityDeliveries(when);
+  const delivered = await inbox();
+  expect(delivered.map(n => n.userId).sort()).toEqual([owner.userId, reader.userId].sort());
+  expect(delivered.every(n => !n.linkJson?.includes(reader.userId) && !n.linkJson?.includes(owner.userId))).toBe(true);
+  const previous = JSON.parse(JSON.parse(delivered[0].linkJson!).params.activity);
+  const query = { report: 'summary', branchId, from: previous.from, to: previous.to };
+  const audit = () => request(app).get('/api/orgs/' + orgId + '/audit').set(at(reader)).query(query);
+  await audit().expect(200);
+  await db.userBranchMembership.deleteMany({ where: { userId: reader.userId, branchId } });
+  await audit().expect(403);
+  const next = activitySlot('monthly', when).nextAt;
+  await runActivityDeliveries(next);
+  await runActivityDeliveries(next);
+  const notices = await inbox();
+  expect(notices.filter(n => n.userId === reader.userId)).toHaveLength(1);
+  expect(notices.filter(n => n.userId === owner.userId)).toHaveLength(2);
+  expect((await list()).body.schedules).toEqual(expect.arrayContaining([
+    expect.objectContaining({ recipientId: reader.userId, enabled: false, outcome: 'access_changed' }),
+    expect.objectContaining({ recipientId: owner.userId, enabled: true, outcome: 'delivered' }),
+  ]));
+});
+
+it('rolls back the entire group when a saved schedule has changed since review', async () => {
+  const { owner, reader, save, list, draft, branchId } = await setup();
+  await save(draft).expect(200);
+  const { schedules: [row], periods } = (await list().expect(200)).body;
+  const group = { branchId, cadence: draft.cadence, filters: { ...draft.filters, entity: 'User' },
+    reviewedNextAt: periods.monthly.nextAt, recipients: [{ recipientId: owner.userId },
+      { recipientId: reader.userId, replace: { id: row.id, updatedAt: '2000-01-01T00:00:00.000Z' } }] };
+  await save(group).expect(409);
+  expect((await list()).body.schedules).toEqual([row]);
+  group.recipients[1].replace!.updatedAt = row.updatedAt;
+  await save(group).expect(200);
+  const saved = (await list()).body.schedules;
+  expect(saved).toHaveLength(2);
+  expect(saved.map((s: typeof row) => s.filters.entity)).toEqual(['User', 'User']);
+});

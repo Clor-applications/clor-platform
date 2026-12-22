@@ -39,12 +39,14 @@ function Settings({ report, filters, columns, disabled, describe }) {
   const { orgId, viewerId } = report;
   const [data, setData] = useState(null);
   const [recipient, setRecipient] = useState('');
+  const [additional, setAdditional] = useState([]);
   const [cadence, setCadence] = useState('monthly');
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
+  const addPerson = React.useRef(null);
   const reviewPanel = React.useRef(null);
   const restoreFocus = React.useRef(null);
   useEffect(() => {
@@ -56,6 +58,7 @@ function Settings({ report, filters, columns, disabled, describe }) {
       if (live) {
         setData(checkScope(result, orgId, branchId, viewerId));
         setRecipient(prev => result.recipients.some(r => r.id === prev) ? prev : result.me);
+        setAdditional([]);
       }
     }).catch(e => {
       if (live) setError(e?.status === 403 ? 'Scheduling requires an active company membership and branch access.' : 'Could not check report delivery. Try again.');
@@ -68,7 +71,13 @@ function Settings({ report, filters, columns, disabled, describe }) {
     setData(null);
     setVersion(v => v + 1);
   }
-  const existing = data?.schedules.find(s => s.creatorId === data.me && s.recipientId === recipient && s.cadence === cadence);
+  const scheduleFor = id => data?.schedules.find(s => s.creatorId === data.me && s.recipientId === id && s.cadence === cadence);
+  const existing = scheduleFor(recipient);
+  const selected = [recipient, ...additional];
+  const target = recipientId => {
+    const row = scheduleFor(recipientId);
+    return { recipientId, ...(row ? { replace: { id: row.id, updatedAt: row.updatedAt } } : {}) };
+  };
   const period = data?.periods[cadence];
   const person = id => id === data.me ? 'You' : data.recipients.find(p => p.id === id)?.name || 'Former recipient';
   const branch = report.branches.find(b => b.id === branchId);
@@ -80,10 +89,11 @@ function Settings({ report, filters, columns, disabled, describe }) {
   const confirmLabel = review?.unmute ? 'Turn on notifications'
     : review?.resume ? 'Confirm restart'
     : review?.pause ? 'Confirm pause'
+    : review?.recipients ? `Confirm ${review.recipients.length} schedules`
     : existing ? 'Replace schedule' : 'Confirm schedule';
   const configure = event => {
-    prepare(event, { branchId, cadence, recipientId: recipient, reviewedNextAt: period.nextAt, filters: { app, entity, action, columns },
-      ...(existing ? { replace: { id: existing.id, updatedAt: existing.updatedAt } } : {}) });
+    prepare(event, { branchId, cadence, reviewedNextAt: period.nextAt, filters: { app, entity, action, columns },
+      ...(additional.length ? { recipients: selected.map(target) } : target(recipient)) });
   };
   async function save() {
     if (busy || !review || disabled) return;
@@ -97,6 +107,7 @@ function Settings({ report, filters, columns, disabled, describe }) {
         setReview(null);
         setData(current);
         setRecipient(prev => current.recipients.some(r => r.id === prev) ? prev : current.me);
+        setAdditional([]);
         setNotice('Notifications are on for future activity reports in this company. Previous links were not sent again.');
         return;
       }
@@ -109,8 +120,10 @@ function Settings({ report, filters, columns, disabled, describe }) {
           branchId, recipientId: review.resume.recipientId, cadence: review.resume.cadence, filters: review.resume.filters,
           reviewedNextAt: review.reviewedNextAt, replace: { id: review.resume.id, updatedAt: review.resume.updatedAt },
         } : review);
-        if (saved?.nextAt !== review.reviewedNextAt || saved?.scheduled !== true) throw new Error();
-        setNotice('Saved. Next check on ' + date(saved.nextAt) + ' from 9 am IST.');
+        if (saved?.nextAt !== review.reviewedNextAt || saved?.scheduled !== true ||
+            (review.recipients && saved.count !== review.recipients.length)) throw new Error();
+        const message = review.recipients ? `Saved ${saved.count} schedules.` : 'Saved.';
+        setNotice(message + ' Next check on ' + date(saved.nextAt) + ' from 9 am IST.');
       }
       reload();
     } catch (e) {
@@ -139,15 +152,35 @@ function Settings({ report, filters, columns, disabled, describe }) {
         <div className="ws-delivery-fields">
           <label>Who receives the link
             <select className="ui-select" disabled={busy || Boolean(review)} value={recipient} onChange={e => setRecipient(e.target.value)}>
-              {data.recipients.map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
+              {data.recipients.filter(r => !additional.includes(r.id)).map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
             </select>
           </label>
+          {data.admin && data.recipientLimit > 1 && data.recipients.length > 1 && <label>Add another recipient
+            <select ref={addPerson} className="ui-select" value="" disabled={busy || disabled || Boolean(review) ||
+              selected.length >= Math.min(data.recipientLimit, data.recipients.length)}
+              onChange={e => { if (e.target.value) setAdditional([...additional, e.target.value]); }}>
+              <option value="">Choose a person</option>
+              {data.recipients.filter(r => !selected.includes(r.id)).map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
+            </select>
+          </label>}
           <label>When to check
             <select className="ui-select" disabled={busy || Boolean(review)} value={cadence} onChange={e => setCadence(e.target.value)}>
               {Object.entries(choices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
         </div>
+        {additional.length > 0 && !review && <>
+          <p role="status">{selected.length} recipients. Each person gets a private link and can pause their own schedule.</p>
+          <ul aria-label="Additional recipients">{additional.map(id => <li key={id} className="ws-delivery-recipient">
+            <span>{person(id)}</span>
+            <button className="ws-btn ws-btn--quiet" aria-label={`Remove ${person(id)}`} disabled={busy || disabled}
+              onClick={() => {
+                  setAdditional(additional.filter(other => other !== id));
+                  requestAnimationFrame(() => addPerson.current?.focus());
+                }}>Remove</button>
+          </li>)}</ul>
+          {selected.length >= data.recipientLimit && <p>Save this group before adding more people.</p>}
+        </>}
         <p>{data.admin ? 'Only internal staff with branch activity access appear here.' : 'You can schedule your own reminders. A branch administrator can choose other eligible staff.'}</p>
         {filters.q || filters.userId ? <p>Clear the search and person filters to schedule this view.</p> : !review &&
           <button className="ws-btn" disabled={busy || disabled || !recipient} onClick={configure}>Review schedule</button>}
@@ -158,12 +191,19 @@ function Settings({ report, filters, columns, disabled, describe }) {
               <p>{describe(review.resume.filters)}</p>
               <p>Next check {date(review.reviewedNextAt)} from 9 am IST. This keeps the saved filters and skips missed notifications.</p>
             </> : review.pause ? <p>Stop future {review.pause.cadence} links for {person(review.pause.recipientId)} at {branch?.name}? Existing notifications stay in the bell.</p> : <>
-            <strong>{person(recipient)} · {branch?.name} · {intervals[cadence]}</strong>
+            <strong>{review.recipients ? `${review.recipients.length} recipients` : person(recipient)} · {branch?.name} · {intervals[cadence]}</strong>
+            {review.recipients && <>
+              <ul aria-label="Schedules to save">{review.recipients.map(({ recipientId }) => {
+                const row = scheduleFor(recipientId);
+                return <li key={recipientId}>{person(recipientId)} · {row ? row.enabled ? 'Replace schedule' : 'Replace and restart paused schedule' : 'New schedule'}</li>;
+              })}</ul>
+              <p>Everyone will use these filters. If access or a schedule changes before saving, review the group again.</p>
+            </>}
             <p>First check {date(period.nextAt)} for {date(period.from)} to {date(period.to)}. Each check uses the last full period.</p>
             <p>{describe(review.filters)}</p>
-            {existing && <p>This replaces your {cadence} schedule for this recipient and branch{existing.enabled ? '.' : ' and resumes delivery.'}</p>}
+            {!review.recipients && existing && <p>This replaces your {cadence} schedule for this recipient and branch{existing.enabled ? '.' : ' and resumes delivery.'}</p>}
           </>}
-          {data.muted && !review.unmute && !review.pause && (review.resume?.recipientId || recipient) === data.me &&
+          {data.muted && !review.unmute && !review.pause && (review.resume ? review.resume.recipientId === data.me : selected.includes(data.me)) &&
             <p>Your report notifications will stay muted.</p>}
           <div className="ws-report-buttons">
             <button className="ws-btn ws-btn--primary" disabled={busy || disabled} onClick={save}>{busy ? 'Saving…' : confirmLabel}</button>

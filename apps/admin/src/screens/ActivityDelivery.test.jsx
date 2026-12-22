@@ -144,3 +144,50 @@ it.each([{ me: 'another' }, { orgId: 'another' }, { branchId: 'another' }])('hid
   expect(screen.queryByText('Pause links')).toBeNull();
   expect(screen.queryByText('Review schedule')).toBeNull();
 });
+
+const groupData = {
+  ...data, admin: true, recipientLimit: 25,
+  recipients: [...data.recipients, { id: 'ash', name: 'Ash' }, { id: 'raj', name: 'Raj' }],
+  schedules: [{ ...row, recipientId: 'ash', enabled: false }],
+};
+
+it('reviews every recipient and replaces only the schedule shown for each person', async () => {
+  api.activityDeliveries.mockResolvedValue(groupData);
+  api.scheduleActivity.mockResolvedValue({ scheduled: true, nextAt, count: 2 });
+  start();
+  const picker = await screen.findByLabelText('Add another recipient');
+  fireEvent.change(picker, { target: { value: 'ash' } });
+  expect(screen.getByText(/2 recipients. Each person/)).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'Ash' })).toBeNull();
+  fireEvent.change(picker, { target: { value: 'raj' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Raj' }));
+  fireEvent.click(screen.getByText('Review schedule'));
+  expect(screen.getByText('You · New schedule')).toBeVisible();
+  expect(screen.getByText('Ash · Replace and restart paused schedule')).toBeVisible();
+  expect(picker).toBeDisabled();
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(api.scheduleActivity).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Review schedule'));
+  fireEvent.click(screen.getByText('Confirm 2 schedules'));
+  expect(await screen.findByText(/Saved 2 schedules/)).toBeVisible();
+  expect(api.scheduleActivity).toHaveBeenCalledExactlyOnceWith({
+    branchId: 'west', cadence: 'monthly', reviewedNextAt: nextAt,
+    recipients: [{ recipientId: 'me' }, { recipientId: 'ash', replace: { id: row.id, updatedAt: row.updatedAt } }],
+    filters: { app: 'company', entity: 'Role', action: 'UPDATE', columns: ['action'] },
+  });
+});
+
+it('asks for a fresh review after a group conflict and removes choices no longer permitted', async () => {
+  api.activityDeliveries.mockResolvedValueOnce(groupData).mockResolvedValue(data);
+  api.scheduleActivity.mockRejectedValue({ status: 409 });
+  start();
+  fireEvent.change(await screen.findByLabelText('Add another recipient'), { target: { value: 'ash' } });
+  fireEvent.click(screen.getByText('Review schedule'));
+  fireEvent.click(screen.getByText('Confirm 2 schedules'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload');
+  fireEvent.click(screen.getByText('Reload schedules'));
+  await screen.findByText('Review schedule');
+  expect(screen.queryByLabelText('Add another recipient')).toBeNull();
+  expect(screen.queryByText(/Ash/)).toBeNull();
+  expect(api.scheduleActivity).toHaveBeenCalledTimes(1);
+});

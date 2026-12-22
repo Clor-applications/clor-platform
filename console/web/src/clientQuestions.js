@@ -290,12 +290,12 @@ export const clientQuestions = [
   },
   {
     title: 'A scheduled activity report is missing',
-    match: /\b(scheduled (?:activity )?(?:reports?|links?)|activity (?:reports?|links?|notifications?)|company activity|report (?:link|notification|missing|late|didnt arrive|hasnt arrived)|missing (?:monthly |weekly |daily )?report)\b/,
+    match: /\b(scheduled (?:activity )?(?:reports?|links?)|activity (?:reports?|links?|notifications?)|company activity|report recipients?|schedule (?:a |the )?report|report (?:link|notification|missing|late|didnt arrive|hasnt arrived)|missing (?:monthly |weekly |daily )?report)\b/,
     id: 'client-report', label: 'Missing activity report', team: 'Support', workspace: 'Background jobs', destination: 'health',
     caller: 'Please open Company activity in Admin Centre. Choose the branch and open Scheduled activity links. What status and dates do you see? You can keep the report private.',
     first: 'Check the branch and the due date. Checks start from 9 am India time. The link appears in Notifications under Review company activity. No email is sent.',
-    contact: 'Ask the client to refresh schedules. Only the recipient can turn on muted notifications. The person who set up a paused schedule can restart it. Ask an administrator about access changes. For a delay of 30 minutes or more, ask Support to check Background jobs and tell the engineer on duty.',
-    verify: 'Use Open report for the dates shown. Confirm the branch and dates, then check that the next link arrives. Opening a report leaves the schedule unchanged.',
+    contact: 'Ask the client to refresh schedules and check each person separately. A branch administrator can use Add another recipient and review new or replaced schedules together. Only the recipient can turn on muted notifications. The person who set up a paused schedule can restart it. Ask an administrator about access changes. For a delay of 30 minutes or more, ask Support to check Background jobs and tell the engineer on duty.',
+    verify: 'Use Open report for the dates shown. Check the branch and dates. Ask each recipient to confirm their own link. Never forward someone else’s link. Opening a report leaves the schedule unchanged.',
     note: 'Please check Scheduled activity reports in Ops under Background jobs. Record the time and number of delayed checks. If checks are late, alert the engineer on duty. Confirm the next link with the recipient.',
   },
   {

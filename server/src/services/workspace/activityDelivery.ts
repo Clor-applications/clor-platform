@@ -25,11 +25,19 @@ const filters = z.object({
     .max(13).refine(keys => keys.includes('action') && new Set(keys).size === keys.length),
 }).strict();
 const cadence = z.enum(['daily', 'weekly', 'monthly']);
-export const scheduleInput = z.object({
-  branchId: z.string().min(1).max(60), recipientId: z.string().min(1).max(60), cadence, filters,
-  reviewedNextAt: z.iso.datetime().optional(),
+// Bound the number of permission checks and writes in a single review.
+export const activityRecipientLimit = 25;
+const target = z.object({
+  recipientId: z.string().min(1).max(60),
   replace: z.object({ id: z.string().min(1), updatedAt: z.iso.datetime() }).strict().optional(),
 }).strict();
+const common = { branchId: z.string().min(1).max(60), cadence, filters };
+export const scheduleInput = z.union([
+  target.extend({ ...common, reviewedNextAt: z.iso.datetime().optional() }),
+  z.object({ ...common, reviewedNextAt: z.iso.datetime(),
+    recipients: z.array(target).min(2).max(activityRecipientLimit).refine(rows => new Set(rows.map(row => row.recipientId)).size === rows.length),
+  }).strict(),
+]);
 type Scope = { accountId: string; orgId: string; branchId: string };
 type Interval = z.infer<typeof cadence>;
 
@@ -110,10 +118,13 @@ export async function reportRecipients({ accountId, orgId, branchId }: Scope, ex
   return eligible.map(u => ({ id: u.id, name: repeats.has(u.fullName) ? u.fullName + ' (' + u.email + ')' : u.fullName }));
 }
 
-export async function canDeliver(scope: Scope, sender: string, recipient: string, client: PlatformDb = db) {
+export async function canDeliver(scope: Scope, sender: string, recipients: string[], client: PlatformDb = db) {
   const author = await reportMember(scope, sender, client);
   if (!author || await closing(scope.orgId) || await isSampleOrg(scope.orgId)) return false;
-  return sender === recipient || (author.admin && Boolean(await reportMember(scope, recipient, client)));
+  for (const id of recipients) {
+    if (id !== sender && (!author.admin || !await reportMember(scope, id, client))) return false;
+  }
+  return true;
 }
 
 export async function deliverActivity(orgId: string, id: string, now: Date) {
@@ -126,7 +137,7 @@ export async function deliverActivity(orgId: string, id: string, now: Date) {
     // A concurrent removal must be ordered before or after the notice.
     await tx.$queryRaw`SELECT id FROM "UserBranchMembership" WHERE "orgId"=${orgId} AND "accountId"=${accountId}
       AND "branchId"=${branchId} AND "userId" IN (${creatorId}, ${recipientId}) ORDER BY id FOR SHARE`;
-    if (!await canDeliver(scope, creatorId, recipientId, tx)) {
+    if (!await canDeliver(scope, creatorId, [recipientId], tx)) {
       await tx.activityDelivery.update({ where: { id }, data: { enabled: false, lastAt: now, outcome: 'access_changed' } });
       return 'access_changed';
     }
