@@ -33,9 +33,9 @@ vi.mock('./api', () => ({
   opsNewInvoice: (b) => api.create(b),
   opsSaveInvoice: (id, b) => api.save(id, b),
   opsDiscardInvoice: (id) => api.discard(id),
-  opsIssueInvoice: (id, email) => api.issue(id, email),
-  opsSendInvoiceAgain: (id) => api.sendAgain(id),
-  opsRemindInvoice: (id) => api.remind(id),
+  opsIssueInvoice: (...args) => api.issue(...args),
+  opsSendInvoiceAgain: (...args) => api.sendAgain(...args),
+  opsRemindInvoice: (...args) => api.remind(...args),
   opsInvoiceSends: (id) => api.sends(id),
   opsInvoiceReminders: (id, off) => api.reminders(id, off),
   opsMarkInvoicePaid: (id, b) => api.paid(id, b),
@@ -58,7 +58,7 @@ import { InvoiceSettings } from './InvoiceSettings';
 
 const payTo = { upiId: 'clor@okaxis', payeeName: 'CLOR Applications', qr: 'data:image/png;base64,AAA', bank: { accountName: 'CLOR Applications Pvt Ltd', accountNumber: '50200012345678', ifsc: 'HDFC0001234', bankName: 'HDFC Bank' } };
 const issued = {
-  id: 'i1', number: 'CLOR/26-27/0001', accountId: 'a1', account: { id: 'a1', name: 'Kaveri Traders' }, status: 'ISSUED', overdue: false,
+  id: 'i1', updatedAt: '2026-11-12T11:59:00.000Z', number: 'CLOR/26-27/0001', accountId: 'a1', account: { id: 'a1', name: 'Kaveri Traders' }, status: 'ISSUED', overdue: false,
   issueDate: '2026-11-10T06:00:00Z', dueDate: '2026-11-25T06:00:00Z', lines: [{ description: 'CLOR People, 25 users', quantity: 25, unitAmount: 9900, amount: 247500 }],
   subtotal: 247500, tax: { charged: false }, taxTotal: 0, total: 247500, buyer: { name: 'Kaveri Traders', state: 'Karnataka' }, seller: { legalName: 'Clor Applications Private Limited' },
   payTo, months: 1, booksStatus: 'NOT_SENT',
@@ -169,6 +169,39 @@ describe('emailing an invoice', () => {
     return screen.findByRole('dialog');
   };
 
+  it('checks a lost issue reply without a second issue or email, even after a failed read', async () => {
+    api.one.mockResolvedValueOnce(draft).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...issued, id: draft.id });
+    api.issue.mockRejectedValue(new Error('Lost confirmation'));
+    page(draft.id);
+    const dialog = await openIssue();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
+    const check = await screen.findByRole('button', { name: 'Check invoice status' });
+    expect(check).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Issue invoice' })).toBeNull();
+    fireEvent.click(check);
+    await waitFor(() => expect(check).toBeEnabled());
+    fireEvent.click(check);
+    expect(await screen.findByText(/This invoice was issued/)).toBeVisible();
+    expect(api.issue).toHaveBeenCalledTimes(1);
+    expect(api.sendAgain).not.toHaveBeenCalled();
+    expect(api.one).toHaveBeenCalledTimes(3);
+  });
+
+  it('distinguishes missing email history from no sends and retries only the read', async () => {
+    api.one.mockResolvedValue({ ...issued, emailTo: draft.emailTo });
+    api.sends.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ sends: [{
+      id: 's1', kind: 'ISSUED', toEmail: draft.emailTo, delivery: 'FAILED', createdAt: issued.issueDate,
+    }] });
+    page();
+    expect(await screen.findByText(/Email history could not be loaded/)).toBeVisible();
+    expect(screen.queryByText('No email recorded')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Check the email log for a retry/)).toBeVisible();
+    expect(api.sendAgain).not.toHaveBeenCalled();
+    expect(api.sends).toHaveBeenCalledTimes(2);
+  });
+
   it('issuing emails the customer unless the box is cleared, and always says which', async () => {
     api.one.mockResolvedValue(draft);
     api.issue.mockResolvedValue({ ...issued, id: 'd1', emailed: true, emailedTo: 'owner@kaveri.in', emailError: null });
@@ -178,8 +211,17 @@ describe('emailing an invoice', () => {
     expect(box.checked).toBe(true);
     expect(within(dialog).queryByText(/sees it in Workspace, Billing, with how to pay/)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
-    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('d1', true));
+    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('d1', true, { updatedAt: draft.updatedAt, total: draft.total, emailTo: draft.emailTo }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Issued and emailed to owner@kaveri.in.'));
+  });
+
+  it('distinguishes a queued message from a completed send', async () => {
+    api.one.mockResolvedValue(draft);
+    api.issue.mockResolvedValue({ ...issued, id: 'd1', emailed: true, emailedTo: draft.emailTo, delivery: 'QUEUED' });
+    page('d1');
+    const dialog = await openIssue();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Issued. Email queued for owner@kaveri.in.'));
   });
 
   it('with the box cleared it sends email: false and says it was not emailed', async () => {
@@ -189,7 +231,7 @@ describe('emailing an invoice', () => {
     const dialog = await openIssue();
     fireEvent.click(within(dialog).getByLabelText(/Email it to owner@kaveri.in/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
-    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('d1', false));
+    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('d1', false, { updatedAt: draft.updatedAt, total: draft.total, emailTo: null }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Issued. Not emailed.'));
   });
 
@@ -203,7 +245,7 @@ describe('emailing an invoice', () => {
     expect(box.disabled).toBe(true);
     expect(within(dialog).getByText('No email on this invoice and no owner to send to. Add the customer’s email to the draft first.')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Issue invoice' }));
-    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('d1', false));
+    await waitFor(() => expect(api.issue).toHaveBeenCalledWith('d1', false, { updatedAt: draft.updatedAt, total: draft.total, emailTo: null }));
   });
 
   it('says so when the invoice was issued but the email did not go', async () => {
@@ -219,7 +261,7 @@ describe('emailing an invoice', () => {
   it('the page says who it was emailed to and how often it was reminded', async () => {
     api.one.mockResolvedValue({ ...issued, emailTo: 'owner@kaveri.in', sentTo: 'owner@kaveri.in', lastSentAt: '2026-11-17T06:00:00Z', reminderCount: 2, lastRemindedAt: '2026-11-16T06:00:00Z' });
     page();
-    expect(await screen.findByText('Emailed to owner@kaveri.in on 17 Nov 2026')).toBeTruthy();
+    expect(await screen.findByText('Last email attempt to owner@kaveri.in on 17 Nov 2026')).toBeTruthy();
     expect(screen.getByText('Reminded 2 times, last on 16 Nov 2026')).toBeTruthy();
   });
 
@@ -229,8 +271,8 @@ describe('emailing an invoice', () => {
     api.sendAgain.mockResolvedValue({ ...inv, sentTo: 'owner@kaveri.in', lastSentAt: '2026-11-17T06:00:00Z', emailed: true, emailedTo: 'owner@kaveri.in', emailError: null });
     api.remind.mockResolvedValue({ ...inv, reminderCount: 1, lastRemindedAt: '2026-11-17T06:00:00Z', emailed: true, emailedTo: 'owner@kaveri.in', emailError: null });
     page();
-    expect(await screen.findByText('Not emailed yet')).toBeTruthy();
-    expect(await screen.findByText('Nothing sent yet.')).toBeTruthy();
+    expect(await screen.findByText('No email recorded')).toBeTruthy();
+    expect(await screen.findByText('No email attempts recorded.')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Mark paid' }).filter((b) => b.className.includes('ws-btn--primary'))).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Send again' }).className).not.toMatch(/primary/);
 
@@ -240,13 +282,13 @@ describe('emailing an invoice', () => {
     expect(api.sendAgain).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
-    await waitFor(() => expect(api.sendAgain).toHaveBeenCalledWith('i1'));
-    expect(await screen.findByText('Emailed to owner@kaveri.in on 17 Nov 2026')).toBeTruthy();
+    await waitFor(() => expect(api.sendAgain).toHaveBeenCalledWith('i1', 'owner@kaveri.in'));
+    expect(await screen.findByText('Last email attempt to owner@kaveri.in on 17 Nov 2026')).toBeTruthy();
     expect(toast.success).toHaveBeenCalledWith('Sent again to owner@kaveri.in.');
     await waitFor(() => expect(api.sends).toHaveBeenCalledTimes(2));
 
     fireEvent.click(screen.getByRole('button', { name: 'Send reminder' }));
-    await waitFor(() => expect(api.remind).toHaveBeenCalledWith('i1'));
+    await waitFor(() => expect(api.remind).toHaveBeenCalledWith('i1', 'owner@kaveri.in'));
     expect(api.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ confirmLabel: 'Send reminder', message: expect.stringContaining('owner@kaveri.in') }));
     expect(await screen.findByText('Reminded once, last on 17 Nov 2026')).toBeTruthy();
     await waitFor(() => expect(api.sends).toHaveBeenCalledTimes(3));
@@ -292,7 +334,7 @@ describe('emailing an invoice', () => {
       ],
     });
     page();
-    const list = within((await screen.findByRole('heading', { name: 'Emails sent' })).closest('section'));
+    const list = within((await screen.findByRole('heading', { name: 'Email history' })).closest('section'));
     const rows = await list.findAllByRole('listitem');
     expect(rows).toHaveLength(4);
     expect(within(rows[0]).getByText('Reminder: 7 days overdue')).toBeTruthy();
@@ -347,14 +389,15 @@ describe('the Overdue view', () => {
 
   it('Send reminder on a row asks first, sends, and reads the list again', async () => {
     api.list.mockResolvedValue(reply);
-    api.remind.mockResolvedValue({ ...late, emailed: true, emailedTo: 'owner@kaveri.in', emailError: null });
+    api.one.mockResolvedValue({ ...late, emailTo: 'billing@kaveri.in' });
+    api.remind.mockResolvedValue({ ...late, emailed: true, emailedTo: 'billing@kaveri.in', emailError: null });
     render(<Invoices role="BILLING" openInvoice={() => {}} initialStatus="OVERDUE" />);
     const button = await screen.findByRole('button', { name: 'Send reminder for CLOR/26-27/0001' });
     expect(button.className).not.toMatch(/primary/);
     fireEvent.click(button);
-    await waitFor(() => expect(api.remind).toHaveBeenCalledWith('i1'));
-    expect(api.confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Send reminder', message: expect.stringContaining('owner@kaveri.in') }));
-    expect(toast.success).toHaveBeenCalledWith('Reminder sent to owner@kaveri.in.');
+    await waitFor(() => expect(api.remind).toHaveBeenCalledWith('i1', 'billing@kaveri.in'));
+    expect(api.confirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Send reminder', message: expect.stringContaining('billing@kaveri.in') }));
+    expect(toast.success).toHaveBeenCalledWith('Reminder sent to billing@kaveri.in.');
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
   });
 

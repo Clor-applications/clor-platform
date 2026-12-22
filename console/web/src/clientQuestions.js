@@ -137,6 +137,16 @@ export const clientQuestions = [
     note: 'Please check the existing trial, included apps, end time in India and any extension already recorded. Keep the agreed callback and reminder choices. No subscription change is requested.',
   },
   {
+    title: 'A client is missing the invoice email',
+    match: /\b(invoice email|invoice delivery|email history|did not (?:get|receive) (?:the |my )?(?:clor )?invoice|invoice (?:not received|not emailed|did not arrive)|check invoice status|issue invoice)\b/,
+    id: 'client-invoice-email', label: 'Invoice email', team: 'Billing', workspace: 'Invoices', destination: 'invoices',
+    caller: 'Which company and billing period is this for? Can you see the invoice under Billing in Admin Centre? I’ll check with Billing before anyone sends another copy.',
+    first: 'A draft is private to staff. Issuing gives the invoice a number and makes it visible to the client. Email is a separate step. A missing email alone cannot tell us whether an invoice was issued or paid.',
+    contact: 'Ask Billing to open Invoices in Ops. After a lost confirmation, choose Check invoice status. This only reads the record. Compare the number, buyer, amount and period. Check Email history and confirm the current recipient privately.',
+    verify: 'If history is unavailable, try the history check again. A queued or failed message may retry. Ask Billing to check the email log before sending a copy. If the address is wrong, stop and alert Support. Never issue a replacement just to send an email.',
+    note: 'Please check the invoice status, current recipient and email history. Confirm any scheduled retry and who will call back. No replacement invoice, email or payment is requested.',
+  },
+  {
     title: 'A new subscription stopped before confirmation',
     match: /\b(new subscription|first (?:invoice|bill)|subscription (?:interrupted|confirmation|did not save)|lost subscription confirmation)\b/,
     id: 'client-first-invoice', label: 'First invoice', team: 'Billing', workspace: 'Customers', destination: 'customers',
@@ -353,6 +363,7 @@ export function clientMatches(query) {
     if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
     if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
     if (q.id === 'client-callback' && /\b(demo|attendance|invitation|access)\b/.test(words)) return false;
+    if (q.id === 'client-invoice-email' && booksWords.test(words) && !/\b(clor plan|subscription|renewal)\b/.test(words)) return false;
     if (q.id === 'client-books-payment') return booksPayment;
     if (q.id === 'client-payment' && (!payment || booksPayment || /\bbank reconciliation\b/.test(words))) return false;
     return true;
@@ -364,6 +375,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')
+    || matches.find(q => q.id === 'client-invoice-email' && !booksWords.test(words))
     || matches.find(q => q.id === 'client-first-invoice')
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')

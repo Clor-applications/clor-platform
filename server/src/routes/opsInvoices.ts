@@ -96,9 +96,9 @@ async function full(id: string) {
 }
 
 /** What an attempt to email an invoice came to, in the words the console shows. Never throws. */
-async function emailOutcome(req: Request, id: string, kind: SendKind): Promise<{ emailed: boolean; emailedTo: string | null; emailError: string | null; email: SendResult | null }> {
+async function emailOutcome(req: Request, id: string, kind: SendKind, expectedEmail?: string): Promise<{ emailed: boolean; emailedTo: string | null; emailError: string | null; email: SendResult | null }> {
   try {
-    const r = await sendInvoiceEmail(id, { kind, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
+    const r = await sendInvoiceEmail(id, { kind, expectedEmail, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
     if (!r.sent) return { emailed: false, emailedTo: r.to, emailError: r.skipped === 'ALREADY_SENT' ? 'This invoice was emailed already.' : 'Reminders are turned off for this invoice.', email: r };
     /* The mail server refused it for now: the outbox tries again by itself, so it is not sent a second time here. */
     if (r.delivery === 'FAILED') return { emailed: false, emailedTo: r.to, emailError: 'The mail server did not take it just now. CLOR tries again by itself; see Email, Log before sending another.', email: r };
@@ -146,7 +146,7 @@ opsInvoicesRouter.get('/ops/invoices/start', (req, res) =>
 opsInvoicesRouter.get('/ops/invoices/:id', (req, res) =>
   outsideTenant('ops: an invoice', async () => {
     try {
-      res.json(await full(String(req.params.id)));
+      res.set('Cache-Control', 'private, no-store').json(await full(String(req.params.id)));
     } catch (e) {
       return refused(res, e);
     }
@@ -155,6 +155,7 @@ opsInvoicesRouter.get('/ops/invoices/:id', (req, res) =>
 
 const line = z.object({ description: z.string().max(200), appCode: z.string().max(20).nullish(), quantity: z.number(), unitAmount: z.number() });
 const buyer = z.object({ name: z.string().max(160).nullish(), gstin: z.string().max(20).nullish(), state: z.string().max(60).nullish(), address: z.string().max(400).nullish(), email: z.string().max(160).nullish() });
+const reviewedAt = z.string().datetime();
 const draftBody = z.object({
   accountId: z.string().max(40).optional(),
   lines: z.array(line).max(30).optional(),
@@ -182,10 +183,10 @@ opsInvoicesRouter.post('/ops/invoices', ...BILLING, (req: Request, res) =>
 
 opsInvoicesRouter.patch('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: change an invoice draft', async () => {
-    const parsed = draftBody.safeParse(req.body);
+    const parsed = draftBody.extend({ reviewedAt: reviewedAt.optional() }).safeParse(req.body);
     if (!parsed.success) return badBody(res);
     try {
-      const inv = await updateDraft(String(req.params.id), parsed.data);
+      const inv = await updateDraft(String(req.params.id), parsed.data, parsed.data.reviewedAt);
       await audit(req, 'INVOICE_DRAFT_CHANGED', { accountId: inv.accountId }, { invoiceId: inv.id, total: inv.total });
       res.json(await full(inv.id));
     } catch (e) {
@@ -198,7 +199,9 @@ opsInvoicesRouter.delete('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: discard an invoice draft', async () => {
     try {
       const inv = await getInvoice(String(req.params.id));
-      await deleteDraft(inv.id);
+      const reviewed = reviewedAt.optional().safeParse(req.query.reviewedAt);
+      if (!reviewed.success) return badBody(res);
+      await deleteDraft(inv.id, reviewed.data ?? inv.updatedAt.toISOString());
       await audit(req, 'INVOICE_DRAFT_DISCARDED', { accountId: inv.accountId }, { invoiceId: inv.id });
       res.json({ ok: true });
     } catch (e) {
@@ -212,17 +215,26 @@ opsInvoicesRouter.delete('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
  * does not send the field (the one live before the drawer had its box) must not start mailing
  * customers the day this is deployed. The email failing never undoes or fails the issue.
  */
-const issueBody = z.object({ email: z.boolean().optional(), creditTotal: z.number().int().positive().optional() })
-  .refine(({ email, creditTotal }) => !email || creditTotal === undefined);
+const recipient = z.string().min(1).max(320);
+const issueBody = z.object({
+  email: z.boolean().optional(),
+  creditTotal: z.number().int().positive().optional(),
+  review: z.object({ updatedAt: reviewedAt, total: z.number().int().nonnegative(), emailTo: recipient.nullable() }).strict().optional(),
+}).refine(({ email, creditTotal, review }) => (!email || creditTotal === undefined) && (!review || Boolean(email) === Boolean(review.emailTo)));
 opsInvoicesRouter.post('/ops/invoices/:id/issue', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: issue an invoice', async () => {
     const parsed = issueBody.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: 'Say whether to email the customer: yes or no.' });
     try {
-      const inv = await issueInvoice(String(req.params.id), req.auth!.userId, { creditTotal: parsed.data.creditTotal });
+      const id = String(req.params.id);
+      const { review, creditTotal } = parsed.data;
+      const expectedEmail = review?.emailTo ?? undefined;
+      if (expectedEmail && (await recipientFor(await getInvoice(id)))?.email !== expectedEmail)
+        throw new PaymentsError('The recipient changed. Check the current email address before issuing.', 409);
+      const inv = await issueInvoice(id, req.auth!.userId, { creditTotal, review });
       await audit(req, 'INVOICE_ISSUED', { accountId: inv.accountId }, { invoiceId: inv.id, number: inv.number, total: inv.total, ...(parsed.data.creditTotal ? { paidWithCredits: true } : {}) });
       const books = await autoSend(inv.id);
-      const mail = parsed.data.email !== true ? { emailed: false, emailedTo: null, emailError: null } : await emailOutcome(req, inv.id, 'ISSUED').then(({ email: _r, ...m }) => m);
+      const mail = parsed.data.email !== true ? { emailed: false, emailedTo: null, emailError: null } : await emailOutcome(req, inv.id, 'ISSUED', expectedEmail).then(({ email, ...m }) => ({ ...m, delivery: email?.sent ? email.delivery : null }));
       res.json({ ...(await full(inv.id)), books, ...mail });
     } catch (e) {
       return refused(res, e);
@@ -235,7 +247,9 @@ const byHand = (kind: 'RESEND' | 'REMINDER') => (req: Request, res: Response) =>
   outsideTenant('ops: email an invoice', async () => {
     try {
       const id = String(req.params.id);
-      const r = await sendInvoiceEmail(id, { kind, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
+      const expected = recipient.optional().safeParse(req.body?.expectedEmail);
+      if (!expected.success) return badBody(res);
+      const r = await sendInvoiceEmail(id, { kind, expectedEmail: expected.data, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
       /* By hand, nothing is skipped: it is sent, or refused above with the reason. */
       if (!r.sent) return res.status(409).json({ error: 'This was sent already.' });
       const failed = r.delivery === 'FAILED';
@@ -278,7 +292,7 @@ opsInvoicesRouter.get('/ops/invoices/:id/sends', (req, res) =>
   outsideTenant('ops: an invoice’s emails', async () => {
     try {
       const inv = await getInvoice(String(req.params.id));
-      res.json({ sends: await invoiceSends(inv.id), lastRemindedAt: inv.lastRemindedAt, reminderCount: inv.reminderCount, remindersOff: inv.remindersOff });
+      res.set('Cache-Control', 'private, no-store').json({ sends: await invoiceSends(inv.id), lastRemindedAt: inv.lastRemindedAt, reminderCount: inv.reminderCount, remindersOff: inv.remindersOff });
     } catch (e) {
       return refused(res, e);
     }

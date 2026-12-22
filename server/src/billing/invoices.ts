@@ -179,9 +179,11 @@ export async function createDraft(input: DraftInput, userId: string | null, orig
   );
 }
 
-export async function updateDraft(id: string, input: DraftInput) {
+export async function updateDraft(id: string, input: DraftInput, reviewedAt?: string) {
   const inv = await getInvoice(id);
   if (inv.status !== 'DRAFT') throw new PaymentsError('Only a draft can be changed. An issued invoice is cancelled and raised again.', 409);
+  if (reviewedAt !== undefined && reviewedAt !== inv.updatedAt.toISOString())
+    throw new PaymentsError('The draft changed. Keep your edits for comparison and reopen the invoice.', 409);
   const { lines, problems } = cleanLines(input.lines ?? inv.lines);
   const { buyer, problems: bp } = cleanBuyer(input.buyer ?? inv.buyer, (inv.buyer as any)?.name || '');
   const period = cleanPeriod({ periodStart: input.periodStart !== undefined ? input.periodStart : inv.periodStart, periodEnd: input.periodEnd !== undefined ? input.periodEnd : inv.periodEnd, months: input.months ?? inv.months }, problems);
@@ -190,16 +192,19 @@ export async function updateDraft(id: string, input: DraftInput) {
   const t = await totalsFor(lines, buyer.stateCode);
   const r = await outsideTenant('billing: change an invoice draft', () =>
     platformPrisma.billingInvoice.updateMany({
-      where: { id, status: 'DRAFT' },
+      where: { id, status: 'DRAFT', updatedAt: inv.updatedAt },
       data: { lines: lines as any, buyer: buyer as any, subtotal: t.subtotal, tax: t.tax as any, taxTotal: t.taxTotal, total: t.total, note: input.note !== undefined ? str(input.note, 600) : inv.note, ...period },
     }),
   );
-  if (!r.count) throw new PaymentsError('This invoice was issued a moment ago. Open it again.', 409);
+  if (!r.count) throw new PaymentsError('The invoice changed while you were editing. Reopen it before making changes.', 409);
   return getInvoice(id);
 }
 
-export async function deleteDraft(id: string) {
-  const r = await outsideTenant('billing: discard an invoice draft', () => platformPrisma.billingInvoice.deleteMany({ where: { id, status: 'DRAFT' } }));
+export async function deleteDraft(id: string, reviewedAt?: string) {
+  const r = await outsideTenant('billing: discard an invoice draft', () =>
+    platformPrisma.billingInvoice.deleteMany({ where: { id, status: 'DRAFT', updatedAt: reviewedAt } }),
+  );
+  if (!r.count && reviewedAt) throw new PaymentsError('The draft changed or is no longer available. Check Invoices before discarding anything.', 409);
   if (!r.count) throw new PaymentsError('Only a draft can be discarded. Cancel an issued invoice instead.', 409);
 }
 
@@ -216,12 +221,14 @@ export async function payToFor(total: number, number: string) {
 }
 
 /** Issue a draft: the next number of this financial year's series, today's date, and everything on it frozen. */
-export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number; renewal?: { version: Date; draftVersion: Date; total?: number } } = {}) {
+export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number; review?: { updatedAt: string; total: number }; renewal?: { version: Date; draftVersion: Date; total?: number } } = {}) {
   const inv = await getInvoice(id);
   if (inv.status !== 'DRAFT') throw new PaymentsError('This invoice is already issued.', 409);
   if (inv.total <= 0) throw new PaymentsError('An invoice for ₹0 cannot be issued. Put a price on the lines.', 400);
   const buyer = inv.buyer as Buyer;
   const t = await totalsFor(inv.lines as Line[], buyer.stateCode);
+  if (opts.review && (opts.review.updatedAt !== inv.updatedAt.toISOString() || opts.review.total !== inv.total || opts.review.total !== t.total))
+    throw new PaymentsError('The invoice or tax amount changed. Check the latest draft before issuing it.', 409);
   const useCredits = opts.creditTotal !== undefined;
   if (useCredits && opts.creditTotal !== t.total) throw new PaymentsError('The invoice total changed. Open the draft again to approve the current amount.', 409);
   const gst = await taxSetting();
@@ -262,7 +269,7 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
       if (useCredits && userId) await spendSubscriptionCredits(tx, { ...inv, total: t.total }, userId);
       const payTo = useCredits ? null : await payToFor(t.total, number);
       const done = await tx.billingInvoice.updateMany({
-        where: { id, status: 'DRAFT', ...(useCredits || opts.renewal ? { updatedAt: inv.updatedAt } : {}) },
+        where: { id, status: 'DRAFT', updatedAt: inv.updatedAt },
         data: {
           status: 'ISSUED',
           number,

@@ -64,6 +64,47 @@ function fakeRazorpay(broken = false) {
 }
 
 describe('emailing an invoice when it is issued', () => {
+  it('binds issue, credits, edit and discard to the reviewed draft even when the amount stays the same', async () => {
+    const cust = await company('reviewdraft');
+    const d = await draft(cust.accountId);
+    const path = '/api/ops/invoices/' + d.id;
+    const review = { updatedAt: d.updatedAt, total: d.total, emailTo: d.emailTo };
+    const edit = (note: string) => request(app).patch(path).set(fin.h).send({ reviewedAt: d.updatedAt, note });
+    const pair = await Promise.all([edit('Customer order 1'), edit('Customer order 2')]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    const current = pair.find(r => r.status === 200)!.body;
+    expect(current.total).toBe(d.total);
+    await request(app).post(path + '/issue').set(fin.h).send({ email: true, review }).expect(409);
+    await request(app).post(path + '/issue').set(fin.h).send({ creditTotal: d.total, review: { ...review, emailTo: null } }).expect(409);
+    await request(app).delete(path).set(fin.h).query({ reviewedAt: d.updatedAt }).expect(409);
+    await request(app).delete(path).set(fin.h).query({ reviewedAt: 'invalid' }).expect(400);
+    await request(app).post(path + '/issue').set(fin.h).send({ email: true, review: { ...review, updatedAt: current.updatedAt, total: d.total + 1 } }).expect(409);
+    expect((await request(app).get(path).set(fin.h).expect(200)).body).toMatchObject({ status: 'DRAFT', number: null, note: current.note });
+    expect(await mails(d.id)).toHaveLength(0);
+    const result = await issue(d.id, { email: true, review: { ...review, updatedAt: current.updatedAt } });
+    expect(result).toMatchObject({ status: 'ISSUED', emailedTo: d.emailTo });
+    expect(await sends(d.id)).toHaveLength(1);
+  });
+
+  it('does not silently switch a reviewed invoice email to a different address', async () => {
+    const cust = await company('reviewmail');
+    const d = await draft(cust.accountId);
+    const path = '/api/ops/invoices/' + d.id;
+    const emailTo = 'before@example.com';
+    const review = { updatedAt: d.updatedAt, total: d.total, emailTo };
+    await request(app).post(path + '/issue').set(fin.h).send({ email: true, review }).expect(409);
+    await request(app).post(path + '/issue').set(fin.h).send({ email: true, review: { ...review, emailTo: null } }).expect(400);
+    const result = await issue(d.id, { email: false, review: { ...review, emailTo: null } });
+    expect(result).toMatchObject({ status: 'ISSUED', emailed: false });
+    for (const action of ['send', 'remind']) {
+      await request(app).post(path + '/' + action).set(fin.h).send({ expectedEmail: emailTo }).expect(409);
+    }
+    expect(await mails(d.id)).toHaveLength(0);
+    expect(await sends(d.id)).toHaveLength(0);
+    await request(app).post(path + '/send').set(fin.h).send({ expectedEmail: d.emailTo }).expect(200);
+    expect(await mails(d.id)).toHaveLength(1);
+  });
+
   it('sends nothing when told not to', async () => {
     const cust = await company('mailoff');
     const d = await draft(cust.accountId);

@@ -160,17 +160,17 @@ export const opsSaveApp = (code, body) => apiFetch(`/ops/apps/${encodeURICompone
 /* CLOR's invoices to customers, and Invoice settings with the CLOR Books connector (server: routes/opsInvoices.ts). */
 export const opsCredits = (accountId) => apiFetch('/ops/credits/' + enc(accountId), o);
 export const opsAdjustCredits = (accountId, body) => apiFetch('/ops/credits/' + enc(accountId), { ...o, method: 'POST', body });
-export const opsIssueInvoiceWithCredits = (id, creditTotal) => apiFetch('/ops/invoices/' + enc(id) + '/issue', { ...o, method: 'POST', body: { creditTotal } });
+export const opsIssueInvoiceWithCredits = (id, creditTotal, review) => apiFetch('/ops/invoices/' + enc(id) + '/issue', { ...o, method: 'POST', body: { creditTotal, review } });
 export const opsInvoices = (params) => apiFetch(`/ops/invoices${q(params)}`, o);
 export const opsInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, o);
 export const opsInvoiceStart = (accountId) => apiFetch(`/ops/invoices/start${q({ accountId })}`, o);
 export const opsNewInvoice = (body) => apiFetch('/ops/invoices', { ...o, method: 'POST', body });
 export const opsSaveInvoice = (id, body) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body });
-export const opsDiscardInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, { ...o, method: 'DELETE' });
+export const opsDiscardInvoice = (id, reviewedAt) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}${q({ reviewedAt })}`, { ...o, method: 'DELETE' });
 /* `email` is always sent, true or false: the server emails the customer only when it is exactly true. */
-export const opsIssueInvoice = (id, email) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/issue`, { ...o, method: 'POST', body: { email: email === true } });
-export const opsSendInvoiceAgain = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/send`, { ...o, method: 'POST', body: {} });
-export const opsRemindInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/remind`, { ...o, method: 'POST', body: {} });
+export const opsIssueInvoice = (id, email, review) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/issue`, { ...o, method: 'POST', body: { email: email === true, review } });
+export const opsSendInvoiceAgain = (id, expectedEmail) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/send`, { ...o, method: 'POST', body: { expectedEmail } });
+export const opsRemindInvoice = (id, expectedEmail) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/remind`, { ...o, method: 'POST', body: { expectedEmail } });
 export const opsInvoiceSends = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/sends`, o);
 export const opsInvoiceReminders = (id, off) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/reminders`, { ...o, method: 'POST', body: { off: off === true } });
 export const opsMarkInvoicePaid = (id, body) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/mark-paid`, { ...o, method: 'POST', body });

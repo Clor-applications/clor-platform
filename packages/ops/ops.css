@@ -13,6 +13,12 @@
   #ops-reason .ws-card-blurb, #ops-reason .text-xs { font-size: 14px; }
 }
 
+.ops-invoice-check { max-inline-size: 620px; overflow-wrap: anywhere; }
+.ops-email-history, .ops-issue-email { min-inline-size: 0; overflow-wrap: anywhere; }
+html[data-portal='ops'] .ops-invoice-check .ws-btn,
+html[data-portal='ops'] .ops-email-history .ws-btn,
+html[data-portal='ops'] .ws-drawer:has(.ops-issue-email) .ws-btn { min-height: 44px !important; }
+
 /* Subscription review and the read-only recovery panel share the same drawer. */
 .ops-deal-check { min-inline-size: 0; overflow-wrap: anywhere; }
 .ops-deal-check .ws-name-link { text-decoration: underline; text-underline-offset: 3px; }
