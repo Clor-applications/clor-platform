@@ -31,7 +31,10 @@ const company = async (label: string) => {
   return c;
 };
 const tag = () => Math.random().toString(36).slice(2, 7).toUpperCase();
-const subOf = (accountId: string) => platformPrisma.subscription.findUnique({ where: { accountId }, include: { items: true } });
+// A rollback preserves every item but SQL does not guarantee the order of rows without an explicit sort.
+const subOf = (accountId: string) => platformPrisma.subscription.findUnique({
+  where: { accountId }, include: { items: { orderBy: { appCode: 'asc' } } },
+});
 const appsOf = async (accountId: string) => ((await subOf(accountId))?.items || []).map((i) => i.appCode).sort();
 const approvalOf = (id: string) => platformPrisma.opsApproval.findUniqueOrThrow({ where: { id } });
 

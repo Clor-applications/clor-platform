@@ -13,6 +13,16 @@
   #ops-reason .ws-card-blurb, #ops-reason .text-xs { font-size: 14px; }
 }
 
+/* Subscription review and the read-only recovery panel share the same drawer. */
+.ops-deal-check { min-inline-size: 0; overflow-wrap: anywhere; }
+.ops-deal-check .ws-name-link { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 768px) {
+  html[data-portal='ops'] .ws-drawer:has(#deal-plan, .ops-deal-check) :is(.ui-select, .ui-input, .ws-btn, label:has(input[type=radio])),
+  html[data-portal='ops'] .ops-deal-check .ws-name-link { min-height: 44px !important; }
+  html[data-portal='ops'] .ops-deal-check .ws-name-link { display: inline-flex; align-items: center; }
+  html[data-portal='ops'] .ws-drawer:has(#deal-plan) :is(.ui-select, .ui-input) { font-size: 16px !important; }
+}
+
 /* Trial review stays within the drawer on narrow phones. */
 html[data-portal='ops'] .ws-drawer:has(.ops-trial-review) .ws-drawer-foot {
   margin-inline: 0;

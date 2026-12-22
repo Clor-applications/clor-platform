@@ -47,10 +47,10 @@ function SubscriptionCheck({ account, attempt, onClose }) {
       actions={<button type="button" className="ws-btn ws-btn--primary" disabled={checking} onClick={check}>
         {checking ? 'Checking…' : result || error ? 'Check again' : 'Check current subscription'}
       </button>}>
-      <div className="grid gap-4">
+      <div className="ops-deal-check grid gap-4">
         <p className="ws-notice" role="alert">{conflict || 'We lost the confirmation. The change may have gone through.'}</p>
         <p><strong>{account.name}</strong> · You chose {deal.plan.name} from {day(startsOn)} at {inr(deal.total)} a {PER[deal.period]}.</p>
-        <p>Check before trying again. This check only reads records. It cannot change the plan, send an invoice or take payment.</p>
+        <p>Check before trying again. Checking won’t change the plan, send an invoice or take payment.</p>
         <Err>{error}</Err>
         {checking && <p role="status">Checking the plan, approvals and invoices…</p>}
         {result && <div role="status" className="grid gap-3">
@@ -216,7 +216,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
     <ReasonDrawer
       open={open}
       title="New subscription"
-      what={`Puts ${account.name} on a plan at a price: its apps open for every company they have, and the plan replaces whatever they had. They pay each invoice online, by UPI or by bank transfer.`}
+      what={`This replaces the current plan for every company on ${account.name}’s account. Check which apps will remain available. Saving the plan does not collect payment.`}
       confirmLabel={needs != null && fresh ? 'Ask for approval' : 'Set subscription'}
       ready={ready}
       dirty={touched}
@@ -313,7 +313,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
           </fieldset>
           {closing.length ? (
             <p className="ws-notice" role="status">
-              {closing.map((a) => APP_NAMES[a] || a).join(' and ')} will close for {account.name}: {closing.length === 1 ? 'it is' : 'they are'} not in this plan. Their data stays.
+              {new Intl.ListFormat('en-IN').format(closing.map(a => APP_NAMES[a] || a))} will close for {account.name}. Their data stays.
             </p>
           ) : null}
           {!validQuantity && <p role="alert">Enter a quantity from 1 to 100,000 in whole units.</p>}
