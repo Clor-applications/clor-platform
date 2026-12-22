@@ -5,7 +5,7 @@ import AdminImport from './AdminImport';
 import { useInvitationForm } from './useInvitationForm';
 import { ROLE_LABEL } from './invitationRoles';
 import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Plus, RotateCw, Send, XCircle } from '@ui/components/ui/lineIcons';
 
 import { listInvitations, revokeInvitation } from '@platform/admin/account';
@@ -70,10 +70,11 @@ function InvitationList({ tenant, companies = [], params }) {
   const request = useRef(0);
   const pageStart = useRef(null);
   const movingPage = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (movingPage.current && data) {
       movingPage.current = false;
-      pageStart.current?.focus();
+      // The old pager unmounts while loading. Respect focus moved to Search or another control.
+      if (document.activeElement === document.body) pageStart.current?.focus();
     }
   }, [data]);
   const load = useCallback(async () => {
