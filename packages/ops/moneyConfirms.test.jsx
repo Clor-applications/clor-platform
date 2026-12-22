@@ -133,6 +133,14 @@ describe('issuing the renewal invoices due now', () => {
     await waitFor(() => expect(api.runRenewals).toHaveBeenCalled());
   });
 
+  it('leaves covered periods out of the manual invoice run', async () => {
+    api.settings.mockResolvedValue(settings);
+    api.renewals.mockResolvedValue({ upcoming: [{ ...due[0], dueNow: false, covered: true }] });
+    render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
+    expect(await screen.findByText('Covered by offer · No invoice')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nothing due now' })).toBeDisabled();
+  });
+
   it('saying no issues nothing', async () => {
     api.settings.mockResolvedValue(settings);
     api.renewals.mockResolvedValue({ upcoming: due });

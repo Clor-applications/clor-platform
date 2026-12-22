@@ -5,6 +5,11 @@ import { taxSetting } from '../services/pricing/settings.js';
 import { buyerLocation, dealLine, invoiceTotals, type Line } from './invoices.js';
 import { addOnLines, renewalAddOns } from './addOns.js';
 
+export function offerCoversPlan(sub: Subscription) {
+  return sub.periodAmount === 0 && !!sub.offerCode?.trim() && !!sub.planName?.trim() && (sub.listAmount ?? 0) > 0
+    && !!sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd)?.amount === 0;
+}
+
 export function renewalLines(sub: Subscription, extras: Line[]) {
   const plan = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd);
   return [...(plan && plan.amount > 0 ? [plan] : []), ...extras];
@@ -66,7 +71,7 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     const state = buyerLocation(org?.branches[0]).stateCode;
     const base = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd)?.amount;
     // An offer may cover the entire plan. The issuing job still skips empty invoices.
-    const fullyDiscounted = base === 0 && !!sub.offerCode && (sub.listAmount ?? 0) > 0 && !regular;
+    const fullyDiscounted = offerCoversPlan(sub);
     const priced = !trial && !stopping && !paused && sub.status === 'active' && date && sub.currency === 'INR'
       && ['month', 'year'].includes(sub.billingInterval || '') && sub.periodAmount != null && (lines.length > 0 || fullyDiscounted);
     const estimate = priced ? invoiceTotals(lines, state, gst) : null;

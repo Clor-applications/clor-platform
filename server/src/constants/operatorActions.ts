@@ -24,6 +24,7 @@ export const OPERATOR_ACTION_LABELS: Record<string, string> = {
   APPROVAL_WITHDRAWN: 'Withdrew a request for approval',
   APPROVAL_FAILED: 'Approved a request that could not be applied',
   APPROVAL_LIMIT_CHANGED: 'Changed the discount that needs approval',
+  RENEWAL_OFFER_COVERED: 'Renewed at no charge under an offer',
   INVOICE_RENEWAL_ISSUED: 'Issued a renewal invoice',
   INVOICE_RENEWAL_FAILED: 'Could not issue a renewal invoice',
   INVOICE_RENEWALS_RUN: 'Issued the renewal invoices due now',

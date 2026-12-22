@@ -27,6 +27,7 @@ function instruction(item) {
   if (item.paused) return 'Access is paused. Check the account with Support before contacting the customer.';
   if (item.invoice?.status === 'VOID') return 'Invoice cancelled. Ask Finance to check the next period.';
   if (item.status === 'past_due') return 'Check the overdue balance with Finance before following up.';
+  if (item.total === 0 && !item.invoice) return 'The offer covers this period. Do not request payment. If the renewal date has passed, ask Billing to check access.';
   if (item.priceChanged || item.attention) return 'Compare the previous price with the next bill before contacting the customer.';
   if (item.trial) return 'Check whether the customer needs help getting started or choosing a plan.';
   if (!item.enabled) return 'Reminder emails are off. Respect the customer’s contact preferences.';

@@ -4,6 +4,7 @@ import { buildApp } from '../app.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { opsKit, at, rnd, bearer } from './opsTestKit.js';
 import { renewalForCustomer } from '../billing/renewalWork.js';
+import { saveInvoicing } from '../billing/invoicing.js';
 import { runRenewals } from '../billing/renewals.js';
 import { markInvoicePaid } from '../billing/invoices.js';
 import { runTrialReminders } from '../billing/trialReminders.js';
@@ -360,4 +361,89 @@ it('distinguishes a fully discounted period from an unknown price and leaves the
   const { period } = await renewalForCustomer(accountId, noon);
   expect(period).toMatchObject({ subtotal: 0, total: 0, tax: 0, invoice: null, afterOffer: { subtotal: 120001 } });
   expect((await db.subscription.findUniqueOrThrow({ where: { accountId } })).periodAmount).toBe(0);
+});
+
+it('renews a fully covered offer once at the boundary, then bills only the first regular period', async () => {
+  const { accountId } = await company('covered');
+  const asker = await staff('BILLING'), approver = await staff('BILLING');
+  const plan = (await request(app).post('/api/ops/custom-plans').set(asker.h).send({
+    accountId, name: 'Practice plan', apps: ['accounting'], unit: 'USER', includedUnits: 5, monthlyPrice: 100000,
+    monthlyExtra: 10000, yearlyPrice: null, yearlyExtra: 0, gstApplies: false,
+  }).expect(201)).body.plan;
+  const code = 'FREE' + rnd().toUpperCase();
+  await request(app).post('/api/ops/offers').set(asker.h).send({
+    code, name: 'Two covered months', kind: 'PERCENT', value: 100, durationPeriods: 2,
+  }).expect(201);
+  const ask = await request(app).post('/api/ops/accounts/' + accountId + '/deal').set(asker.h).send({
+    source: 'custom', ref: plan.id, period: 'MONTHLY', quantity: 5, offerCode: code, reason: 'Two months of onboarding', draftInvoice: false,
+  }).expect(202);
+  await request(app).post('/api/ops/approvals/' + ask.body.approval.id + '/approve').set(approver.h).send({}).expect(200);
+  const subscription = () => db.subscription.findUniqueOrThrow({ where: { accountId } });
+  const sub = await subscription(), start = sub.currentPeriodEnd!, finish = sub.offerEndsAt!;
+  expect(sub).toMatchObject({ status: 'active', periodAmount: 0, listAmount: 100000 });
+  const before = new Date(+start - 86400000);
+  await runRenewals(before, [accountId]);
+  expect(await subscription()).toEqual(sub);
+  await runRenewals(start, [accountId], 'invoicesOnly');
+  expect(await subscription()).toEqual(sub);
+  const runs = await Promise.all([runRenewals(start, [accountId]), runRenewals(start, [accountId], 'coveredOnly')]);
+  expect(await subscription()).toMatchObject({ currentPeriodStart: start, currentPeriodEnd: finish, offerEndsAt: finish });
+  expect(runs.map(r => r.covered).sort()).toEqual([0, 1]);
+  expect(await db.accountEntitlement.findUnique({ where: { accountId } })).toMatchObject({ validUntil: finish, status: 'ACTIVE' });
+  expect(await db.operatorAuditEvent.count({ where: { action: 'RENEWAL_OFFER_COVERED', targetAccountId: accountId } })).toBe(1);
+  expect(await db.billingInvoice.count({ where: { accountId } })).toBe(0);
+  expect(await db.emailOutbox.count({ where: { accountId, templateKey: 'billing.renewal_invoice' } })).toBe(0);
+  expect(await renewalForCustomer(accountId, start)).toMatchObject({ period: { date: istDate(finish), regular: true, subtotal: 100000 }, dates: [] });
+  expect(await runRenewals(new Date(+finish - 86400000), [accountId])).toMatchObject({ issued: 1, covered: 0 });
+  expect(await db.billingInvoice.findMany({ where: { accountId } })).toMatchObject([{ status: 'ISSUED', renewalFor: istDate(finish), subtotal: 100000 }]);
+});
+
+it('keeps a covered offer out of the issue count, protects holds and still invoices chargeable add-ons', async () => {
+  const { accountId } = await company(), fin = await staff('BILLING');
+  const covered = { ...deal, offerId: 'test', trialEndsAt: null, periodAmount: 0, offerEndsAt: null };
+  const update = (data: object) => db.subscription.update({ where: { accountId }, data });
+  const row = async () => (await request(app).get('/api/ops/invoicing/renewals').set(fin.h).expect(200)).body.upcoming.find((r: any) => r.accountId === accountId);
+  await update(covered);
+  expect(await row()).toMatchObject({ covered: true, dueNow: false });
+  const run = () => runRenewals(end, [accountId]);
+  for (const state of [{ cancelAtPeriodEnd: true }, { status: 'paused' }, { gatewaySubscriptionId: 'managed' }, { currency: 'USD' }, { planName: null }, { listAmount: null }]) {
+    const before = await update({ ...covered, cancelAtPeriodEnd: false, gatewaySubscriptionId: null, currency: 'INR', ...state });
+    await run();
+    expect(await db.subscription.findUnique({ where: { accountId } })).toEqual(before);
+  }
+  await update(covered);
+  await db.account.update({ where: { id: accountId }, data: { suspendedAt: noon } });
+  expect(await run()).toMatchObject({ covered: 0 });
+  await db.account.update({ where: { id: accountId }, data: { suspendedAt: null } });
+  const hold = await db.billingInvoice.create({ data: { accountId, paymentReviewId: 'pending' } });
+  expect(await run()).toMatchObject({ covered: 0 });
+  await db.billingInvoice.update({ where: { id: hold.id }, data: { paymentReviewId: null, source: 'RENEWAL', renewalFor: istDate(end), total: 100000 } });
+  expect(await run()).toMatchObject({ covered: 0, issued: 0 });
+  expect(await db.billingInvoice.findUnique({ where: { id: hold.id } })).toMatchObject({ status: 'DRAFT' });
+  await db.billingInvoice.delete({ where: { id: hold.id } });
+  await db.subscriptionAddOn.create({ data: { accountId, createdByUserId: fin.userId, appCode: 'people', planCode: 'team', planName: 'Team', unit: 'USER', quantity: 1, listAmount: 20000 } });
+  expect(await row()).toMatchObject({ covered: false, dueNow: true });
+  expect(await runRenewals(end, [accountId], 'coveredOnly')).toMatchObject({ issued: 0, covered: 0 });
+  expect(await run()).toMatchObject({ issued: 1, covered: 0 });
+  expect(await db.billingInvoice.findMany({ where: { accountId } })).toMatchObject([{ subtotal: 20000 }]);
+  expect(await db.subscription.findUnique({ where: { accountId } })).toMatchObject({ currentPeriodEnd: end });
+});
+
+it('honours the automatic switch and the leap-year boundary on a covered yearly plan', async () => {
+  const { accountId } = await company(), fin = await staff('BILLING');
+  const year = (Math.ceil((end.getUTCFullYear() + 1) / 4) * 4);
+  const start = new Date(Date.UTC(year, 1, 29)), finish = new Date(Date.UTC(year + 1, 1, 28));
+  const sub = await db.subscription.update({ where: { accountId }, data: {
+    ...deal, trialEndsAt: null, periodAmount: 0, offerId: 'test', offerEndsAt: null, currentPeriodEnd: start,
+  } });
+  const run = () => runRenewals(start, [accountId], 'coveredOnly');
+  await saveInvoicing({ renewalsOn: false }, fin.userId);
+  try {
+    expect(await run()).toMatchObject({ issued: 0, covered: 0 });
+    expect(await db.subscription.findUnique({ where: { accountId } })).toEqual(sub);
+  } finally {
+    await saveInvoicing({ renewalsOn: true }, fin.userId);
+  }
+  expect(await run()).toMatchObject({ issued: 0, covered: 1 });
+  expect(await db.subscription.findUnique({ where: { accountId } })).toMatchObject({ currentPeriodStart: start, currentPeriodEnd: finish });
 });

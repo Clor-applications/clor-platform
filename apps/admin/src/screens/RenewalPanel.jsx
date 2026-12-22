@@ -20,6 +20,7 @@ function Period({ period: p, openInvoice }) {
       inv?.status === 'VOID' ? 'This invoice was cancelled. Nothing is due on it.' :
       p.total == null ? 'The next amount is not available yet. Contact support for a price.' :
       [p.plan, p.interval === 'year' ? 'Yearly' : 'Monthly', 'Period starts ' + day(p.date)].filter(Boolean).join(' · ')}</p>
+    {p.total === 0 && !inv && <p>Your offer covers this period. No payment is needed for it.</p>}
     {p.total != null && <p className="ws-billing-note">Plan and add-ons {inr(p.subtotal)} · GST {inr(p.tax)}</p>}
     {p.offerEnds && !p.paused && <p className="ws-billing-note">Offer end date {day(p.offerEnds)}. {p.regular
       ? 'The regular plan price applies to this period.' : 'This period still includes your discount.'}</p>}

@@ -16,6 +16,7 @@ import { autoSend, booksChoices, sendToBooks, testBooks } from '../billing/books
 import { onlinePayment } from '../billing/payLinks.js';
 import { invoiceSends, lastSends, recipientFor, sendInvoiceEmail, type SendKind, type SendResult } from '../billing/invoiceEmail.js';
 import { followUps, recordFollowUp, querySchema as followUpQuery, updateSchema as followUpUpdate } from '../billing/renewalWork.js';
+import { offerCoversPlan } from '../billing/renewalPricing.js';
 import { dueRenewals, runRenewals } from '../billing/renewals.js';
 import { reminderForecast } from '../billing/invoiceReminders.js';
 import { changesFor, saveSelfServe, selfServeSettings, takeBack } from '../billing/selfServe.js';
@@ -502,16 +503,19 @@ opsInvoicesRouter.get('/ops/invoicing/renewals', (_req, res) =>
     const s = await invoicing();
     const subs = await dueRenewals(new Date(), 30);
     const ids = subs.map((x) => x.accountId);
-    const [accounts, titles, done] = await Promise.all([
+    const [accounts, titles, done, extras] = await Promise.all([
       platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true } }),
       accountNames(ids),
       platformPrisma.billingInvoice.findMany({ where: { accountId: { in: ids }, source: 'RENEWAL', renewalFor: { not: null } }, select: { accountId: true, renewalFor: true, id: true, number: true, status: true } }),
+      platformPrisma.subscriptionAddOn.findMany({ where: { accountId: { in: ids }, status: 'ACTIVE', listAmount: { gt: 0 } }, select: { accountId: true } }),
     ]);
+    const paidExtras = new Set(extras.map(a => a.accountId));
     const name = new Map(accounts.map((a) => [a.id, a]));
     res.json({
       renewals: s.renewals,
       upcoming: subs.map((x) => {
         const starts = istDay(x.currentPeriodEnd!);
+        const covered = offerCoversPlan(x) && !paidExtras.has(x.accountId);
         const inv = done.find((d) => d.accountId === x.accountId && d.renewalFor === starts);
         return {
           accountId: x.accountId,
@@ -521,7 +525,8 @@ opsInvoicesRouter.get('/ops/invoicing/renewals', (_req, res) =>
           interval: x.billingInterval,
           renewsOn: starts,
           invoice: inv ? { id: inv.id, number: inv.number, status: inv.status } : null,
-          dueNow: x.currentPeriodEnd!.getTime() <= Date.now() + s.renewals.daysBefore * 86_400_000,
+          covered,
+          dueNow: !covered && x.currentPeriodEnd!.getTime() <= Date.now() + s.renewals.daysBefore * 86_400_000,
         };
       }),
     });
@@ -533,7 +538,7 @@ opsInvoicesRouter.post('/ops/invoicing/renewals/run', ...BILLING, (req: Request,
   outsideTenant('ops: issue renewal invoices now', async () => {
     const s = await invoicing();
     if (!s.renewals.on) return res.status(409).json({ error: 'Renewal invoices are turned off. Turn them on in Invoice settings first.' });
-    const r = await runRenewals();
+    const r = await runRenewals(new Date(), undefined, 'invoicesOnly');
     await audit(req, 'INVOICE_RENEWALS_RUN', {}, { issued: r.issued, skipped: r.skipped, failed: r.failed.length });
     res.json(r);
   }),

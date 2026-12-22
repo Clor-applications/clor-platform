@@ -152,7 +152,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
   useEffect(loadList, [loadList]);
   const changed = on !== s.renewals.on || Number(days) !== s.renewals.daysBefore;
   /* Turning them on: the next run (within six hours) issues every renewal inside the new window that has no invoice yet. */
-  const wouldIssue = (list || []).filter((r) => !r.invoice && new Date(`${r.renewsOn}T00:00:00+05:30`).getTime() <= Date.now() + Number(days || 0) * 86_400_000);
+  const wouldIssue = (list || []).filter((r) => !r.covered && !r.invoice && new Date(`${r.renewsOn}T00:00:00+05:30`).getTime() <= Date.now() + Number(days || 0) * 86_400_000);
   const save = async (e) => {
     e.preventDefault();
     if (on && !s.renewals.on) {
@@ -183,7 +183,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
       setBusy('');
     }
   };
-  const dueRows = (list || []).filter((r) => r.dueNow && !r.invoice);
+  const dueRows = (list || []).filter((r) => r.dueNow && !r.invoice && !r.covered);
   const runNow = async () => {
     if (busy) return;
     const words = renewalRunWords(dueRows);
@@ -207,6 +207,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
       <form className="grid gap-5" onSubmit={save}>
         <p className="ws-card-blurb">
           For a customer on a paid subscription, CLOR issues the next period’s invoice a few days before the paid period ends and emails the account owner. The offer’s price is used while the offer lasts, the list price after. A customer cancelling at the period end gets none.
+          With automatic renewals on, a fully covered period starts without an invoice. Paid add-ons are billed separately from the discount.
         </p>
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))', alignItems: 'end' }}>
           <label className="flex items-center gap-2">
@@ -231,7 +232,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
                     {r.planName}, {r.interval === 'year' ? 'yearly' : 'monthly'} · renews {day(r.renewsOn)}
                   </span>
                 </span>
-                <span className="ws-item-sub">{r.invoice ? `Invoice ${r.invoice.number || 'drafted'}` : r.dueNow ? 'Due now' : 'Not yet'}</span>
+                <span className="ws-item-sub">{r.invoice ? `Invoice ${r.invoice.number || 'drafted'}` : r.covered ? 'Covered by offer · No invoice' : r.dueNow ? 'Due now' : 'Not yet'}</span>
               </li>
             ))}
           </ul>
