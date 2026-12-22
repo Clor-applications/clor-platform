@@ -126,3 +126,40 @@ it('hides stale controls and notices when access changes during a status check',
   expect(screen.queryByText('Activity')).toBeNull();
   expect(api.save).toHaveBeenCalledOnce();
 });
+
+const missing = { id: 'r1', status: 'FAILED', version: 2, recipient: 'Asha', subject: 'Ravi', attempts: 1, retryable: true, at: '2030-01-01' };
+it.each([new Error('Offline'), { status: 502 }, { status: 408 }, null])('rechecks one uncertain retry without posting again after %o', async failure => {
+  const history = { versions: [], actions: [missing] };
+  apiFetch.mockResolvedValueOnce(history);
+  if (failure) apiFetch.mockRejectedValueOnce(failure);
+  else apiFetch.mockResolvedValueOnce({});
+  apiFetch.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ ...history, actions: [
+    { ...missing, id: 'r2', recipient: 'Other' },
+    { ...missing, status: 'SENT', retryable: false, attempts: 2 },
+  ] });
+  show({ on: true });
+  click('Activity');
+  fireEvent.click(await screen.findByText('Review retry'));
+  click('Retry this notice');
+  expect(await screen.findByText(/could not confirm the retry/)).toBeVisible();
+  expect(screen.queryByText('Review retry')).toBeNull();
+  click('Check latest notice');
+  fireEvent.click(await screen.findByText('Try again'));
+  expect(await screen.findByText('Posted · Asha')).toBeVisible();
+  expect(screen.queryByText(/Other/)).toBeNull();
+  expect(screen.getByText(/No further retry is needed/)).toBeVisible();
+  expect(apiFetch.mock.calls.filter(([,opts]) => opts.method === 'POST')).toHaveLength(1);
+});
+
+it('does not offer another retry when the latest activity no longer contains that notice', async () => {
+  apiFetch.mockResolvedValueOnce({ versions: [], actions: [missing] })
+    .mockRejectedValueOnce({ status: 409 }).mockResolvedValue({ versions: [], actions: [{ ...missing, id: 'different' }] });
+  show({ on: true });
+  click('Activity');
+  fireEvent.click(await screen.findByText('Review retry'));
+  click('Retry this notice');
+  fireEvent.click(await screen.findByText('Check latest notice'));
+  expect(await screen.findByText(/outside the latest 50/)).toBeVisible();
+  expect(screen.queryByText('Review retry')).toBeNull();
+  expect(screen.queryByText('Failed · Asha')).toBeNull();
+});

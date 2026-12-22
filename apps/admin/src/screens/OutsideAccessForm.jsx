@@ -62,18 +62,21 @@ export default function OutsideAccessForm({ action, row, tenant, branch, apps, o
       if (fresh) {
         const previous = roles ? { id: row.id, reviewedAt, version: roles.version } : undefined;
         const saved = await addOutsideAccess(org, { email: email.trim(), branchId: branch.id, apps: chosen, expiresAt: ends, previous });
+        if (!saved?.id || (previous && saved.id !== previous.id)) throw new Error();
         onDone('Access recorded. Check their role in Members.', saved.id);
       } else if (action === 'change') {
-        await changeOutsideAccess(row.id, { reviewedAt, ...(changed && { apps: chosen }), ...(moved && { expiresAt: ends }) });
+        const saved = await changeOutsideAccess(row.id, { reviewedAt, ...(changed && { apps: chosen }), ...(moved && { expiresAt: ends }) });
+        if (saved?.ok !== true) throw new Error();
         onDone(row.status === 'SUSPENDED' ? 'Changes saved. Access is still paused.' : 'Access updated.');
       } else {
-        if (action === 'pause') await pauseOutsideAccess(row.id, reason.trim() || null, reviewedAt);
-        if (action === 'end') await endOutsideAccess(row.id, reason.trim() || null, reviewedAt);
-        if (action === 'resume') await resumeOutsideAccess(row.id, reviewedAt);
+        const saved = action === 'pause' ? await pauseOutsideAccess(row.id, reason.trim() || null, reviewedAt)
+          : action === 'end' ? await endOutsideAccess(row.id, reason.trim() || null, reviewedAt)
+            : await resumeOutsideAccess(row.id, reviewedAt);
+        if (saved?.ok !== true) throw new Error();
         onDone({ pause: 'Access paused.', end: 'Access ended.', resume: 'Access resumed.' }[action]);
       }
     } catch (err) {
-      const uncertain = !err.status || err.status >= 500;
+      const uncertain = !err.status || err.status === 408 || err.status >= 500;
       setReload(uncertain || (err.status === 409 && err.code !== 'OUTSIDE_EMAIL') || err.status === 404);
       setError(uncertain ? 'We could not confirm the result. Refresh and check the entry before trying again.' : errorWords(err, 'save access'));
     } finally {
@@ -114,7 +117,9 @@ export default function OutsideAccessForm({ action, row, tenant, branch, apps, o
       </>}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        {reload ? <button type="button" className="ws-btn ws-btn--primary" onClick={refresh}>Refresh access</button>
+        {reload ? <button type="button" className="ws-btn ws-btn--primary" onClick={() => refresh({
+          action, id: row?.id, email: email.trim().toLowerCase(), apps: editing ? chosen : null, ends: editing ? ends : null,
+        })}>Refresh access</button>
           : <Button plain className={'ws-btn ' + (action === 'end' ? 'ws-btn--danger' : 'ws-btn--primary')} loading={busy}
             disabled={!maySave || (action === 'renew' && !roles)} type="submit">{editing && !review ? 'Review access' : actionLabel[action]}</Button>}
         {review && !reload && <button type="button" disabled={busy} className="ws-btn ws-btn--quiet" onClick={() => { setReview(false); setError(''); }}>Back</button>}

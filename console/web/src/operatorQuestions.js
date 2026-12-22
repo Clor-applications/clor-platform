@@ -4,7 +4,7 @@ import { clientMatches, clientQuestions, helpWords, staffLogin } from './clientQ
 const questions = [
   {
     title: 'The results are old or missing',
-    match: /\b(stale|out of date|old results|old data|last checked|not refreshing|refresh|missing checks|no results|how recent)\b/,
+    match: /\b(stale|out of date|old results|old data|last checked|not refreshing|refresh(?! (?:access|notices)\b)|missing checks|no results|how recent)\b/,
     path: '/',
     first: 'Open Daily overview and select Refresh. Look at when each check ran. The time the page opened can be later than the check itself.',
     contact: 'If a result is still missing, tell the engineer on duty which check and when. Report any client problems to Support even if the page looks healthy.',

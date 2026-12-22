@@ -182,3 +182,48 @@ it('keeps the screen read-only for an outside person', async () => {
   expect(screen.queryByLabelText(/Change access/)).toBeNull();
   expect(screen.queryByText('Add accountant')).toBeNull();
 });
+
+it.each([{ status: 408 }, { status: 503 }, { network: true }, null])('finds the paused grant even when the original filter excludes it after %o', async failure => {
+  const active = row({ expiresAt: new Date(Date.now() + 86400000).toISOString() });
+  const paused = { ...active, status: 'SUSPENDED', effective: 'SUSPENDED' };
+  api.listOutsideAccess.mockResolvedValueOnce({ ...list, outsideAccess: [active] })
+    .mockResolvedValue({ ...list, outsideAccess: [paused, row({ id: 'o2', person: { name: 'Other', email: 'other@example.test' } })] });
+  if (failure) api.pauseOutsideAccess.mockRejectedValue(failure);
+  else api.pauseOutsideAccess.mockResolvedValue({});
+  renderOutsideAccess();
+  fireEvent.click(await screen.findByLabelText('Ending within 30 days'));
+  fireEvent.click(screen.getByLabelText('Pause access for Ravi Menon'));
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh access' }));
+  expect(await screen.findByText('Paused')).toBeVisible();
+  expect(screen.getByText(/Requested action · Pause/)).toBeVisible();
+  expect(screen.queryByText('Other')).toBeNull();
+  expect(screen.queryByLabelText('Resume access for Ravi Menon')).toBeNull();
+  fireEvent.click(screen.getByText('Check again'));
+  expect(await screen.findByText('Paused')).toBeVisible();
+  expect(api.pauseOutsideAccess).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('Show all'));
+  expect(screen.getByLabelText('Resume access for Ravi Menon')).toBeVisible();
+});
+
+it('looks up a new accountant by exact address and keeps other grants hidden after a lost result', async () => {
+  const other = row({ id: 'o2', person: { name: 'Other', email: 'another-ravi@firm.example' } });
+  api.listOutsideAccess.mockResolvedValueOnce({ ...list, outsideAccess: [] })
+    .mockResolvedValueOnce({ ...list, outsideAccess: [other] }).mockResolvedValue({ ...list, outsideAccess: [other, row()] });
+  api.addOutsideAccess.mockResolvedValue({});
+  renderOutsideAccess();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add accountant' }));
+  fireEvent.change(screen.getByLabelText(/verified CLOR email/), { target: { value: 'RAVI@firm.example' } });
+  fireEvent.click(screen.getByLabelText('Books'));
+  fireEvent.change(screen.getByLabelText(/End date in India/), { target: { value: ENDS } });
+  fireEvent.click(screen.getByText('Review access'));
+  fireEvent.click(screen.getByText('Grant access'));
+  fireEvent.click(await screen.findByText('Refresh access'));
+  expect(await screen.findByText(/Could not confirm one matching entry/)).toBeVisible();
+  expect(screen.queryByText('Other')).toBeNull();
+  expect(screen.queryByText('Add accountant')).toBeNull();
+  fireEvent.click(screen.getByText('Check again'));
+  expect(await screen.findByText('Ravi Menon')).toBeVisible();
+  expect(screen.queryByText('Other')).toBeNull();
+  expect(api.addOutsideAccess).toHaveBeenCalledTimes(1);
+});

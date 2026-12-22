@@ -37,6 +37,7 @@ function GrantList({ tenant, params }) {
   const [failed, setFailed] = useState('');
   const [change, setChange] = useState(null);
   const [result, setResult] = useState('');
+  const [check, setCheck] = useState(null);
   const [grant, setGrant] = useState(params?.grant || '');
   const [query, setQuery] = useState('');
   const [ending, setEnding] = useState(false);
@@ -44,7 +45,7 @@ function GrantList({ tenant, params }) {
   const canManage = data && !tenant?.supportGrant && !data.readOnly && can('SETTINGS::Users::EDIT');
   const canInvite = canManage && data.branch?.id && tenant?.id && can('SETTINGS::Users::CREATE');
   const addAccountant = () => setChange({ action: 'add' });
-  const reset = (id = '') => { setResult(''); setGrant(id); setQuery(''); setEnding(false); };
+  const reset = (id = '') => { setCheck(null); setResult(''); setGrant(id); setQuery(''); setEnding(false); };
   const load = useCallback(() => {
     setChange(null);
     setData(null);
@@ -62,7 +63,10 @@ function GrantList({ tenant, params }) {
   const count = state => rows.filter(r => r.effective === state).length;
   const soon = r => r.effective === 'ACTIVE' && r.expiresAt && Date.parse(r.expiresAt) - data.readAt <= SOON;
   const endingSoon = rows.filter(soon).length;
-  const visible = rows.filter(r => (!grant || grant === r.id) && (!ending || soon(r)) &&
+  // A saved change can remove the person from the old filter, for example after a pause.
+  // A new grant has no known id until the service responds. Never guess from a partial address.
+  const matches = check && rows.filter(r => check.id ? r.id === check.id : r.person.email?.toLowerCase() === check.email);
+  const visible = check ? (matches.length === 1 ? matches : []) : rows.filter(r => (!grant || grant === r.id) && (!ending || soon(r)) &&
     [r.person.name, r.person.email, r.from?.name].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
@@ -72,7 +76,7 @@ function GrantList({ tenant, params }) {
           crumbs={['Users & access', 'Accountants']}
           title="Accountants"
           description="Give accountants and auditors access to selected apps in this company."
-          actions={canInvite ? (
+          actions={canInvite && !check ? (
             <button type="button" className="ws-btn ws-btn--primary" onClick={addAccountant}>
               <Plus size={16} aria-hidden="true" /> Add accountant
             </button>
@@ -100,7 +104,16 @@ function GrantList({ tenant, params }) {
           <Loading shape="rows" rows={3} label="Loading outside access…" />
         ) : <>
           {!canManage && <p className="text-sm">View only. Ask a company administrator to change outside access.</p>}
-          {grant ? <div className="flex flex-wrap items-center gap-2 text-sm">
+          {check ? <div className="ws-notice grid gap-2 text-sm">
+            <p role="status">Requested action · {actionLabel[check.action]}. {visible.length
+              ? 'Check the latest status below. Refreshing does not change access.'
+              : 'Could not confirm one matching entry. Check the company with the administrator before trying again.'}</p>
+            {visible.length > 0 && check.apps && <p>Requested apps · {appsText(check.apps)} · {indiaTime(check.ends)}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={load}>Check again</button>
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={() => reset()}>Show all</button>
+            </div>
+          </div> : grant ? <div className="flex flex-wrap items-center gap-2 text-sm">
             <span role="status">{visible.length ? 'Showing one accountant' : 'This entry is unavailable in this company. Check the company and your access.'}</span>
             <button type="button" className="ws-link" onClick={() => reset()}>Show all</button>
           </div> : rows.length > 0 && <div className="ws-accountant-search">
@@ -131,7 +144,7 @@ function GrantList({ tenant, params }) {
                 {r.effective === 'ACTIVE' && r.hasRole === false && <p className="ws-notice">No role assigned. Choose Review role, then Change role in Members to finish setup.</p>}
                 {expired && r.status !== 'REVOKED' && <p className="text-sm">The end date has passed. {r.status === 'SUSPENDED' ? 'Change the date, then resume.' : 'Changing the date restores access.'}</p>}
                 {r.status === 'REVOKED' && !data.mayRenew && <p className="text-sm">A company administrator can grant access again after reviewing the roles.</p>}
-                {canManage && data.viewerId !== r.person.id && r.updatedAt ? <div className="ws-grant-actions">
+                {!check && canManage && data.viewerId !== r.person.id && r.updatedAt ? <div className="ws-grant-actions">
                   {r.member !== false && <button type="button" className="ws-row-link" aria-label={'Review role for ' + name} onClick={() => requestOpenScreen('members', { member: r.person.id })}>Review role</button>}
                   {actions.map(a => (
                   <button key={a} type="button" className={`ws-row-link${a === 'end' ? ' ws-row-link--danger' : ''}`} aria-label={a === 'renew' ? 'Grant access again for ' + name : `${actionLabel[a]} access for ${name}`} onClick={() => setChange({ row: r, action: a })}>{actionLabel[a]}</button>
@@ -139,7 +152,7 @@ function GrantList({ tenant, params }) {
               </li>;
             })}
           </ul>
-        ) : !grant && (rows.length
+        ) : !check && !grant && (rows.length
           ? <Empty compact action={{ label: 'Clear filters', onClick: () => reset() }}>No matching accountants.</Empty>
           : <Empty compact>No accountant or auditor has access yet.</Empty>)}
         </>}
@@ -165,7 +178,11 @@ function GrantList({ tenant, params }) {
         <OutsideAccessForm
           tenant={tenant}
           branch={data.branch}
-          refresh={load}
+          refresh={target => {
+            reset();
+            setCheck(target);
+            load();
+          }}
           action={change.action}
           row={change.row}
           apps={data.apps}

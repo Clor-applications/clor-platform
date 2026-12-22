@@ -17,42 +17,79 @@ const primary = 'ws-btn ws-btn--primary';
 const status = { SENT: 'Posted', FAILED: 'Failed', SKIPPED: 'Skipped' };
 const days = n => n + (n === 1 ? ' day' : ' days');
 
+function latestOutcome(action) {
+  if (!action) return 'This notice may be outside the latest 50. Ask Support to check before retrying.';
+  if (action.status === 'SENT') return 'This notice was posted. No further retry is needed.';
+  if (action.status === 'SKIPPED') return 'This notice was skipped. Check the reason below.';
+  if (action.status === 'FAILED' && action.retryable) return 'The latest attempt failed. Check the time and recipient, then choose Show all notices to review a retry.';
+  return 'Check the latest reason below. Ask Support for help if the deadline is close.';
+}
+
 function Activity({ rule, company }) {
-  const req = useRequest(() => request(company, rule.key, 'activity'), [company, rule.key]);
+  const req = useRequest(async () => {
+    const result = await request(company, rule.key, 'activity');
+    if (!Array.isArray(result?.actions) || !Array.isArray(result.versions)) throw new Error();
+    return result;
+  }, [company, rule.key]);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState('');
   const [message, setMessage] = useState('');
+  const [check, setCheck] = useState(null);
+  const checkLatest = () => {
+    setCheck(current => ({ ...current, requested: true }));
+    req.reload();
+  };
   async function retry(action) {
-    if (busy || confirm !== action.id) return;
+    if (busy || check || confirm !== action.id || req.refreshing) return;
+    if (company !== orgId()) {
+      setConfirm('');
+      setMessage('The company changed. Open Automations in the right company before trying again.');
+      return;
+    }
     setBusy(true);
     setMessage('');
     try {
       const result = await request(company, rule.key, 'retry', { id: action.id, attempts: action.attempts });
+      if (!Object.hasOwn(status, result?.status) || !result.reason) throw new Error();
       setMessage(result.reason);
+      req.reload();
     } catch (err) {
-      setMessage(err.status === 409 ? 'This notice or rule changed. Check its latest status before trying again.' : errorWords(err, 'retry this notice'));
+      if (!err.status || err.status >= 500 || [404, 408, 409].includes(err.status)) {
+        setCheck({ id: action.id, changed: [404, 409].includes(err.status), requested: false });
+      } else {
+        setMessage(errorWords(err, 'retry this notice'));
+        req.reload();
+      }
     } finally {
       setBusy(false);
       setConfirm('');
-      req.reload();
     }
   }
+  if (check && !check.requested) return <div className="ws-notice grid gap-2 mt-3">
+    <p role="alert">{check.changed ? 'This notice or rule changed.' : 'We could not confirm the retry.'} Check the latest notice before trying again. Checking posts nothing.</p>
+    <button type="button" className={quiet + ' justify-self-start'} onClick={checkLatest}>Check latest notice</button>
+  </div>;
   if (req.error) return <LoadError onRetry={req.reload}>Could not load notice activity.</LoadError>;
-  if (!req.data) return <p role="status">Checking past notices…</p>;
+  if (!req.data || req.refreshing) return <p role="status">Checking past notices…</p>;
+  const actions = check ? req.data.actions.filter(a => a.id === check.id) : req.data.actions;
   return <div className="grid gap-3 mt-3 text-sm">
     <div className="flex flex-wrap gap-2 items-center justify-between">
       <h3 className="ws-h2">Recent notices</h3>
       <button type="button" className={quiet} disabled={busy || req.refreshing} onClick={() => { setConfirm(''); req.reload(); }}>Refresh notices</button>
     </div>
     {message && <p role="status">{message}</p>}
-    {!req.data.actions.length ? <p>No notices recorded yet.</p> : <ul className="grid gap-3">
-      {req.data.actions.map(a => <li key={a.id} className="grid gap-1">
+    {check && <div className="ws-notice grid gap-2">
+      <p role="status">{latestOutcome(actions[0])}</p>
+      <button type="button" className={quiet + ' justify-self-start'} onClick={() => setCheck(null)}>Show all notices</button>
+    </div>}
+    {!actions.length ? !check && <p>No notices recorded yet.</p> : <ul className="grid gap-3">
+      {actions.map(a => <li key={a.id} className="grid gap-1">
         <strong>{status[a.status]} · {a.recipient}</strong>
         <p>{rule.key === 'workspace.invitationWaiting' ? 'Invitation for ' : 'Access for '}{a.subject}</p>
         <p>{a.reason}</p>
         <p className="ws-item-sub">{time(a.at)} · Version {a.version} · {a.attempts} {a.attempts === 1 ? 'attempt' : 'attempts'}{a.manual && ' · Manual retry'}</p>
         {a.status === 'FAILED' && !a.retryable && <p>{a.attempts >= 3 ? 'The retry limit was reached. Contact support.' : 'Check the current version and whether the rule is paused.'}</p>}
-        {rule.on && a.retryable && (confirm === a.id ? <>
+        {!check && rule.on && a.retryable && (confirm === a.id ? <>
           <p>Check again and post only this notice to {a.recipient} if it still applies?</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={primary} disabled={busy} onClick={() => retry(a)}>{busy ? 'Checking…' : 'Retry this notice'}</button>
@@ -61,19 +98,21 @@ function Activity({ rule, company }) {
         </> : <button type="button" className={quiet + ' justify-self-start'} disabled={busy || req.refreshing} onClick={() => setConfirm(a.id)}>Review retry</button>)}
       </li>)}
     </ul>}
-    {req.data.history?.length > 0 && <details>
+    {!check && req.data.history?.length > 0 && <details>
       <summary className="cursor-pointer">Daily posting history</summary>
       <ul className="mt-2 grid gap-1">{req.data.history.map(h => <li key={h.on}>
         {h.on} · {h.count} posted · {h.recipients.join(', ')}
       </li>)}</ul>
     </details>}
-    <h3 className="ws-h2">Rule versions</h3>
-    {!req.data.versions.length ? <p>No changes recorded yet.</p> : <ul className="grid gap-2">
-      {req.data.versions.map(v => <li key={v.version}>
-        <strong>Version {v.version} · {v.on ? 'On' : 'Paused'}</strong>
-        <p>{days(v.n)} · {v.to?.join(', ') || 'Invitation sender'} · {time(v.at)}</p>
-      </li>)}
-    </ul>}
+    {!check && <>
+      <h3 className="ws-h2">Rule versions</h3>
+      {!req.data.versions.length ? <p>No changes recorded yet.</p> : <ul className="grid gap-2">
+        {req.data.versions.map(v => <li key={v.version}>
+          <strong>Version {v.version} · {v.on ? 'On' : 'Paused'}</strong>
+          <p>{days(v.n)} · {v.to?.join(', ') || 'Invitation sender'} · {time(v.at)}</p>
+        </li>)}
+      </ul>}
+    </>}
   </div>;
 }
 
