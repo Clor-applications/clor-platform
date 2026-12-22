@@ -61,18 +61,30 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     const expiry = sub.offerCode && sub.offerEndsAt ? istDate(sub.offerEndsAt) : null;
     const offerEnds = expiry && (!paidFrom || paidFrom < expiry) ? expiry : null;
     const regular = Boolean(offerEnds && sub.currentPeriodEnd && sub.offerEndsAt! <= sub.currentPeriodEnd);
-    const lines = renewalLines(sub, renewalAddOns(extras.filter(e => e.accountId === sub.accountId), sub.billingInterval));
+    const addOns = renewalAddOns(extras.filter(e => e.accountId === sub.accountId), sub.billingInterval);
+    const lines = renewalLines(sub, addOns);
+    const state = buyerLocation(org?.branches[0]).stateCode;
+    const base = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd)?.amount;
+    // An offer may cover the entire plan. The issuing job still skips empty invoices.
+    const fullyDiscounted = base === 0 && !!sub.offerCode && (sub.listAmount ?? 0) > 0 && !regular;
     const priced = !trial && !stopping && !paused && sub.status === 'active' && date && sub.currency === 'INR'
-      && ['month', 'year'].includes(sub.billingInterval || '') && sub.periodAmount != null && lines.length;
-    const estimate = priced ? invoiceTotals(lines, buyerLocation(org?.branches[0]).stateCode, gst) : null;
+      && ['month', 'year'].includes(sub.billingInterval || '') && sub.periodAmount != null && (lines.length > 0 || fullyDiscounted);
+    const estimate = priced ? invoiceTotals(lines, state, gst) : null;
     const bill = issued?.status === 'VOID' ? null : issued ?? estimate;
     const comparable = estimate && (!issued || (issued.status !== 'VOID' && issued.subtotal === estimate.subtotal));
+    // Only project a later amount if the next period still carries the offer.
+    // A conflicting invoice, payment review or missing list price needs Billing.
+    const normal = comparable && offerEnds && !regular && sub.offerEndsAt && sub.listAmount != null &&
+      base != null && base < sub.listAmount && !issued?.paymentReviewId && (!issued || issued.total === estimate?.total)
+      ? dealLine(sub, sub.offerEndsAt) : null;
+    const later = normal ? invoiceTotals([normal, ...addOns], state, gst) : null;
     const customer = {
       ended: Boolean(trial && sub.trialEndsAt && sub.trialEndsAt <= now),
       trial, date, stopping, paused, plan: sub.planName, interval: sub.billingInterval,
       offerEnds: comparable ? offerEnds : null, regular,
       offerPrice: comparable && regular ? sub.periodAmount : null,
-      base: comparable ? dealLine(sub, sub.currentPeriodEnd!)?.amount ?? null : null,
+      base: comparable ? base ?? null : null,
+      afterOffer: later ? { subtotal: later.subtotal, tax: later.taxTotal, total: later.total } : null,
       subtotal: bill?.subtotal ?? null, tax: bill?.taxTotal ?? null, total: bill?.total ?? null,
       invoice: issued ? { id: issued.id, number: issued.number, status: issued.status, held: !!issued.paymentReviewId, due: issued.dueDate && istDate(issued.dueDate) } : null,
     };

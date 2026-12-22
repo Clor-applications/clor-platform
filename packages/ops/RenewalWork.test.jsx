@@ -96,3 +96,12 @@ it('schedules a requested callback without asking the owner to enable email', as
   expect(await screen.findByText(/Follow up on 1 Jan 2099/)).toBeVisible();
   expect(api.save).toHaveBeenCalledWith('a1', { version: 3, cycle: item.cycle, action: 'REOPEN', note: 'Called back for help', next: '2099-01-01' });
 });
+
+it('shows the same future renewal estimate without asking staff to collect it', async () => {
+  api.get.mockResolvedValue({ items: [{ ...item, interval: 'month', regular: false, offerEnds: '2030-02-01', afterOffer: { subtotal: 120000, tax: 21600, total: 141600 } }] });
+  render(<RenewalWork role="READ_ONLY" />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/After the offer.*1,416.*month/)).toBeVisible();
+  expect(screen.getByText(/current add-ons and GST/i)).toBeVisible();
+  expect(screen.queryByText('Save follow-up')).toBeNull();
+});

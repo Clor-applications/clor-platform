@@ -324,3 +324,40 @@ it('rolls back the extension if another record already uses the destination tria
   expect(await db.renewalFollowUp.findMany({ where: { accountId } })).toMatchObject([{ cycle: future, refusedAt: noon }]);
   expect(await db.operatorAuditEvent.count({ where: { targetAccountId: accountId, action: 'TRIAL_EXTENDED' } })).toBe(0);
 });
+
+it('shows the later price with current add-ons to both roles only while a discount still covers the next period', async () => {
+  const c = await company(), fin = await staff('BILLING');
+  const accountId = c.accountId;
+  const update = (data: object) => db.subscription.update({ where: { accountId }, data });
+  const preview = async () => (await request(app).get(client).set(at(c)).expect(200)).body.period;
+  const later = new Date(+end + 365 * 86400000);
+  await update({ ...deal, offerEndsAt: later });
+  await db.subscriptionAddOn.create({ data: { accountId, createdByUserId: fin.userId, appCode: 'people', planCode: 'team', planName: 'Team', unit: 'USER', quantity: 1, listAmount: 20000 } });
+  const quoted = await preview();
+  expect(quoted).toMatchObject({ regular: false, subtotal: 110001, offerEnds: istDate(later), afterOffer: { subtotal: 140001 } });
+  const list = await request(app).get(queue).set(fin.h).query({ accountId }).expect(200);
+  expect(list.body.items).toMatchObject([{ accountId, total: quoted.total, afterOffer: quoted.afterOffer }]);
+  await update({ offerEndsAt: end });
+  const regular = await preview();
+  expect(regular.afterOffer).toBeNull();
+  expect(quoted.afterOffer).toEqual({ subtotal: regular.subtotal, tax: regular.tax, total: regular.total });
+  for (const state of [{ status: 'paused' }, { cancelAtPeriodEnd: true }, { offerEndsAt: null }, { listAmount: null }, { offerCode: null }, { status: 'trialing' }]) {
+    await update({ ...deal, cancelAtPeriodEnd: false, offerEndsAt: later, ...state });
+    expect((await preview()).afterOffer).toBeNull();
+  }
+  expect(await db.billingInvoice.count({ where: { accountId } })).toBe(0);
+  await update({ ...deal, offerEndsAt: later });
+  expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 1 });
+  const issued = await preview();
+  expect(issued).toMatchObject({ invoice: { status: 'ISSUED' }, total: quoted.total, afterOffer: quoted.afterOffer });
+  await update({ periodAmount: 81000 });
+  expect(await preview()).toMatchObject({ total: quoted.total, afterOffer: null });
+});
+
+it('distinguishes a fully discounted period from an unknown price and leaves the subscription unchanged', async () => {
+  const { accountId } = await company();
+  await db.subscription.update({ where: { accountId }, data: { ...deal, offerEndsAt: new Date(+end + 365 * 86400000), periodAmount: 0 } });
+  const { period } = await renewalForCustomer(accountId, noon);
+  expect(period).toMatchObject({ subtotal: 0, total: 0, tax: 0, invoice: null, afterOffer: { subtotal: 120001 } });
+  expect((await db.subscription.findUniqueOrThrow({ where: { accountId } })).periodAmount).toBe(0);
+});

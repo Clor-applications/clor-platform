@@ -96,3 +96,13 @@ it.each([true, false])('reads saved choices after an interrupted save, current c
   expect(apiFetch.mock.calls.filter(([,opts]) => opts?.method === 'PUT')).toHaveLength(1);
   expect(apiFetch).toHaveBeenLastCalledWith('/billing/renewal');
 });
+
+it('keeps the discounted bill separate from the later estimated amount including tax', async () => {
+  apiFetch.mockResolvedValue({ ...data, period: { ...period, regular: false, offerEnds: '2031-01-01',
+    offerPrice: null, base: 90000, subtotal: 90000, tax: 16200, total: 106200, afterOffer: { subtotal: 120000, tax: 21600, total: 141600 } } });
+  render(<RenewalPanel />);
+  expect(await screen.findByText(/After the offer.*1,416.*year/)).toBeVisible();
+  expect(screen.getByText(/current add-ons and GST/i)).toBeVisible();
+  expect(screen.getByText(/1,062/)).toBeVisible();
+  expect(screen.queryByText(/Open invoice/)).toBeNull();
+});

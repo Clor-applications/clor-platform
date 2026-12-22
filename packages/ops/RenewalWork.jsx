@@ -102,6 +102,10 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
           Plan before GST · {inr(item.offerPrice)} with the offer, {inr(item.base)} at renewal.
         </p>}
         {item.total != null && <p>{item.invoice ? 'Invoice' : 'Estimate'} · {inr(item.subtotal)} + {inr(item.tax)} GST = <strong>{inr(item.total)}</strong></p>}
+        {item.afterOffer && <>
+          <p>After the offer · Estimated {inr(item.afterOffer.total)} per {item.interval === 'year' ? 'year' : 'month'}.</p>
+          <p>Includes current add-ons and GST. Do not collect this estimate.</p>
+        </>}
         <div className="flex flex-wrap gap-3 mt-2">
           <button className="ws-link" onClick={() => openCustomer(item.accountId)}>Open subscription</button>
           {item.invoice && <button className="ws-link" onClick={() => openInvoice(item.invoice.id)}>Open {item.invoice.number}</button>}

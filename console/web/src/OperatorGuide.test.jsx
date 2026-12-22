@@ -586,3 +586,10 @@ it('lets a Viewer browse a named ticket question and open only that handoff with
   await user.click(ticket.getByRole('link', { name: 'Find Ops shortcuts' }));
   expect(go).toHaveBeenCalledWith('/control?task=operations&question=client-ticket');
 });
+
+it.each(['after the offer', 'discount ends', 'when my offer expires'])('separates estimates from payment requests for %s', query => {
+  const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
+  expect(answer.id).toBe('client-renewal');
+  expect(answer.first).toContain('After the offer');
+  expect(answer.first).toContain('current add-ons and GST');
+});

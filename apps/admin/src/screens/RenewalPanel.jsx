@@ -26,6 +26,10 @@ function Period({ period: p, openInvoice }) {
     {p.offerPrice != null && p.base != null && p.offerPrice !== p.base && <p>
       Plan before GST · {inr(p.offerPrice)} with the offer, {inr(p.base)} at renewal.
     </p>}
+    {p.afterOffer && <div className="ws-billing-note">
+      <p>After the offer · Estimated {inr(p.afterOffer.total)} per {p.interval === 'year' ? 'year' : 'month'}.</p>
+      <p>Includes current add-ons and GST. This amount is for a later period.</p>
+    </div>}
     {p.stopping && inv && inv.status === 'ISSUED' && <p>Turning renewal off leaves this invoice in place. Check with Billing before paying if you expected it to be cancelled.</p>}
     {inv?.held ? <p className="ws-notice">Finance is checking this payment. Please do not pay again.</p> :
       inv?.status === 'ISSUED' && inv.due ? <p>Due {day(inv.due)}</p> : inv?.status === 'PAID' ? <p>Paid</p> : null}
