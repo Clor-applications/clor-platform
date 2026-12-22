@@ -70,6 +70,19 @@ describe('releases', () => {
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'ROLLED_BACK', target: 'clor-api-00127-622', detail: { from: 'clor-api-00131-abc' } });
   });
 
+  it('keeps a waiting run linked from Notifications even after twelve newer completed runs', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const waiting = sampleRun({ id: 7777, status: 'waiting', conclusion: null, createdAt: '2020-01-01T00:00:00Z' });
+    w.github.state.release = [...Array.from({ length: 12 }, (_, i) => sampleRun({ id: 1000 + i })), waiting];
+    const events = (await agent.get('/api/notifications').expect(200)).body.events;
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'APPROVAL', runId: 7777, href: '/releases?run=7777' }));
+    const result = (await agent.get('/api/releases').expect(200)).body;
+    expect(result.next).toBe('BUSY');
+    expect(result.runs).toContainEqual(expect.objectContaining({ id: 7777, status: 'waiting' }));
+    expect(w.github.calls).toEqual([]);
+  });
+
   // protects=the owner approves only what GitHub says is waiting for them, on a release run; fails_when=an approval is sent for another run or with nothing pending; no_claim=GitHub's own reviewer rule is canned
   it('approves a waiting release run and nothing else', async () => {
     const w = await world();

@@ -96,7 +96,7 @@ describe('Release Health', () => {
     const incident = await w.post(agent, '/monitoring/incidents', { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201);
     const tracked = await agent.get('/api/notifications').expect(200);
     expect(tracked.body.events.filter(({ kind }: { kind: string }) => ['ALARM', 'INCIDENT'].includes(kind))).toEqual([
-      expect.objectContaining({ kind: 'INCIDENT', alarmId: alarm.id, alarmState: 'ALARM', openedBy: expect.any(String), href: `/monitoring?incident=${incident.body.id}` }),
+      expect.objectContaining({ kind: 'INCIDENT', incidentId: incident.body.id, detectedAt: alarm.changedAt, step: 'OPEN', alarmId: alarm.id, alarmState: 'ALARM', openedBy: expect.any(String), href: `/monitoring?incident=${incident.body.id}` }),
     ]);
   });
 

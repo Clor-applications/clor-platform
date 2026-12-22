@@ -46,15 +46,19 @@ export default function Releases({ me, go }) {
   const act = useAction(reload, validUntil);
   const [ask, setAsk] = useState(null);
   const params = new URLSearchParams(window.location.search);
-  const requestedRun = Number(params.get('run'));
+  const hasRunLink = params.has('run');
+  const rawRun = params.get('run');
+  const requestedRun = params.getAll('run').length === 1 && /^[1-9]\d*$/.test(rawRun) && Number.isSafeInteger(Number(rawRun)) ? Number(rawRun) : null;
   const requestedTag = params.get('release');
   const showLive = params.get('live') === '1';
   const target = Number.isSafeInteger(requestedRun) && requestedRun > 0 ? `release-run-${requestedRun}`
     : showLive ? 'release-live' : requestedTag ? `release-tag-${requestedTag}` : null;
-  const running = data?.runs.find((r) => r.status !== 'completed');
-  const linkedRun = data?.runs.find((r) => r.id === requestedRun);
-  const available = linkedRun && (linkedRun.id === running?.id || linkedRun.status === 'completed');
-  useTargetFocus(target, Boolean(available || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
+  const active = data?.runs.filter(r => r.status !== 'completed') || [];
+  const linkedRun = data?.runs.find(r => r.id === requestedRun);
+  // A link to an older, finished or missing run must never select another approval.
+  const running = hasRunLink ? active.find(r => r.id === requestedRun) : active[0];
+  const others = active.filter(r => r !== running);
+  useTargetFocus(target, Boolean(linkedRun || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
 
   /* While something is running, look again every ten seconds. */
   const moving = !error && !loading && data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
@@ -79,6 +83,10 @@ export default function Releases({ me, go }) {
     : null;
   const destinations = data.pending.filter(p => p.runId === running?.id && p.canApprove).map(p => p.environment);
   const approvable = running?.status === 'waiting' && destinations.length > 0;
+  const approvalValid = owner && data.reachable && approvable && running.id === ask?.id
+    && JSON.stringify(ask.destinations) === JSON.stringify(destinations);
+  // Retire the old prompt even if a later poll restores the original destination.
+  if (ask?.kind === 'approve' && !approvalValid) setAsk({ kind: 'changed' });
   const NEXT_NOTE = {
     UNKNOWN: data.conflictingTag ? 'The release record and serving version disagree. Ask Engineering to check traffic and rollback history before starting another run.' : data.github === false ? 'GitHub is not connected. Ask the owner to check the connection before starting a release.' : 'GitHub or the hosting service could not be reached, so no step is offered. Ask the engineer on duty to check the connection.',
     NOTHING: 'No new run is suggested. Check the live versions below before confirming the release.',
@@ -86,11 +94,11 @@ export default function Releases({ me, go }) {
     TESTS: 'The full tests have not passed on this commit yet.',
     STAGE: 'Tests passed. Stage prepares a test copy of this version. Customers stay on the current version.',
     RELEASE: owner ? 'A build is available. Check the staging run before requesting a release. An owner must approve the move.' : 'A build is available. Ask the owner to check the staging run before release.',
-    BUSY: 'A release is running.',
+    BUSY: running?.status === 'waiting' ? 'A decision is pending. Check Release health to see which version customers are using.' : 'A release is running.',
   };
 
   return (
-    <>
+    <div className="con-releases">
       <PageHead title="Releases">
         <a className="ui-btn ui-btn-secondary ui-btn-sm" href="/release-health" onClick={(event) => {
           if (!go || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -103,8 +111,12 @@ export default function Releases({ me, go }) {
           go('/timeline?type=release');
         }}><History size={15} aria-hidden="true" /> Change timeline</a> : null}
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading} onClick={reload}>Check again</button>
-        {data.reachable && primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={loading || Boolean(act.busy)}>{primary.label}</button> : null}
+        {!hasRunLink && data.reachable && primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={loading || Boolean(act.busy)}>{primary.label}</button> : null}
       </PageHead>
+      {hasRunLink && !running && <Notice>{linkedRun
+        ? 'This run has finished. Check Release health before reporting that clients are on the new version.'
+        : 'The linked run could not be confirmed. Ask the release owner to check the number on GitHub.'} <a className="con-link" href="/releases">See current runs</a></Notice>}
+      {ask?.kind === 'changed' && <Notice>The approval details changed. Check the current run and destinations again.</Notice>}
       {act.error ? <Notice tone="bad">{act.error}</Notice> : null}
       {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
 
@@ -123,17 +135,27 @@ export default function Releases({ me, go }) {
         <section className="con-section" aria-labelledby="rel-running">
           <h2 id="rel-running" className="con-h2">Running now</h2>
           <div className="con-row con-row--split">
-            <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
+            <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind} #{running.id}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
             <span className="con-row-actions">
               {running.url ? <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a> : null}
               {data.reachable && approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={loading || Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, destinations })}>Approve</button> : null}
             </span>
           </div>
-          {running.status === 'waiting' && (!approvable || !owner) ? <p className="con-quiet">Waiting for an owner to approve.</p> : null}
+          {running.status === 'waiting' && <p className="con-quiet">
+            {data.reachable && approvable && owner ? 'Check the run number, steps and destination on GitHub before approving.'
+              : 'Ask the designated owner to check this exact run on GitHub. Do not start another run while waiting.'}
+          </p>}
           <Steps key={running.id} runId={running.id} />
         </section>
       ) : null}
 
+      {others.length > 0 && <section className="con-section" aria-labelledby="rel-active">
+        <h2 className="con-h2" id="rel-active">Other active runs</h2>
+        <ul className="con-list">{others.map(run => <li className="con-row" key={run.id}>
+          <a className="con-link" href={`/releases?run=${run.id}`}>{run.kind} #{run.id}</a>
+          <Pill tone="warn">{runWord(run)}</Pill>
+        </li>)}</ul>
+      </section>}
       <ReleaseEvidence evidence={data.evidence} me={me} act={act} loading={loading} />
 
       <section className="con-section" aria-labelledby="rel-waiting">
@@ -158,7 +180,7 @@ export default function Releases({ me, go }) {
           {data.revisions.map((r) => (
             <li key={r.name} className="con-row con-row--split">
               <span><code className="con-key">{r.name}</code>{r.tag ? <span className="con-quiet"> {r.tag}</span> : null} <span className="con-quiet"><When at={r.createdAt} /></span> {r.serving ? <Pill tone="ok">Live now</Pill> : null}</span>
-              {!r.serving && engineer && data.reachable && data.serving && data.github !== false ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading || Boolean(act.busy) || Boolean(running)} onClick={() => setAsk({ kind: 'rollback', revision: r.name })}>Roll back to this</button> : null}
+              {!hasRunLink && !r.serving && engineer && data.reachable && data.serving && data.github !== false ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading || Boolean(act.busy) || active.length > 0} onClick={() => setAsk({ kind: 'rollback', revision: r.name })}>Roll back to this</button> : null}
             </li>
           ))}
         </ul>
@@ -170,7 +192,7 @@ export default function Releases({ me, go }) {
           <div className="con-table-wrap">
             <table className="con-table">
               <thead><tr><th scope="col">Release</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Note</th></tr></thead>
-              <tbody>{data.history.map((h) => <tr key={h.tag} id={`release-tag-${h.tag}`} tabIndex={-1}><td><code className="con-key">{h.tag}</code></td><td>{h.by}</td><td><When at={h.at} /></td><td>{h.message}</td></tr>)}</tbody>
+              <tbody>{data.history.map((h) => <tr key={h.tag} id={`release-tag-${h.tag}`} tabIndex={-1}><td data-caption="Release"><code className="con-key">{h.tag}</code></td><td data-caption="By">{h.by}</td><td data-caption="When"><When at={h.at} /></td><td data-caption="Note">{h.message}</td></tr>)}</tbody>
             </table>
           </div>
         )}
@@ -192,12 +214,12 @@ export default function Releases({ me, go }) {
       {ask?.kind === 'release' ? (
         <ReasonDialog title={`Release ${data.head.short}`} lede={`Customers move from ${data.serving} to ${data.staged.revision}. An owner must approve the run. Check the web app and website separately afterwards. They can remain on an older version.`} label="What is in this release" confirm="Release" onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.release(reason), 'The release has started. Approve it below to let it run.')} />
       ) : null}
-      {ask?.kind === 'approve' && owner && data.reachable && approvable && running.id === ask.id ? (
+      {ask?.kind === 'approve' && approvalValid ? (
         <ConfirmDialog title="Approve this run?" lede={`Run #${ask.id} will continue for ${ask.destinations.join(', ')}. Check its exact steps on GitHub first. It may move customers to another version. This approval cannot be undone here.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => act.through(() => api.approve(ask.id, ask.destinations), 'Approved. The run is continuing.')} />
       ) : null}
       {ask?.kind === 'rollback' ? (
         <ReasonDialog title="Roll back the API" lede={`Every customer moves from ${data.serving} to ${ask.revision}. A database change made since then stays as it is.`} label="Why" confirm="Roll back" danger onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.rollback(ask.revision, reason), 'The rollback has started.')} />
       ) : null}
-    </>
+    </div>
   );
 }

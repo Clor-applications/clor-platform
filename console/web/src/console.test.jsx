@@ -166,6 +166,25 @@ describe('Releases', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 
+  it('requires a fresh review if a pending destination changes and then changes back', async () => {
+    const user = userEvent.setup();
+    api.runSteps.mockResolvedValue({ steps: [] });
+    const waiting = environment => releases({ next: 'BUSY', runs: [{ id: 81, status: 'waiting' }],
+      pending: [{ runId: 81, canApprove: true, environment }] });
+    api.releases.mockResolvedValueOnce(waiting('production')).mockResolvedValueOnce(waiting('staging')).mockResolvedValue(waiting('production'));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('production');
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText(/approval details changed/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.approve).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('production');
+  });
+
   it('confirms only the destinations shown to the owner', async () => {
     const user = userEvent.setup();
     api.runSteps.mockResolvedValue({ steps: [] });
@@ -518,4 +537,28 @@ describe('Review Console history', () => {
     await user.click(screen.getByRole('button', { name: 'Next record' }));
     expect(screen.getByText(/Ask a Console owner/)).toBeVisible();
   });
+});
+
+it.each(['81', '79', 'garbage', '80&run=81'])('never offers a different approval from a link to %s', async id => {
+  window.history.replaceState({}, '', '/releases?run=' + id);
+  try {
+    api.runSteps.mockResolvedValue({ steps: [] });
+    api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [
+      { id: 80, status: 'waiting', kind: 'Release' },
+      { id: 81, status: 'waiting', kind: 'Roll back' },
+    ], pending: [{ runId: 80, canApprove: true, environment: 'production' }] }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    expect(await screen.findByRole('link', { name: 'Release #80' })).toHaveAttribute('href', '/releases?run=80');
+    if (id === '81') {
+      expect(document.getElementById('release-run-81')).toHaveFocus();
+      expect(api.runSteps).toHaveBeenCalledWith(81);
+    } else {
+      expect(screen.getByText(/linked run could not be confirmed/)).toBeVisible();
+      expect(api.runSteps).not.toHaveBeenCalled();
+    }
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(api.approve).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
 });

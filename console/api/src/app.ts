@@ -990,7 +990,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       historyReachable: ghOn && s.t.ok,
       waiting: changeList(s.wait, s.t.value?.[0]?.name),
       revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: s.svc.ok && x.name === s.serving })),
-      runs: (s.runs.value || []).slice(0, 12).map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),
+      // Keep every active run visible, including older approvals linked from Notifications.
+      runs: (s.runs.value || []).filter((run, index) => index < 12 || run.status !== 'completed').map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),
       pending: s.pending,
       history: (s.t.value || []).map((x) => ({ tag: x.name, short: sha7(x.sha), by: x.by, at: x.date, message: x.message })),
     });
@@ -1127,11 +1128,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         const current = alarmSource?.ok ? alarmSource.value.find(alarm => alarm.id === alarmId) : null;
         const recovered = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt;
         const alarmState = recovered ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
-        return { id: `incident:${id}:${step}:${at}${revision}`, kind: 'INCIDENT', ...(contact && { contact }), label: ALARMS[alarmId].title,
+        return { id: `incident:${id}:${step}:${at}${revision}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, ...(contact && { contact }), label: ALARMS[alarmId].title,
           alarmId, alarmState, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
       }),
       ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({
-        id: `approval:${id}`, kind: 'APPROVAL', label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,
+        id: `approval:${id}`, kind: 'APPROVAL', runId: id, label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,
       })),
     ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
     res.json({ preview: config.devFakes, events, incomplete: !incidents || !alarmSource?.ok || !runs?.ok || checks?.ok === false });
