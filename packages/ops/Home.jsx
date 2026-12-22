@@ -270,7 +270,7 @@ function workGroups(d, go, has, now) {
         id: t.accountId,
         pill: [daysLeft(t.trialEndsAt, now).replace(/^./, (c) => c.toUpperCase()), 'warn'],
         title: t.customer || 'A customer',
-        sub: `Trial ends ${day(t.trialEndsAt)}`,
+        sub: `Trial ends ${day(t.trialEndsAt)}${t.trialDeclined ? ' · Follow-ups stopped' : ''}`,
         open: () => go('customers', {}, t.accountId, 'subscription'),
       })),
     },
@@ -354,7 +354,7 @@ function workGroups(d, go, has, now) {
       /* A paying customer nobody has signed in to for two weeks: the money shown is what leaves if they do. */
       k: 'quiet',
       title: 'Paying customers gone quiet',
-      more: total('quiet') > items('quiet').length ? { label: `See all ${total('quiet')}`, open: () => go('customers', { status: 'active' }) } : null,
+      more: total('quiet') > items('quiet').length ? { label: `See all ${total('quiet')}`, open: () => go('customers', { status: 'quiet' }) } : null,
       rows: items('quiet').map((q) => ({
         id: q.accountId,
         pill: ['Quiet', 'warn'],
@@ -369,12 +369,12 @@ function workGroups(d, go, has, now) {
       /* A trial opened a week or more ago that nobody came back to after the first day. */
       k: 'stalled',
       title: 'Trials nobody came back to',
-      more: total('stalled') > items('stalled').length ? { label: `See all ${total('stalled')}`, open: () => (has('trials') ? go('trials') : go('customers', { status: 'trialing' })) } : null,
+      more: total('stalled') > items('stalled').length ? { label: `See all ${total('stalled')}`, open: () => (has('trials') ? go('trials', { activity: 'stalled' }) : go('customers', { status: 'stalled' })) } : null,
       rows: items('stalled').map((t) => ({
         id: t.accountId,
         pill: ['Stalled', 'warn'],
         title: t.customer || 'A customer',
-        sub: `Signed up ${day(t.signedUpAt)} · ${t.lastActiveAt ? 'not seen since that day' : 'never signed in'}`,
+        sub: `Signed up ${day(t.signedUpAt)} · ${t.lastActiveAt ? 'not seen since that day' : 'never signed in'}${t.trialDeclined ? ' · Follow-ups stopped' : ''}`,
         end: `Trial ends ${day(t.trialEndsAt)}`,
         open: () => go('customers', {}, t.accountId),
       })),

@@ -173,7 +173,7 @@ describe('Overview', () => {
       work: {
         tickets: { total: 1, items: [{ id: 't1', code: 'T-9', subject: 'Payroll will not run', priority: 'URGENT', assigned: false, createdAt: new Date().toISOString(), customer: 'Kaveri Foods' }] },
         quiet: { total: 7, items: [{ accountId: 'a1', customer: 'Neev Textiles', lastActiveAt: '2026-10-20T05:00:00Z', monthly: 1800000 }, { accountId: 'a2', customer: 'Asha Traders', lastActiveAt: null, monthly: null }] },
-        stalled: { total: 1, items: [{ accountId: 'a3', customer: 'Vels Stores', signedUpAt: '2026-11-10T05:00:00Z', trialEndsAt: '2026-12-10T05:00:00Z', lastActiveAt: null }] },
+        stalled: { total: 6, items: [{ accountId: 'a3', customer: 'Vels Stores', trialDeclined: true, signedUpAt: '2026-11-10T05:00:00Z', trialEndsAt: '2026-12-10T05:00:00Z', lastActiveAt: null }] },
       },
     });
     const go = vi.fn();
@@ -186,9 +186,11 @@ describe('Overview', () => {
     fireEvent.click(quietList.getByRole('button', { name: 'Neev Textiles' }));
     expect(go).toHaveBeenCalledWith('customers', {}, 'a1');
     fireEvent.click(screen.getByRole('button', { name: 'See all 7: Paying customers gone quiet' }));
-    expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
+    expect(go).toHaveBeenCalledWith('customers', { status: 'quiet' });
+    fireEvent.click(screen.getByRole('button', { name: 'See all 6: Trials nobody came back to' }));
+    expect(go).toHaveBeenCalledWith('trials', { activity: 'stalled' });
     const stalledList = within(screen.getByRole('list', { name: 'Trials nobody came back to' }));
-    expect(stalledList.getByText(/never signed in/)).toBeInTheDocument();
+    expect(stalledList.getByText(/never signed in.*Follow-ups stopped/)).toBeInTheDocument();
     fireEvent.click(stalledList.getByRole('button', { name: 'Vels Stores' }));
     expect(go).toHaveBeenCalledWith('customers', {}, 'a3');
     expect(screen.getByRole('heading', { name: /2 have waited over a day/ })).toBeInTheDocument();

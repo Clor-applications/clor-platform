@@ -263,7 +263,7 @@ export const SCREENS = {
         id={route.id}
         tab={route.tab || 'overview'}
         role={me.role}
-        {...workReturn(route, go, () => go('customers', route.params))}
+        {...quoteBack(route.params, go, workReturn(route, go, () => go('customers', route.params)))}
         work={<MyWork accountId={route.id} go={go} me={me} views={views} fromWork={route.params.from === 'my-work'} />}
         setTab={(tab) => go('customers', route.params, route.id, tab, true)}
         openDemo={(id) => go('demos', route.tab === 'subscription' ? { from: 'subscription', account: route.id } : {}, id)}
@@ -285,7 +285,13 @@ export const SCREENS = {
         openRequest={(id) => go('demos', route.params, id)} />
     ),
   /* `ending`: Overview's "See all" opens the trials ending within that many days, not the whole list. */
-  trials: ({ route, go, me, views }) => <Trials views={views} go={go} key={route.params.ending || 'all'} role={me.role} ending={route.params.ending || ''} openAccount={(id) => go('customers', {}, id)} openSubscription={(id) => go('customers', {}, id, 'subscription')} />,
+  trials: ({ route, go, me, views }) => {
+    const origin = quoteOrigin({ ...route.params, from: 'trials' });
+    return <Trials views={views} go={go} key={origin.activity || origin.ending || 'all'} role={me.role}
+      ending={origin.ending} activity={origin.activity}
+      openAccount={(id) => go('customers', origin, id)}
+      openSubscription={(id) => go('customers', origin, id, 'subscription')} />;
+  },
   links: ({ go, me }) => <ExploreLinks role={me.role} openRequest={(id) => go('demos', {}, id)} />,
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,

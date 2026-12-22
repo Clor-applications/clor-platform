@@ -53,6 +53,17 @@ describe('Customers', () => {
     expect(open).toHaveBeenCalledWith('a1');
   });
 
+  it('keeps the quiet list scoped while searching and returns to every account on clear', async () => {
+    api.opsAccounts.mockResolvedValue({ total: 1, page: 0, pageSize: 25, accounts: [row] });
+    render(<Customers initialStatus="quiet" />);
+    expect(await screen.findByText(/14 days/)).toBeVisible();
+    expect(screen.getByLabelText('Status')).toHaveValue('quiet');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Rao' } });
+    await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'quiet', q: 'Rao', page: 0 })));
+    fireEvent.click(screen.getByText('Clear filters'));
+    await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'all', q: '' })));
+  });
+
   it('tags a customer only when something is wrong, with the reason, and lists the worst first on request', async () => {
     const risk = { level: 'risk', reasons: [{ key: 'payment', level: 'risk', text: '1 invoice is past the due date', action: 'Send the invoice again and call the owner' }, { key: 'support', level: 'good', text: 'No ticket waiting', action: null }, { key: 'usage', level: 'good', text: 'Used today', action: null }] };
     const good = { level: 'good', reasons: [{ key: 'payment', level: 'good', text: 'Nothing overdue', action: null }] };

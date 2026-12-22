@@ -11,7 +11,7 @@ vi.mock('./api', () => ({
 }));
 /* Each screen has its own tests; here they only say which one is open. */
 vi.mock('./Home', () => ({ Home: ({ go }) => <div><h1>Home screen</h1><button type="button" onClick={() => go('emailLog', { status: 'FAILED' })}>Failed emails</button></div> }));
-vi.mock('./Customers', () => ({ Customers: ({ initialStatus }) => <h1>Customers screen {initialStatus}</h1>, CustomerPage: ({ id, tab }) => <h1>Customer {id} {tab}</h1> }));
+vi.mock('./Customers', () => ({ Customers: ({ initialStatus }) => <h1>Customers screen {initialStatus}</h1>, CustomerPage: ({ id, tab, back, backLabel }) => <><h1>Customer {id} {tab}</h1><button onClick={back}>Return to {backLabel}</button></> }));
 vi.mock('./Staff', () => ({ Staff: () => <h1>Staff screen</h1> }));
 vi.mock('./Email', () => ({ EmailAddresses: () => <h1>Addresses screen</h1>, EmailTemplates: () => <h1>Templates screen</h1>, EmailLog: ({ initialStatus }) => <h1>Log screen {initialStatus}</h1> }));
 vi.mock('./AppCatalogue', () => ({ AppCatalogue: () => <h1>Catalogue screen</h1> }));
@@ -234,7 +234,9 @@ describe('the operator console', () => {
     render(<OpsConsole />);
     fireEvent.click(await screen.findByRole('button', { name: 'Paid plan stand-in' }));
     expect(screen.getByRole('heading', { name: 'Customer a9 subscription' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#/customers/a9/subscription');
+    expect(window.location.hash).toBe('#/customers/a9/subscription?from=trials');
+    fireEvent.click(screen.getByRole('button', { name: 'Return to Trials' }));
+    expect(window.location.hash).toBe('#/trials');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Payments/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Payer stand-in' }));
     expect(screen.getByRole('heading', { name: 'Customer a7 overview' })).toBeInTheDocument();

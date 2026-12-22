@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { istDate } from '../utils/istDate.js';
 
 /** The audit log (filters, CSV) and Home's numbers. */
 const { buildApp } = await import('../app.js');
@@ -79,7 +80,12 @@ describe('the audit log and home', () => {
     /* A trial opened ten days ago; its owner signed in that day and never again. */
     await setSubscription(stalled.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 30 });
     const opened = new Date(Date.now() - 10 * DAY);
-    await platformPrisma.subscription.update({ where: { accountId: stalled.accountId }, data: { createdAt: opened, trialEndsAt: new Date(Date.now() + 20 * DAY) } });
+    const end = new Date(Date.now() + 20 * DAY);
+    await platformPrisma.subscription.update({ where: { accountId: stalled.accountId }, data: { createdAt: opened, trialEndsAt: end } });
+    const sales = await staff('SALES');
+    await platformPrisma.renewalFollowUp.create({ data: {
+      accountId: stalled.accountId, ownerId: sales.userId, cycle: 'trial:' + istDate(end), refusedAt: new Date(), note: 'Private contact note',
+    } });
     await platformPrisma.user.updateMany({ where: { accountId: stalled.accountId }, data: { lastLoginAt: new Date(opened.getTime() + 3_600_000) } });
     /* A ticket nobody has touched for two days. */
     await platformPrisma.supportTicket.create({ data: { accountId: quiet.accountId, openedByUserId: quiet.userId, subject: 'Still waiting', updatedAt: new Date(Date.now() - 2 * DAY) } });
@@ -92,6 +98,25 @@ describe('the audit log and home', () => {
     expect(h.work.quiet.items.map((x: any) => x.accountId)).not.toContain(busy.accountId);
     expect(h.work.stalled.total).toBe(before.work.stalled.total + 1);
     expect(h.work.stalled.items.map((x: any) => x.accountId)).not.toContain(busy.accountId);
+    const list = (status: string, q?: string) => request(app).get('/api/ops/accounts').set(reader.h).query({ status, q, limit: 1 });
+    for (const status of ['quiet', 'stalled']) {
+      const group = (await list(status).expect(200)).body;
+      expect(group.total).toBe(h.work[status].total);
+      expect(group.accounts).toHaveLength(1);
+      expect((await list(status, busy.email).expect(200)).body.total).toBe(0);
+    }
+    expect((await list('quiet', quiet.email).expect(200)).body.accounts[0].id).toBe(quiet.accountId);
+    const account = (await list('stalled', stalled.email).expect(200)).body.accounts[0];
+    expect(account).toMatchObject({ id: stalled.accountId, trialDeclined: true });
+    expect(account).not.toHaveProperty('trialQuote');
+    expect(JSON.stringify(account)).not.toContain('Private contact note');
+    await list('stalled', stalled.email).query({ trialQuote: 'none' }).expect(403);
+    const filtered = await request(app).get('/api/ops/accounts').set(sales.h).query({ status: 'stalled', trialQuote: 'none', q: stalled.email }).expect(200);
+    expect(filtered.body.accounts[0]).toMatchObject({ id: stalled.accountId, trialQuote: null });
+    await platformPrisma.subscription.update({ where: { accountId: stalled.accountId }, data: { trialEndsAt: new Date(+end + DAY) } });
+    expect((await list('stalled', stalled.email).expect(200)).body.accounts[0].trialDeclined).toBe(false);
+    await platformPrisma.user.update({ where: { id: stalled.userId }, data: { lastLoginAt: new Date(+opened + DAY) } });
+    expect((await list('stalled', stalled.email).expect(200)).body.total).toBe(0);
     expect(h.ticketsOverADay).toBe(before.ticketsOverADay + 1);
     expect(h.yesterday).toMatchObject({ signUps: expect.any(Number), demos: expect.any(Number), collected: expect.any(Number), invoicesPaid: expect.any(Number), lost: expect.any(Number) });
     for (const g of [h.work.quiet, h.work.stalled]) expect(g.items.length).toBeLessThanOrEqual(5);

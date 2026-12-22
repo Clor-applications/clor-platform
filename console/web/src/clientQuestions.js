@@ -116,6 +116,16 @@ export const clientQuestions = [
     note: 'Please check Demo requests for the latest call result and any booked demo. Confirm who will contact the client and when. Keep the existing trial and booking unchanged unless the client asks.',
   },
   {
+    title: 'A customer has gone quiet or a trial has stalled',
+    match: /\b(quiet (?:account|customer)s?|(?:customer|customers) gone quiet|stalled trials?|trials? (?:has |have )?stalled|trials nobody came back to)\b/,
+    id: 'client-inactivity', label: 'Quiet accounts and stalled trials', team: 'Sales', workspace: 'Accounts', destination: 'customers',
+    caller: 'Are you having trouble signing in or getting started? We can check the existing account together.',
+    first: 'In Ops, open Accounts and choose Quiet accounts or Stalled trials under Status. Quiet means an active plan with no sign-in in the last 14 days. A stalled trial is still open, started 7 to 30 days ago and had no sign-in after the first day.',
+    contact: 'A gap in sign-ins does not explain why someone stopped. Ask Sales to check the owner and the latest contact choice in Renewals. If follow-ups are stopped, leave them off. Only respond to a specific help request.',
+    verify: 'A Console Viewer can pass the question to Sales. If sign-in fails, ask Support to help with the existing account. Leave dates, prices and access unchanged.',
+    note: 'Please check the last sign-in and the current contact choice before taking any action. No plan change or call is requested.',
+  },
+  {
     title: 'A free trial is ending or will not open',
     match: /\b(trial|trials|try for free|try it free|free access|extra free days|more free days|extend (?:my |our |the )?free period)\b/,
     id: 'client-trial', label: 'Free trial', team: 'Sales', workspace: 'Trials', destination: 'trials',
@@ -330,6 +340,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
-    || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'));
+    || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
+    || matches.find(q => q.id === 'client-inactivity');
   return priority ? [priority] : matches;
 }

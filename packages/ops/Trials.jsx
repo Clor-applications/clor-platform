@@ -1,4 +1,5 @@
 import { TrialExtension } from './TrialExtension';
+import { quoteOrigin } from './trialQuoteRoute';
 import { TrialQuote } from './TrialQuote';
 import { daysLeft } from './trialDays';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -41,10 +42,10 @@ const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
 const QUOTES = { all: 'All trials', saved: 'Saved quote', pending: 'Decision pending', expired: 'Expired quote', none: 'No saved quote' };
 const FILTERS = { all: 'All sign-ups', PENDING: 'Pending', CONFIRMED: 'Activated', EXPIRED: 'Expired' };
-export function Trials({ role, openAccount, openSubscription = openAccount, ending = '', views, go }) {
+export function Trials({ role, openAccount, openSubscription = openAccount, ending = '', activity, views, go }) {
   const [action, setAction] = useState(null);
-  const [view, setView] = useQueueView(views, 'trials', ending, { page: 0, within: Number(ending) || 0, q: '', status: 'all', signupPage: 0 });
-  const { page, within, q, status, signupPage, search = '', quote = 'all' } = view;
+  const [view, setView] = useQueueView(views, 'trials', activity || ending, { onlyStalled: activity === 'stalled', page: 0, within: Number(ending) || 0, q: '', status: 'all', signupPage: 0 });
+  const { page, onlyStalled, within, q, status, signupPage, search = '', quote = 'all' } = view;
   const showQuotes = may(role, 'SALES', 'BILLING');
   const filtered = Boolean(search.trim() || (showQuotes && quote !== 'all'));
   const change = useCallback(patch => setView(current => ({ ...current, ...patch })), [setView]);
@@ -55,9 +56,9 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
   }, []);
   const { data: accounts, error: accountError, reload: loadAccounts } = useQueue(
     useCallback(() => opsAccounts({
-      status: 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined,
+      status: onlyStalled ? 'stalled' : 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined,
       ...(search.trim() && { q: search.trim() }), ...(showQuotes && { trialQuote: quote }),
-    }), [page, within, search, showQuotes, quote]),
+    }), [onlyStalled, page, within, search, showQuotes, quote]),
     'load the trials', search.trim() ? 250 : 0,
   );
   const { data: signups, error: signupError, reload: loadSignups } = useQueue(
@@ -98,10 +99,15 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
             {Object.entries(QUOTES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>}
         </div>
+        <label className="ops-inline-actions mb-4">
+          <input type="checkbox" checked={onlyStalled} onChange={event => change({ onlyStalled: event.target.checked, page: 0 })} />
+          Stalled trials only
+        </label>
+        {onlyStalled && <p className="ws-card-blurb">These trials started 7 to 30 days ago and are still open. Nobody signed in after the first 24 hours. Check Renewals before calling.</p>}
         {within ? (
           <p className="ws-card-blurb">
             Only the trials that end in the next {within} days.{' '}
-            <button type="button" className="ops-link" onClick={() => change({ page: 0, within: 0 })}>Show every trial</button>
+            <button type="button" className="ops-link" onClick={() => change({ page: 0, within: 0 })}>{onlyStalled ? 'Remove time limit' : 'Show every trial'}</button>
           </p>
         ) : null}
         {accountError ? <Err onRetry={loadAccounts}>{accountError}</Err> : !accounts ? (
@@ -109,7 +115,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
         ) : accounts.accounts.length === 0 ? (
           <div className="ws-empty" role="status">{filtered ? <>No matching trial accounts.{' '}
             <button className="ws-name-link" type="button" onClick={() => change({ search: '', quote: 'all', page: 0 })}>Clear trial filters</button>
-          </> : within ? `No trial ends in the next ${within} days.` : 'Nobody is on a trial right now.'}</div>
+          </> : within ? `No trial ends in the next ${within} days.` : onlyStalled ? 'No stalled trials right now.' : 'Nobody is on a trial right now.'}</div>
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack ops-queue-table ops-trial-table">
@@ -137,13 +143,15 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                     </td>
                     <td data-label="Trial ends">
                       {day(a.trialEndsAt)}
+                      {a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
+                      {a.suspended && <div className="ws-item-sub">Account suspended</div>}
                       <div className="ws-item-sub">{daysLeft(a.trialEndsAt, now)}</div>
                     </td>
                     <td data-label="Last active">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
                     <td className="ops-stack-actions num">
                       {showQuotes && a.trialQuote && go && <TrialQuote compact quote={a.trialQuote}
-                        open={id => go('demos', { from: 'trials', ...(ending && { ending }) }, id)} />}
-                      {billing ? (
+                        open={id => go('demos', quoteOrigin({ from: 'trials', ending, activity }), id)} />}
+                      {billing && !a.suspended ? (
                         <span className="ops-trial-actions">
                           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAction({ kind: 'extend', account: a })}>Extend trial</button>
                           {(!a.trialQuote || !go) && <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openSubscription(a.id)}>Set up paid plan</button>}

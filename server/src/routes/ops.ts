@@ -267,9 +267,32 @@ opsRouter.post('/ops/data-health/payroll-payments/build-index', requireOperatorR
   }),
 );
 
+// Overview and its full lists use the same trial window and account-wide sign-in rules.
+function stalledWindow(now: number) {
+  return { gte: new Date(now - 30 * DAY), lte: new Date(now - 7 * DAY) };
+}
+function isQuiet(last: Date | null, now: number) {
+  return !last || last.getTime() < now - 14 * DAY;
+}
+function neverReturned(last: Date | null, opened: Date) {
+  return !last || last.getTime() < opened.getTime() + DAY;
+}
+function trialCycle(end: Date | null) {
+  return 'trial:' + (end ? istDate(end) : 'undated');
+}
+// One lookup for the visible rows only. Never include the contact notes.
+async function declinedTrials(trials: { accountId: string; trialEndsAt: Date | null }[]) {
+  if (!trials.length) return new Set<string>();
+  const rows = await platformPrisma.renewalFollowUp.findMany({
+    where: { refusedAt: { not: null }, OR: trials.map(t => ({ accountId: t.accountId, cycle: trialCycle(t.trialEndsAt) })) },
+    select: { accountId: true },
+  });
+  return new Set(rows.map(r => r.accountId));
+}
+
 const listQuery = z.object({
   q: z.string().trim().max(120).optional(),
-  status: z.enum(['all', 'active', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end']).optional(),
+  status: z.enum(['all', 'active', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end', 'quiet', 'stalled']).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
   /* Only customers carrying this staff tag (routes/opsNotes.ts). */
   tag: z.string().trim().max(40).optional(),
@@ -291,7 +314,8 @@ opsRouter.get('/ops/accounts', (req, res) =>
     const { q = '', status = 'all', page = 0, tag, sort = 'created', limit = PAGE, endingWithin } = parsed.data;
     const { trialQuote } = parsed.data;
     if (trialQuote && !canReviewTrialQuote(res.locals.operatorRole)) return res.status(403).json({ error: 'Ask Sales or Billing to review trial quotes.' });
-    if (trialQuote && status !== 'trialing') return res.status(400).json({ error: 'Choose trials to filter by quote.' });
+    const trialList = status === 'trialing' || status === 'stalled';
+    if (trialQuote && !trialList) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
     const where: any = {};
     if (tag) {
       const tagged = await platformPrisma.accountTag.findMany({ where: { tag: { equals: tag, mode: 'insensitive' } }, select: { accountId: true } });
@@ -321,7 +345,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
     });
     const ids = accountsAll.map((a) => a.id);
     const [subs, owners, last, tags] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, trialEndsAt: true, updatedAt: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, billingInterval: true, gatewayName: true, items: { select: { appCode: true } } } }),
+      platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, createdAt: true, trialEndsAt: true, updatedAt: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, billingInterval: true, gatewayName: true, items: { select: { appCode: true } } } }),
       platformPrisma.accountMembership.findMany({ where: { accountId: { in: ids }, role: 'OWNER' }, select: { accountId: true, userId: true }, orderBy: { createdAt: 'asc' } }),
       platformPrisma.user.groupBy({ by: ['accountId'], where: { accountId: { in: ids } }, _max: { lastLoginAt: true } }),
       platformPrisma.accountTag.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, tag: true }, orderBy: { tag: 'asc' } }),
@@ -385,6 +409,15 @@ opsRouter.get('/ops/accounts', (req, res) =>
     if (status === 'no-end') rows = rows.filter((r) => r.noEnd && !r.suspended);
     /* Counted over the whole list, not the page shown: the same week Overview counts (ends from now to seven days on). */
     const now = Date.now();
+    if (status === 'quiet') rows = rows.filter(r => subBy.get(r.id)?.status === 'active' && isQuiet(r.lastActiveAt, now));
+    if (status === 'stalled') {
+      const { gte, lte } = stalledWindow(now);
+      rows = rows.filter(r => {
+        const sub = subBy.get(r.id);
+        return sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt.getTime() >= now
+          && sub.createdAt >= gte && sub.createdAt <= lte && neverReturned(r.lastActiveAt, sub.createdAt);
+      });
+    }
     const endsWithin = (r: (typeof rows)[number], days: number) => {
       if (r.plan !== 'trialing' || !r.trialEndsAt) return false;
       const t = new Date(r.trialEndsAt).getTime();
@@ -401,8 +434,13 @@ opsRouter.get('/ops/accounts', (req, res) =>
     /* Worst first; among equals the list's own order (newest first) stays. */
     if (sort === 'health') rows = [...rows].sort((a, b) => healthRank(b.health) - healthRank(a.health));
     const accounts = rows.slice(page * limit, page * limit + limit);
+    const declined = trialList ? await declinedTrials(accounts.map(r => ({ accountId: r.id, trialEndsAt: r.trialEndsAt }))) : null;
     res.json({ total: rows.length, page, pageSize: limit, trialsEndingIn7d,
-      accounts: quotes ? accounts.map(r => ({ ...r, trialQuote: quotes.get(r.id) ?? null })) : accounts });
+      accounts: accounts.map(r => ({
+        ...r,
+        ...(declined && { trialDeclined: declined.has(r.id) }),
+        ...(quotes && { trialQuote: quotes.get(r.id) ?? null }),
+      })) });
   }),
 );
 
@@ -574,8 +612,8 @@ opsRouter.post('/ops/accounts/:id/extend-trial', requireOperatorRole('BILLING', 
         || (sub.trialEndsAt?.toISOString() ?? null) !== review.data.reviewedEnd) return changed();
     const from = Math.max(Date.now(), sub.trialEndsAt?.getTime() ?? 0);
     const until = new Date(from + parsed.data.days * DAY);
-    const oldCycle = 'trial:' + (sub.trialEndsAt ? istDate(sub.trialEndsAt) : 'undated');
-    const newCycle = 'trial:' + istDate(until);
+    const oldCycle = trialCycle(sub.trialEndsAt);
+    const newCycle = trialCycle(until);
     // Follow-up edits also lock the subscription first. Move the same trial's
     // callback or refusal under its new date without overwriting another record.
     const collision = new Error('Conflicting trial follow-up');
@@ -842,15 +880,14 @@ opsRouter.get('/ops/home', (req, res) =>
       ? new Map((await platformPrisma.user.groupBy({ by: ['accountId'], where: { accountId: { in: renewalRows.map((r) => r.accountId) } }, _max: { lastLoginAt: true } })).map((g) => [g.accountId, g._max.lastLoginAt]))
       : new Map<string, Date | null>();
     /*
-     * Two lists no other screen has (20 Nov 2026). Quiet: a paying customer nobody has signed in to for
+     * Quiet: a paying customer nobody has signed in to for
      * 14 days, longest silence first, with what they pay a month. Stalled: a trial opened 7 to 30 days ago
      * that nobody came back to after the first day. Both read the last sign-in of anybody in the account.
      */
-    const quietSince = new Date(now - 14 * DAY);
     const [payingSubs, youngTrials] = await Promise.all([
       platformPrisma.subscription.findMany({ where: { status: 'active' }, select: { accountId: true, billingInterval: true, periodAmount: true } }),
       platformPrisma.subscription.findMany({
-        where: { status: 'trialing', trialEndsAt: { gte: at }, createdAt: { gte: new Date(now - 30 * DAY), lte: new Date(now - 7 * DAY) } },
+        where: { status: 'trialing', trialEndsAt: { gte: at }, createdAt: stalledWindow(now) },
         select: { accountId: true, createdAt: true, trialEndsAt: true },
       }),
     ]);
@@ -860,11 +897,11 @@ opsRouter.get('/ops/home', (req, res) =>
       : new Map<string, Date | null>();
     const quietAll = payingSubs
       .map((x) => ({ ...x, lastActiveAt: signIns.get(x.accountId) || null }))
-      .filter((x) => !x.lastActiveAt || x.lastActiveAt < quietSince)
+      .filter((x) => isQuiet(x.lastActiveAt, now))
       .sort((a, b) => (a.lastActiveAt?.getTime() || 0) - (b.lastActiveAt?.getTime() || 0));
     const stalledAll = youngTrials
       .map((x) => ({ ...x, lastActiveAt: signIns.get(x.accountId) || null }))
-      .filter((x) => !x.lastActiveAt || x.lastActiveAt.getTime() < x.createdAt.getTime() + DAY)
+      .filter((x) => neverReturned(x.lastActiveAt, x.createdAt))
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     const quietRows = quietAll.slice(0, HOME_ITEMS);
     const stalledRows = stalledAll.slice(0, HOME_ITEMS);
@@ -880,14 +917,15 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.subscription.count({ where: { status: 'cancelled', updatedAt: yesterdayIs } }),
     ]);
     const yesterday = { signUps, demos: demosYesterday, collected: collected.reduce((total, invoice) => total + (invoice.paidAmount ?? 0), 0), invoicesPaid: collected.length, lost };
-    const [titles, askers] = await Promise.all([
+    const [titles, declined, askers] = await Promise.all([
       customerTitles([...trialRows, ...invoiceRows, ...ticketRows, ...approvalRows, ...paymentRows, ...renewalRows, ...quietRows, ...stalledRows].map((r) => r.accountId)),
+      declinedTrials([...trialRows, ...stalledRows]),
       approvalRows.length ? platformPrisma.user.findMany({ where: { id: { in: [...new Set(approvalRows.map((a) => a.requestedBy))] } }, select: { id: true, fullName: true, email: true } }) : [],
     ]);
     const asker = new Map(askers.map((u) => [u.id, u.fullName || u.email]));
     const customer = (accountId: string | null) => (accountId ? titles.get(accountId) || 'A customer' : null);
     const work = {
-      trials: { total: trialsEnding, items: trialRows.map((s) => ({ accountId: s.accountId, customer: customer(s.accountId), trialEndsAt: s.trialEndsAt })) },
+      trials: { total: trialsEnding, items: trialRows.map((s) => ({ trialDeclined: declined.has(s.accountId), accountId: s.accountId, customer: customer(s.accountId), trialEndsAt: s.trialEndsAt })) },
       invoices: { total: invoicesOverdue, items: invoiceRows.map((i) => ({ id: i.id, number: i.number, accountId: i.accountId, customer: customer(i.accountId), total: i.total, dueDate: i.dueDate })) },
       tickets: {
         total: ticketsWaiting,
@@ -925,7 +963,7 @@ opsRouter.get('/ops/home', (req, res) =>
       },
       stalled: {
         total: stalledAll.length,
-        items: stalledRows.map((x) => ({ accountId: x.accountId, customer: customer(x.accountId), signedUpAt: x.createdAt, trialEndsAt: x.trialEndsAt, lastActiveAt: x.lastActiveAt })),
+        items: stalledRows.map((x) => ({ trialDeclined: declined.has(x.accountId), accountId: x.accountId, customer: customer(x.accountId), signedUpAt: x.createdAt, trialEndsAt: x.trialEndsAt, lastActiveAt: x.lastActiveAt })),
       },
     };
     res.json({ marks, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });

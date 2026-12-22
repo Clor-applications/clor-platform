@@ -75,6 +75,8 @@ const STATUS = {
 const FILTERS = [
   ['all', 'All'],
   ['trialing', 'Trial'],
+  ['stalled', 'Stalled trials'],
+  ['quiet', 'Quiet accounts'],
   ['active', 'Active'],
   ['overdue', 'Overdue'],
   ['suspended', 'Suspended'],
@@ -182,6 +184,9 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
     };
   }, [view, tick]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  useEffect(() => {
+    if (data && view.page >= pages) setView(current => ({ ...current, page: pages - 1 }));
+  }, [data, view.page, pages, setView]);
   const accounts = data && (view.sort === 'health' ? data.accounts : exceptionsFirst(data.accounts, (a) => !isNormal(customerStatus(a.plan, a.trialEndsAt))));
   return (
     <>
@@ -190,6 +195,8 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
         description="Every customer account. Open one to see its companies, subscription, users and support access."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'account' : 'accounts'}` : null}
       />
+      {view.status === 'quiet' && <p className="ws-card-blurb">Active subscriptions with no sign-in in the last 14 days, including accounts nobody has used yet.</p>}
+      {view.status === 'stalled' && <p className="ws-card-blurb">Unexpired trials started 7 to 30 days ago with no sign-in after the first 24 hours. Check contact preferences before calling.</p>}
       <div className="ops-list-panel">
         <div className="ops-account-toolbar" role="search" aria-label="Filter accounts">
           <label className="ops-account-search">
@@ -227,13 +234,13 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
             </div>
           ) : null}
         </div>
+        {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
         <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
         {pending ? (
           <Loading label="Loading accounts…" />
         ) : !accounts ? null : accounts.length === 0 ? (
           <div className="ws-empty">
             <p>{filtered ? 'No accounts match these filters.' : 'No accounts yet.'}</p>
-            {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
           </div>
         ) : (
           <div className="ws-table-wrap">
@@ -273,6 +280,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                       <td role="cell" data-account-col="state">
                         <span className="ops-account-field-name" aria-hidden="true">Status</span>
                         <RowStatus status={status} />
+                        {a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
                       </td>
                       <td role="cell" data-account-col="health">
                         <span className="ops-account-field-name" aria-hidden="true">Health</span>
