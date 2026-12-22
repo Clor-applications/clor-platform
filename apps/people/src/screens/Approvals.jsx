@@ -1,7 +1,7 @@
 import { usePeoplePageSlot } from '@ui/components/list/PeoplePageLayout';
 import { ExceptionTag } from '@ui/components/ui/ExceptionTag';
 import { errorWords, enumWords } from '@ui/utils/errorWords';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import BulkOutcome from '@ui/components/list/BulkOutcome';
 import { bulkOutcome, waitingFirst } from '@ui/picks/round57';
 import { Check, Search, X } from '@ui/components/ui/lineIcons';
@@ -224,13 +224,14 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
   const rows = tab === 'waiting' ? shown : tab === 'tasks' ? taskRows : mineRows;
   const scope = scopes.find((item) => item.key === p.focus);
   const list = scope ? rows.filter(scope.match) : rows;
-  // A note and its recipients belong to the current view, including after Back.
-  useEffect(() => {
-    setSelected(new Set());
+  // Clear the previous view before the filtered rows become interactive.
+  // A later reset can undo the first click after a debounced search.
+  useLayoutEffect(() => {
+    setSelected(current => current.size ? new Set() : current);
     setBulkNote('');
   }, [tab, kind, needle, p.focus]);
   const chosen = tab === 'waiting' ? list.filter((i) => selected.has(i.key) && i.bulk) : [];
-  useEffect(() => { if (!chosen.length) setBulkNote(''); }, [chosen.length]);
+  useLayoutEffect(() => { if (!chosen.length) setBulkNote(''); }, [chosen.length]);
   const [rowBusy, setRowBusy] = useState(() => new Set());
   const blocked = !online || bulkBusy || chosen.some((i) => rowBusy.has(i.key));
   const reload = () => { inbox.reload(); if (personalQueue) mine.reload(); };

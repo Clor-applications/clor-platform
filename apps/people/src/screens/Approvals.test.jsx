@@ -213,3 +213,20 @@ it.each(['typing', 'Enter'])('drops selected recipients and the bulk note when n
   expect(bulkReviewOvertime).not.toHaveBeenCalled();
   expect(bulkReviewPunches).not.toHaveBeenCalled();
 });
+
+it('clears the old selection even if the same recipient is still in the search results', async () => {
+  mount();
+  const row = (await screen.findAllByText('1h 50m'))[0].closest('tr');
+  fireEvent.click(within(row).getByRole('checkbox'));
+  fireEvent.change(screen.getByLabelText('Note to them'), { target: { value: 'Review this group' } });
+  fireEvent.change(screen.getByLabelText('Search approvals'), { target: { value: 'Priya' } });
+  await waitFor(() => expect(screen.queryAllByText('In at 09:12')).toHaveLength(0));
+  const filtered = screen.getAllByText('1h 50m')[0].closest('tr');
+  const pick = within(filtered).getByRole('checkbox');
+  expect(pick).not.toBeChecked();
+  expect(screen.queryByLabelText('Note to them')).toBeNull();
+  fireEvent.click(pick);
+  expect(pick).toBeChecked();
+  expect(screen.getByLabelText('Note to them')).toHaveValue('');
+  expect(bulkReviewOvertime).not.toHaveBeenCalled();
+});
