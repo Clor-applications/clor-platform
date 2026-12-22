@@ -115,7 +115,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                 ['CLOSED', 'Closed'],
               ]}
             />
-            <input className="ui-input" type="search" aria-label="Find a ticket" maxLength={120} placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="ui-input" type="search" aria-label="Find a ticket" maxLength={120} placeholder="Number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Err onRetry={() => setRetry((attempt) => attempt + 1)}>{error}</Err>
           {pending ? (

@@ -209,7 +209,7 @@ export default function Support({ params }) {
           <div className="ws-activity-main">
             <div className="flex flex-wrap items-center gap-2">
               <label className="ws-search ws-ticket-search"><span className="sr-only">Search tickets</span>
-                <input type="search" className="ui-input" placeholder="Ticket number or subject" maxLength={160}
+                <input type="search" className="ui-input" placeholder="Number or subject" maxLength={160}
                   value={query} onChange={event => change({ q: event.target.value })} />
               </label>
               {query && <button type="button" className="ws-row-link" onClick={() => move({ q: '' })}>Clear search</button>}

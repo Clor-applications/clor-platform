@@ -106,7 +106,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
       </>} />
       <div className="ops-task-tools">
         <label><Search size={17} aria-hidden="true" /><input className="ui-input" type="search" value={q} maxLength={100}
-          aria-label="Search work" placeholder="Search customer, reference or subject" onChange={e => update({ q: e.target.value })} /></label>
+          aria-label="Search work" placeholder="Client, code or subject" title="Search by customer, reference or subject" onChange={e => update({ q: e.target.value })} /></label>
         <select className="ui-select" aria-label="Type of work" value={kind} onChange={e => update({ kind: e.target.value, view: 'all', report: report && 'summary' })}>
           <option value="all">All types</option>
           {Object.entries(kinds).filter(([key]) => (key !== 'approval' || canReview) && (key !== 'renewal' || canFollow)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
