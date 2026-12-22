@@ -98,7 +98,7 @@ it('shows unassigned steps in follow-up and removes them after someone takes the
   fireEvent.click(screen.getByText('Choose someone responsible'));
   fireEvent.change(screen.getByLabelText('Who will follow up?'), { target: { value: '2' } });
   fireEvent.click(button('Assign step'));
-  await screen.findByText('Assignment saved.');
+  await screen.findByText(/Assignment saved. No notice was confirmed/);
   expect(button('Follow-up (0)')).toBeEnabled();
   fireEvent.click(button('All steps (1)'));
   expect(screen.getByText(/Responsible · Anu/)).toBeVisible();
@@ -114,4 +114,42 @@ it('never presents the whole checklist as personal work during a failed read', a
   fireEvent.click(button('Reload assignments'));
   await screen.findByText(/No open steps assigned/);
   expect(screen.queryByText('Invite your team')).toBeNull();
+});
+
+it.each([true, false])('distinguishes the assignment from its notification when a notice was recorded · %s', async notified => {
+  api.mockResolvedValueOnce(view()).mockResolvedValueOnce({ saved: true, notified })
+    .mockResolvedValueOnce(view({ version: 1, ownerId: '2' }));
+  render(<SetupChecklist {...props} />);
+  fireEvent.click(await screen.findByText(/Responsible · Sam/));
+  fireEvent.change(screen.getByLabelText(/Who will/), { target: { value: '2' } });
+  fireEvent.click(button('Assign step'));
+  await screen.findByText(notified ? /A notice was added in CLOR/ : /Let them know directly/);
+  expect(screen.getByText(/Responsible · Anu/)).toBeVisible();
+});
+
+it('checks a new ticket after a lost response without sending the problem twice', async () => {
+  api.mockResolvedValueOnce(view({ version: 4, issue: 'permission', preview, ticket: { id: 'old', code: 'T3', status: 'SOLVED' } }))
+    .mockRejectedValueOnce(new Error('interrupted'))
+    .mockResolvedValueOnce(view({ version: 5, issue: 'permission', ticket: { id: 'new', code: 'T7', status: 'OPEN' } }));
+  render(<SetupChecklist {...props} />);
+  fireEvent.click(await screen.findByText(/Responsible · Sam/));
+  fireEvent.click(button('Review support request'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Send to CLOR'));
+  await screen.findByText(/A new ticket is linked · T7/);
+  expect(api.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
+  expect(screen.queryByText('Send to CLOR')).toBeNull();
+  fireEvent.click(button('With CLOR · T7'));
+  expect(props.goTo).toHaveBeenCalledWith('support', { ticket: 'new' });
+});
+
+it.each([0, 2])('does not confirm an unverified or superseded assignment at version %s', async version => {
+  api.mockResolvedValueOnce(view()).mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce(view({ version }));
+  render(<SetupChecklist {...props} />);
+  fireEvent.click(await screen.findByText(/Responsible · Sam/));
+  fireEvent.change(screen.getByLabelText(/Who will/), { target: { value: '2' } });
+  fireEvent.click(button('Assign step'));
+  await screen.findByText(version ? /The step changed/ : /Could not confirm/);
+  expect(screen.queryByText(/Assignment saved|notice was added/)).toBeNull();
+  expect(api).toHaveBeenCalledTimes(3);
 });

@@ -42,7 +42,7 @@ function WorkControls({ row, work }) {
         {members.map(person => <option key={person.id} value={person.id}>{person.name}{me === person.id ? ' (you)' : ''}</option>)}
       </select>
     </label>
-    <span>Assigning someone else notifies them in CLOR. Their access stays the same.</span>
+    <span>CLOR will try to notify the new administrator. Their access stays the same.</span>
     <button type="button" className="ws-btn ws-btn--small" disabled={!owner || owner === row.ownerId}
       onClick={() => save({ action: 'assign', ownerId: owner })}>Assign step</button>
     <label>What is stopping you?
@@ -64,7 +64,7 @@ function WorkControls({ row, work }) {
           <strong>{row.preview.subject}</strong>
           <span>{row.preview.body}</span>
           <span>CLOR staff can see your account, your name, email and phone on file. The ticket is linked to this company.
-            Your account administrators can read it. CLOR support and owners receive an email alert. This grants no access to your records.</span>
+            Your account administrators can read it. CLOR will try to alert support and owners by email. This grants no access to your records.</span>
           <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I agree to share this request.</label>
           <button type="button" className="ws-btn ws-btn--primary" disabled={!consent}
             onClick={() => save({ action: 'share', subject: row.preview.subject, body: row.preview.body, consent })}>Send to CLOR</button>

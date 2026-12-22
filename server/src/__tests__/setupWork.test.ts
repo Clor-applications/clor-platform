@@ -33,7 +33,7 @@ it('requires an active internal administrator, isolates companies and drops a fo
   await post(owner, { ...assign, ownerId: other.userId }).expect(403);
   const where = { accountId_userId: { accountId: owner.accountId, userId: person.userId } };
   await db.accountMembership.update({ where, data: { role: 'ADMIN' } });
-  await post(owner, assign).expect(200);
+  expect((await post(owner, assign).expect(200)).body.notified).toBe(true);
   expect(await step(person)).toMatchObject({ ownerId: person.userId, version: 1 });
   expect(await runInTenant(owner.orgId, () => db.notification.count({ where: { orgId: owner.orgId, userId: person.userId, kind: 'workspace.setup_assigned' } }))).toBe(1);
   await post(owner, assign).expect(409);
@@ -150,3 +150,16 @@ it('hands selected assignments over together after suspension and keeps the same
   expect(last.body.notified).toBe(false);
   expect(await member()).toBeUndefined();
 }, 60000);
+
+it('keeps an assignment when the administrator has muted notices without claiming delivery', async () => {
+  const owner = await company(), person = await colleague(owner);
+  const { accountId, orgId } = owner;
+  const userId = person.userId;
+  await db.accountMembership.update({ where: { accountId_userId: { accountId, userId } }, data: { role: 'ADMIN' } });
+  const where = { accountId, orgId, userId, kind: 'workspace.setup_assigned' };
+  await runInTenant(orgId, () => db.notificationMute.create({ data: where }));
+  const result = await post(owner, { version: 0, action: 'assign', ownerId: userId }).expect(200);
+  expect(result.body).toMatchObject({ saved: true, notified: false });
+  expect(await step(person)).toMatchObject({ ownerId: userId, version: 1 });
+  expect(await runInTenant(orgId, () => db.notification.count({ where }))).toBe(0);
+});

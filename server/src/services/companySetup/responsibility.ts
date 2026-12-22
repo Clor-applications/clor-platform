@@ -161,10 +161,11 @@ export async function updateSetupWork(scope: Scope, change: z.infer<typeof chang
   });
   if (outcome) void outsideTenant('support: notify staff of confirmed setup request', () => tellStaff(outcome)).catch(() => {});
   if (change.action === 'assign' && change.ownerId !== userId) {
-    await sendNotice(accountId, orgId, [change.ownerId], {
+    const notices = await sendNotice(accountId, orgId, [change.ownerId], {
       kind: 'workspace.setup_assigned', title: 'A setup step is yours', body: tasks[step] + '. Open Company setup on Home to review it.',
       link: { app: 'admin', screen: 'home' },
-    }, { dedupeKey: 'setup:' + orgId + ':' + step + ':' + (version + 1) }).catch(() => {});
+    }, { dedupeKey: 'setup:' + orgId + ':' + step + ':' + (version + 1) }).catch(() => 0);
+    return { saved: true, ticketCode: null, notified: notices > 0 };
   }
   return { saved: true, ticketCode: outcome ? ticketCode(outcome.number) : null };
 }
