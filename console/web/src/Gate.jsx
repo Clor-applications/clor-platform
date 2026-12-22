@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 
 import { ClorLogo } from '@ui/components/brand';
 
@@ -26,6 +26,9 @@ function Scene({ band = false }) {
 }
 
 export default function Gate({ title, subtitle, children }) {
+  useLayoutEffect(() => {
+    document.title = title + ' · CLOR Console';
+  }, [title]);
   return (
     <div className="ui-auth min-h-dvh has-scene" data-scene="signin-console">
       <div className="ui-min-h-viewport flex">

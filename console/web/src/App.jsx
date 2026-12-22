@@ -48,6 +48,26 @@ const SCREENS = [
   { path: '/release-health', label: 'Release health', icon: Activity, screen: ReleaseHealth, hidden: true },
 ];
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
+function validAccount(value) {
+  return typeof value?.id === 'string' && Boolean(value.id) && Object.hasOwn(ROLE, value.role)
+    && typeof value.authenticator === 'boolean' && typeof value.needsCode === 'boolean'
+    && (value.authenticator || !value.needsCode);
+}
+
+function sameStep(a, b) {
+  return a.authenticator === b.authenticator && a.needsCode === b.needsCode;
+}
+
+async function readAccount() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    return await api.me(controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function usePath() {
   // Only the path enters browser history. A help search lasts for one navigation.
   const [{ path, knowledgeQuery }, setRoute] = useState(() => ({ path: window.location.pathname + window.location.search }));
@@ -91,9 +111,9 @@ export default function App() {
   const request = useRef(0);
   const load = useCallback(() => {
     const current = ++request.current;
-    return api.me().then(value => {
+    return readAccount().then(value => {
       if (current !== request.current) return;
-      if (typeof value?.authenticator === 'boolean' && typeof value.id === 'string' && value.id && Object.hasOwn(ROLE, value.role)) setMe(value);
+      if (validAccount(value)) setMe(value);
       else setError('Could not confirm your account. Check your connection and try again.');
     }, (e) => {
       if (current !== request.current) return;
@@ -107,6 +127,27 @@ export default function App() {
     load();
   }, [load]);
 
+  // A write can succeed even when its reply is lost. Only a fresh account
+  // read can advance the sign-in screen. Keep the current key during outages.
+  const confirmStep = async () => {
+    const current = ++request.current;
+    let account;
+    try {
+      account = await readAccount();
+    } catch (e) {
+      if (e.code === 'NOT_A_MEMBER') setInterruption(e.code);
+      if (e.status === 401) {
+        if (me && (!e.code || e.code === 'SIGN_IN')) setInterruption('SIGN_IN');
+        return false;
+      }
+      throw e;
+    }
+    if (current !== request.current || !validAccount(account)) throw new Error('Sign-in not confirmed');
+    if (me && sameStep(me, account)) return false;
+    setMe(account);
+    return true;
+  };
+
   if (leaving) return <Gate title={leaving === 'busy' ? 'Signing out…' : 'Sign-out could not be confirmed'}>
     {leaving === 'busy' ? <Loading /> : <div className="space-y-5">
       <Notice tone="bad">Your account may still be open. Keep this device with you, check your connection and retry. If this continues, contact a Console owner.</Notice>
@@ -116,10 +157,10 @@ export default function App() {
   if (interruption) return <AccessNotice reason={interruption} signOut={me ? signOut : undefined} />;
   if (error) return <main className="con-gate"><div className="con-gate-box"><Notice tone="bad">{error}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={() => { setError(''); load(); }}>Try again</button></div></main>;
   if (me === undefined) return <main className="con-gate"><Loading /></main>;
-  if (me === null) return <SignIn onDone={load} />;
+  if (me === null) return <SignIn onDone={confirmStep} />;
   if (!me.authenticator || me.needsCode) {
     const Step = me.authenticator ? SignInCode : Enrol;
-    return <><ReturnCheck me={me} /><Step me={me} onDone={load} onSignOut={signOut} /></>;
+    return <><ReturnCheck me={me} onProgress={setMe} /><Step me={me} onDone={confirmStep} onSignOut={signOut} /></>;
   }
 
   return <SignedInConsole key={me.id} me={me} load={load} signOut={signOut} />;
@@ -147,7 +188,7 @@ class ScreenBoundary extends React.Component {
 
 // Recheck on return from another tab without resubmitting the operator's work.
 // A temporary outage must not discard an unfinished note or fake a sign-out.
-function ReturnCheck({ me }) {
+function ReturnCheck({ me, onProgress }) {
   const [status, setStatus] = useState('');
   const active = useRef(null);
   const check = useCallback(async () => {
@@ -159,14 +200,17 @@ function ReturnCheck({ me }) {
     try {
       const result = await api.me(read.signal);
       if (active.current !== read) return;
-      setStatus(result?.id === me.id && result.role === me.role && result.authenticator && !result.needsCode ? '' : 'unavailable');
+      if (!validAccount(result) || result.id !== me.id || result.role !== me.role) setStatus('unavailable');
+      else if (sameStep(result, me)) setStatus('');
+      else if (onProgress && result.authenticator && !result.needsCode) onProgress(result);
+      else setStatus('unavailable');
     } catch {
       if (active.current === read) setStatus('unavailable');
     } finally {
       clearTimeout(timeout);
       if (active.current === read) active.current = null;
     }
-  }, [me]);
+  }, [me, onProgress]);
 
   useEffect(() => {
     const resume = event => { if (event.persisted) check(); };

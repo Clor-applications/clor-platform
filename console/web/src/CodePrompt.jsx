@@ -4,10 +4,11 @@ import { api } from './api';
 
 // The same six-digit check appears at setup, sign-in and before a staff change.
 // Only a still-open prompt can continue to the action after the check returns.
-export default function CodePrompt({ enrol = false, onAccepted, onCancel, onSignOut }) {
+export default function CodePrompt({ enrol = false, onAccepted, onCancel, onSignOut, children }) {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [checkOnly, setCheckOnly] = useState(false);
   const [retryAt, setRetryAt] = useState(0);
   const [reload, setReload] = useState(false);
   const input = useRef(null);
@@ -40,6 +41,26 @@ export default function CodePrompt({ enrol = false, onAccepted, onCancel, onSign
     setValue(next);
     setError('');
   };
+  const uncertain = () => {
+    setValue('');
+    setBusy(false);
+    setCheckOnly(true);
+    setError('');
+  };
+  const check = async () => {
+    setBusy(true);
+    try {
+      if (await onAccepted() === false && active.current) {
+        setValue('');
+        setCheckOnly(false);
+        setBusy(false);
+        setError('Your account still needs this step. Wait for a new code in your phone app and enter it here.');
+        requestAnimationFrame(() => input.current?.focus());
+      }
+    } catch {
+      if (active.current) uncertain();
+    }
+  };
   const submit = async e => {
     e.preventDefault();
     if (!ready) return;
@@ -47,12 +68,18 @@ export default function CodePrompt({ enrol = false, onAccepted, onCancel, onSign
     setError('');
     try {
       const result = enrol ? await api.enableAuthenticator(value) : await api.stepUp(value);
+      if (!active.current) return;
+      if (!onCancel) {
+        if (!result) return uncertain();
+        return check();
+      }
       if (!result) throw new Error('Could not confirm the code. Reload the Console to check your sign-in.');
-      if (active.current) await onAccepted();
+      await onAccepted();
     } catch (err) {
       if (!active.current) return;
       setValue('');
       setBusy(false);
+      if (!onCancel && (err.status === 0 || err.status >= 500)) return uncertain();
       if (err.code === 'CODE_WAIT' && err.retryAfter > 0) {
         const until = Date.now() + err.retryAfter * 1000;
         setRetryAt(until);
@@ -68,8 +95,18 @@ export default function CodePrompt({ enrol = false, onAccepted, onCancel, onSign
     }
   };
 
+  if (checkOnly) return (
+    <div className="con-signin-check">
+      <p role="alert" className="con-error">We could not confirm your sign-in.</p>
+      <p>Reconnect and check your account. This will not send another code. If the check keeps failing, ask a Console owner for help.</p>
+      <button type="button" autoFocus className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check sign-in'}</button>
+      {onSignOut && <button type="button" className="ui-link" disabled={busy} onClick={onSignOut}>Sign out</button>}
+    </div>
+  );
+
   return (
     <form className={onCancel ? 'con-form' : 'space-y-4'} onSubmit={submit}>
+      {children}
       <div className="space-y-2">
         <label className="ui-label" htmlFor={id}>{enrol ? 'Enter the six-digit code it shows' : 'Six-digit code'}</label>
         <input ref={input} id={id} className="ui-input h-11 w-full con-code" inputMode="numeric" autoComplete="one-time-code"

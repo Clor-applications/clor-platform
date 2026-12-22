@@ -95,15 +95,23 @@ export const linkClorUrl = `${BASE}/api/auth/clor?link=1`;
 
 const reviewedPull = ({ headSha, base, baseSha }) => ({ headSha, base, baseSha });
 
+// A stalled sign-in request must leave a way to check the outcome.
+// Aborting the wait does not undo a change the service already received.
+function signInRequest(method, path, body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  return call(method, path, body, controller.signal).finally(() => clearTimeout(timer));
+}
+
 export const api = {
   me: signal => call('GET', '/me', undefined, signal),
-  signInOptions: () => call('GET', '/auth/options'),
-  passwordSignIn: (email, password) => call('POST', '/auth/password', { email, password }),
-  passwordSetup: (email, code, password) => call('POST', '/auth/password/setup', { email, code, password }),
-  signOut: () => call('POST', '/auth/sign-out'),
-  setupAuthenticator: () => call('POST', '/two-factor/setup'),
-  enableAuthenticator: (code) => call('POST', '/two-factor/enable', { code }),
-  stepUp: (code) => call('POST', '/step-up', { code }),
+  signInOptions: () => signInRequest('GET', '/auth/options'),
+  passwordSignIn: (email, password) => signInRequest('POST', '/auth/password', { email, password }),
+  passwordSetup: (email, code, password) => signInRequest('POST', '/auth/password/setup', { email, code, password }),
+  signOut: () => signInRequest('POST', '/auth/sign-out'),
+  setupAuthenticator: () => signInRequest('POST', '/two-factor/setup'),
+  enableAuthenticator: (code) => signInRequest('POST', '/two-factor/enable', { code }),
+  stepUp: (code) => signInRequest('POST', '/step-up', { code }),
   overview: () => call('GET', '/overview'),
   control: () => call('GET', '/control'),
   platformChecks: () => call('GET', '/platform-checks'),

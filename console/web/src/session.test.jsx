@@ -140,3 +140,133 @@ it('does not submit an account link from stale sign-in details', async () => {
   expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/me', '/api/notifications', '/api/me']);
   expect(window.location.pathname).toBe('/sign-in');
 });
+
+it.each([false, true])('keeps the pending phone step on return from the authenticator app (enrolled %s)', async enrolled => {
+  const account = { ...viewer, authenticator: enrolled, needsCode: enrolled };
+  const send = setup();
+  send.mockImplementation(async url => reply(url === '/api/me' ? account : { qr: '/test.png', secret: 'sample' }));
+  render(<App />);
+  const input = await screen.findByLabelText(enrolled ? 'Six-digit code' : 'Enter the six-digit code it shows');
+  fireEvent.change(input, { target: { value: '123' } });
+  await act(async () => { fireEvent.focus(window); });
+  expect(screen.queryByText(/couldn’t check your sign-in/)).toBeNull();
+  expect(input).toHaveValue('123');
+  send.mockRejectedValueOnce(new Error('Offline'));
+  await act(async () => { fireEvent(document, new Event('visibilitychange')); });
+  fireEvent.click(screen.getByRole('button', { name: 'Check access again' }));
+  await waitFor(() => expect(screen.queryByText(/couldn’t check your sign-in/)).toBeNull());
+  expect(send.mock.calls.filter(([url]) => url === '/api/two-factor/setup')).toHaveLength(enrolled ? 0 : 1);
+  expect(screen.queryByRole('navigation')).toBeNull();
+});
+
+it('handles a lost setup reply without replaying a one-time code', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ code: 'SIGN_IN' }, 401))
+    .mockResolvedValueOnce(reply({ password: true, clor: false, github: false }))
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce(reply({ code: 'SIGN_IN' }, 401));
+  render(<App />);
+  fireEvent.click(await screen.findByText('I have a setup code'));
+  for (const [name, value] of [['Email address', 'staff@example.org'], ['Setup code', 'ABCDE-FGHIJ-KLMNO-PQRST'], ['New password', 'example password']]) {
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  }
+  fireEvent.click(screen.getByText('Set password and sign in'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check sign-in' }));
+  expect(await screen.findByLabelText('Password')).toHaveValue('');
+  expect(screen.getByLabelText('Email address')).toHaveValue('staff@example.org');
+  expect(screen.getByRole('alert')).toHaveTextContent(/new password/);
+  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/me', '/api/auth/options', '/api/auth/password/setup', '/api/me']);
+});
+
+it('allows another attempt if the password was accepted but no session opened', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ code: 'SIGN_IN' }, 401))
+    .mockResolvedValueOnce(reply({ password: true, clor: false, github: false }))
+    .mockResolvedValueOnce(reply({ ok: true }))
+    .mockResolvedValueOnce(reply({ code: 'SIGN_IN' }, 401));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: 'staff@example.org' } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'example password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/sign-in/);
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  expect(screen.getByLabelText('Password')).toHaveValue('');
+});
+
+it('checks the phone result after a lost reply without sending the code twice', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ ...viewer, needsCode: true }))
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce(reply({}))
+    .mockResolvedValueOnce(reply(viewer));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText('Six-digit code'), { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Check sign-in' }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+  expect(screen.queryByRole('navigation')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Check sign-in' }));
+  expect(await screen.findByText('Practice operator')).toBeVisible();
+  expect(send.mock.calls.filter(([url]) => url === '/api/step-up')).toHaveLength(1);
+});
+
+it('clears a spent phone code if the account still needs the same step', async () => {
+  const send = setup();
+  const pending = { ...viewer, needsCode: true };
+  send.mockResolvedValueOnce(reply(pending)).mockResolvedValueOnce(reply({ steppedUpUntil: Date.now() + 300000 })).mockResolvedValueOnce(reply(pending));
+  render(<App />);
+  const input = await screen.findByLabelText('Six-digit code');
+  fireEvent.change(input, { target: { value: '123456' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/new code/);
+  expect(input).toHaveValue('');
+  expect(input).not.toHaveAttribute('readonly');
+  expect(screen.queryByRole('navigation')).toBeNull();
+});
+
+it('continues only if the same account has completed the phone check on return', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ ...viewer, needsCode: true })).mockResolvedValueOnce(reply({ ...viewer, needsCode: undefined }));
+  render(<App />);
+  await screen.findByLabelText('Six-digit code');
+  await act(async () => { fireEvent.focus(window); });
+  expect(screen.queryByRole('navigation')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check access again' }));
+  expect(await screen.findByText('Practice operator')).toBeVisible();
+  expect(send.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+});
+
+it('keeps another account out of the pending phone screen on return', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ ...viewer, needsCode: true })).mockResolvedValueOnce(reply({ ...viewer, id: 'someone-else' }));
+  render(<App />);
+  await screen.findByLabelText('Six-digit code');
+  fireEvent.focus(window);
+  await screen.findByRole('heading', { name: 'Another account is signed in' });
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(screen.queryByLabelText('Six-digit code')).toBeNull();
+});
+
+it('ends a stalled phone request with a read-only check and keeps the original setup key', async () => {
+  const send = setup();
+  send.mockResolvedValueOnce(reply({ ...viewer, authenticator: false }))
+    .mockResolvedValueOnce(reply({ secret: 'sample', qr: '/test.png' }))
+    .mockImplementationOnce((_url, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('Stopped')));
+    }));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText('Enter the six-digit code it shows'), { target: { value: '123456' } });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(screen.queryByAltText(/QR code/)).toBeNull();
+  expect(screen.queryByLabelText('Enter the six-digit code it shows')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check sign-in' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Check sign-in' }));
+  await screen.findByText('Practice operator');
+  expect(send.mock.calls.filter(([, options]) => options.method === 'POST').map(([url]) => url)).toEqual(['/api/two-factor/setup', '/api/two-factor/enable']);
+});

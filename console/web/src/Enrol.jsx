@@ -30,7 +30,7 @@ export default function Enrol({ me, onDone, onSignOut }) {
     <Gate title="Set up your authenticator" subtitle={`Signed in as ${me.name}. This phone app gives you a new sign-in code every 30 seconds.`}>
       <div className="space-y-4">
         {!setup && !error && <Loading />}
-        {setup && <>
+        {setup && <CodePrompt enrol onAccepted={onDone} onSignOut={onSignOut}>
           <details className="con-access-help">
             <summary>What app do I need?</summary>
             <p>An authenticator app makes short codes on your phone. You will use these to confirm it’s you. If you don’t have one, ask a Console owner which app your team uses before you start.</p>
@@ -54,8 +54,7 @@ export default function Enrol({ me, onDone, onSignOut }) {
               onError={() => { setImageFailed(true); setManual(true); }} />
           </div>}
           <p className="ui-caption">Keep the square and setup key private. If this is the wrong account, sign out before adding it.</p>
-          <CodePrompt enrol onAccepted={onDone} onSignOut={onSignOut} />
-        </>}
+        </CodePrompt>}
         {!setup && <>
           {error && <>
             <Notice tone="bad">{sessionChanged ? 'Your sign-in changed. Reload to continue from the current step.' : error.message}</Notice>

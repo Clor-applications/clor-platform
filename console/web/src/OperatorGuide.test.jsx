@@ -31,7 +31,7 @@ afterEach(() => {
 
 it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens available to a %s', async role => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-  vi.spyOn(api, 'me').mockResolvedValue({ id: 'member', name: 'Operator', role, authenticator: true });
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'member', name: 'Operator', role, authenticator: true, needsCode: false });
   vi.spyOn(api, 'notifications').mockResolvedValue({ events: [] });
   vi.spyOn(api, 'overview').mockResolvedValue(overview.data);
   vi.spyOn(api, 'incidents').mockResolvedValue(feed.data);
@@ -145,7 +145,7 @@ it('keeps staff recovery and unrelated questions out of customer billing', () =>
 
 it.each(['private999', 'demo trial private999'])('keeps the search in memory for %s and clears it after leaving', async query => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-  vi.spyOn(api, 'me').mockResolvedValue({ id: 'staff', name: 'Operator', role: 'VIEWER', authenticator: true });
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'staff', name: 'Operator', role: 'VIEWER', authenticator: true, needsCode: false });
   vi.spyOn(api, 'notifications').mockResolvedValue({ events: [] });
   vi.spyOn(api, 'overview').mockResolvedValue(overview.data);
   vi.spyOn(api, 'incidents').mockResolvedValue(feed.data);

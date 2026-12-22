@@ -34,6 +34,7 @@ export default function SignIn({ onDone }) {
   const [mode, setMode] = useState('in');
   const [form, setForm] = useState({ email: '', password: '', code: '' });
   const [error, setError] = useState('');
+  const [checkOnly, setCheckOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [usePassword, setUsePassword] = useState(false);
   useEffect(() => {
@@ -53,6 +54,27 @@ export default function SignIn({ onDone }) {
     requestAnimationFrame(() => document.getElementById(!form.email ? 'si-email' : next === 'setup' ? 'si-code' : 'si-password')?.focus());
   };
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const uncertain = () => {
+    setForm(prev => ({ email: prev.email, password: '', code: '' }));
+    setCheckOnly(true);
+    setBusy(false);
+  };
+  const check = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (await onDone() === false) {
+        setCheckOnly(false);
+        setBusy(false);
+        switchMode('in');
+        setError(mode === 'setup'
+          ? 'Sign-in did not open. Try your new password. If it does not work, ask a Console owner for a fresh setup code.'
+          : 'We could not confirm your sign-in. Check that this browser allows cookies for Console. Try again or ask a Console owner for help.');
+      }
+    } catch {
+      uncertain();
+    }
+  };
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
@@ -65,13 +87,24 @@ export default function SignIn({ onDone }) {
     setError('');
     try {
       const result = mode === 'in' ? await api.passwordSignIn(form.email, form.password) : await api.passwordSetup(form.email, form.code, form.password);
-      if (!result?.ok) throw new Error('We could not confirm your sign-in. Reload the Console to check before trying again.');
-      await onDone();
+      if (result?.ok !== true) return uncertain();
+      await check();
     } catch (err) {
+      if (err.status === 0 || err.status >= 500) return uncertain();
       setError(err.message);
       setBusy(false);
     }
   };
+  if (checkOnly) return (
+    <Gate title="Check your sign-in">
+      <div className="con-signin-check">
+        <Notice tone="bad">{mode === 'setup' ? 'Your new password may already be saved. Keep the setup code private.' : 'We could not confirm your sign-in.'}</Notice>
+        <p>Reconnect and check your account. This will not send your password or setup code again. If the problem continues, contact a Console owner.</p>
+        <button type="button" autoFocus className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check sign-in'}</button>
+        <button type="button" className="ui-link" disabled={busy} onClick={() => { setCheckOnly(false); switchMode('in'); }}>Back to password sign-in</button>
+      </div>
+    </Gate>
+  );
   const none = options && !options.password && !options.clor && !options.github;
 
   const clorFirst = Boolean(options?.clor);
@@ -97,18 +130,18 @@ export default function SignIn({ onDone }) {
           <form onSubmit={submit} className="space-y-5">
             <div className="space-y-2">
               <label className="ui-label" htmlFor="si-email">Email address</label>
-              <input id="si-email" className="ui-input h-11 w-full" type="email" autoComplete="username" required spellCheck={false} autoCapitalize="none" value={form.email} onChange={set('email')} />
+              <input id="si-email" className="ui-input h-11 w-full" type="email" disabled={busy} autoComplete="username" required spellCheck={false} autoCapitalize="none" value={form.email} onChange={set('email')} />
             </div>
             {mode === 'setup' ? (
               <div className="space-y-2">
                 <label className="ui-label" htmlFor="si-code">Setup code</label>
-                <input id="si-code" type="password" maxLength={100} className="ui-input h-11 w-full" autoComplete="off" required spellCheck={false} value={form.code} onChange={set('code')} aria-describedby="si-code-help" />
+                <input id="si-code" disabled={busy} type="password" maxLength={100} className="ui-input h-11 w-full" autoComplete="off" required spellCheck={false} value={form.code} onChange={set('code')} aria-describedby="si-code-help" />
                 <p id="si-code-help" className="ui-caption">Use the long one-time code your Console owner sent you. You’ll need your phone after this step.</p>
               </div>
             ) : null}
             <div className="space-y-2">
               <label className="ui-label" htmlFor="si-password">{mode === 'setup' ? 'New password' : 'Password'}</label>
-              <input id="si-password" className="ui-input h-11 w-full" type="password" autoComplete={mode === 'setup' ? 'new-password' : 'current-password'} required minLength={mode === 'setup' ? 12 : 1} value={form.password} onChange={set('password')} aria-describedby={mode === 'setup' ? 'si-password-help' : undefined} />
+              <input id="si-password" disabled={busy} className="ui-input h-11 w-full" type="password" autoComplete={mode === 'setup' ? 'new-password' : 'current-password'} required minLength={mode === 'setup' ? 12 : 1} value={form.password} onChange={set('password')} aria-describedby={mode === 'setup' ? 'si-password-help' : undefined} />
               {mode === 'setup' ? <p id="si-password-help" className="ui-caption">12 characters or more.</p> : null}
             </div>
             {error ? <Notice tone="bad">{error}</Notice> : null}

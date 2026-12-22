@@ -14,7 +14,7 @@ import YourSignIn from './YourSignIn';
 
 const button = name => screen.getByRole('button', { name });
 const type = (field, value) => fireEvent.change(screen.getByLabelText(field), { target: { value } });
-const me = { id: 'staff', role: 'VIEWER', name: 'Staff', authenticator: false };
+const me = { id: 'staff', role: 'VIEWER', name: 'Staff', authenticator: false, needsCode: false };
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

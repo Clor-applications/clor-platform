@@ -163,6 +163,10 @@ div.con-row { border-top: 1px solid rgb(var(--border)); }
 .con-key--big { font-size: 18px; padding: 8px 12px; display: inline-block; letter-spacing: 0.04em; user-select: all; }
 .con-code { font-size: 20px; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; text-align: center; }
 .ui-auth .con-notice { margin: 0; }
+.ui-auth .con-access-help summary { padding-block: 12px; }
+.ui-auth .ui-auth-card button.ui-link { min-height: 44px; font-size: 14px; }
+.con-signin-check { display: grid; gap: 16px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.con-signin-check button.ui-link { justify-self: center; }
 
 /* Platform explorer and issue triage */
 .con-explore { --con-display: clamp(34px, 4vw, 44px); --con-view-title: clamp(27px, 3.2vw, 34px); }
