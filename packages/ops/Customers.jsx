@@ -330,9 +330,12 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
   const readNumber = useRef(0);
   const load = useCallback(() => {
     const request = ++readNumber.current;
-    setError('');
     opsAccount(id)
-      .then(r => { if (request === readNumber.current) setD(r); })
+      .then(r => {
+        if (request !== readNumber.current) return;
+        setError('');
+        setD({ ...r, loadedAt: Date.now() });
+      })
       .catch(e => {
         if (request !== readNumber.current) return;
         setD(null);
@@ -359,7 +362,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
   /* Another account's rows never show while this one's are on their way. */
   const inv = got?.forId === id ? got : null;
 
-  if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
+  if (!d) return error ? <Err onRetry={() => { setError(''); load(); }}>{error}</Err> : <Loading />;
   const a = d.account;
   const s = d.subscription;
   const name = a.title || a.name;
@@ -401,7 +404,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
       <div className="ops-pills">
         <StatusPill status={plan} />
         {s?.apps?.length ? <span className="ws-pill">{appsText(s.apps)}</span> : null}
-        {cancelling ? <span className="ws-pill ws-pill--warn">Renewal off{end ? ` · ${s.status === 'trialing' ? 'Trial' : 'Period'} ${Date.parse(end) <= Date.now() ? 'ended' : 'ends'} ${dayText(end)}` : ''}</span> : null}
+        {cancelling ? <span className="ws-pill ws-pill--warn">Renewal off{end ? ` · ${s.status === 'trialing' ? 'Trial' : 'Period'} ${Date.parse(end) <= d.loadedAt ? 'ended' : 'ends'} ${dayText(end)}` : ''}</span> : null}
         {a.legacyUnrestrictedAt && !s ? <span className="ws-pill ws-pill--warn">No plan: every app open</span> : null}
       </div>
       <HealthPanel health={d.health} setTab={setTab} />
@@ -718,7 +721,7 @@ const ACTIONS = {
   plan: { label: 'Free plan by hand', title: 'Set a free plan by hand', confirm: 'Set plan', roles: ['BILLING'] },
   suspend: { label: 'Suspend', title: 'Suspend this customer', confirm: 'Suspend', roles: ['SUPPORT', 'BILLING'], tone: 'danger' },
   resume: { label: 'Resume', title: 'Resume this customer', confirm: 'Resume', roles: ['SUPPORT', 'BILLING'] },
-  cancel: { label: 'Cancel subscription now', title: 'Cancel the subscription now?', confirm: 'Cancel now', roles: ['BILLING'], tone: 'danger' },
+  cancel: { label: 'Cancel subscription now', title: 'End access now?', confirm: 'Cancel now', roles: ['BILLING'], tone: 'danger' },
   reopen: { label: 'Reopen', title: 'Reopen the subscription', confirm: 'Reopen', roles: ['BILLING'] },
 };
 
@@ -762,7 +765,7 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
     suspend: `Suspending ${name} stops everyone in it from opening any of its companies, to read or to change anything, until you resume. They are told CLOR suspended it and to contact support. Their data stays.`,
     resume: `Everyone in ${name} can sign in and work again.`,
     cancel: `This stops access immediately for every company on ${name}’s account. ${s?.cancelAtPeriodEnd ? 'Renewal is already off.' : 'For a stop at the end of the period, ask the owner to turn off renewal in Admin Centre.'} Only continue for a confirmed immediate cancellation. The account, records and existing invoices stay.`,
-    reopen: `Restores ${name}’s subscription for every company. ${s?.trialEndsAt && Date.parse(s.trialEndsAt) > Date.now() ? 'The remaining trial resumes.' : s?.currentPeriodEnd && Date.parse(s.currentPeriodEnd) > Date.now() ? 'The paid period resumes with renewal enabled.' : 'The plan becomes active without an end date. Confirm the terms with Billing first.'}`,
+    reopen: `Restores ${name}’s subscription for every company. ${s?.trialEndsAt && Date.parse(s.trialEndsAt) > d.loadedAt ? 'The remaining trial resumes.' : s?.currentPeriodEnd && Date.parse(s.currentPeriodEnd) > d.loadedAt ? 'The paid period resumes with renewal enabled.' : 'The plan becomes active without an end date. Confirm the terms with Billing first.'}`,
   };
 
   const run = async (reason) => {
