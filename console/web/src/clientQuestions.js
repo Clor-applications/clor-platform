@@ -136,14 +136,24 @@ export const clientQuestions = [
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
+    title: 'A client wants one billing callback',
+    match: /\b((?:billing|support|one time|single|one|ticket) call ?back|(?:one|single) call|call me back|plan one callback)\b/,
+    id: 'client-callback', label: 'One billing callback', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Is this just one call? Which day, time and time zone work for you? Please wait for Support to confirm the time in your ticket.',
+    first: 'Check the company and look for an existing ticket. If follow-ups have stopped, the owner can open Admin Centre → Billing → Plan & seats → Ask about a callback. Use the same ticket for updates. Leave Renewals closed for one call.',
+    contact: 'Ask Support to open the billing ticket in Ops → Tickets. Choose Plan one callback or check the existing follow-up. Pick the person who will call and enter the agreed time in India. Review and save. Only Support can plan the call.',
+    verify: 'Check the owner and time in My work. If the save is unclear, choose Check latest ticket before trying again. Saving creates a staff task. Use Send reply to confirm with the client. Marking it solved removes the call.',
+    note: 'Please check the existing billing ticket and agree one call with the client. Confirm the time in the ticket. Keep regular follow-ups stopped and leave reminder settings unchanged.',
+  },
+  {
     title: 'A client wants to pause reminders or resume a follow-up',
     match: /\b((?:trial|renewal|billing|payment|invoice|trial ending|renewal payment) reminders?|reminder emails?|reminder settings|check saved (?:choices|follow up)|(?:stop|pause|resume|restart|reopen|declined|decline|no more) (?:a |my |the )?(?:(?:trial|renewal) )?(?:follow ?ups?|callbacks?|calls?|reminders?)|follow ?ups? (?:have )?(?:stopped|declined)|customer asked to resume)\b/,
     id: 'client-followup', label: 'Calls and reminder emails', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
     caller: 'Do you want fewer emails, a pause in calls about this trial or bill, or a callback on a particular day? We can keep your current plan.',
     first: 'For reminder emails, the account owner can open Admin Centre → Billing → Plan & seats → Change reminder settings. The hours use India time and apply to every company on the account. Check saved choices reads the latest settings after an interrupted save.',
-    contact: 'If calls have stopped, the owner can choose Ask about a callback and review their tickets before sending a request. For a trial or renewal call, ask Sales or Billing to open Ops → Renewals. Check Declined even after a trial extension. Reopen only if the client asks. Record their requested date if they want a callback. For a separate demo booking, ask Sales to check Demo requests too. Console cannot change contact choices.',
-    verify: 'If a save was interrupted, choose Check saved follow-up before calling. Confirm the current period, owner and agreed date in My work. A callback leaves email choices unchanged. Turning off reminders does not cancel a plan or an invoice.',
-    note: 'Please check the current trial or renewal in Ops, including Declined. Confirm the client’s request before resuming contact. Check the agreed date and who will follow up. Leave the subscription and email settings unchanged.',
+    contact: 'If calls have stopped, the owner can choose Ask about a callback and review their tickets before sending a request. For one call, ask Support to choose Plan one callback on the billing ticket. For regular follow-ups, ask Sales or Billing to check Ops → Renewals → Declined even after a trial extension. Reopen only when the client asks to restart regular contact. For a separate demo booking, ask Sales to check Demo requests too. Console cannot change contact choices.',
+    verify: 'If a save was interrupted, choose Check saved follow-up before calling. Confirm the current period, owner and agreed date in My work. Reopening may restart reminder emails under the saved settings. Turning off reminders does not cancel a plan or an invoice.',
+    note: 'Please check the current trial or renewal in Ops, including Declined. For a single call, use the support ticket. Confirm the client asked to restart regular contact before reopening. Check the agreed date and who will follow up. Leave the subscription and email settings unchanged.',
   },
   {
     title: 'A client wants to stop or restart renewal',
@@ -303,6 +313,7 @@ export function clientMatches(query) {
     if (q.id === 'client-import' && !/\b(branch(?:es)?|invitations?|invites?|admin centre|recheck unfinished rows|download corrections|correct row|skipped rows)\b/.test(words)) return false;
     if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
     if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
+    if (q.id === 'client-callback' && /\b(demo|attendance|invitation|access)\b/.test(words)) return false;
     if (q.id === 'client-books-payment') return booksPayment;
     if (q.id === 'client-payment' && (!payment || booksPayment || /\bbank reconciliation\b/.test(words))) return false;
     return true;
@@ -311,6 +322,7 @@ export function clientMatches(query) {
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')
     || matches.find(q => q.id === 'client-check')
