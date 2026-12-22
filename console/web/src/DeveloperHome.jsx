@@ -7,7 +7,7 @@ import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Searc
 
 import FirstShift from './FirstShift';
 import ShiftHandover from './ShiftHandover';
-import { checkTitle, contactSummary, incidentReading, openedBy, releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
+import { checkTitle, contactSummary, incidentReading, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
@@ -24,13 +24,13 @@ function HomeLink({ go, href, className = 'con-link', children }) {
   }}>{children}</a>;
 }
 
-function StatusQueue({ alarms, overview, go }) {
+function StatusQueue({ alarms, overview, go, review, notifications }) {
   const [group, setGroup] = useState('all');
   const feed = alarms.data;
   const available = !alarms.error && !alarms.loading && feed?.reachable;
   const open = (feed?.incidents || []).filter(({ step }) => step !== 'VERIFIED');
   const activeById = new Map(feed?.alarms?.map((alarm) => [alarm.id, alarm]));
-  const tracked = open.map((incident) => {
+  const tracked = open.filter(item => !review.changed.has(item.id)).map((incident) => {
     const alarm = activeById.get(incident.alarmId);
     const firing = available && incidentReading(incident, alarm) === 'ALARM';
     const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
@@ -43,7 +43,7 @@ function StatusQueue({ alarms, overview, go }) {
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
     };
   });
-  const untracked = available ? (feed?.alarms || []).filter((alarm) => alarm.state === 'ALARM' && !open.some(item => incidentReading(item, alarm) === 'ALARM')) : [];
+  const untracked = available ? (feed?.alarms || []).filter((alarm) => alarm.state === 'ALARM' && !review.changedWarnings.has(alarm.id) && !open.some(item => incidentReading(item, alarm) === 'ALARM')) : [];
   const flagged = untracked.map((alarm) => ({
     key: alarm.id, priority: 0, title: checkTitle(alarm), detail: open.some(item => item.alarmId === alarm.id)
       ? 'There is a separate open incident for this service. Check both start times.' : Array.isArray(feed.incidents) ? 'No open incident' : 'Check whether someone is already investigating.',
@@ -58,13 +58,24 @@ function StatusQueue({ alarms, overview, go }) {
     key: `pull-${pull.number}`, priority: 2, title: pull.title, detail: `${pull.area} · Opened by ${pull.author} · #${pull.number}`,
     time: pull.pushedAt, label: 'Checks failing', tone: 'bad', href: `/pulls?pull=${pull.number}`, action: 'Review change', icon: GitPullRequest,
   }));
-  for (const check of rows.filter(({ key, tone }) => ['tests', 'security', 'backup'].includes(key) && tone === 'bad')) {
-    const title = { tests: 'Main branch checks are failing', security: 'Security checks need attention', backup: 'Database backup needs attention' }[check.key];
+  if (review.urgent || review.incident) checks.push({
+    key: 'notification-incident', priority: review.urgent ? 0 : 1,
+    title: review.urgent ? 'Check a service warning in Notifications' : 'Check the latest incident update',
+    detail: 'Refresh Daily overview. Confirm the affected task, contact and next update with the engineer on duty.',
+    label: 'Results differ', tone: review.urgent ? 'bad' : 'warn', href: '/notifications', action: 'Review notifications', icon: Siren,
+  });
+  if (review.platform) checks.push({
+    key: 'notification-check', priority: 2, title: 'A saved platform check needs attention',
+    detail: 'Ask engineering which work may be delayed. Check the original task before reporting recovery.',
+    label: 'Review needed', tone: 'warn', href: '/notifications', action: 'Find saved check', icon: Activity,
+  });
+  for (const check of rows.filter(({ key, tone }) => ['tests', 'security', 'backup', 'migration'].includes(key) && tone === 'bad')) {
+    const title = { tests: 'Main branch checks are failing', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
     checks.unshift({ key: check.key, priority: 2, title, detail: check.fact, time: check.since || check.checkedAt,
       label: check.state, tone: 'bad', href: '/overview', action: 'Review check status', icon: Activity });
   }
-  if (health?.tone === 'bad' && !tracked.some(({ priority }) => priority === 0) && !flagged.length) checks.unshift({
-    key: 'api-health', priority: 0, title: 'API health check failed', detail: 'Shared API · Check affected apps', time: health.checkedAt,
+  if (health?.tone === 'bad') checks.unshift({
+    key: 'api-health', priority: 0, title: 'The shared service failed a check', detail: 'Clients may have trouble loading or saving work. Ask engineering to check affected apps now.', time: health.checkedAt,
     label: 'Action needed now', tone: 'bad', href: '/control?task=health', action: 'Check health', icon: Activity,
   });
   const queue = [...tracked, ...flagged, ...checks].sort((a, b) => a.priority - b.priority || new Date(b.time || 0) - new Date(a.time || 0));
@@ -78,7 +89,8 @@ function StatusQueue({ alarms, overview, go }) {
   const visible = groups.find(([key]) => key === group)[2];
   const checksUnknown = !Array.isArray(failedPulls) || missingCheck || rows.some(row => !['ok', 'warn', 'bad'].includes(row.tone) || !row.checkedAt);
   const alarmsUnknown = !available || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(({ state }) => !['OK', 'ALARM'].includes(state));
-  const interrupted = alarms.error || alarmsUnknown || overview.error || (overview.data && checksUnknown);
+  const inboxMissing = notifications?.error || notifications?.data?.incomplete;
+  const interrupted = inboxMissing || alarms.error || alarmsUnknown || overview.error || (overview.data && checksUnknown);
   const loading = alarms.loading || overview.loading;
 
   return <section className="con-home-panel" aria-labelledby="home-attention">
@@ -88,6 +100,7 @@ function StatusQueue({ alarms, overview, go }) {
     {!loading && interrupted ? <Notice>{alarms.expired || overview.expired
       ? (tracked.length ? 'These incidents were open at the last check. Refresh to confirm their status.' : 'Current alerts and checks need a refresh.')
       : available && !Array.isArray(feed.incidents) ? 'The incident list is unavailable. Ask the engineer on duty to check existing work.'
+      : inboxMissing && !alarmsUnknown ? 'Some notifications are unavailable. Ask the shift lead to check outstanding work.'
       : available && !alarmsUnknown ? 'Some checks are unavailable.' : 'Cloud alarm status is unavailable.'}</Notice> : null}
     {queue.length > 0 && <div className="con-queue-filters" role="group" aria-label="Filter attention items">
       {groups.map(([key, label, items]) => <button key={key} type="button" aria-pressed={group === key} onClick={() => setGroup(key)}>
@@ -110,11 +123,11 @@ function StatusQueue({ alarms, overview, go }) {
           </div>
         </div>
       </li>)}
-    </ul> : loading ? <ListSkeleton label="Checking incidents and changes…" rows={3} /> : interrupted || !health || health.tone === 'none' ? null : <p className="con-home-empty">No active alerts, open incidents or failed checks in this list.</p>}
+    </ul> : loading ? <ListSkeleton label="Checking incidents and changes…" rows={3} /> : interrupted || notifications?.loading || !health || health.tone === 'none' ? null : <p className="con-home-empty">No active alerts, open incidents or failed checks in this list.</p>}
   </section>;
 }
 
-function ReleasePanel({ releases, overview, go }) {
+function ReleasePanel({ releases, overview, go, review }) {
   const release = releases.error || releases.loading ? null : releases.data;
   const overviewData = overview.error || overview.loading ? null : overview.data;
   const live = overviewData?.liveApi;
@@ -130,7 +143,11 @@ function ReleasePanel({ releases, overview, go }) {
       <HomeLink go={go} href="/release-health">Check release health<ArrowRight size={14} aria-hidden="true" /></HomeLink>
     </div>
     <div className="con-home-release-next">
-      {waiting ? <><Pill tone="warn">Waiting for approval</Pill><h3>{waiting.title}</h3>
+      {review.approval ? <>
+        <h3>Check which release is waiting</h3>
+        <p>Notifications and Releases differ. Ask the designated owner to verify the run number and destination on GitHub.</p>
+        <HomeLink go={go} href="/notifications">Review messages<ArrowRight size={14} aria-hidden="true" /></HomeLink>
+      </> : waiting ? <><Pill tone="warn">Waiting for approval</Pill><h3>{waiting.title}</h3>
         <p>Started by {waiting.actor} · Owner approval</p>
         <HomeLink go={go} href={`/releases?run=${waiting.id}`}>Review release<ArrowRight size={14} aria-hidden="true" /></HomeLink>
       </> : <>
@@ -167,7 +184,9 @@ export default function DeveloperHome({ me, go, notifications }) {
   const alarms = useStatusCheck(api.incidents);
   const releases = useStatusCheck(api.releases);
   useContactDeadline(alarms.data?.incidents);
-  const advice = shiftAdvice(overview, alarms, releases, me.role, notifications);
+  const review = reviewNotifications(alarms.error ? null : alarms.data, releases.error ? null : releases.data,
+    notifications?.error || alarms.loading || releases.loading ? null : notifications?.data);
+  const advice = shiftAdvice(overview, alarms, releases, me.role, notifications, review);
   const canLookup = me.role === 'OWNER' || me.role === 'ENGINEER';
   const checking = overview.loading || alarms.loading || releases.loading;
   const lastRead = Math.min(overview.started, alarms.started, releases.started);
@@ -215,8 +234,8 @@ export default function DeveloperHome({ me, go, notifications }) {
       </form>
     </div>
     <div className="con-home-grid">
-      <StatusQueue alarms={alarms} overview={overview} go={go} />
-      <ReleasePanel releases={releases} overview={overview} go={go} />
+      <StatusQueue review={review} notifications={notifications} alarms={alarms} overview={overview} go={go} />
+      <ReleasePanel review={review} releases={releases} overview={overview} go={go} />
     </div>
   </div>;
 }

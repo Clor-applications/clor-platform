@@ -8,7 +8,8 @@ import { useContactDeadline } from './useContactDeadline';
 // replace the text they are reviewing silently or mark any messages read.
 function Prepared({ results, overview, alarms, releases, notifications }) {
   const inbox = notifications?.error ? null : notifications?.data;
-  const version = JSON.stringify([inbox?.incomplete, inbox?.events?.map(event => [event.id, event.alarmState])]);
+  const version = JSON.stringify([inbox?.incomplete, inbox?.events?.map(event =>
+    [event.id, event.kind, event.alarmState, event.step, event.contact?.at, event.contact?.nextAt, event.contact?.available])]);
   const [reviewed] = useState(version);
   const changed = reviewed !== version;
   const current = results.filter(result => !result.error && result.data);

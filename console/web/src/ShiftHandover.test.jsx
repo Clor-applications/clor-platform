@@ -144,3 +144,38 @@ it('stops copying on an inbox change and keeps a saved platform warning after re
   expect(copy.mock.calls[0][0]).not.toContain('private-');
   expect(markSeen).not.toHaveBeenCalled();
 });
+
+it('includes an unmatched warning and release decision even when other work is present', () => {
+  const inbox = { events: [
+    { kind: 'ALARM', alarmId: incident.alarmId, at: now, label: 'private-new' },
+    { kind: 'APPROVAL', runId: 88, label: 'private-release' },
+  ] };
+  const note = shiftNote(feed, overview, release, now, now, inbox);
+  expect(note).toContain('Notifications and Daily overview differ');
+  expect(note).toContain('Notifications and Releases disagree');
+  expect(note).toContain('#43');
+  expect(note).not.toMatch(/private-|#55/);
+});
+
+it('recognises the same incident and decision without copying a second warning or exposing names', () => {
+  const event = { kind: 'INCIDENT', step: incident.step, incidentId: incident.id, detectedAt: incident.detectedAt,
+    alarmId: incident.alarmId, alarmState: 'ALARM', contact: incident.contact };
+  const note = events => shiftNote(feed, overview, release, now, now, { incomplete: false, events });
+  const current = note([event, { kind: 'APPROVAL', runId: 55 }]);
+  expect(current.match(/Urgent/g)).toHaveLength(1);
+  expect(current).toContain('Team update by');
+  expect(current).toContain('#55');
+  expect(current).not.toMatch(/private-|differ|disagree/);
+  for (const changes of [[], [{ ...event, contact: null }], [{ ...event, step: 'FIX_IN_PROGRESS' }]]) {
+    const stale = note(changes);
+    expect(stale).toContain('Notifications and Daily overview differ');
+    expect(stale).not.toMatch(/Team update by|private-|#55/);
+  }
+});
+
+it('flags a disappearing warning once and keeps the previous service claim out of the note', () => {
+  const note = shiftNote({ ...feed, incidents: [] }, overview, release, now, now, { incomplete: false, events: [] });
+  expect(note.match(/Urgent/g)).toHaveLength(1);
+  expect(note).toContain('Notifications and Daily overview differ');
+  expect(note).not.toContain('check for an existing record');
+});

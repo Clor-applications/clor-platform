@@ -121,7 +121,62 @@ export function contactAdvice(contact) {
     : 'Check back then. If clients are blocked, contact this person privately now.');
 }
 
-export function shiftAdvice(overview, alarms, releases, role, notifications) {
+// Notifications poll independently of the page. Never treat a newer notification
+// as confirmation of an older incident, contact or release decision.
+export function reviewNotifications(feed, release, inbox) {
+  const events = inbox?.events || [];
+  const readings = feed?.reachable ? feed.alarms || [] : [];
+  const open = (feed?.incidents || []).filter(item => item.step !== 'VERIFIED');
+  const waiting = releaseOverview(release)?.waiting ? release.runs.filter(r => r.status === 'waiting') : [];
+  const notices = events.filter(event => event.kind === 'INCIDENT');
+  const decisions = events.filter(event => event.kind === 'APPROVAL');
+  const complete = inbox?.incomplete === false;
+  const incidentFor = (event, item) => event.incidentId ? event.incidentId === item.id
+    : event.href === '/monitoring?incident=' + encodeURIComponent(item.id);
+  const decisionFor = (event, run) => event.runId ? event.runId === run.id : event.id === 'approval:' + run.id;
+  const changed = new Set();
+  let urgent = false;
+  let incident = false;
+  for (const event of notices) {
+    const item = open.find(row => incidentFor(event, row));
+    const reading = item && incidentReading(item, readings.find(alarm => alarm.id === item.alarmId));
+    if (item && event.alarmId === item.alarmId && event.alarmState === reading
+      && (event.step === undefined || event.step === item.step)
+      && (event.detectedAt === undefined || event.detectedAt === item.detectedAt)
+      && ['at', 'nextAt', 'available', 'name'].every(key => event.contact?.[key] === item.contact?.[key])) continue;
+    if (item) changed.add(item.id);
+    incident = true;
+    if (event.alarmState === 'ALARM' || reading === 'ALARM') urgent = true;
+  }
+  if (complete) {
+    for (const item of open) {
+      if (!notices.some(event => incidentFor(event, item))) {
+        changed.add(item.id);
+        incident = true;
+        if (readings.some(alarm => incidentReading(item, alarm) === 'ALARM')) urgent = true;
+      }
+    }
+  }
+  // A warning can clear or acquire an incident between the two reads.
+  const changedWarnings = new Set();
+  if (complete) {
+    for (const alarm of readings) {
+      if (alarm.state !== 'ALARM' || open.some(item => incidentReading(item, alarm) === 'ALARM')) continue;
+      if (!events.some(event => event.kind === 'ALARM' && event.alarmId === alarm.id && event.at === alarm.changedAt)) {
+        changedWarnings.add(alarm.id);
+        urgent = true;
+      }
+    }
+  }
+  const warning = events.some(event => event.kind === 'ALARM' && !readings.some(alarm =>
+    alarm.id === event.alarmId && alarm.state === 'ALARM' && Number.isFinite(event.at) && event.at === alarm.changedAt));
+  const approval = decisions.some(event => !waiting.some(run => decisionFor(event, run)))
+    || (complete && waiting.some(run => !decisions.some(event => decisionFor(event, run))));
+  const platform = events.some(event => event.kind === 'PLATFORM_CHECK');
+  return { changed, changedWarnings, incident, urgent: urgent || warning, approval, platform };
+}
+
+export function shiftAdvice(overview, alarms, releases, role, notifications, reviewed) {
   const feed = alarms.error || alarms.loading ? null : alarms.data;
   const status = overview.error || overview.loading ? null : overview.data;
   const release = releases.error || releases.loading ? null : releases.data;
@@ -131,6 +186,10 @@ export function shiftAdvice(overview, alarms, releases, role, notifications) {
   const api = rows.find(r => r.key === 'api');
   const preview = Boolean(overview.data?.preview || alarms.data?.preview || releases.data?.preview || releases.data?.evidence?.preview || notifications?.data?.preview);
   const advice = (title, detail, href, action, tone = 'warn') => ({ title, detail, href, action, tone, preview });
+  const review = reviewed || reviewNotifications(feed, release, notifications?.error ? null : notifications?.data);
+  if (review.urgent && !alarms.loading) return advice('Confirm a service warning now',
+    'Notifications and Daily overview differ. Refresh and ask the engineer on duty to confirm the affected task and who is handling it.',
+    '/notifications', 'Review warning', 'bad');
   if (alarm) {
     const incident = incidents.find(item => incidentReading(item, alarm) === 'ALARM');
     const contact = incident?.owner?.trim() || 'the engineer on duty';
@@ -148,6 +207,8 @@ export function shiftAdvice(overview, alarms, releases, role, notifications) {
   if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
   if (overview.expired || alarms.expired || releases.expired) return advice('Refresh before sharing an update',
     'This page has been open for five minutes. Select Refresh. If results are still missing, ask the engineer on duty to check directly.', null, null);
+  if (review.incident) return advice('Confirm the latest incident update',
+    'Refresh Daily overview and check Monitoring before relying on the last contact or reporting recovery.', '/monitoring', 'Review incidents');
   const followUp = feed?.reachable && !preview && incidents.find(({ contact }) =>
     contact && (!contact.available || contact.overdue || Date.now() >= contact.nextAt));
   if (followUp) return advice('Follow up on an open incident', contactSummary(followUp.contact) + ' ' + contactAdvice(followUp.contact),
@@ -163,6 +224,8 @@ export function shiftAdvice(overview, alarms, releases, role, notifications) {
     return advice('Some results are missing', 'Open the checks and review unavailable results before reporting that everything is working.', '/overview', 'See checks');
   }
   if (status.failedPulls.length) return advice('Ask the change author to review failed checks', checkMeaning('tests'), '/pulls', 'See proposals');
+  if (review.approval) return advice('Confirm the release decision',
+    'The waiting runs differ. Ask the designated owner to check the exact run on GitHub before taking action.', '/notifications', 'Review messages');
   const update = releaseOverview(release);
   if (!update) return advice('Update status is unknown', 'Ask the owner to confirm the last successful publication. Avoid starting a second update.', '/releases', 'Check updates');
   const { waiting } = update;

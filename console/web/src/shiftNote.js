@@ -1,4 +1,4 @@
-import { alertImpact, serviceName, incidentReading, releaseOverview, updateTime } from './operatorStatus';
+import { alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime } from './operatorStatus';
 
 const services = {
   api: 'Shared service', tests: 'Software tests', backup: 'Database backup', security: 'Security checks',
@@ -19,18 +19,18 @@ function followUp(contact, now) {
     : 'Team update by ' + time(contact.nextAt) + '. Open the incident to see who is handling it.';
 }
 
-function serviceWork(feed, now) {
+function serviceWork(feed, now, review) {
   const readings = feed?.reachable && Array.isArray(feed.alarms) ? feed.alarms : [];
   const open = feed?.incidents?.filter(item => item.step !== 'VERIFIED') || [];
   const work = [];
   for (const alarm of readings.filter(item => item.state === 'ALARM')) {
-    if (open.some(item => incidentReading(item, alarm) === 'ALARM')) continue;
+    if (review.changedWarnings.has(alarm.id) || open.some(item => incidentReading(item, alarm) === 'ALARM')) continue;
     const separate = open.some(item => item.alarmId === alarm.id);
     work.push('Urgent · ' + serviceName(alarm.id) + ' · ' + time(alarm.changedAt) + '\n' +
       alertImpact(alarm.id, 'ALARM') + (separate ? ' A different incident for this service is still open. Compare start times.' : '') +
       ' Ask the engineer on duty to check for an existing record now.');
   }
-  const items = open.map(item => {
+  const items = open.filter(item => !review.changed.has(item.id)).map(item => {
     const state = incidentReading(item, readings.find(a => a.id === item.alarmId));
     const label = state === 'ALARM' ? 'Urgent' : state === 'OK' ? 'Check recovery' : 'Warning status unknown';
     const contact = item.contact;
@@ -47,12 +47,17 @@ function serviceWork(feed, now) {
 }
 
 export function shiftNote(feed, overview, release, started, now = Date.now(), inbox) {
-  const work = serviceWork(feed, now);
+  const review = reviewNotifications(feed, release, inbox);
+  const work = serviceWork(feed, now, review);
+  if (review.urgent || review.incident) {
+    work.unshift((review.urgent ? 'Urgent · Service warning' : 'Incident update') +
+      ' · Notifications and Daily overview differ. Refresh and ask the engineer on duty to confirm the affected task, contact and next update.');
+  }
   const missing = [];
   if (!feed?.reachable || !feed.alarms?.length || feed.alarms.some(a => !['OK', 'ALARM'].includes(a.state))) missing.push('service warnings');
   if (!Array.isArray(feed?.incidents)) missing.push('open incidents');
   if (inbox === null || inbox?.incomplete) missing.push('notifications');
-  if (inbox?.events?.some(event => event.kind === 'PLATFORM_CHECK')) {
+  if (review.platform) {
     work.push('A saved platform check needs attention. Open Notifications and confirm the effect on clients with engineering.');
   }
   const rows = overview?.rows || [];
@@ -74,8 +79,11 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
     work.push('Failed checks on proposed changes' + refs.join(',') + '. Ask the authors to review them in Pull requests.');
   }
   const status = releaseOverview(release);
+  if (review.approval) {
+    work.push('Notifications and Releases disagree about pending decisions. Ask the designated owner to check GitHub before acting.');
+  }
   if (!status) missing.push('release status');
-  else {
+  else if (!review.approval) {
     if (status.needsReview) missing.push('full change list');
     if (status.waiting) {
       for (const run of release.runs.filter(row => row.status === 'waiting')) {

@@ -158,3 +158,54 @@ it('opens the new warning separately from a previous investigation for the same 
   expect(queue.getByRole('link', { name: 'Open incident' })).toHaveAttribute('href', '/monitoring?incident=books-demo');
   expect(queue.getAllByRole('listitem')[0]).toHaveTextContent('Check both start times');
 });
+
+it('keeps an independent service failure and failed data change visible alongside an incident', async () => {
+  vi.mocked(api.overview).mockResolvedValue({ ...overview, rows: [
+    { key: 'api', name: 'API', tone: 'bad', state: 'Not answering', checkedAt: at },
+    { key: 'migration', tone: 'bad', state: 'Last run failed', checkedAt: at },
+  ] });
+  render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} />);
+  const queue = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(await queue.findByRole('link', { name: 'Open incident' })).toBeVisible();
+  expect(queue.getByRole('link', { name: 'Check health' })).toHaveAttribute('href', '/control?task=health');
+  expect(queue.getByText('A database change failed')).toBeVisible();
+  fireEvent.click(queue.getByRole('button', { name: /^Checks/ }));
+  expect(queue.getByRole('button', { name: /2 urgent alerts/ })).toBeVisible();
+});
+
+it('does not show an empty queue when notifications have new warnings or platform checks', async () => {
+  const clean = { failedPulls: [], rows: ['api', 'tests', 'backup', 'security'].map(key => ({ key, checkedAt: at, tone: 'ok' })) };
+  vi.mocked(api.overview).mockResolvedValue(clean);
+  vi.mocked(api.incidents).mockResolvedValue({ reachable: true, alarms: [{ id: 'clor-db-busy', state: 'OK', changedAt: at }], incidents: [] });
+  const home = events => <DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} notifications={{ events, data: { events } }} />;
+  const { rerender } = render(home([]));
+  await screen.findByText(/No active alerts/);
+  rerender(home([{ id: 'new', kind: 'ALARM', at: at + 1000, alarmId: 'clor-db-busy' }, { kind: 'PLATFORM_CHECK' }]));
+  expect(screen.queryByText(/No active alerts/)).toBeNull();
+  expect(screen.getByRole('link', { name: 'Review notifications' })).toHaveAttribute('href', '/notifications');
+  expect(screen.getByRole('link', { name: 'Find saved check' })).toHaveAttribute('href', '/notifications');
+});
+
+it('withholds old contact details and an outdated approval link when the two readings disagree', async () => {
+  vi.mocked(api.incidents).mockResolvedValue({ ...alarms, incidents: [{ ...alarms.incidents[0], contact: {
+    name: 'Former lead', available: true, at, nextAt: at + 1000,
+  } }] });
+  const events = [{ kind: 'INCIDENT', incidentId: 'books-demo', alarmId: 'clor-api-errors', alarmState: 'ALARM',
+    step: 'INVESTIGATING', detectedAt: at, contact: { name: 'New lead', available: true, at, nextAt: at + 5000 } },
+  { kind: 'APPROVAL', runId: 44 }];
+  render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} notifications={{ events, data: { events } }} />);
+  expect(await screen.findByText('Confirm a service warning now')).toBeVisible();
+  expect(screen.getByText('Check which release is waiting')).toBeVisible();
+  expect(screen.queryByText(/Former lead/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Review release' })).toBeNull();
+});
+
+it('stops claiming there is no incident once a colleague starts investigating', async () => {
+  vi.mocked(api.incidents).mockResolvedValue({ ...alarms, incidents: [] });
+  const home = events => <DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} notifications={{ events, data: { incomplete: false, events } }} />;
+  const { rerender } = render(home([{ kind: 'ALARM', alarmId: 'clor-api-errors', at }]));
+  await screen.findByText(/No open incident/);
+  rerender(home([{ kind: 'INCIDENT', alarmId: 'clor-api-errors', incidentId: 'new', detectedAt: at, alarmState: 'ALARM' }]));
+  expect(screen.queryByText(/No open incident/)).toBeNull();
+  expect(screen.getByText('Confirm a service warning now')).toBeVisible();
+});
