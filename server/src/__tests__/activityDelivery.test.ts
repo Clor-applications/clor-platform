@@ -231,3 +231,18 @@ it('rolls back the entire group when a saved schedule has changed since review',
   expect(saved).toHaveLength(2);
   expect(saved.map((s: typeof row) => s.filters.entity)).toEqual(['User', 'User']);
 });
+
+it('distinguishes similar names and the You label only in the administrator directory', async () => {
+  const { owner, reader, orgId, branchId, role, list } = await setup();
+  const email = rnd() + '@example.com';
+  const { user } = (await request(app).post('/api/users').set(at(owner)).send({
+    email, fullName: 'Branch   READER', password: 'Passw0rd!23', orgIds: [orgId], branchIdsByOrg: { [orgId]: [branchId] },
+  }).expect(201)).body;
+  await request(app).post('/api/orgs/' + orgId + '/users/' + user.id + '/roles').set(at(owner)).send({ roleId: role.id, branchId }).expect(201);
+  const directory = async () => (await list().expect(200)).body.recipients;
+  expect(await directory()).toContainEqual({ id: user.id, name: 'Branch   READER (' + email + ')' });
+  expect((await list(reader).expect(200)).body.recipients).toEqual([{ id: reader.userId, name: 'Branch reader' }]);
+  await db.user.update({ where: { id: user.id }, data: { fullName: 'Ｙou' } });
+  expect(await directory()).toContainEqual({ id: user.id, name: 'Ｙou (' + email + ')' });
+  expect(await directory()).toContainEqual({ id: reader.userId, name: 'Branch reader' });
+});

@@ -23,6 +23,10 @@
 
 .ws-delivery-muted { display: grid; gap: 8px; padding: 12px; border-inline-start: 3px solid currentColor; }
 .ws-delivery-settings .ws-delivery-recipient { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+.ws-delivery-search { display: grid; gap: 4px; font-weight: 600; min-width: 0; }
+.ws-delivery-search input { min-width: 0; width: 100%; min-height: 44px; }
+.ws-delivery-restart { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.ws-delivery-restart input { width: 20px; height: 20px; flex: none; }
 .ws-delivery-review { scroll-margin-block: 96px; }
 .ws-delivery-review:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .ws-delivery-settings .ws-link { display: inline-flex; align-items: center; min-height: 44px; }

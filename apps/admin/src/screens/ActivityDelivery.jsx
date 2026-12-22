@@ -34,12 +34,16 @@ function ScheduleResult({ row, report, branchId, disabled, mine, muted }) {
   </>;
 }
 
+const searchKey = value => value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
 function Settings({ report, filters, columns, disabled, describe }) {
   const { branchId, app, entity, action } = filters;
   const { orgId, viewerId } = report;
   const [data, setData] = useState(null);
-  const [recipient, setRecipient] = useState('');
-  const [additional, setAdditional] = useState([]);
+  const [selection, setSelection] = useState({ recipient: viewerId, additional: [], changed: false });
+  const { recipient, additional } = selection;
+  const [search, setSearch] = useState('');
+  const [restart, setRestart] = useState(false);
   const [cadence, setCadence] = useState('monthly');
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -52,14 +56,21 @@ function Settings({ report, filters, columns, disabled, describe }) {
   useEffect(() => {
     if (review) reviewPanel.current?.focus();
   }, [review]);
+  function updateDirectory(result) {
+    const allowed = new Set(result.recipients.map(r => r.id));
+    setData(result);
+    setSearch('');
+    setSelection(previous => {
+      const recipient = allowed.has(previous.recipient) ? previous.recipient : '';
+      const additional = previous.additional.filter(id => allowed.has(id));
+      const changed = recipient !== previous.recipient || additional.length !== previous.additional.length;
+      return { recipient, additional, changed: previous.changed || changed };
+    });
+  }
   useEffect(() => {
     let live = true;
     activityDeliveries(branchId).then(result => {
-      if (live) {
-        setData(checkScope(result, orgId, branchId, viewerId));
-        setRecipient(prev => result.recipients.some(r => r.id === prev) ? prev : result.me);
-        setAdditional([]);
-      }
+      if (live) updateDirectory(checkScope(result, orgId, branchId, viewerId));
     }).catch(e => {
       if (live) setError(e?.status === 403 ? 'Scheduling requires an active company membership and branch access.' : 'Could not check report delivery. Try again.');
     });
@@ -73,17 +84,22 @@ function Settings({ report, filters, columns, disabled, describe }) {
   }
   const scheduleFor = id => data?.schedules.find(s => s.creatorId === data.me && s.recipientId === id && s.cadence === cadence);
   const existing = scheduleFor(recipient);
-  const selected = [recipient, ...additional];
+  const selected = [recipient, ...additional].filter(Boolean);
   const target = recipientId => {
     const row = scheduleFor(recipientId);
     return { recipientId, ...(row ? { replace: { id: row.id, updatedAt: row.updatedAt } } : {}) };
   };
   const period = data?.periods[cadence];
   const person = id => id === data.me ? 'You' : data.recipients.find(p => p.id === id)?.name || 'Former recipient';
+  const query = searchKey(search);
+  const matches = data?.recipients.filter(r => !selected.includes(r.id) && searchKey(person(r.id)).includes(query));
+  const paused = review?.filters ? selected.filter(id => scheduleFor(id)?.enabled === false).length : 0;
+  const needsRestart = paused > 0 && !restart;
   const branch = report.branches.find(b => b.id === branchId);
   const prepare = (event, draft) => {
     restoreFocus.current = event.currentTarget;
     setNotice('');
+    setRestart(false);
     setReview(draft);
   };
   const confirmLabel = review?.unmute ? 'Turn on notifications'
@@ -96,7 +112,7 @@ function Settings({ report, filters, columns, disabled, describe }) {
       ...(additional.length ? { recipients: selected.map(target) } : target(recipient)) });
   };
   async function save() {
-    if (busy || !review || disabled) return;
+    if (busy || !review || disabled || needsRestart) return;
     setBusy(true);
     setNotice('');
     try {
@@ -105,9 +121,7 @@ function Settings({ report, filters, columns, disabled, describe }) {
         const current = checkScope(await activityDeliveries(branchId), orgId, branchId, viewerId);
         if (current.muted !== false) throw new Error();
         setReview(null);
-        setData(current);
-        setRecipient(prev => current.recipients.some(r => r.id === prev) ? prev : current.me);
-        setAdditional([]);
+        updateDirectory(current);
         setNotice('Notifications are on for future activity reports in this company. Previous links were not sent again.');
         return;
       }
@@ -122,6 +136,7 @@ function Settings({ report, filters, columns, disabled, describe }) {
         } : review);
         if (saved?.nextAt !== review.reviewedNextAt || saved?.scheduled !== true ||
             (review.recipients && saved.count !== review.recipients.length)) throw new Error();
+        if (!review.resume) setSelection({ recipient, additional: [], changed: false });
         const message = review.recipients ? `Saved ${saved.count} schedules.` : 'Saved.';
         setNotice(message + ' Next check on ' + date(saved.nextAt) + ' from 9 am IST.');
       }
@@ -149,18 +164,33 @@ function Settings({ report, filters, columns, disabled, describe }) {
           <button className="ws-btn ws-btn--quiet" disabled={busy || disabled || Boolean(review)}
             onClick={event => prepare(event, { unmute: true })}>Review notification settings</button>
         </div>}
+        {selection.changed && !review && <p role="alert">The recipient list changed. We removed anyone no longer eligible. Check the remaining names before saving.</p>}
+        {data.admin && data.recipients.length > 10 && !review && <>
+          <label className="ws-delivery-search">Find a recipient
+            <input className="ui-input" type="search" value={search} disabled={busy || disabled}
+              onChange={e => setSearch(e.target.value)} />
+          </label>
+          {query && <p role="status">{matches.length ? 'Choose a matching person below.' : 'No matching people left to add. Clear the search to see everyone.'}</p>}
+        </>}
         <div className="ws-delivery-fields">
           <label>Who receives the link
-            <select className="ui-select" disabled={busy || Boolean(review)} value={recipient} onChange={e => setRecipient(e.target.value)}>
-              {data.recipients.filter(r => !additional.includes(r.id)).map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
+            <select className="ui-select" disabled={busy || Boolean(review)} value={recipient} onChange={e => {
+              setSelection({ recipient: e.target.value, additional, changed: false });
+              setSearch('');
+            }}>
+              {recipient ? <option value={recipient}>{person(recipient)}</option> : <option value="">Choose a person</option>}
+              {matches.map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
             </select>
           </label>
           {data.admin && data.recipientLimit > 1 && data.recipients.length > 1 && <label>Add another recipient
             <select ref={addPerson} className="ui-select" value="" disabled={busy || disabled || Boolean(review) ||
-              selected.length >= Math.min(data.recipientLimit, data.recipients.length)}
-              onChange={e => { if (e.target.value) setAdditional([...additional, e.target.value]); }}>
+              !recipient || selected.length >= Math.min(data.recipientLimit, data.recipients.length)}
+              onChange={e => {
+                if (e.target.value) setSelection({ ...selection, additional: [...additional, e.target.value] });
+                setSearch('');
+              }}>
               <option value="">Choose a person</option>
-              {data.recipients.filter(r => !selected.includes(r.id)).map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
+              {matches.map(r => <option key={r.id} value={r.id}>{person(r.id)}</option>)}
             </select>
           </label>}
           <label>When to check
@@ -170,12 +200,12 @@ function Settings({ report, filters, columns, disabled, describe }) {
           </label>
         </div>
         {additional.length > 0 && !review && <>
-          <p role="status">{selected.length} recipients. Each person gets a private link and can pause their own schedule.</p>
+          <p role="status">{selected.length} {selected.length === 1 ? 'recipient' : 'recipients'}. Each person gets a private link and can pause their own schedule.</p>
           <ul aria-label="Additional recipients">{additional.map(id => <li key={id} className="ws-delivery-recipient">
             <span>{person(id)}</span>
             <button className="ws-btn ws-btn--quiet" aria-label={`Remove ${person(id)}`} disabled={busy || disabled}
               onClick={() => {
-                  setAdditional(additional.filter(other => other !== id));
+                  setSelection({ ...selection, additional: additional.filter(other => other !== id) });
                   requestAnimationFrame(() => addPerson.current?.focus());
                 }}>Remove</button>
           </li>)}</ul>
@@ -195,18 +225,25 @@ function Settings({ report, filters, columns, disabled, describe }) {
             {review.recipients && <>
               <ul aria-label="Schedules to save">{review.recipients.map(({ recipientId }) => {
                 const row = scheduleFor(recipientId);
-                return <li key={recipientId}>{person(recipientId)} · {row ? row.enabled ? 'Replace schedule' : 'Replace and restart paused schedule' : 'New schedule'}</li>;
+                return <li key={recipientId}>{person(recipientId)} · {row ? row.enabled ? 'Replace schedule' : 'Replace and restart paused schedule' : 'New schedule'}
+                  {row && <span className="block">Current filters · {describe(row.filters)}</span>}
+                </li>;
               })}</ul>
               <p>Everyone will use these filters. If access or a schedule changes before saving, review the group again.</p>
             </>}
             <p>First check {date(period.nextAt)} for {date(period.from)} to {date(period.to)}. Each check uses the last full period.</p>
-            <p>{describe(review.filters)}</p>
+            {!review.recipients && existing && <p>Current filters · {describe(existing.filters)}</p>}
+            <p>Filters to save · {describe(review.filters)}</p>
             {!review.recipients && existing && <p>This replaces your {cadence} schedule for this recipient and branch{existing.enabled ? '.' : ' and resumes delivery.'}</p>}
           </>}
+          {paused > 0 && <label className="ws-delivery-restart">
+            <input type="checkbox" checked={restart} disabled={busy || disabled} onChange={e => setRestart(e.target.checked)} />
+            Restart {paused} paused {paused === 1 ? 'schedule' : 'schedules'}
+          </label>}
           {data.muted && !review.unmute && !review.pause && (review.resume ? review.resume.recipientId === data.me : selected.includes(data.me)) &&
             <p>Your report notifications will stay muted.</p>}
           <div className="ws-report-buttons">
-            <button className="ws-btn ws-btn--primary" disabled={busy || disabled} onClick={save}>{busy ? 'Saving…' : confirmLabel}</button>
+            <button className="ws-btn ws-btn--primary" disabled={busy || disabled || needsRestart} onClick={save}>{busy ? 'Saving…' : confirmLabel}</button>
             <button className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => { setReview(null); requestAnimationFrame(() => restoreFocus.current?.focus()); }}>Cancel</button>
           </div>
         </div>}

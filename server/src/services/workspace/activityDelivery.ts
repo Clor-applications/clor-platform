@@ -110,12 +110,15 @@ export async function reportRecipients({ accountId, orgId, branchId }: Scope, ex
     const accountAdmin = member?.status === 'ACTIVE' && (ACCOUNT_ADMINS as string[]).includes(member.role);
     return member?.status !== 'SUSPENDED' && !entryRefusal(rules, user, { accountAdmin });
   });
-  const names = new Set<string>(), repeats = new Set<string>();
+  // The picker also uses these two labels for the viewer and unavailable staff.
+  const names = new Set(['you', 'former recipient']), repeats = new Set<string>();
+  const key = (name: string) => name.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
   for (const u of eligible) {
-    if (names.has(u.fullName)) repeats.add(u.fullName);
-    names.add(u.fullName);
+    const label = key(u.fullName);
+    if (names.has(label)) repeats.add(label);
+    names.add(label);
   }
-  return eligible.map(u => ({ id: u.id, name: repeats.has(u.fullName) ? u.fullName + ' (' + u.email + ')' : u.fullName }));
+  return eligible.map(u => ({ id: u.id, name: repeats.has(key(u.fullName)) ? u.fullName + ' (' + u.email + ')' : u.fullName }));
 }
 
 export async function canDeliver(scope: Scope, sender: string, recipients: string[], client: PlatformDb = db) {

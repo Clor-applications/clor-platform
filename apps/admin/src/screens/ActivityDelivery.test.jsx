@@ -56,6 +56,8 @@ it('warns before replacing a paused schedule and requires reload on a conflict',
   start();
   fireEvent.click(await screen.findByText('Review schedule'));
   expect(screen.getByText(/resumes delivery/)).toBeTruthy();
+  expect(screen.getByText('Replace schedule')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Restart 1 paused schedule'));
   fireEvent.click(screen.getByText('Replace schedule'));
   await screen.findByText(/Another change came first/);
   expect(api.scheduleActivity.mock.calls[0][0].replace).toEqual({ id: row.id, updatedAt: row.updatedAt });
@@ -165,9 +167,14 @@ it('reviews every recipient and replaces only the schedule shown for each person
   expect(screen.getByText('You · New schedule')).toBeVisible();
   expect(screen.getByText('Ash · Replace and restart paused schedule')).toBeVisible();
   expect(picker).toBeDisabled();
+  expect(screen.getByText('Current filters · Company · Roles')).toBeVisible();
+  expect(screen.getByText('Confirm 2 schedules')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Restart 1 paused schedule'));
   fireEvent.click(screen.getByText('Cancel'));
   expect(api.scheduleActivity).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Review schedule'));
+  expect(screen.getByText('Confirm 2 schedules')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Restart 1 paused schedule'));
   fireEvent.click(screen.getByText('Confirm 2 schedules'));
   expect(await screen.findByText(/Saved 2 schedules/)).toBeVisible();
   expect(api.scheduleActivity).toHaveBeenCalledExactlyOnceWith({
@@ -183,6 +190,8 @@ it('asks for a fresh review after a group conflict and removes choices no longer
   start();
   fireEvent.change(await screen.findByLabelText('Add another recipient'), { target: { value: 'ash' } });
   fireEvent.click(screen.getByText('Review schedule'));
+  expect(screen.getByText('Confirm 2 schedules')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Restart 1 paused schedule'));
   fireEvent.click(screen.getByText('Confirm 2 schedules'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Reload');
   fireEvent.click(screen.getByText('Reload schedules'));
@@ -190,4 +199,40 @@ it('asks for a fresh review after a group conflict and removes choices no longer
   expect(screen.queryByLabelText('Add another recipient')).toBeNull();
   expect(screen.queryByText(/Ash/)).toBeNull();
   expect(api.scheduleActivity).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the chosen group on refresh, never substituting the viewer after a loss of access', async () => {
+  api.activityDeliveries.mockResolvedValueOnce(groupData).mockResolvedValueOnce(groupData)
+    .mockResolvedValue({ ...groupData, recipients: groupData.recipients.filter(r => r.id !== 'ash'), schedules: [] });
+  start();
+  fireEvent.change(await screen.findByLabelText('Who receives the link'), { target: { value: 'ash' } });
+  fireEvent.change(screen.getByLabelText('Add another recipient'), { target: { value: 'raj' } });
+  fireEvent.click(screen.getByText('Refresh schedules'));
+  expect(await screen.findByLabelText('Who receives the link')).toHaveValue('ash');
+  expect(screen.getByLabelText('Remove Raj')).toBeVisible();
+  fireEvent.click(screen.getByText('Refresh schedules'));
+  expect(await screen.findByLabelText('Who receives the link')).toHaveValue('');
+  expect(screen.getByText(/recipient list changed/)).toBeVisible();
+  expect(screen.getByText('Review schedule')).toBeDisabled();
+  expect(screen.getByLabelText('Remove Raj')).toBeVisible();
+  expect(screen.queryByText(/Ash/)).toBeNull();
+  expect(api.scheduleActivity).not.toHaveBeenCalled();
+});
+
+it('filters a long directory without changing the recipients or report filters', async () => {
+  api.activityDeliveries.mockResolvedValue({ ...groupData, recipients: [...groupData.recipients,
+    ...Array.from({ length: 20 }, (_, i) => ({ id: 'id' + i, name: 'Staff ' + i }))] });
+  start();
+  const field = await screen.findByLabelText('Find a recipient');
+  const extra = screen.getByLabelText('Add another recipient');
+  fireEvent.change(field, { target: { value: 'STAFF  12' } });
+  expect([...extra.options].map(o => o.value)).toEqual(['', 'id12']);
+  fireEvent.change(extra, { target: { value: 'id12' } });
+  fireEvent.change(field, { target: { value: 'missing' } });
+  expect(screen.getByText(/No matching people/)).toBeVisible();
+  expect(screen.getByLabelText('Who receives the link')).toHaveValue('me');
+  fireEvent.click(screen.getByText('Review schedule'));
+  expect(screen.getByText('Staff 12 · New schedule')).toBeVisible();
+  expect(screen.getByText('You · New schedule')).toBeVisible();
+  expect(api.scheduleActivity).not.toHaveBeenCalled();
 });
