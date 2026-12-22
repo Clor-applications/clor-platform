@@ -41,6 +41,24 @@ describe('the console kit', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeDisabled());
   });
 
+  it('keeps the first reason entered on opening and clears it between decisions', () => {
+    function Review({ open, initial }) {
+      React.useLayoutEffect(() => {
+        if (open && initial) fireEvent.change(screen.getByLabelText('Why'), { target: { value: initial } });
+      }, [open, initial]);
+      return <ReasonDrawer open={open} title="Review" confirmLabel="Confirm" onClose={vi.fn()} onConfirm={vi.fn()} />;
+    }
+    const { rerender } = render(<Review open initial="Client agreed" />);
+    expect(screen.getByLabelText('Why')).toHaveValue('Client agreed');
+    rerender(<Review open={false} />);
+    rerender(<Review open />);
+    expect(screen.getByLabelText('Why')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    rerender(<Review open={false} />);
+    rerender(<Review open initial="New decision" />);
+    expect(screen.getByLabelText('Why')).toHaveValue('New decision');
+  });
+
   it('marks a too-short reason on the field', () => {
     render(<ReasonDrawer open title="Resume Acme?" confirmLabel="Resume" onClose={() => {}} onConfirm={() => {}} />);
     const why = screen.getByLabelText('Why');

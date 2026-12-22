@@ -1,5 +1,5 @@
 import { countsChanged } from './opsTools';
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { PageHead, tabKeys, WsDrawer } from '../../apps/admin/src/screens/wsKit';
 import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
@@ -133,7 +133,8 @@ export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'C
   const [error, setError] = useState('');
   const [tried, setTried] = useState(false);
   const hintId = useId();
-  useEffect(() => {
+  // Clear the previous decision before the field is available for typing.
+  useLayoutEffect(() => {
     if (open) {
       setReason('');
       setError('');
