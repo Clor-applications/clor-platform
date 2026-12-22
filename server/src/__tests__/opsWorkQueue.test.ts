@@ -66,9 +66,24 @@ it('only lets one support operator take a ticket and removes solved work', async
   const one = await staff('SUPPORT'), two = await staff('SUPPORT');
   const ticket = await db.supportTicket.create({ data: { accountId: c.accountId, openedByUserId: c.userId, subject: 'New branch' } });
   const url = '/api/ops/tickets/' + ticket.id;
-  const results = await Promise.all([one, two].map(op => request(app).patch(url).set(op.h).send({ assignedOperatorId: op.userId })));
+  const work = async (op: typeof one, extra = {}) =>
+    (await request(app).get('/api/ops/my-work').set(op.h).query({ accountId: c.accountId, view: 'unassigned', ...extra }).expect(200)).body;
+  const lookup = { claimKind: 'ticket', claimId: ticket.id };
+  const first = await work(one);
+  expect(first).not.toHaveProperty('assignment');
+  const reviewedAt = first.items[0].updatedAt;
+  const results = await Promise.all([one, two].map(op => request(app).patch(url).set(op.h).send({ assignedOperatorId: op.userId, reviewedAt })));
   expect(results.map(r => r.status).sort()).toEqual([200, 409]);
   const [owner, other] = results[0].status === 200 ? [one, two] : [two, one];
+  expect(await work(owner, lookup)).toMatchObject({ items: [], total: 0, assignment: { id: ticket.id, mine: true } });
+  const teammate = await work(other, lookup);
+  expect(teammate.assignment).toMatchObject({ id: ticket.id, kind: 'ticket', mine: false, owner: 'Owner', unassigned: false });
+  expect(teammate.assignment).not.toHaveProperty('messages');
+  expect((await work(other, { ...lookup, accountId: other.accountId })).assignment).toBeNull();
+  expect((await work(other, { ...lookup, q: 'unrelated work' })).assignment).toBeNull();
+  expect((await work(other, { ...lookup, report: 'awaiting', accountId: undefined, view: 'all' })).assignment).toMatchObject({ mine: false });
+  for (const query of [{ claimKind: 'ticket' }, { claimId: ticket.id }, { ...lookup, claimKind: 'approval' }])
+    await request(app).get('/api/ops/my-work').set(other.h).query(query).expect(400);
   await request(app).patch(url).set(other.h).send({ assignedOperatorId: null }).expect(409);
   await request(app).patch(url).set(other.h).send({ assignedOperatorId: other.userId, previousOwnerId: other.userId }).expect(409);
   await request(app).patch(url).set(other.h).send({ assignedOperatorId: other.userId, previousOwnerId: owner.userId }).expect(200);
@@ -77,6 +92,22 @@ it('only lets one support operator take a ticket and removes solved work', async
   expect((await mine()).total).toBe(1);
   await request(app).patch(url).set(owner.h).send({ status: 'SOLVED' }).expect(200);
   expect((await mine()).total).toBe(0);
+  for (const op of [owner, other]) expect(await work(op, { ...lookup, view: 'all' })).toMatchObject({ assignment: null, items: [], total: 0 });
+});
+
+it('requires a fresh look before taking a ticket after a new client reply', async () => {
+  const c = await company('comment'), support = await staff('SUPPORT');
+  const t = await db.supportTicket.create({ data: { accountId: c.accountId, openedByUserId: c.userId, subject: 'Work location' } });
+  const queue = async () => (await request(app).get('/api/ops/my-work').set(support.h).query({ accountId: c.accountId }).expect(200)).body.items[0];
+  const claim = (reviewedAt: string) => request(app).patch('/api/ops/tickets/' + t.id).set(support.h)
+    .send({ assignedOperatorId: support.userId, reviewedAt });
+  const previous = await queue();
+  await request(app).post('/api/support/tickets/' + t.id + '/reply').set(at(c)).send({ body: 'Please hold off on calling.' }).expect(200);
+  await claim(previous.updatedAt).expect(409);
+  const current = await queue();
+  expect(current.unassigned).toBe(true);
+  await claim(current.updatedAt).expect(200);
+  expect((await queue()).mine).toBe(true);
 });
 
 it('explains first ownership from real events and opens the actions behind each overdue total', async ({ onTestFinished }) => {

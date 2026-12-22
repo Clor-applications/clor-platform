@@ -1,10 +1,10 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from './api';
 import { MyWork } from './MyWork';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 const me = { user: { id: 'op' }, role: 'SUPPORT' };
 const ticket = { id: 't1', kind: 'ticket', title: 'T-12 · Attendance', urgent: true, updatedAt: '2026-12-20T19:00:00Z', accountId: 'a1', customer: 'River Mill', unassigned: true };
 const page = (items = [ticket]) => ({ items, counts: { all: items.length, mine: 0, due: 0, waiting: 0, unassigned: items.length }, total: items.length, pageSize: 25 });
@@ -31,7 +31,7 @@ it('refreshes the queue after taking an unassigned ticket and does not offer ano
   const claim = vi.spyOn(api, 'opsTicketChange').mockResolvedValue({});
   render(<MyWork me={me} go={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: /Take ticket/ }));
-  expect(claim).toHaveBeenCalledWith('t1', { assignedOperatorId: 'op' });
+  expect(claim).toHaveBeenCalledWith('t1', { assignedOperatorId: 'op', reviewedAt: ticket.updatedAt });
   await screen.findByText('You');
   expect(screen.queryByRole('button', { name: /Take ticket/ })).toBeNull();
 });
@@ -216,4 +216,74 @@ it('distinguishes a failed result from a question and a check still with the cli
   expect(await screen.findByText('Client check failed')).toBeVisible();
   expect(screen.getByText('Reply needed during check')).toBeVisible();
   expect(screen.getByText('Check requested')).toBeVisible();
+});
+
+it('names the other owner after a competing claim leaves Unassigned and keeps the ticket link', async () => {
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValue(page());
+  const go = vi.fn();
+  vi.spyOn(api, 'opsTicketChange').mockRejectedValue({ status: 409 });
+  render(<MyWork me={me} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Unassigned 1/ }));
+  const take = await screen.findByRole('button', { name: /Take ticket/ });
+  work.mockResolvedValue({ ...page([]), assignment: { id: ticket.id, kind: 'ticket', owner: 'Mira' } });
+  take.focus();
+  fireEvent.click(take);
+  expect(await screen.findByText(/Mira now owns T-12/)).toHaveFocus();
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'unassigned', claimKind: 'ticket', claimId: 't1' }));
+  fireEvent.click(screen.getByText('Open ticket'));
+  expect(go).toHaveBeenCalledWith('tickets', { from: 'my-work' }, 't1');
+  fireEvent.click(screen.getByText('Clear filters'));
+  expect(screen.queryByText('Check owner')).toBeNull();
+});
+
+it('recovers from a lost answer and failed lookup without repeating the assignment', async () => {
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page()).mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({ ...page([]), assignment: { id: ticket.id, kind: 'ticket', mine: true } })
+    .mockResolvedValue({ ...page([]), assignment: null });
+  const claim = vi.spyOn(api, 'opsTicketChange').mockRejectedValue({ status: 503 });
+  render(<MyWork me={me} go={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Take ticket/ }));
+  expect(await screen.findByText(/Owner unknown/)).toBeVisible();
+  expect(screen.queryByText('Take ticket')).toBeNull();
+  fireEvent.click(screen.getByText('Check owner'));
+  expect(await screen.findByText(/assigned to you/)).toBeVisible();
+  fireEvent.click(screen.getByText('Check owner'));
+  expect(await screen.findByText(/no longer on this list/)).toBeVisible();
+  expect(work).toHaveBeenCalledTimes(4);
+  expect(claim).toHaveBeenCalledTimes(1);
+});
+
+it('opens a changed ticket for review instead of offering an immediate second claim', async () => {
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page());
+  vi.spyOn(api, 'opsTicketChange').mockRejectedValue({ status: 409 });
+  render(<MyWork me={me} go={vi.fn()} />);
+  fireEvent.click(await screen.findByText('Take ticket'));
+  expect(await screen.findByText(/Still unassigned/)).toBeVisible();
+  expect(screen.getByText('View ticket')).toBeVisible();
+  expect(screen.queryByText('Take ticket')).toBeNull();
+});
+
+it('updates visible work without overlapping requests, pauses in hidden tabs and removes resolved work', async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  let finish;
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page())
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(page([]));
+  const tick = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const { unmount } = render(<MyWork me={me} go={vi.fn()} />);
+  await tick(60000);
+  expect(work).toHaveBeenCalledTimes(2);
+  await tick(60000);
+  expect(work).toHaveBeenCalledTimes(2);
+  expect(screen.getByText(ticket.title)).toBeVisible();
+  await act(async () => { finish(page()); });
+  hidden.mockReturnValue(true);
+  await tick(60000);
+  expect(work).toHaveBeenCalledTimes(2);
+  hidden.mockReturnValue(false);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(screen.getByText('No matching work.')).toBeVisible();
+  unmount();
+  await tick(60000);
+  expect(work).toHaveBeenCalledTimes(3);
 });

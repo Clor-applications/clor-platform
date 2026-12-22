@@ -182,6 +182,8 @@ it.each([
   ['With Support again', 'client-check', 'tickets'],
   ['Check your answer', 'client-check', 'tickets'],
   ['Waiting for you', 'client-ticket', 'tickets'],
+  ['Check owner', 'client-ticket', 'tickets'],
+  ['Work disappeared', 'client-ticket', 'tickets'],
   ['With CLOR', 'client-ticket', 'tickets'],
   ['Retry same reply', 'client-ticket', 'tickets'],
   ['Still not working', 'client-check', 'tickets'],

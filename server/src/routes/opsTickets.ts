@@ -260,7 +260,7 @@ opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'
 const changeSchema = z
   .object({
     status: z.enum(STATUSES).optional(),
-    reviewedAt: z.iso.datetime().optional(),
+    reviewedAt: z.iso.datetime({ offset: true }).optional(),
     priority: z.enum(PRIORITIES).optional(),
     /** An operator's user id, or null to unassign. */
     assignedOperatorId: z.string().trim().min(1).max(64).nullable().optional(),

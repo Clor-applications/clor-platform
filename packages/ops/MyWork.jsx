@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
 import { Ownership, Workload, ReportLabel } from './Workload';
@@ -31,19 +31,49 @@ function nextStep(row, role) {
   return row.dueAt ? 'Follow up' : 'Review lead';
 }
 
+const sameItem = (row, claim) => row?.kind === claim.kind && row.id === claim.id;
+
+function ownershipMessage(claim, data, error) {
+  if (error) return 'Owner unknown. Check again before contacting the client.';
+  if (!data) return 'Checking who owns this work…';
+  // Older services can only confirm an owner if the exact item is still on this page.
+  const row = data.assignment === undefined ? data.items.find(item => sameItem(item, claim)) : data.assignment;
+  if (!sameItem(row, claim)) return 'This item is no longer on this list. Check its status before contacting the client.';
+  if (claim.cycle && claim.cycle !== (row.cycle ?? row.followUp?.cycle)) return 'The follow-up period changed. Review the account before calling.';
+  if (row.needsHandover) return 'The previous owner can no longer handle this. Ask ' + handoverTeam[row.kind] + ' to review the handover.';
+  if (row.waiting) return 'Waiting for a client reply. Check the conversation first.';
+  if (row.unassigned) return 'Still unassigned. Review the latest details before taking this work.';
+  if (row.mine) return claim.title + ' is now assigned to you.';
+  return (row.owner || 'Another team member') + ' now owns ' + claim.title + '. Check with them before contacting the client.';
+}
+
 function WorkList({ accountId, me, go, views, fromWork }) {
   const compact = Boolean(accountId);
   const [{ view, kind, page, q, report }, change] = useQueueView(views, compact ? 'customer-work' : 'my-work', accountId || 'queue',
     { view: 'all', kind: 'all', page: 0, q: '' });
   const canFollow = may(me.role, 'SALES', 'BILLING');
   const [follow, setFollow] = useState(null);
+  const [claim, setClaim] = useState(null);
+  const status = useRef(null);
+  const filterVersion = useRef(0);
   const fetchRows = useCallback(() => opsWork({ accountId, view, kind, page, q: q.trim(),
-    ...(report && { report }), ...(canFollow && { withRenewals: '1' }) }), [accountId, view, kind, page, q, canFollow, report]);
-  const { data, error, reload } = useQueue(fetchRows, 'load work', q ? 240 : 0);
+    ...(claim && { claimId: claim.id, claimKind: claim.kind }),
+    ...(report && { report }), ...(canFollow && { withRenewals: '1' }) }), [accountId, view, kind, page, q, canFollow, report, claim]);
+  const { data, error, reload } = useQueue(fetchRows, 'load work', q ? 240 : 0, report ? 0 : 60000);
+  useEffect(() => {
+    if (claim && document.activeElement === document.body) status.current?.focus();
+  }, [claim]);
+  useEffect(() => {
+    if (page && data && !data.items.length) {
+      change(prev => ({ ...prev, page: Math.max(0, Math.ceil(data.total / data.pageSize) - 1) }));
+    }
+  }, [page, data, change]);
   const [taking, setTaking] = useState('');
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
   const update = patch => {
+    filterVersion.current++;
+    setClaim(null);
     setNotice('');
     setFailure('');
     change(prev => ({ ...prev, page: 0, ...patch }));
@@ -51,6 +81,8 @@ function WorkList({ accountId, me, go, views, fromWork }) {
   const choose = group => update({ view: 'all', report: group });
   const grouped = report && report !== 'summary';
   const take = async row => {
+    const version = filterVersion.current;
+    const check = () => setClaim({ id: row.id, kind: row.kind, title: row.kind === 'renewal' ? row.customer : row.title, cycle: row.followUp?.cycle });
     setTaking(row.id);
     setNotice('');
     setFailure('');
@@ -59,14 +91,18 @@ function WorkList({ accountId, me, go, views, fromWork }) {
         action: 'CLAIM', cycle: row.followUp.cycle, version: row.followUp.version,
       });
       else if (row.kind === 'demo') await opsSetDemoStatus(row.id, { assignedToUserId: me.user.id, reviewedAt: row.updatedAt });
-      else await opsTicketChange(row.id, { assignedOperatorId: me.user.id });
+      else await opsTicketChange(row.id, { assignedOperatorId: me.user.id, reviewedAt: row.updatedAt });
       countsChanged();
-      setNotice(row.title + ' is now assigned to you.');
-      if ((view === 'unassigned' || report === 'awaiting' || report === 'unowned') && data.items.length === 1 && page > 0) change(prev => ({ ...prev, page: page - 1 }));
+      if (version === filterVersion.current) check();
     } catch (e) {
-      setFailure(row.kind === 'renewal' && e.status === 409
-        ? 'This follow-up changed. Check the current owner and date before calling.'
-        : errorWords(e, 'take this ' + row.kind));
+      if (version !== filterVersion.current) return;
+      if (!e.status || e.status === 408 || e.status === 409 || e.status >= 500) {
+        check();
+        if (row.kind === 'renewal' && e.status === 409) setFailure('This follow-up changed. Check the current owner and date before calling.');
+      } else {
+        setClaim(null);
+        setFailure(errorWords(e, 'take this ' + row.kind));
+      }
     } finally {
       setTaking('');
       reload();
@@ -77,6 +113,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     if (row.kind === 'renewal') {
       setFailure('');
       setNotice('');
+      setClaim(null);
       setFollow(row);
     } else go(targets[row.kind], origin, row.id);
   };
@@ -84,7 +121,6 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     setFollow(null);
     if (message) {
       setNotice(message);
-      if (data?.items.length === 1 && page > 0) change(prev => ({ ...prev, page: page - 1 }));
     }
     reload();
   };
@@ -125,7 +161,12 @@ function WorkList({ accountId, me, go, views, fromWork }) {
         ? 'Ask the team shown or an Ops owner to take over.'
         : 'Check the latest notes and dates with the team shown before taking over.'}
     </p>}
-    <Err onRetry={reload}>{error}</Err>
+    <Err onRetry={claim ? undefined : reload}>{error}</Err>
+    {claim && <div className="ws-notice ops-owner-check">
+      <span role="status" tabIndex={-1} ref={status}>{ownershipMessage(claim, data, error)}</span>
+      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={reload} disabled={!data && !error}>Check owner</button>
+      {claim.kind !== 'renewal' && <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => open(claim)}>Open {claim.kind}</button>}
+    </div>}
     <Err>{failure}</Err>
     {notice && <p role="status" className="ws-notice">{notice}</p>}
     {!data && !error && <Loading />}
@@ -163,7 +204,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             {row.demoMinutes && <span className="ws-item-sub">{clock.format(new Date(row.dueAt))} · {row.demoMinutes} min</span>}</div>
         </td>
         <td>
-          {row.unassigned && !row.needsHandover && !row.waiting && ((row.kind === 'ticket' && may(me.role, 'SUPPORT')) ||
+          {row.unassigned && !(claim && sameItem(row, claim)) && !row.needsHandover && !row.waiting && ((row.kind === 'ticket' && may(me.role, 'SUPPORT')) ||
             (row.kind === 'demo' && may(me.role, 'SALES', 'SUPPORT', 'BILLING')) || (row.kind === 'renewal' && canFollow)) ?
             <button type="button" className="ws-btn ws-btn--primary ws-btn--small" aria-label={row.kind === 'renewal' ? 'Take follow-up for ' + row.customer : 'Take ' + row.kind + ' ' + row.title} disabled={Boolean(taking)} onClick={() => take(row)}>
               {taking === row.id ? 'Taking…' : row.kind === 'renewal' ? 'Take follow-up' : 'Take ' + row.kind}
@@ -182,5 +223,5 @@ function WorkList({ accountId, me, go, views, fromWork }) {
 }
 
 export function MyWork(props) {
-  return <WorkList key={props.accountId || 'all'} {...props} />;
+  return <WorkList key={JSON.stringify([props.accountId, props.me.user?.id])} {...props} />;
 }

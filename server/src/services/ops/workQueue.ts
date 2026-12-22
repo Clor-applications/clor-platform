@@ -11,9 +11,12 @@ export const workFilters = z.object({
   withRenewals: z.literal('1').optional(),
   kind: z.enum(['all', 'renewal', 'ticket', 'demo', 'invoice', 'approval']).default('all'),
   accountId: z.string().trim().min(1).max(64).optional(),
+  claimKind: z.enum(['ticket', 'demo', 'renewal']).optional(),
+  claimId: z.string().trim().min(1).max(64).optional(),
   page: z.coerce.number().int().min(0).max(10000).default(0),
   q: z.string().trim().max(100).default(''),
-}).strict().refine(filters => !filters.report || (!filters.accountId && (filters.report === 'summary' || filters.view === 'all')));
+}).strict().refine(filters => Boolean(filters.claimKind) === Boolean(filters.claimId))
+  .refine(filters => !filters.report || (!filters.accountId && (filters.report === 'summary' || filters.view === 'all')));
 
 type WorkItem = {
   id: string; kind: 'ticket' | 'demo' | 'invoice' | 'approval' | 'renewal'; accountId: string | null;
@@ -25,6 +28,7 @@ type WorkItem = {
 type WorkPage = {
   counts: Record<'all' | 'mine' | 'unassigned' | 'handover' | 'due' | 'overdue' | 'waiting', number>;
   items: WorkItem[];
+  assignment?: Pick<WorkItem, 'id' | 'kind' | 'owner' | 'mine' | 'unassigned' | 'needsHandover' | 'waiting'> & { cycle: string | null } | null;
   workload?: Workload;
 };
 
@@ -57,6 +61,14 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       FROM (${renewalCandidates(now, accountId)}) w WHERE w."refusedAt" IS NULL
     ` : Prisma.empty;
   const report = workload(filters.report, now);
+  // A claim can move work off the current page or out of Unassigned.
+  // Use the same scoped snapshot, before the view and report filters.
+  const assignment = filters.claimId ? Prisma.sql`
+    (SELECT json_build_object('id', v.id, 'kind', v.kind, 'owner', v.owner, 'mine', v.mine,
+       'unassigned', v.unassigned, 'needsHandover', v."needsHandover", 'waiting', v.waiting,
+       'cycle', v."followUp"->>'cycle')
+     FROM visible v WHERE v.kind = ${filters.claimKind} AND v.id = ${filters.claimId} LIMIT 1) AS assignment,
+  ` : Prisma.empty;
   const [result] = await platformPrisma.$queryRaw<WorkPage[]>`
     WITH sources AS (
       SELECT t.id, 'ticket' AS kind, t."accountId", 'T-' || t.number || ' · ' || t.subject AS title,
@@ -126,7 +138,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
                "dueAt", "updatedAt", kind, id, "demoMinutes"
       LIMIT ${pageSize} OFFSET ${pageSize * page}
     )
-    SELECT ${report.summary} json_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
+    SELECT ${report.summary} ${assignment} json_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
       'unassigned', count(*) FILTER (WHERE unassigned OR "needsHandover"),
       'handover', count(*) FILTER (WHERE "needsHandover"), 'waiting', count(*) FILTER (WHERE waiting),
       'overdue', count(*) FILTER (WHERE timing = 'overdue'), 'due', count(*) FILTER (WHERE timing IN ('overdue', 'today'))) AS counts,

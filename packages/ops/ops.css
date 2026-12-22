@@ -1680,6 +1680,9 @@ html[data-portal='ops'] .ws-drawer:has(#ops-call) .ws-drawer-foot {
 }
 .ops-work { display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
 .ops-work > * { min-width: 0; }
+.ops-work .ops-owner-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ops-owner-check > span { flex: 1 1 20rem; min-width: 0; overflow-wrap: anywhere; }
+.ops-owner-check > button { min-height: 44px; }
 .ops-work-filters, .ops-work-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ops-work-filters button {
   display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px;
