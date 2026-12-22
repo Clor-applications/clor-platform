@@ -1746,3 +1746,13 @@ html[data-portal='ops'] #ops-main .ws-msg-head { flex-wrap: wrap; overflow-wrap:
 html[data-portal='ops'] #ops-main .ops-report-checks summary { min-height: 44px !important; padding-block: 12px; font-weight: 600; cursor: pointer; }
 .ops-report-checks ol { padding-inline-start: 20px; list-style: decimal; }
 .ops-report-checks li + li { margin-top: 6px; }
+
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main :is(.ops-quote-grid, .ops-quote-summary, .ops-price-actions) :is(button, a, .ui-input, .ui-select) {
+    min-height: 44px !important;
+    height: auto !important;
+    white-space: normal;
+  }
+  html[data-portal='ops'] #ops-main .ops-quote-summary a { display: inline-flex; align-items: center; }
+  html[data-portal='ops'] #ops-main .ops-quote-grid :is(.ui-input, .ui-select) { font-size: 16px !important; }
+}
