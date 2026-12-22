@@ -70,10 +70,10 @@ export const clientQuestions = [
     match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval)\b/,
     id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
     caller: 'Which plan and number of users did the quote cover? Was the price monthly or yearly? Billing needs to confirm the amount and any discount.',
-    first: 'A quote records a proposed price. Ask which plan, how many users and whether the price was monthly or yearly. Do not promise the old discount.',
-    contact: 'Ask Billing to compare the saved quote, tax, offer end date and next price in Ops. A discount may need another authorised person in Ops approvals. Leave Releases alone.',
-    verify: 'Wait for Billing to confirm the agreed amount, end date and approval outcome. A saved quote alone does not start a paid subscription.',
-    note: 'Please compare the saved quote with today’s price, including tax and any discount. Confirm the next price, any approval still needed and who will contact the client.',
+    first: 'A quote is a proposed price. It does not start a paid plan or take payment. If the screen stopped responding, do not repeat the action or promise a discount.',
+    contact: 'Ask Billing to check the company’s demo request in Ops. If the error is still open, use Check saved quote after saving a price or Check subscription status after starting a plan or asking for approval. Both checks only read the record.',
+    verify: 'Wait for Billing to confirm the price with tax, offer end date, next price and whether the trial changed. A pending discount needs a separate reviewer in Ops. If the result is missing, leave it with Billing.',
+    note: 'Please compare the saved quote on the demo request with today’s price, including tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
     title: 'A client asks about the next bill or renewal',
@@ -198,6 +198,7 @@ export function clientMatches(query) {
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-accountant')
-    || matches.find(q => q.id === 'client-role');
+    || matches.find(q => q.id === 'client-role')
+    || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'));
   return priority ? [priority] : matches;
 }

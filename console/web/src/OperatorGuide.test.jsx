@@ -278,6 +278,10 @@ it('practises a first shift with feedback, a fresh start and no outgoing message
 });
 
 it.each([
+  ['demo quote did not save', 'Price or approval', 'Billing', 'demos'],
+  ['free trial quote', 'Price or approval', 'Billing', 'demos'],
+  ['demo pricing', 'Price or approval', 'Billing', 'demos'],
+  ['quote shows wrong company', 'Wrong company', 'Support', 'tickets'],
   ['who can approve this quote?', 'Price or approval', 'Billing', 'demos'],
   ['approval for an expired discount', 'Price or approval', 'Billing', 'demos'],
   ['company setup', 'Company setup', 'Sales', 'demos'],
@@ -332,6 +336,7 @@ it('copies only the fixed staff note and leaves the search private', async () =>
   expect(screen.queryByText('Who can approve a release?')).toBeNull();
   expect(screen.getByText('Demo requests')).toBeVisible();
   expect(screen.getByText(/Which plan and number of users/)).toBeVisible();
+  expect(screen.getByText(/Check saved quote/)).toHaveTextContent('Check subscription status');
   expect(screen.queryByRole('link', { name: /Open Demo requests/ })).toBeNull();
   await user.click(screen.getByText('Prepare a note for Billing'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
