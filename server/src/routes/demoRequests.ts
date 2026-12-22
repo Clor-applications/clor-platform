@@ -1,3 +1,4 @@
+import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
 import { isDisplayCode } from '../services/displayCodes.js';
 import { isSellableApp } from '../constants/appCatalog.js';
@@ -589,7 +590,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id/setup', requireOperatorRole('S
       platformPrisma.account.findUnique({
         where: { id: lead.accountId },
         select: { suspendedAt: true, orgs: { where: { archivedAt: null }, orderBy: [{ name: 'asc' }, { code: 'asc' }],
-          select: { name: true, code: true } } },
+          select: { id: true, name: true, code: true } } },
       }),
       appAccess(lead.accountId),
     ]);
@@ -598,7 +599,13 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id/setup', requireOperatorRole('S
         (access.status !== 'trialing' && access.status !== 'active')) {
       return res.status(409).json({ error: 'Setup is unavailable. Ask Billing to check the current subscription and account access.' });
     }
-    const companies = account.orgs.filter(org => isDisplayCode(org.code));
+    const eligible = account.orgs.filter(org => isDisplayCode(org.code));
+    // The plan can include apps that a company has turned off. Use the
+    // same effective switches as the Admin Centre assignment checklist.
+    const enabled = await enabledAppsByCompany(lead.accountId, eligible.map(org => org.id));
+    const companies = eligible.map(({ id, code, name }) => ({
+      code, name, apps: apps.filter(app => enabled.get(id)?.includes(app)),
+    }));
     res.json({ accountId: lead.accountId, status: access.status, apps, companies });
   }),
 );

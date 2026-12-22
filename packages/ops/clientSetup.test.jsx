@@ -4,8 +4,8 @@ import ClientSetup from './ClientSetup';
 import { opsClientSetup } from './api';
 
 vi.mock('./api', () => ({ opsClientSetup: vi.fn() }));
-const first = { code: '4831920657', name: 'Maple North' };
-const second = { code: '1112223334', name: 'Maple South' };
+const first = { code: '4831920657', name: 'Maple North', apps: ['accounting'] };
+const second = { code: '1112223334', name: 'Maple South', apps: ['accounting'] };
 const current = { accountId: 'private-id', status: 'active', apps: ['accounting'], companies: [first] };
 const writeText = vi.fn();
 const prepare = () => {
@@ -37,7 +37,7 @@ it('requires an explicit company choice and rechecks before copying an unsigned 
 });
 
 it('requires a fresh review when the subscription changes', async () => {
-  opsClientSetup.mockResolvedValueOnce(current).mockResolvedValue({ ...current, apps: ['people'] });
+  opsClientSetup.mockResolvedValueOnce(current).mockResolvedValue({ ...current, apps: ['people'], companies: [{ ...first, apps: ['people'] }] });
   prepare();
   await copy();
   await screen.findByText(/Setup details changed/);
@@ -64,4 +64,34 @@ it('lets staff recover from an access check failure and copy manually if needed'
   await copy();
   await screen.findByText(/copy them manually/);
   expect(screen.getByText(/Company setup for Books/)).toBeInTheDocument();
+});
+
+it('copies only enabled apps and does not add Attendance when only People is enabled', async () => {
+  opsClientSetup.mockResolvedValue({ ...current, apps: ['accounting', 'attendance', 'people'], companies: [{ ...first, apps: ['people'] }] });
+  prepare();
+  expect(await screen.findByText('Books, Attendance')).toBeVisible();
+  await copy();
+  await screen.findByText(/Instructions copied/);
+  expect(writeText.mock.calls[0][0]).toContain('Company setup for People');
+  expect(writeText.mock.calls[0][0]).not.toMatch(/Books|Attendance/);
+});
+
+it('stops copying after a company switch changes within the same plan', async () => {
+  const plan = { ...current, apps: ['accounting', 'payroll'] };
+  opsClientSetup.mockResolvedValueOnce(plan).mockResolvedValue({ ...plan, companies: [{ ...first, apps: plan.apps }] });
+  prepare();
+  await copy();
+  await screen.findByText(/Setup details changed/);
+  expect(writeText).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Company setup for/)).toBeNull();
+});
+
+it('distinguishes no enabled apps from an unavailable company check', async () => {
+  opsClientSetup.mockResolvedValueOnce({ ...current, companies: [{ ...first, apps: [] }] })
+    .mockResolvedValue({ ...current, companies: [{ ...first, apps: undefined }] });
+  prepare();
+  await screen.findByText(/which apps are enabled/);
+  await copy();
+  expect(await screen.findByRole('alert')).toHaveTextContent('No setup link is available');
+  expect(writeText).not.toHaveBeenCalled();
 });

@@ -263,7 +263,7 @@ it('prepares setup only for linked, active companies and the apps on the current
   const where = { accountId: q.accountId };
   const org = await db.org.findFirstOrThrow({ where, select: { code: true, name: true } });
   expect(org.code).toMatch(/^\d{10}$/);
-  const expected = { accountId, status: 'active', apps: ['accounting'], companies: [org] };
+  const expected = { accountId, status: 'active', apps: ['accounting'], companies: [{ ...org, apps: ['accounting'] }] };
   expect((await get().expect('Cache-Control', /no-store/).expect(200)).body).toEqual(expected);
   expect((await get(billing).expect(200)).body).toEqual(expected);
   await db.subscription.update({ where, data: { status: 'trialing', trialEndsAt: new Date(Date.now() + 86400000) } });
@@ -279,4 +279,31 @@ it('prepares setup only for linked, active companies and the apps on the current
   await get().expect(409);
   await db.demoRequest.update({ where: { id }, data: { accountId: null, email: sales.email } });
   await get().expect(409);
+});
+
+it('checks each company separately before naming its enabled apps in setup instructions', async () => {
+  const q = await fixture();
+  const { id } = await q.lead();
+  await q.submit().expect(200);
+  const accountId = q.accountId;
+  const org = await db.org.findFirstOrThrow({ where: { accountId } });
+  const { newDisplayCode } = await import('../services/displayCodes.js');
+  const second = await db.org.create({ data: { accountId, createdByUserId: org.createdByUserId,
+    code: newDisplayCode(), name: 'Another office' } });
+  await db.subscription.update({ where: { accountId }, data: { items: { create: { appCode: 'people' } } } });
+  const { runInTenant } = await import('../utils/tenantScope.js');
+  const toggle = (orgId: string, enabled: boolean) => runInTenant(orgId, () => db.featureSetting.upsert({
+    where: { orgId_key: { orgId, key: 'people' } },
+    create: { accountId, orgId, key: 'people', enabled, updatedByUserId: org.createdByUserId }, update: { enabled },
+  }));
+  await toggle(org.id, true);
+  await toggle(second.id, false);
+  const read = async () => (await request(app).get('/api/ops/demo-requests/' + id + '/setup').set(sales.h).expect(200)).body;
+  const info = await read();
+  expect(info.apps).toEqual(['accounting', 'people']);
+  expect(info.companies).toHaveLength(2);
+  expect(info.companies).toContainEqual({ code: org.code, name: org.name, apps: ['accounting', 'people'] });
+  expect(info.companies).toContainEqual({ code: second.code, name: second.name, apps: ['accounting'] });
+  await toggle(org.id, false);
+  expect((await read()).companies).toContainEqual({ code: org.code, name: org.name, apps: ['accounting'] });
 });
