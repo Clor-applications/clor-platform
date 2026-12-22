@@ -137,6 +137,16 @@ export const clientQuestions = [
     note: 'Please check the existing trial, included apps, end time in India and any extension already recorded. Keep the agreed callback and reminder choices. No subscription change is requested.',
   },
   {
+    title: 'A new subscription stopped before confirmation',
+    match: /\b(new subscription|first (?:invoice|bill)|subscription (?:interrupted|confirmation|did not save)|lost subscription confirmation)\b/,
+    id: 'client-first-invoice', label: 'First invoice', team: 'Billing', workspace: 'Customers', destination: 'customers',
+    caller: 'Which company and plan did you choose? What start date and price did you agree to? I’ll ask Billing to check before we try again.',
+    first: 'A plan can start before its first invoice appears. A draft is for staff to check. The client sees it only after Billing issues it. A free trial or a fully covered first period may have no invoice.',
+    contact: 'Ask Billing to open Customers in Ops and check the company’s Subscription tab. If the confirmation is missing and the panel is still open, choose Check current subscription. This only reads the records. Compare the plan, dates and amount. A waiting approval may be for another change.',
+    verify: 'Ask Billing to check Invoices and the staff audit log if the result is unclear. Do not repeat the change or request payment. Confirm what the client can open in Admin Centre under Billing and agree who will call back.',
+    note: 'Please compare the current plan, requested start date, approved price and any pending request. Check for an existing draft or issued invoice and confirm what the client should see. No new subscription, invoice or payment is requested.',
+  },
+  {
     title: 'The price changed or a quote needs approval',
     match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval)\b/,
     id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
@@ -354,6 +364,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')
+    || matches.find(q => q.id === 'client-first-invoice')
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')

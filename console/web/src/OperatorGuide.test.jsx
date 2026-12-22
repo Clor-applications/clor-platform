@@ -135,6 +135,8 @@ it.each([
   ['check latest invitation', 'client-invite-change', 'customers'],
   ['invitation changed during review', 'client-invite-change', 'customers'],
   ['another company stalled trial', 'client-privacy', 'tickets'],
+  ['first invoice missing', 'client-first-invoice', 'customers'],
+  ['new subscription interrupted', 'client-first-invoice', 'customers'],
   ['stalled trial quote', 'client-quote', 'demos'],
   ['overdue call alert', 'client-callback', 'tickets'],
   ['missed support callback', 'client-callback', 'tickets'],

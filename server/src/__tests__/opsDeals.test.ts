@@ -10,7 +10,7 @@ import request from 'supertest';
 const { buildApp } = await import('../app.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { suggestedLines } = await import('../billing/invoices.js');
-const { opsKit, lastAudit } = await import('./opsTestKit.js');
+const { opsKit, lastAudit, at } = await import('./opsTestKit.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
@@ -37,6 +37,74 @@ describe('offers, custom plans and subscription deals', () => {
     expect(refs).toHaveLength(51);
     expect(new Set(refs).size).toBe(51);
     expect(refs).not.toContain(prefix + '0');
+  });
+
+  it('binds direct subscription review to price, account and version and recovers a single draft after a lost reply', async () => {
+    const fin = await staff('BILLING');
+    const sup = await staff('SUPPORT');
+    const a = await company('direct');
+    const b = await company('other');
+    const plan = (await request(app).post('/api/ops/custom-plans').set(fin.h).send({
+      accountId: null, name: 'Direct plan', apps: ['people'], unit: 'USER', includedUnits: 5, monthlyPrice: 100000,
+      monthlyExtra: 15000, yearlyPrice: null, yearlyExtra: 0, gstApplies: false,
+    }).expect(201)).body.plan;
+    const path = (id = a.accountId) => '/api/ops/accounts/' + id + '/deal';
+    const ask = { source: 'custom', ref: plan.id, period: 'MONTHLY', quantity: 5 };
+    const preview = async () => (await request(app).post(path() + '/quote').set(fin.h).send(ask).expect(200)).body;
+    const { deal, current, renewal, needsApproval } = await preview();
+    const review = { accountId: a.accountId, deal, renewal, needsApproval, subscriptionUpdatedAt: current?.updatedAt ?? null };
+    const startsOn = '2026-12-15';
+    const body = { ...ask, review, startsOn, reason: 'Approved order', draftInvoice: true };
+    const submit = (extra = {}) => request(app).post(path()).set(fin.h).send({ ...body, ...extra });
+    await request(app).post(path(b.accountId)).set(fin.h).send(body).expect(409);
+    await submit({ review: { ...review, deal: { ...deal, total: 1 } } }).expect(409);
+    await submit({ review: { ...review, renewal: 1 } }).expect(409);
+    await submit({ review: { ...review, needsApproval: true } }).expect(409);
+    await submit({ review: { ...review, subscriptionUpdatedAt: undefined } }).expect(400);
+    const pair = await Promise.all([submit(), submit()]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    const invoiceId = pair.find(r => r.status === 200)!.body.invoiceId;
+    expect(invoiceId).toBeTruthy();
+    const check = (id = a.accountId) => request(app).get(path(id) + '/check').query({ startsOn });
+    await check().set(sup.h).expect(403);
+    await request(app).get(path() + '/check').query({ startsOn: '2026-02-31' }).set(fin.h).expect(400);
+    expect((await check(b.accountId).set(fin.h).expect(200)).body.invoices).toEqual([]);
+    const state = (await check().set(fin.h).expect(200)).body;
+    expect(state.plan).toMatchObject({ status: 'active', planName: 'Direct plan', quantity: 5, periodAmount: 100000 });
+    expect(state.invoices).toEqual([{ id: invoiceId, status: 'DRAFT', total: 100000, periodEnd: '2027-01-14' }]);
+    expect(state.pending).toBeNull();
+    expect((await request(app).get('/api/billing/invoices').set(at(a)).expect(200)).body.invoices).toEqual([]);
+    await request(app).get('/api/billing/invoices/' + invoiceId).set(at(a)).expect(404);
+    const fresh = await preview();
+    await submit({ review: { ...review, subscriptionUpdatedAt: fresh.current.updatedAt } }).expect(409);
+    expect(await platformPrisma.billingInvoice.count({ where: { accountId: a.accountId } })).toBe(1);
+  });
+
+  it('checks the reviewed version before asking and approves a fully discounted period without a zero invoice', async () => {
+    const fin = await staff('BILLING');
+    const approver = await staff('BILLING');
+    const { accountId } = await company('covered');
+    const path = '/api/ops/accounts/' + accountId + '/deal';
+    const plan = (await request(app).post('/api/ops/custom-plans').set(fin.h).send({
+      accountId, name: 'Pilot plan', apps: ['accounting'], unit: 'USER', includedUnits: 5,
+      monthlyPrice: 100000, monthlyExtra: 10000, yearlyPrice: null, yearlyExtra: 0, gstApplies: false,
+    }).expect(201)).body.plan;
+    const code = 'START' + tag();
+    await request(app).post('/api/ops/offers').set(fin.h).send({ code, name: 'First month', kind: 'PERCENT', value: 100, durationPeriods: 1 }).expect(201);
+    const ask = { source: 'custom', ref: plan.id, period: 'MONTHLY', quantity: 5, offerCode: code };
+    const { deal, current, renewal, needsApproval } = (await request(app).post(path + '/quote').set(fin.h).send(ask).expect(200)).body;
+    expect(renewal).toBe(100000);
+    const review = { accountId, deal, renewal, needsApproval, subscriptionUpdatedAt: current?.updatedAt ?? null };
+    const startsOn = '2026-12-15';
+    const body = { ...ask, review, startsOn, reason: 'Pilot order', draftInvoice: true };
+    await request(app).post(path).set(fin.h).send({ ...body, review: { ...review, subscriptionUpdatedAt: new Date(0).toISOString() } }).expect(409);
+    const { id } = (await request(app).post(path).set(fin.h).send(body).expect(202)).body.approval;
+    expect((await request(app).get(path + '/check').query({ startsOn }).set(fin.h).expect(200)).body.pending).toEqual({ id });
+    await request(app).post(path).set(fin.h).send({ ...ask, offerCode: null, reason: 'Different order' }).expect(409);
+    const result = await request(app).post('/api/ops/approvals/' + id + '/approve').set(approver.h).send({}).expect(200);
+    expect(result.body).toMatchObject({ status: 'APPROVED', invoiceId: null, invoiceProblem: null });
+    expect(await platformPrisma.billingInvoice.count({ where: { accountId } })).toBe(0);
+    expect(await platformPrisma.subscription.findUnique({ where: { accountId } })).toMatchObject({ periodAmount: 0, listAmount: 100000 });
   });
 
   it('Billing makes a custom plan and an offer, sets the deal with a first invoice, and the offer stops at its limit', async () => {
