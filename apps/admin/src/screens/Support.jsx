@@ -471,6 +471,16 @@ function NewTicket({ open, onClose, onOpened, draft }) {
 function TicketView({ id, onBack, unsent }) {
   const delivery = useTicketSend();
   const [receipt, setReceipt] = useState('');
+  const [reviewSolve, setReviewSolve] = useState(false);
+  const solveButton = React.useRef(null);
+  const keepButton = React.useRef(null);
+  const restoreSolve = React.useRef(false);
+  useEffect(() => {
+    if (reviewSolve) keepButton.current?.focus();
+    else if (restoreSolve.current) solveButton.current?.focus();
+    restoreSolve.current = false;
+  }, [reviewSolve]);
+  const [checkBeforeSolve, setCheckBeforeSolve] = useState(false);
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
   const [editedReply, setReply] = useState(null);
@@ -498,6 +508,8 @@ function TicketView({ id, onBack, unsent }) {
     setError('');
     try {
       const latest = await fn();
+      setReviewSolve(false);
+      setCheckBeforeSolve(false);
       setT(latest);
       if (key === 'reply') setReceipt(latest.replayed ? 'Your reply was already saved. Nothing was sent again.' : 'Your reply was saved.');
       else if (key === 'check' && latest.replayed) setReceipt('Your earlier result was already saved. Read the latest update before doing anything else.');
@@ -507,6 +519,11 @@ function TicketView({ id, onBack, unsent }) {
         setT(null);
         setDenied(true);
         setLoadError('Access to this ticket could not be confirmed. Check your account or ask your administrator.');
+      } else if (key === 'solved') {
+        setReviewSolve(false);
+        setCheckBeforeSolve(true);
+        setError(e.status === 409 ? 'The ticket changed. Refresh the ticket and review the latest update before marking it solved.'
+          : 'We could not confirm whether this ticket was solved. Refresh the ticket to check its status before trying again.');
       } else setError(errorWords(e, what));
     } finally {
       setBusy('');
@@ -543,9 +560,16 @@ function TicketView({ id, onBack, unsent }) {
           <div className="flex flex-wrap gap-2">
             {t && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh ticket'}</button>}
             {t && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
-              <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'solved'} disabled={Boolean(busy)} onClick={() => act('solved', () => ticketSolved(t.id), 'mark the ticket solved')}>
-                It is solved
-              </Button>
+              reviewSolve ? <div className="grid gap-2" role="group" aria-label="Mark this ticket solved?">
+                <p>Keep this ticket open if you still expect a call or other help. Marking it solved ends any planned follow-up on this ticket.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button ref={keepButton} type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)}
+                    onClick={() => { restoreSolve.current = true; setReviewSolve(false); }}>Keep open</button>
+                  <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'solved'} disabled={Boolean(busy)}
+                    onClick={() => act('solved', () => ticketSolved(t.id, t.updatedAt), 'mark the ticket solved')}>Mark solved</Button>
+                </div>
+              </div> : <button ref={solveButton} type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy) || checkBeforeSolve}
+                onClick={() => setReviewSolve(true)}>It is solved</button>
             ) : null}
           </div>
         </header>
@@ -589,6 +613,8 @@ function TicketView({ id, onBack, unsent }) {
               </button>
             </details>}
             {t.status === 'SOLVED' && t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
+            {t.status === 'OPEN' && !checking && t.messages.at(-1)?.fromStaff &&
+              <p className="ws-support-notice">CLOR has the next step. You can reply here if anything changes.</p>}
             {receipt && <p role="status" className="ws-support-notice">{receipt}</p>}
             {retryResult ? (
               <div className="ws-support-reply grid gap-3">

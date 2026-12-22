@@ -66,4 +66,4 @@ export const replyTicket = (id, body, receipt) => apiFetch(`/support/tickets/${e
 export const ticketSharing = (id, body) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/engineering-consent`, { method: 'POST', body, skipWarehouseHeader: true }).then(r => r.ticket);
 export const ticketCheck = (id, body) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/check`, { method: 'POST', body, skipWarehouseHeader: true })
   .then(r => r?.replayed ? { ...r.ticket, replayed: true } : r?.ticket);
-export const ticketSolved = (id) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/solved`, { method: 'POST', body: {}, skipWarehouseHeader: true }).then((r) => r?.ticket);
+export const ticketSolved = (id, reviewedAt) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/solved`, { method: 'POST', body: { reviewedAt }, skipWarehouseHeader: true }).then((r) => r?.ticket);

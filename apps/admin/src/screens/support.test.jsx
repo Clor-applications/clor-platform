@@ -189,7 +189,14 @@ describe('Help and support', () => {
     expect(await screen.findByText('Fixed, download again.')).toBeInTheDocument();
     expect(screen.getByText('CLOR support').closest('li')).toHaveClass('ws-msg--staff');
     fireEvent.click(screen.getByRole('button', { name: 'It is solved' }));
-    await waitFor(() => expect(api.ticketSolved).toHaveBeenCalledWith('t1'));
+    expect(api.ticketSolved).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Keep open' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep open' }));
+    expect(screen.getByRole('button', { name: 'It is solved' })).toHaveFocus();
+    expect(api.ticketSolved).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'It is solved' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark solved' }));
+    await waitFor(() => expect(api.ticketSolved).toHaveBeenCalledWith('t1', expect.any(String)));
     expect(await screen.findByText(/Still not right/)).toBeInTheDocument();
   });
 
@@ -402,4 +409,21 @@ it('checks callback history before preparing an editable request and never sends
   expect(screen.getByLabelText('What happened').value).toContain('Leave regular follow-ups stopped');
   expect(screen.getByLabelText('What happened').value).toContain('Keep my plan and email choices unchanged');
   expect(api.openTicket).not.toHaveBeenCalled();
+});
+
+it('keeps a staff update with CLOR and asks for a fresh review if the ticket changed', async () => {
+  const t = T({ status: 'OPEN', messages: [{ id: 'm', fromStaff: true, author: 'CLOR support', body: 'We will call.', at: new Date().toISOString() }] });
+  api.getTicket.mockResolvedValue(t);
+  api.ticketSolved.mockRejectedValueOnce({ status: 409 });
+  render(<Support params={{ ticket: t.id }} />);
+  expect(await screen.findByText(/CLOR has the next step/)).toBeVisible();
+  fireEvent.click(screen.getByText('It is solved'));
+  expect(screen.getByText(/still expect a call/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark solved' }));
+  expect(await screen.findByText(/ticket changed/i)).toBeVisible();
+  expect(api.ticketSolved).toHaveBeenCalledWith(t.id, t.updatedAt);
+  expect(screen.getByRole('button', { name: 'It is solved' })).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'It is solved' })).toBeEnabled());
+  expect(api.ticketSolved).toHaveBeenCalledTimes(1);
 });
