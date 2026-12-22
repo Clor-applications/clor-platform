@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { Err, ReasonDrawer, appsText, errorWords } from './kit';
-import { opsDealQuote, opsLinkDemoTrial, opsSetDeal } from './api';
+import { needsQuoteCheck, opsDealQuote, opsDemoRequest, opsLinkDemoTrial, opsSetDeal } from './api';
 import { inr } from './money';
 
 export function LinkTrial({ data, disabled, reload }) {
@@ -62,12 +62,65 @@ export function QuoteToReplace({ previous, current }) {
   </div>;
 }
 
+export function QuoteCheck({ data, estimate, conflict, openRequest }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [latest, setLatest] = useState(null);
+  const button = useRef(null);
+  useEffect(() => { button.current?.focus(); }, []);
+  const check = async () => {
+    setBusy(true);
+    setError('');
+    setLatest(null);
+    try {
+      const result = await opsDemoRequest(data.request.id);
+      if (result?.request?.id !== data.request.id || result.account?.id !== data.account?.id ||
+        !(result.quote === null || (result.quote?.id && result.quote.deal?.plan && result.quote.deal.tax))) {
+        setError('We could not verify the company and quote. Ask Billing to check the demo request.');
+      } else setLatest(result);
+    } catch {
+      setError('We could not read the latest status. Check your connection and access, then check again or ask Billing.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const q = latest?.quote;
+  const same = q && q.id === data.quote?.id;
+  return <div className="ops-quote-summary">
+    {!latest && <p className="ws-notice" role="alert">
+      {conflict ? 'The details changed during review.' : 'We could not confirm the result.'} Check the latest status before trying again. This check only reads the demo request.
+    </p>}
+    <button ref={button} type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={check}>
+      {busy ? 'Checking…' : estimate ? 'Check saved quote' : 'Check subscription status'}
+    </button>
+    {error && <Err>{error}</Err>}
+    {latest && <div className="ops-quote-summary" role="status">
+      {!q ? <p>No quote is visible yet. Check again in a moment. Ask Billing if it is still missing.</p> : <>
+        <p><b>{same ? 'The same quote is on file.' : data.quote ? 'A different quote is on file.' : 'A quote is on file.'}</b> {q.deal.plan.name} · {inr(q.deal.total)} per {interval(q.deal)} · {q.expired ? 'Expired' : 'Valid through'} {day(q.validThrough)} in India.</p>
+        {estimate && !same && <>
+          <p>{estimate.validThrough === q.validThrough
+            ? 'The end date matches your estimate.'
+            : 'The end date differs. You chose ' + day(estimate.validThrough) + ' in India.'}</p>
+          <QuoteChanges saved={estimate} current={q} />
+        </>}
+        {q.convertedAt ? <p>Subscription started on {day(q.convertedAt)}. Open the account to check access and billing.</p>
+          : q.pending ? <p>A decision is pending on this account. {estimate ? 'Ask Billing to check Approvals before proceeding.' :
+            <a className="ws-name-link" href={q.approvalId ? '#/approvals/' + encodeURIComponent(q.approvalId) : '#/approvals'}>Check approvals</a>}</p>
+          : !estimate ? <p>This check found no start date or pending decision for the current quote. Ask Billing to check the account before trying again.</p>
+          : <p>Saving a quote alone does not start a subscription. Review the saved terms with the client before proceeding.</p>}
+      </>}
+    </div>}
+    {openRequest && <button className="ws-btn ws-btn--quiet" onClick={openRequest}>Open demo request</button>}
+  </div>;
+}
+
 export function SavedQuote({ data, billing, reload, preview }) {
   const { quote, account, request } = data;
   const { deal, renewal, expired, pending, convertedAt } = quote;
   const [review, setReview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [recovery, setRecovery] = useState(null);
   const [submitted, setSubmitted] = useState('');
   const body = { source: 'book', ref: deal.plan.ref, quantity: deal.quantity, period: deal.period, offerCode: deal.offer?.code || null, quoteId: quote.id };
   const check = async () => {
@@ -90,7 +143,16 @@ export function SavedQuote({ data, billing, reload, preview }) {
   const after = renewal == null ? '' : 'After the offer, ' + inr(renewal) + ' per ' + interval(deal) + ' at current rates.';
   const lost = current?.items.map(i => i.appCode).filter(app => !apps.includes(app)) || [];
   const confirm = async reason => {
-    const result = await opsSetDeal(account.id, { ...body, status: 'active', reviewedSubscription: current.updatedAt, reviewedApproval: approval, reason });
+    let result;
+    try {
+      result = await opsSetDeal(account.id, { ...body, status: 'active', reviewedSubscription: current.updatedAt, reviewedApproval: approval, reason });
+      if (!result?.subscription && result?.needsApproval !== true) throw new Error();
+    } catch (e) {
+      if (!needsQuoteCheck(e)) throw e;
+      setReview(null);
+      setRecovery({ conflict: e?.status === 409 });
+      return;
+    }
     setSubmitted(result.needsApproval ? 'Sent for approval. The trial stays in place until another person approves.' : 'Subscription started. Open the account to check access and billing.');
     setReview(null);
     reload();
@@ -104,6 +166,7 @@ export function SavedQuote({ data, billing, reload, preview }) {
       {expired && !convertedAt && <p role="status">Quote expired. Agree a new end date with the client before replacing it.</p>}
       {convertedAt ? <p role="status">Subscription started on {day(convertedAt)}. Open the account to check access and billing.</p>
         : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href={quote.approvalId ? '#/approvals/' + encodeURIComponent(quote.approvalId) : '#/approvals'}>Check approvals</a></p>
+        : recovery ? <QuoteCheck data={data} conflict={recovery.conflict} />
         : submitted ? <p role="status">{submitted}</p>
         : request.status === 'NOT_A_FIT' ? <p>This request is closed.</p>
         : !account ? <p>Confirm the company and link or create a trial before starting a paid subscription.</p>

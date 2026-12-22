@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
-import { opsDemoPricing, opsDemoQuote, opsDemoRequest, opsSaveDemoQuote } from './api';
+import { needsQuoteCheck, opsDemoPricing, opsDemoQuote, opsDemoRequest, opsSaveDemoQuote } from './api';
 import { Err, Loading, PageFeedback, appsText, errorWords } from './kit';
 import { quoteOrigin } from './trialQuoteRoute';
-import { QuoteToReplace } from './SavedQuote';
+import { QuoteCheck, QuoteToReplace } from './SavedQuote';
 import { inr } from './money';
 
 export function DemoPricing({ go, role, initial = {} }) {
@@ -36,7 +36,9 @@ function Calculator({ data, initial, go, role }) {
   const previous = data.lead?.quote;
   const saved = previous?.deal;
   const [validThrough, setValidThrough] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [recovery, setRecovery] = useState(null);
+  const locked = pending || Boolean(recovery);
   const [saveError, setSaveError] = useState(null);
   const [sample, setSample] = useState(!data.plans.length);
   const plans = sample ? data.samples : data.plans;
@@ -86,24 +88,27 @@ function Calculator({ data, initial, go, role }) {
   }
   const deal = current?.deal;
   async function save() {
-    if (saving || !deal || sample || !validThrough) return;
-    setSaving(true);
+    if (locked || !deal || sample || !validThrough) return;
+    setSaveError(null);
+    setPending(true);
     try {
-      await opsSaveDemoQuote(initial.request, { version, sample, ref, period, quantity: Number(quantity), offerCode,
+      const result = await opsSaveDemoQuote(initial.request, { version, sample, ref, period, quantity: Number(quantity), offerCode,
         previousId: previous?.id || null, validThrough, reviewed: deal, reviewedRenewal: current.renewal });
+      if (!result?.quoteId || result.quoteId === previous?.id) throw new Error();
       go('demos', quoteOrigin(initial), initial.request);
     } catch (e) {
-      setSaveError({ key, text: errorWords(e, 'save this quote') });
+      if (needsQuoteCheck(e)) setRecovery({ conflict: e?.status === 409, estimate: { ...current, validThrough } });
+      else setSaveError({ key, text: errorWords(e, 'save this quote') });
     } finally {
-      setSaving(false);
+      setPending(false);
     }
   }
   const per = period === 'MONTHLY' ? 'month' : 'year';
   return <>
     <div className="ops-price-actions">
       <div className="ops-segment" role="group" aria-label="Price source">
-        <button disabled={saving || !data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) published(); }}>Published prices</button>
-        <button disabled={saving} aria-pressed={sample} onClick={() => { if (!sample) { setSample(true); choose(data.samples[0]); } }}>Sample prices</button>
+        <button disabled={locked || !data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) published(); }}>Published prices</button>
+        <button disabled={locked} aria-pressed={sample} onClick={() => { if (!sample) { setSample(true); choose(data.samples[0]); } }}>Sample prices</button>
       </div>
       <button className="ws-name-link" onClick={() => go('pricing')}>Open price books</button>
     </div>
@@ -111,7 +116,7 @@ function Calculator({ data, initial, go, role }) {
     {wanted && !offerCode && !sample && <p role="status" className="ws-notice">No offer applied. Check the selected plan, billing period and offer availability.</p>}
     <div className="ops-quote-grid">
       <Panel title="Plan details">
-        <fieldset disabled={saving} className="ops-quote-fields">
+        <fieldset disabled={locked} className="ops-quote-fields">
           <label>Plan<select className="ui-select" value={ref || ''} onChange={e => choose(plans.find(p => p.ref === e.target.value))}>
             {!plan && <option value="">Choose a replacement plan</option>}
             {plans.map(p => <option key={p.ref} value={p.ref}>{p.name}</option>)}
@@ -152,12 +157,13 @@ function Calculator({ data, initial, go, role }) {
           ['SALES', 'BILLING', 'SUPER_ADMIN'].includes(role) && (
           <div className="ops-quote-fields mt-4">
             {saved && <QuoteToReplace previous={previous} current={current} />}
-            <label>Valid through (India)<input className="ui-input" type="date" disabled={saving} value={validThrough} onChange={e => setValidThrough(e.target.value)} /></label>
+            <label>Valid through (India)<input className="ui-input" type="date" disabled={locked} value={validThrough} onChange={e => setValidThrough(e.target.value)} /></label>
             <p className="ws-card-blurb">Only staff can see this quote for {data.lead.request.company}. Prices and offer availability are checked again before sale.</p>
             {saveError?.key === key && <Err>{saveError.text}</Err>}
-            {saved ? deal && <Replacement key={JSON.stringify([key, validThrough, deal, current.renewal])}
-              saving={saving} validThrough={validThrough} save={save} /> :
-              <button className="ws-btn ws-btn--primary" disabled={saving || !deal || !validThrough} onClick={save}>{saving ? 'Saving…' : 'Save quote'}</button>}
+            {recovery ? <QuoteCheck data={data.lead} {...recovery} openRequest={() => go('demos', quoteOrigin(initial), initial.request)} />
+              : saved ? deal && <Replacement key={JSON.stringify([key, validThrough, deal, current.renewal])}
+              saving={pending} validThrough={validThrough} save={save} /> :
+              <button className="ws-btn ws-btn--primary" disabled={locked || !deal || !validThrough} onClick={save}>{pending ? 'Saving…' : 'Save quote'}</button>}
           </div>
         )}
       </Panel>

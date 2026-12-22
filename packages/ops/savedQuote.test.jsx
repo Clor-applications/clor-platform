@@ -18,7 +18,7 @@ it('prefills the previous quote and saves a new revision only after reviewing pu
   vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [plan], samples: [plan], offers: [offer] });
   vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(data);
   vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal, renewal: 90000 });
-  const save = vi.spyOn(api, 'opsSaveDemoQuote').mockResolvedValue({});
+  const save = vi.spyOn(api, 'opsSaveDemoQuote').mockResolvedValue({ quoteId: 'q2' });
   render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={go} />);
   expect(await screen.findByText('₹720')).toBeInTheDocument();
   expect(screen.getByLabelText('Offer')).toHaveValue(offer.code);
@@ -102,4 +102,58 @@ it.each([
   fireEvent.change(screen.getByLabelText(label), { target: { value: label === 'Plan' ? replacement.ref : 'YEARLY' } });
   expect(await screen.findByText('Was ₹720. Now ₹900.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Replace quote' })).toBeDisabled();
+});
+
+it.each([false, true])('checks an interrupted save without replaying it (replacement %s)', async replacement => {
+  const go = vi.fn();
+  const lead = { ...data, quote: replacement ? quote : null };
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [plan], samples: [], offers: [offer] });
+  vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal, renewal: 90000 });
+  const read = vi.spyOn(api, 'opsDemoRequest').mockResolvedValueOnce(lead)
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(lead)
+    .mockResolvedValue({ ...data, quote: { ...quote, id: 'q2', deal: { ...deal, total: 88000 } } });
+  const save = vi.spyOn(api, 'opsSaveDemoQuote').mockRejectedValue({ status: replacement ? 409 : 503 });
+  render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={go} />);
+  await screen.findByText('₹720');
+  fireEvent.change(screen.getByLabelText('Valid through (India)'), { target: { value: '2027-02-28' } });
+  if (replacement) fireEvent.click(screen.getByLabelText(/I confirmed the price/));
+  const action = replacement ? 'Replace quote' : 'Save quote';
+  click(action);
+  expect(await screen.findByText('Check saved quote')).toHaveFocus();
+  expect(screen.queryByText(action)).toBeNull();
+  expect(screen.getByLabelText('Valid through (India)')).toBeDisabled();
+  click('Check saved quote');
+  expect(await screen.findByText(/could not read the latest status/)).toBeVisible();
+  click('Check saved quote');
+  expect(await screen.findByText(replacement ? /same quote is on file/ : /No quote is visible/)).toBeVisible();
+  click('Check saved quote');
+  expect(await screen.findByText('Was ₹720. Now ₹880.')).toBeVisible();
+  expect(screen.getByText(/The end date differs/)).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(save).toHaveBeenCalledOnce();
+  expect(go).not.toHaveBeenCalled();
+  click('Open demo request');
+  expect(go).toHaveBeenCalledWith('demos', {}, 'd1');
+});
+
+it.each([
+  [true, { ...data, quote: { ...quote, pending: true } }, /A decision is pending/],
+  [false, { ...data, quote: { ...quote, convertedAt: quote.createdAt } }, /Subscription started on/],
+  [false, { ...data, account: { id: 'other' } }, /could not verify the company/],
+  [false, data, /no start date or pending decision/],
+])('checks the account after an uncertain subscription change (approval %s, %s)', async (approval, response, message) => {
+  vi.spyOn(api, 'opsDealQuote').mockResolvedValue({ matches: true, needsApproval: approval, current: { status: 'trialing', items: [], updatedAt: 'seen' } });
+  const submit = vi.spyOn(api, 'opsSetDeal').mockRejectedValue(new Error('offline'));
+  const read = vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(response);
+  render(<SavedQuote data={data} billing reload={vi.fn()} />);
+  click('Review subscription');
+  fireEvent.change(await screen.findByLabelText('Why'), { target: { value: 'Client agreed' } });
+  click(approval ? 'Request approval' : 'Start paid subscription');
+  fireEvent.click(await screen.findByText('Check subscription status'));
+  expect(await screen.findByText(message)).toBeVisible();
+  if (approval) expect(screen.getByRole('link', { name: 'Check approvals' })).toHaveAttribute('href', '#/approvals');
+  expect(read).toHaveBeenCalledWith('d1');
+  expect(submit).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Review subscription')).toBeNull();
+  expect(screen.queryByLabelText('Why')).toBeNull();
 });

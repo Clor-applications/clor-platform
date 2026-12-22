@@ -48,6 +48,10 @@ export const opsChangeOperator = (userId, body) => apiFetch(`/ops/operators/${en
 /* Demo requests from clor.in (server: routes/demoRequests.ts). */
 export const opsDemoPricing = () => apiFetch('/ops/demo-pricing', o);
 export const opsDemoQuote = (body) => apiFetch('/ops/demo-pricing/quote', { ...o, method: 'POST', body });
+// A lost response can follow a committed change. A conflict also invalidates
+// the review. Only read the request here, never replay a write.
+export const needsQuoteCheck = e => !e?.status || [408, 409].includes(e.status) || e.status >= 500;
+
 export const opsSaveDemoQuote = (id, body) => apiFetch(`/ops/demo-pricing/requests/${enc(id)}`, { ...o, method: 'POST', body });
 export const opsLinkDemoTrial = (id, body) => apiFetch(`/ops/demo-requests/${enc(id)}/link-trial`, { ...o, method: 'POST', body });
 export const opsDemoViews = () => apiFetch('/ops/demo-requests/views', o);
