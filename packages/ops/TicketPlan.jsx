@@ -6,7 +6,7 @@ import './ticket-plan.css';
 // datetime-local has no offset. Always edit the same IST minute shown in My work.
 const istMinute = value => new Date(Date.parse(value) + 330 * 60000).toISOString().slice(0, 16);
 
-export default function TicketPlan({ ticket, me, canAct, busy, run }) {
+export default function TicketPlan({ ticket, me, canAct, busy, refreshing, run }) {
   const { id, updatedAt: reviewedAt, followUp, assignedTo } = ticket;
   const [review, setReview] = useState('');
   const heading = useRef(null);
@@ -71,7 +71,7 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
   };
   const checkLatest = () => run(async () => {
     const fresh = await opsTicket(id);
-    if (fresh?.id !== id || fresh.account?.id !== ticket.account.id) throw new Error('Ticket changed');
+    if (fresh?.id !== id || fresh.account?.id !== ticket.account.id) return fresh;
     setError('');
     setRecheck(null);
     setOwners(null);
@@ -86,7 +86,7 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
       return 'The current follow-up matches the owner, action and time you selected. No message was sent by this check.';
     }
     return 'The current ticket does not match your change. Check the latest reply, owner and deadline before acting.';
-  });
+  }, 'refresh');
   if (!canAct && !followUp) return null;
   if (review) return <section className="ops-ticket-plan" aria-label="Review staff follow-up">
     <h3 tabIndex={-1} ref={heading} className="ws-h3">{clear ? 'Remove' : 'Save'} follow-up for {ticket.code}?</h3>
@@ -111,7 +111,7 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
       <p>{canAct ? 'Update the plan to hand it over. Remove the follow-up before releasing the ticket.' : 'Ask Support to change this follow-up.'}</p>
     </div>}
     {error && <p role="alert">{error}</p>}
-    {canAct && (recheck ? <button type="button" disabled={busy} className="ws-btn ws-btn--quiet" onClick={checkLatest}>
+    {canAct && (recheck ? <button type="button" disabled={refreshing} className="ws-btn ws-btn--quiet" onClick={checkLatest}>
       Check latest ticket
     </button> : !owners ? <>
       {billing && !followUp && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || loading} onClick={() => load(true)}>

@@ -309,11 +309,11 @@ export const clientQuestions = [
   },
   {
     title: 'A client is waiting for a ticket update',
-    match: /^(?:with clor|waiting for you)$|\b(tickets?|retry same reply|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
+    match: /^(?:with clor|waiting for you)$|\b(tickets?|i reviewed the conversation|retry same reply|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
     id: 'client-ticket', label: 'Existing ticket', team: 'Support', workspace: 'Tickets', destination: 'tickets',
     caller: 'Please open Admin Centre → Support. Can you see a number starting with T and the status next to it? You can keep the message private.',
     first: 'If the client lost confirmation and the form is still open, use Retry same ticket or Retry same reply. Otherwise, check the history first. Check the account and choose All in Support. Search by the full ticket number or subject. Members see tickets they opened. Owners and administrators can check the account’s tickets.',
-    contact: 'With CLOR means Support has the next step. Waiting for you means the client should reply on the same ticket. Ask Support to search the number in Ops across all statuses. Console cannot open customer messages.',
+    contact: 'If the ticket changed, choose Refresh ticket. Read the new messages and check your draft. Choosing “I reviewed the conversation” lets you continue without sending anything. With CLOR means Support has the next step. Waiting for you means the client should reply on the same ticket. Ask Support to search the number in Ops across all statuses. Console cannot open customer messages.',
     verify: 'For Solved, check that the fix worked. If it failed, reply on the same ticket. For Closed, open a new ticket only if help is still needed and mention the old number. If the ticket is missing, ask Support to check access before starting over.',
     note: 'Please check the existing ticket in Ops across all statuses. Confirm the account, who needs to reply and when to expect an update. Check for a recent answer before opening another case.',
   },

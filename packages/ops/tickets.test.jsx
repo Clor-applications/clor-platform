@@ -94,7 +94,7 @@ describe('operator console: tickets', () => {
     await waitFor(() => expect(api.opsTicketReply).toHaveBeenLastCalledWith('t1', { submissionId: expect.any(String), body: 'Template bug.', internal: true, solve: false, reviewedAt: expect.any(String) }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Take it' }));
-    await waitFor(() => expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { assignedOperatorId: 'op1' }));
+    await waitFor(() => expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { assignedOperatorId: 'op1', reviewedAt: expect.any(String) }));
     fireEvent.click(screen.getByRole('button', { name: 'Look up this request ID' }));
     expect(lookUp).toHaveBeenCalledWith('req_7Hk2mQ9xLp3vT8wZ');
   });
@@ -316,4 +316,75 @@ it('finds failed checks and unanswered questions without losing the ticket refer
   fireEvent.click(screen.getByRole('tab', { name: 'Checks requested' }));
   expect(await screen.findByText('Reply needed during check')).toBeVisible();
   expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'pending-checks', q: 'T-1001', page: 0 });
+});
+
+const reviewed = T({ updatedAt: '2026-12-01T10:00:00.000Z' });
+const newer = T({ updatedAt: '2026-12-01T10:01:00.000Z', messages: [
+  ...reviewed.messages, { id: 'm2', author: 'Meera Pillai', body: 'Please wait until Friday.', at: '2026-12-01T10:01:00.000Z' },
+] });
+
+it('binds priority to the ticket read by the operator and blocks changes until a successful refresh', async () => {
+  api.opsTicket.mockResolvedValueOnce(reviewed).mockRejectedValueOnce(Error('Offline')).mockResolvedValue(newer);
+  api.opsTicketChange.mockRejectedValueOnce({ status: 409 });
+  render(<TicketPage id="t1" me={me} />);
+  const field = await screen.findByLabelText('Reply to Meera Pillai');
+  fireEvent.change(field, { target: { value: 'Tuesday is booked.' } });
+  fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'NORMAL' } });
+  expect(await screen.findByText(/Refresh the ticket before making changes/)).toBeVisible();
+  expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { priority: 'NORMAL', reviewedAt: reviewed.updatedAt });
+  expect(screen.getByText('Take it')).toBeDisabled();
+  expect(screen.getByLabelText('Status')).toBeDisabled();
+  expect(screen.getByText('Send reply')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  expect(await screen.findByText(/could not refresh this ticket/)).toBeVisible();
+  expect(screen.getByLabelText('Priority')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  expect(await screen.findByText('Please wait until Friday.')).toBeVisible();
+  expect(field).toHaveValue('Tuesday is booked.');
+  expect(screen.getByText('Send reply')).toBeDisabled();
+  api.opsSavedReplies.mockResolvedValueOnce({ replies: [{ id: 'r1', title: 'Booking confirmed' }] });
+  fireEvent.click(screen.getByText('I reviewed the conversation'));
+  expect(await screen.findByLabelText('Start from a saved reply')).toBeEnabled();
+  expect(screen.getByText('Send reply')).toBeEnabled();
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
+  expect(api.opsTicketChange).toHaveBeenCalledTimes(1);
+});
+
+it.each([401,403,404])('removes the customer, drafts and conversation after access loss (%i)', async status => {
+  api.opsTicket.mockResolvedValueOnce(reviewed).mockRejectedValueOnce({ status }).mockResolvedValue(newer);
+  api.opsAccount.mockResolvedValue(account);
+  render(<TicketPage id="t1" me={me} />);
+  fireEvent.change(await screen.findByLabelText('Reply to Meera Pillai'), { target: { value: 'A private draft' } });
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  expect(await screen.findByText(/Access to this ticket could not be confirmed/)).toBeVisible();
+  expect(screen.queryByText('Rao Textiles')).toBeNull();
+  expect(screen.queryByText('Wrong month on every payslip.')).toBeNull();
+  expect(screen.queryByDisplayValue('A private draft')).toBeNull();
+  fireEvent.click(screen.getByText('Try again'));
+  expect(await screen.findByLabelText('Reply to Meera Pillai')).toHaveValue('');
+});
+
+it.each([null, { id: 'unrelated' }, { account: { id: 'other' } }])('discards a mismatched ticket response %o', async change => {
+  api.opsTicket.mockResolvedValueOnce(reviewed).mockResolvedValueOnce(change && { ...newer, ...change });
+  render(<TicketPage id="t1" me={me} />);
+  fireEvent.click(await screen.findByText('Refresh ticket'));
+  expect(await screen.findByText(/Access to this ticket could not be confirmed/)).toBeVisible();
+  expect(screen.queryByText('Please wait until Friday.')).toBeNull();
+  expect(screen.queryByText('Wrong month on every payslip.')).toBeNull();
+});
+
+it('keeps a lost reply separate from priority, assignment and status changes', async () => {
+  api.opsTicket.mockResolvedValue(reviewed);
+  api.opsTicketReply.mockRejectedValueOnce({ status: 502 }).mockResolvedValueOnce({ ticket: newer, replayed: true });
+  render(<TicketPage id="t1" me={me} />);
+  fireEvent.change(await screen.findByLabelText('Reply to Meera Pillai'), { target: { value: 'I will check.' } });
+  fireEvent.click(screen.getByText('Send reply'));
+  const retry = await screen.findByText('Retry same reply');
+  expect(screen.getByLabelText('Priority')).toBeDisabled();
+  expect(screen.getByLabelText('Status')).toBeDisabled();
+  expect(screen.getByText('Take it')).toBeDisabled();
+  fireEvent.click(retry);
+  expect(await screen.findByText(/No second email/)).toBeVisible();
+  expect(screen.getByLabelText('Status')).toBeEnabled();
+  expect(api.opsTicketReply.mock.calls[1]).toEqual(api.opsTicketReply.mock.calls[0]);
 });

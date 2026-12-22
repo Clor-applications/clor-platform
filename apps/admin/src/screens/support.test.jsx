@@ -427,3 +427,37 @@ it('keeps a staff update with CLOR and asks for a fresh review if the ticket cha
   await waitFor(() => expect(screen.getByRole('button', { name: 'It is solved' })).toBeEnabled());
   expect(api.ticketSolved).toHaveBeenCalledTimes(1);
 });
+
+it('keeps a conflicting reply as a draft until the customer reviews the newer staff message', async () => {
+  const ticket = T({ updatedAt: '2026-12-01T10:00:00.000Z', messages: [] });
+  const fresh = { ...ticket, updatedAt: '2026-12-01T10:01:00.000Z', messages: [
+    { id: 'm2', fromStaff: true, author: 'Support', body: 'Please wait until Friday.', at: '2026-12-01T10:01:00.000Z' },
+  ] };
+  api.getTicket.mockResolvedValueOnce(ticket).mockResolvedValue(fresh);
+  api.replyTicket.mockRejectedValueOnce({ status: 409 }).mockResolvedValueOnce(fresh);
+  render(<Support params={{ ticket: ticket.id }} />);
+  const field = await screen.findByLabelText('Reply');
+  fireEvent.change(field, { target: { value: 'Tuesday works.' } });
+  fireEvent.click(screen.getByText('Send reply'));
+  expect(await screen.findByText(/Refresh the ticket before/)).toBeVisible();
+  expect(screen.getByText('Send reply')).toBeDisabled();
+  expect(screen.getByText('It is solved')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  expect(await screen.findByText('Please wait until Friday.')).toBeVisible();
+  expect(field).toHaveValue('Tuesday works.');
+  expect(screen.getByText('Send reply')).toBeDisabled();
+  fireEvent.click(screen.getByText('I reviewed the conversation'));
+  expect(api.replyTicket).toHaveBeenCalledTimes(1);
+  fireEvent.change(field, { target: { value: 'Friday works.' } });
+  fireEvent.click(screen.getByText('Send reply'));
+  expect(await screen.findByText('Your reply was saved.')).toBeVisible();
+  expect(api.replyTicket).toHaveBeenLastCalledWith(ticket.id, 'Friday works.', expect.objectContaining({ reviewedAt: fresh.updatedAt }));
+});
+
+it('hides a different ticket returned when opening a conversation', async () => {
+  api.getTicket.mockResolvedValueOnce(T({ id: 'other', subject: 'Another account', messages: [] }));
+  render(<Support params={{ ticket: 'wanted' }} />);
+  expect(await screen.findByText(/This ticket is not yours to see/)).toBeVisible();
+  expect(screen.queryByText('Another account')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument();
+});

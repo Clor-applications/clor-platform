@@ -468,6 +468,13 @@ function NewTicket({ open, onClose, onOpened, draft }) {
   );
 }
 
+function checkedTicket(ticket, id) {
+  if (ticket?.id !== id || !Array.isArray(ticket.messages) || !ticket.updatedAt) {
+    throw Object.assign(new Error('Ticket unavailable'), { status: 404 });
+  }
+  return ticket;
+}
+
 function TicketView({ id, onBack, unsent }) {
   const delivery = useTicketSend();
   const [receipt, setReceipt] = useState('');
@@ -480,7 +487,8 @@ function TicketView({ id, onBack, unsent }) {
     else if (restoreSolve.current) solveButton.current?.focus();
     restoreSolve.current = false;
   }, [reviewSolve]);
-  const [checkBeforeSolve, setCheckBeforeSolve] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [reviewDraft, setReviewDraft] = useState(false);
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
   const [editedReply, setReply] = useState(null);
@@ -493,7 +501,7 @@ function TicketView({ id, onBack, unsent }) {
   const [denied, setDenied] = useState(false);
 
   const loadTicket = useCallback(() => {
-    getTicket(id).then(ticket => { setT(ticket); setDenied(false); setLoadError(''); }).catch(e => {
+    getTicket(id).then(ticket => { setT(checkedTicket(ticket, id)); setDenied(false); setLoadError(''); }).catch(e => {
       if ([401, 403, 404].includes(e.status)) setDenied(true);
       setLoadError(e.status === 404 ? 'This ticket is not yours to see, or no longer exists.' : errorWords(e, 'load the ticket'));
     });
@@ -502,14 +510,17 @@ function TicketView({ id, onBack, unsent }) {
 
   /* `what` is the action in words, for the error: marking a ticket solved is not sending a reply. */
   const act = async (key, fn, what) => {
-    if (busy) return;
+    if (busy || (key !== 'refresh' && (needsRefresh || reviewDraft))) return;
     setBusy(key);
     setReceipt('');
     setError('');
     try {
-      const latest = await fn();
+      const latest = checkedTicket(await fn(), id);
+      if (key === 'refresh' && latest.updatedAt !== t.updatedAt && !delivery.retry && reply?.trim()) {
+        setReviewDraft(true);
+      }
       setReviewSolve(false);
-      setCheckBeforeSolve(false);
+      setNeedsRefresh(false);
       setT(latest);
       if (key === 'reply') setReceipt(latest.replayed ? 'Your reply was already saved. Nothing was sent again.' : 'Your reply was saved.');
       else if (key === 'check' && latest.replayed) setReceipt('Your earlier result was already saved. Read the latest update before doing anything else.');
@@ -517,13 +528,23 @@ function TicketView({ id, onBack, unsent }) {
     } catch (e) {
       if ([401, 403, 404].includes(e.status)) {
         setT(null);
+        setReply('');
+        delivery.reset();
+        setReviewSolve(false);
+        setReviewDraft(false);
+        setNeedsRefresh(false);
         setDenied(true);
         setLoadError('Access to this ticket could not be confirmed. Check your account or ask your administrator.');
       } else if (key === 'solved') {
         setReviewSolve(false);
-        setCheckBeforeSolve(true);
+        setNeedsRefresh(true);
         setError(e.status === 409 ? 'The ticket changed. Refresh the ticket and review the latest update before marking it solved.'
           : 'We could not confirm whether this ticket was solved. Refresh the ticket to check its status before trying again.');
+      } else if (e.status === 409 || key === 'refresh') {
+        setReviewSolve(false);
+        setNeedsRefresh(true);
+        setError(key === 'refresh' ? 'We could not refresh this ticket. Check your connection and refresh again.'
+          : 'The ticket changed. Refresh the ticket before sending a reply or confirming a result.');
       } else setError(errorWords(e, what));
     } finally {
       setBusy('');
@@ -568,7 +589,7 @@ function TicketView({ id, onBack, unsent }) {
                   <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'solved'} disabled={Boolean(busy)}
                     onClick={() => act('solved', () => ticketSolved(t.id, t.updatedAt), 'mark the ticket solved')}>Mark solved</Button>
                 </div>
-              </div> : <button ref={solveButton} type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy) || checkBeforeSolve}
+              </div> : <button ref={solveButton} type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy) || needsRefresh || reviewDraft}
                 onClick={() => setReviewSolve(true)}>It is solved</button>
             ) : null}
           </div>
@@ -579,6 +600,11 @@ function TicketView({ id, onBack, unsent }) {
         {loadError ? <LoadError onRetry={() => { setLoadError(''); loadTicket(); }}>{loadError}</LoadError> : null}
         {!t && !loadError ? <Loading shape="card" label="Loading the ticket…" /> : null}
 
+        {reviewDraft && !needsRefresh && <div className="ws-support-notice grid gap-2">
+          <p role="status">The ticket changed while you were writing. Read the latest messages and check your draft before continuing.</p>
+          <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={Boolean(busy)}
+            onClick={() => setReviewDraft(false)}>I reviewed the conversation</button>
+        </div>}
         {repeated && <p role="status" className="ws-support-notice">This message is already in the conversation. You don’t need to send it again.</p>}
         {!denied && unsent && editedReply === null && reply && (
           <div role="status" className="ws-support-notice">
@@ -622,7 +648,7 @@ function TicketView({ id, onBack, unsent }) {
                 {delivery.retry.note && <p className="ws-msg-body">{delivery.retry.note}</p>}
                 <p id="ws-result-help">Retrying checks your original answer and saves it if the request is unchanged. It won’t answer a newer request. Don’t repeat a payment or create another record.</p>
                 <div><button type="button" className="ws-btn ws-btn--primary" aria-describedby="ws-result-help"
-                  disabled={Boolean(busy)} onClick={() => report(retryResult)}>{busy === 'check' ? 'Checking…' : 'Retry same result'}</button></div>
+                  disabled={Boolean(busy) || needsRefresh} onClick={() => report(retryResult)}>{busy === 'check' ? 'Checking…' : 'Retry same result'}</button></div>
               </div>
             ) : closed && !delivery.retry ? (
               <p className="ws-support-notice">This ticket is closed. If you need more help, open a new ticket and mention {t.code}.</p>
@@ -631,7 +657,7 @@ function TicketView({ id, onBack, unsent }) {
                 className="ws-support-reply"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (reply.trim()) act('reply', () => delivery.send({ body: reply.trim(), reviewedAt: t.updatedAt },
+                  if (!needsRefresh && !reviewDraft && reply.trim()) act('reply', () => delivery.send({ body: reply.trim(), reviewedAt: t.updatedAt },
                     ({ body, ...stamp }) => replyTicket(t.id, body, stamp)), 'send the reply');
                 }}
               >
@@ -650,10 +676,10 @@ function TicketView({ id, onBack, unsent }) {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {checking && !delivery.retry && <>
-                    <button type="button" className="ws-btn ws-btn--primary" disabled={Boolean(busy)} onClick={() => report('PASSED')}>It works now</button>
-                    {t.checkState === 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => report('FAILED')}>Still not working</button>}
+                    <button type="button" className="ws-btn ws-btn--primary" disabled={Boolean(busy) || needsRefresh || reviewDraft} onClick={() => report('PASSED')}>It works now</button>
+                    {t.checkState === 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy) || needsRefresh || reviewDraft} onClick={() => report('FAILED')}>Still not working</button>}
                   </>}
-                  <button type="submit" className={checking ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} disabled={!reply.trim() || Boolean(busy)}>
+                  <button type="submit" className={checking ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} disabled={!reply.trim() || Boolean(busy) || needsRefresh || reviewDraft}>
                     <Send size={16} aria-hidden="true" /> {busy === 'reply' ? 'Sending…' : delivery.retry ? 'Retry same reply' : 'Send reply'}
                   </button>
                 </div>
