@@ -104,6 +104,27 @@ describe('Daily overview', () => {
     expect(screen.getByRole('link', { name: /Find Ops shortcuts/ })).toHaveAttribute('href', '/control?task=operations&question=client-payment');
   });
 
+  it('explains each invoice status without reading client data or changing the case', () => {
+    window.history.replaceState({}, '', '/knowledge?guide=client-payment');
+    const go = vi.fn();
+    render(<Knowledge go={go} />);
+    const select = screen.getByRole('combobox', { name: 'What does the CLOR invoice say?' });
+    for (const [value, words] of [
+      ['Payment under review', /Leave this invoice out of reminders/],
+      ['Check payment', /does not prove that money moved/],
+      ['Paid', /second charge/],
+      ['Due, unpaid or overdue', /before sending a reminder/],
+      ['Cancelled', /Do not pay a cancelled invoice/],
+      ['Cannot find it', /without asking for a screenshot/],
+    ]) {
+      fireEvent.change(select, { target: { value } });
+      expect(screen.getByText(words)).toBeVisible();
+    }
+    expect(screen.queryByText(/second charge/)).toBeNull();
+    expect(go).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?guide=client-payment');
+  });
+
   it('routes staff sign-in to the Console article without a client handover', async () => {
     const go = vi.fn();
     render(<DeveloperHome go={go} me={{ role: 'VIEWER' }} />);

@@ -99,6 +99,14 @@
 
 .con-client-help { padding: 0 6px; }
 .con-caller-example { margin: 10px 0; padding: 12px 14px; border-inline-start: 3px solid rgb(var(--fg-muted)); border-radius: 0 8px 8px 0; background: rgb(var(--surface-sunken)); }
+.con-invoice-advice { margin-top: 14px; }
+.con-invoice-advice label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); font-weight: 600; }
+.con-invoice-advice select {
+  min-width: 0; width: 100%; max-width: 26rem; min-height: 44px; padding: 6px 8px;
+  color: rgb(var(--fg)); background: rgb(var(--surface)); border: 1px solid rgb(var(--fg-subtle));
+  border-radius: 7px; font: inherit; font-size: 16px; font-weight: 400;
+}
+.con-invoice-advice p { margin: 8px 0 0; line-height: 1.5; font-size: 15px; }
 .con-questions .con-caller-example { background: rgb(var(--surface)); }
 .con-caller-example > p { margin: 4px 0 0; font-size: 15px; line-height: 1.5; }
 .con-client-help summary { display: list-item; min-height: 44px; padding: 11px 0; }

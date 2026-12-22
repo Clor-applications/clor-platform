@@ -1258,6 +1258,19 @@ html[data-portal='ops'] #ops-main .ws-tabs {
   html[data-portal='ops'] #ops-main .ops-stack td.ops-stack-actions button { min-height: 44px !important; height: auto !important; }
 }
 
+/* Keep invoice status, reminders and long customer names readable inside the table. */
+html[data-portal='ops'] #ops-main .ops-billing-table :is(.ws-pill, button) {
+  height: auto !important;
+  max-width: 100%;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+html[data-portal='ops'] #ops-main .ops-billing-table button { min-height: 44px; }
+@media (max-width: 849px) {
+  html[data-portal='ops'] #ops-main .ops-billing-table td[data-label] { text-align: start !important; }
+  html[data-portal='ops'] #ops-main .ops-billing-table td.ops-stack-actions { display: flex; max-height: none; }
+}
+
 /* Sales and support workspaces */
 .ops-task-tools, .ops-quote-grid, .ops-plugin-grid {
   display: grid;

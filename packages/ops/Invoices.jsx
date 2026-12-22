@@ -218,7 +218,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
         <Empty>{status === 'all' ? 'No invoices yet. New invoice makes a draft for a customer from the apps they have.' : 'No invoices with this status.'}</Empty>
       ) : (
         <div className="ws-table-wrap" ref={tableRef} tabIndex={-1} aria-busy={loading || undefined} style={loading ? { opacity: 0.55, transition: 'opacity 120ms ease-out' } : { transition: 'opacity 120ms ease-out' }}>
-          <table className="ws-table">
+          <table className="ws-table ops-stack ops-billing-table">
             <caption className="sr-only">{`Invoices${pages.length > 1 ? `, page ${pages.length}` : ''}`}</caption>
             <thead>
               <tr>
@@ -249,34 +249,34 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
             <tbody>
               {data.invoices.map((r) => (
                 <tr key={r.id}>
-                  <td>
+                  <td className="ops-primary">
                     <button type="button" className="ws-name-link" onClick={() => openInvoice(r.id)}>
                       {r.number || 'Draft'}
                     </button>
                   </td>
-                  <td style={{ whiteSpace: 'normal' }}>{r.buyerName || r.account?.name || '—'}</td>
-                  <td>{day(r.issueDate)}</td>
-                  <td>{day(r.dueDate)}</td>
-                  <td className="ui-num" style={{ textAlign: 'right' }}>
+                  <td data-label="Customer" style={{ whiteSpace: 'normal' }}>{r.buyerName || r.account?.name || '—'}</td>
+                  <td data-label="Issued">{day(r.issueDate)}</td>
+                  <td data-label="Due">{day(r.dueDate)}</td>
+                  <td data-label="Amount" className="ui-num" style={{ textAlign: 'right' }}>
                     {inr(r.total)}
                   </td>
-                  <td>
+                  <td data-label="Status">
                     <InvoiceStatus status={r.status} overdue={r.overdue} checkingPayment={r.checkingPayment} paymentStarted={r.paymentStarted} />
                   </td>
                   {chasing ? (
                     <>
-                      <td className="ui-num" style={{ textAlign: 'right' }}>
+                      <td data-label="Days late" className="ui-num" style={{ textAlign: 'right' }}>
                         {daysLate(r.dueDate)}
                       </td>
-                      <td style={{ whiteSpace: 'normal' }}>
+                      <td data-label="Last reminded" style={{ whiteSpace: 'normal' }}>
                         {r.lastRemindedAt ? `${day(r.lastRemindedAt)}${r.reminderCount > 1 ? `, ${times(r.reminderCount)} in all` : ''}` : 'Never'}
                         {r.remindersOff ? <span className="ws-item-sub" style={{ display: 'block' }}>Automatic reminders stopped</span> : null}
                       </td>
                     </>
                   ) : null}
-                  <td className="ws-item-sub">{r.status === 'DRAFT' ? '—' : BOOKS_WORD[r.booksStatus] || '—'}</td>
+                  <td data-label="Books" className="ws-item-sub">{r.status === 'DRAFT' ? '—' : BOOKS_WORD[r.booksStatus] || '—'}</td>
                   {chasing && mayChange ? (
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="ops-stack-actions num">
                       {r.paymentStarted || r.checkingPayment ? (
                         <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openInvoice(r.id)}>Check payment</button>
                       ) : (

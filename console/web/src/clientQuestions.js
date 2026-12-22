@@ -1,4 +1,4 @@
-const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt)\b/;
+const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|finance review|invoice (?:is |still )?(?:under review|unpaid)|unpaid invoice|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt)\b/;
 const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
 
 // Only fixed wording and Ops destinations. Never put the operator's search

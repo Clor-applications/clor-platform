@@ -948,7 +948,7 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
               </p>
             ) : null}
             <div className="ws-table-wrap">
-              <table className="ws-table">
+              <table className="ws-table ops-stack ops-billing-table">
                 <caption className="sr-only">Invoices</caption>
                 <thead>
                   <tr>
@@ -964,17 +964,17 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id}>
-                      <td>
+                      <td className="ops-primary">
                         <button type="button" className={`ws-name-link${r.number ? ' ui-mono' : ''}`} onClick={() => openInvoice(r.id)}>
                           {r.number || 'Draft'}
                         </button>
                       </td>
-                      <td>{day(r.issueDate)}</td>
-                      <td>{day(r.dueDate)}</td>
-                      <td className="ui-num" style={{ textAlign: 'right' }}>
+                      <td data-label="Issued">{day(r.issueDate)}</td>
+                      <td data-label="Due">{day(r.dueDate)}</td>
+                      <td data-label="Amount" className="ui-num" style={{ textAlign: 'right' }}>
                         {inr(r.total)}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <InvoiceStatus status={r.status} overdue={r.overdue} checkingPayment={r.checkingPayment} paymentStarted={r.paymentStarted} />
                       </td>
                     </tr>
@@ -1000,7 +1000,7 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
           <p className="ws-card-blurb">No payment events yet. What a payment gateway tells CLOR about this customer shows here.</p>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-stack ops-billing-table">
               <caption className="sr-only">Payment events</caption>
               <thead>
                 <tr><th>When</th><th>Through</th><th>What</th><th>Applied</th></tr>
@@ -1008,10 +1008,10 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
               <tbody>
                 {d.payments.map((p) => (
                   <tr key={p.id}>
-                    <td className="tabular-nums">{when(p.at)}</td>
-                    <td>{p.gateway}</td>
-                    <td>{paymentEventWord(p.type)}</td>
-                    <td>{p.applied ? <span className="ws-pill ws-pill--ok">Applied</span> : <span className="ws-pill ws-pill--danger">Not applied</span>}</td>
+                    <td data-label="When" className="tabular-nums">{when(p.at)}</td>
+                    <td data-label="Through">{p.gateway}</td>
+                    <td data-label="What">{paymentEventWord(p.type)}</td>
+                    <td data-label="Applied">{p.applied ? <span className="ws-pill ws-pill--ok">Applied</span> : <span className="ws-pill ws-pill--danger">Not applied</span>}</td>
                   </tr>
                 ))}
               </tbody>
