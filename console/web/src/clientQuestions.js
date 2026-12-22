@@ -36,13 +36,23 @@ export const clientQuestions = [
     note: 'Please check the original Books entry and any matching payment before advising a retry. Confirm the balance and who will update the client. No change to the CLOR plan is requested.',
   },
   {
+    title: 'A setup step is stuck or the assignment notice is missing',
+    match: /\b(set ?up (?:step|problem|assignment|notice|ticket|help|request|follow up)|(?:stuck|blocked) (?:in |on )?(?:company )?set ?up|(?:company set ?up|onboarding|checklist) (?:is )?(?:stuck|blocked)|my open steps|assign(?:ed|ing)? (?:a |the )?set ?up step)\b/,
+    id: 'client-setup-step', label: 'Blocked setup step', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please open Company setup on Home in Admin Centre. Which step needs help? Can you see a person responsible or a ticket number? You can keep the details private.',
+    first: 'Ask the account administrator to check the company and open Follow-up. For an assignment, check All steps and the name beside Responsible. A missing notice does not mean the assignment failed. Ask the person directly to check My open steps.',
+    contact: 'Save problem keeps it inside the company. To ask CLOR, use Manage → Review support request and check what will be shared. If the response was lost, reload assignments and check Support for a linked ticket before sending again.',
+    verify: 'Ask Support to find the existing ticket in Ops. If CLOR replied, read it and retry the original step. Clear the problem only after it works. Clearing it leaves the ticket open if it was open.',
+    note: 'Please check the existing setup ticket and latest reply in Ops. Confirm who is following up and when. Ask the administrator to verify the original step before closing the case. No change to access is requested.',
+  },
+  {
     title: 'A client cannot open company setup',
     match: /\b(company set ?up|set up (?:a |my |the )?company|set ?up (?:link|instructions|checklist)|onboarding|workspace set ?up)\b/,
     id: 'client-setup', label: 'Company setup', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
     caller: 'Are you signed in to the company you want to set up? In Admin Centre, open Home and look for Company setup. Which step can you see?',
     first: 'The link opens a checklist. It gives no extra access. Ask the account owner or administrator to sign in and check the company code on their own screen. Never ask for a password or sign-in code.',
     contact: 'If the link is missing or the code differs, ask Sales to check the existing demo request and prepare fresh instructions. If the trial ended, ask Billing to check the plan. Keep the existing account.',
-    verify: 'Ask the owner to open Admin Centre → Home → Company setup. Confirm the company and expected apps are there. If a step is still blocked, contact Support with the step name and time.',
+    verify: 'Ask the owner to open Admin Centre → Home → Company setup. Check the company and apps. An app on the plan may be off for this company. Ask the administrator to check Apps before requesting a plan change. For a blocked step, check Follow-up and the existing support ticket.',
     note: 'Please confirm the company and current apps with the owner. Check the existing request and prepare setup instructions if available. Ask Billing about an expired plan. No change to access or billing is requested.',
   },
   {
@@ -217,6 +227,7 @@ export function clientMatches(query) {
   });
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
+    || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')

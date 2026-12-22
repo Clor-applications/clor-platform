@@ -83,6 +83,12 @@ describe('platform control page', () => {
     expect(screen.getByRole('link', { name: /Open Demo requests/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
     fireEvent.click(screen.getByText('Prepare a note for Sales'));
     expect(screen.getByText(/No change to access or billing/)).toBeVisible();
+    expect(screen.getByText(/off for this company/)).toBeVisible();
+    fireEvent.change(choose, { target: { value: 'Blocked setup step' } });
+    expect(screen.getByText(/missing notice does not mean/)).toBeVisible();
+    expect(screen.getByText(/reload assignments/)).toBeVisible();
+    expect(screen.queryByText(/No change to access or billing/)).toBeNull();
+    expect(screen.getByRole('link', { name: /Open Support tickets/ })).toHaveAttribute('href', 'https://ops.clor.in/#/tickets');
     expect(api.stage).not.toHaveBeenCalled();
   });
 

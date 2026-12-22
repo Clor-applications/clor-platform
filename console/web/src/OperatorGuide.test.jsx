@@ -83,6 +83,12 @@ it.each([
 });
 
 it.each([
+  ['company setup step blocked', 'client-setup-step', 'tickets'],
+  ['missing setup assignment notice', 'client-setup-step', 'tickets'],
+  ['onboarding is blocked', 'client-setup-step', 'tickets'],
+  ['setup ticket did not save', 'client-setup-step', 'tickets'],
+  ['wrong company on my open steps', 'client-privacy', 'tickets'],
+  ['charged twice during setup step', 'client-payment', 'payments'],
   ['customer login failed', 'client-login', 'tickets'],
   ['invoice won’t save', 'client-save', 'tickets'],
   ['first contact due', 'client-automation', 'alerts?section=automations'],
@@ -310,6 +316,9 @@ it.each([
 
 it('puts the company checklist first when the client describes a broken setup link', () => {
   const screens = Object.keys(guides).map(path => ({ path }));
+  const [blocked] = operatorQuestions('company setup step stuck', screens);
+  expect(blocked.id).toBe('client-setup-step');
+  expect(blocked.team).toBe('Support');
   const [guide] = operatorQuestions("my setup link won't open after sign-in", screens);
   expect(guide.id).toBe('client-setup');
   expect(guide.first).toContain('no extra access');
