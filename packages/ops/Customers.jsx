@@ -1,4 +1,4 @@
-import { dayTimeText } from '@ui/utils/errorWords';
+import { dayText, dayTimeText } from '@ui/utils/errorWords';
 import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
 import { TrialExtension } from './TrialExtension';
 import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
@@ -286,8 +286,9 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                       <td role="cell" data-account-col="plan">
                         <span className="ops-account-field-name" aria-hidden="true">Plan and apps</span>
                         <div>{planWords(a)}</div>
+                        {a.cancelAtPeriodEnd && a.plan !== 'cancelled' && <div className="ws-item-sub">Renewal off</div>}
                         <div className="ws-item-sub">{appsText(a.apps)}</div>
-                        {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {day(periodEnd)}</div> : null}
+                        {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {dayText(periodEnd)}</div> : null}
                       </td>
                       <td role="cell" data-account-col="size" className="hidden md:table-cell tabular-nums">
                         <div>{a.companies} {a.companies === 1 ? 'company' : 'companies'}</div>
@@ -326,10 +327,17 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
   const tab = TABS.some(([k]) => k === asked) ? asked : 'overview';
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
+  const readNumber = useRef(0);
   const load = useCallback(() => {
+    const request = ++readNumber.current;
+    setError('');
     opsAccount(id)
-      .then((r) => (setD(r), setError('')))
-      .catch((e) => setError(errorWords(e, 'load this account')));
+      .then(r => { if (request === readNumber.current) setD(r); })
+      .catch(e => {
+        if (request !== readNumber.current) return;
+        setD(null);
+        setError(errorWords(e, 'load this account'));
+      });
   }, [id]);
   useEffect(load, [load]);
   /* The account's invoices, fetched once when the page opens: the line under the name says what is unpaid, and the Invoices and payments tab lists the same rows. */
@@ -358,9 +366,10 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
   const plan = a.suspendedAt ? 'suspended' : s ? customerStatus(s.status, s.trialEndsAt) : a.legacyUnrestrictedAt ? 'legacy' : 'no-plan';
   const owner = d.members.find((m) => m.role === 'OWNER');
   /* The next date that matters, read without opening the Subscription tab. Open tickets are not here: the account payload carries no count. */
-  const trialFact = s?.status === 'trialing' && s.trialEndsAt ? `trial ${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'ended' : 'ends'} ${day(s.trialEndsAt)}` : null;
+  const trialFact = !s?.cancelAtPeriodEnd && s?.status === 'trialing' && s.trialEndsAt ? `trial ${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'ended' : 'ends'} ${dayText(s.trialEndsAt)}` : null;
   const cancelling = Boolean(s?.cancelAtPeriodEnd) && s.status !== 'cancelled';
-  const renewFact = s?.status === 'active' && s.currentPeriodEnd && !cancelling ? `renews ${day(s.currentPeriodEnd)}` : null;
+  const end = s?.status === 'trialing' ? s.trialEndsAt : s?.currentPeriodEnd;
+  const renewFact = s?.status === 'active' && s.currentPeriodEnd && !cancelling ? `renews ${dayText(s.currentPeriodEnd)}` : null;
   const owed = unpaidOf(inv?.invoices, inv?.balance);
   return (
     <>
@@ -392,7 +401,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
       <div className="ops-pills">
         <StatusPill status={plan} />
         {s?.apps?.length ? <span className="ws-pill">{appsText(s.apps)}</span> : null}
-        {cancelling ? <span className="ws-pill ws-pill--warn">Cancels at period end{s.currentPeriodEnd ? `, ${day(s.currentPeriodEnd)}` : ''}</span> : null}
+        {cancelling ? <span className="ws-pill ws-pill--warn">Renewal off{end ? ` · ${s.status === 'trialing' ? 'Trial' : 'Period'} ${Date.parse(end) <= Date.now() ? 'ended' : 'ends'} ${dayText(end)}` : ''}</span> : null}
         {a.legacyUnrestrictedAt && !s ? <span className="ws-pill ws-pill--warn">No plan: every app open</span> : null}
       </div>
       <HealthPanel health={d.health} setTab={setTab} />
@@ -417,7 +426,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
       <div role="tabpanel" aria-labelledby={`tab-${tab}`} className="grid gap-8">
         {tab === 'overview' && work}
         {tab === 'overview' ? <Overview d={d} plan={plan} setTab={setTab} role={role} openDenials={openDenials} openOrgs={openOrgs} /> : null}
-        {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={load} openDemo={openDemo} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
+        {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={() => { setD(null); load(); }} openDemo={openDemo} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'limits' ? <Limits id={id} name={name} role={role} /> : null}
         {tab === 'money' ? <Money id={id} inv={inv} setInv={setInv} reloadInvoices={reloadInvoices} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'requests' ? <Requests id={id} openDemo={openDemo} openLink={openLink} /> : null}
@@ -709,7 +718,7 @@ const ACTIONS = {
   plan: { label: 'Free plan by hand', title: 'Set a free plan by hand', confirm: 'Set plan', roles: ['BILLING'] },
   suspend: { label: 'Suspend', title: 'Suspend this customer', confirm: 'Suspend', roles: ['SUPPORT', 'BILLING'], tone: 'danger' },
   resume: { label: 'Resume', title: 'Resume this customer', confirm: 'Resume', roles: ['SUPPORT', 'BILLING'] },
-  cancel: { label: 'Cancel subscription', title: 'Cancel the subscription', confirm: 'Cancel subscription', roles: ['BILLING'], tone: 'danger' },
+  cancel: { label: 'Cancel subscription now', title: 'Cancel the subscription now?', confirm: 'Cancel now', roles: ['BILLING'], tone: 'danger' },
   reopen: { label: 'Reopen', title: 'Reopen the subscription', confirm: 'Reopen', roles: ['BILLING'] },
 };
 
@@ -752,8 +761,8 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
     plan: `Gives ${name} a plan by hand: a free trial, or active for a deal paid outside CLOR. Only CLOR can set a plan by hand. A trial of up to 90 days is set at once; apps given free for good wait in Approvals until a colleague approves them.`,
     suspend: `Suspending ${name} stops everyone in it from opening any of its companies, to read or to change anything, until you resume. They are told CLOR suspended it and to contact support. Their data stays.`,
     resume: `Everyone in ${name} can sign in and work again.`,
-    cancel: `Cancelling stops every app for every company ${name} has. Nobody can work in them until the subscription is reopened. The account and all its data stay.`,
-    reopen: `Puts ${name}'s subscription back: on trial if the trial still has days left, otherwise active.`,
+    cancel: `This stops access immediately for every company on ${name}’s account. ${s?.cancelAtPeriodEnd ? 'Renewal is already off.' : 'For a stop at the end of the period, ask the owner to turn off renewal in Admin Centre.'} Only continue for a confirmed immediate cancellation. The account, records and existing invoices stay.`,
+    reopen: `Restores ${name}’s subscription for every company. ${s?.trialEndsAt && Date.parse(s.trialEndsAt) > Date.now() ? 'The remaining trial resumes.' : s?.currentPeriodEnd && Date.parse(s.currentPeriodEnd) > Date.now() ? 'The paid period resumes with renewal enabled.' : 'The plan becomes active without an end date. Confirm the terms with Billing first.'}`,
   };
 
   const run = async (reason) => {
@@ -770,8 +779,18 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
     }
     if (action === 'suspend') await opsSuspend(id, reason);
     if (action === 'resume') await opsReinstate(id, reason);
-    if (action === 'cancel') await opsCancelSubscription(id, reason);
-    if (action === 'reopen') await opsReopenSubscription(id, reason);
+    if (action === 'cancel' || action === 'reopen') {
+      const change = action === 'cancel' ? opsCancelSubscription : opsReopenSubscription;
+      try {
+        await change(id, reason, s.updatedAt);
+      } catch (error) {
+        if (error?.status && error.status < 500 && ![408, 409].includes(error.status)) throw error;
+        setAction(null);
+        notify.error('Check the reloaded subscription and staff audit log before trying again. The change may already be saved.');
+        reload();
+        return;
+      }
+    }
     notify.success(
       {
         apps: 'Apps changed.',
@@ -786,11 +805,14 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
     reload();
   };
 
-  const period = s?.currentPeriodStart || s?.currentPeriodEnd ? `${day(s.currentPeriodStart)} to ${day(s.currentPeriodEnd)}` : '—';
+  const period = s?.currentPeriodStart || s?.currentPeriodEnd ? `${dayText(s.currentPeriodStart) || '—'} to ${dayText(s.currentPeriodEnd) || '—'}` : '—';
   const w = d.waitingApproval;
   const quote = s?.status === 'trialing' && may(role, 'SALES', 'BILLING') && d.trialQuote;
   return (
     <>
+      {s?.cancelAtPeriodEnd && s.status !== 'cancelled' && <p className="ws-notice" role="status">
+        No further action is needed to stop renewal. Check any existing invoice separately. Cancelling now would end access for every company immediately.
+      </p>}
       {quote && <TrialQuote quote={quote} open={openDemo} />}
       {w ? (
         <p className="ws-notice" role="status">
@@ -809,7 +831,7 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
             : []),
           ['Billed', !s ? '—' : s.billingInterval === 'year' ? 'Yearly' : s.billingInterval === 'month' ? 'Monthly' : s.gateway ? `Through ${s.gateway}` : 'Set by hand (no payment taken)'],
           ['Period', period],
-          ['Trial', s?.trialEndsAt ? `${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'Ended' : 'Ends'} ${day(s.trialEndsAt)}` : '—'],
+          ['Trial', s?.trialEndsAt ? `${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'Ended' : 'Ends'} ${dayText(s.trialEndsAt)}` : '—'],
           ['Since', s ? day(s.createdAt) : '—'],
         ]}
       />

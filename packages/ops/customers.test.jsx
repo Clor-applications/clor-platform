@@ -173,8 +173,35 @@ describe('a customer’s page', () => {
     second.unmount();
     api.opsAccount.mockResolvedValue(detail({ subscription: { ...detail().subscription, status: 'active', trialEndsAt: null, currentPeriodEnd: '2026-12-15T00:00:00Z', cancelAtPeriodEnd: true } }));
     render(<CustomerPage id="a1" tab="overview" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
-    expect(await screen.findByText('Cancels at period end, 15 Dec 2026')).toBeInTheDocument();
+    expect(await screen.findByText(/Renewal off · Period (ends|ended) 15 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByText(/^renews/)).toBeNull();
+  });
+
+  it('explains the difference between turning renewal off and ending all company access now', async () => {
+    api.opsAccount.mockResolvedValue(detail({ subscription: { ...detail().subscription, cancelAtPeriodEnd: true } }));
+    render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    expect(await screen.findByText('Renewal off · Trial ends 20 Nov 2099')).toBeVisible();
+    expect(screen.getByText(/No further action is needed to stop renewal/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription now' }));
+    expect(await screen.findByText(/stops access immediately for every company/)).toBeVisible();
+    expect(api.opsCancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the customer after an uncertain cancellation and sends the reviewed version once', async () => {
+    const updatedAt = '2026-12-20T11:00:00.000Z';
+    const current = detail({ subscription: { ...detail().subscription, updatedAt } });
+    api.opsAccount.mockResolvedValueOnce(current).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(detail({ subscription: { ...current.subscription, status: 'cancelled' } }));
+    api.opsCancelSubscription.mockRejectedValueOnce(new Error('lost response'));
+    render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel subscription now' }));
+    fireEvent.change(await screen.findByLabelText('Why'), { target: { value: 'Confirmed closure' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel now' }));
+    const retry = await screen.findByRole('button', { name: /try again|retry/i });
+    expect(screen.queryByRole('button', { name: 'Cancel subscription now' })).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByRole('button', { name: 'Reopen' });
+    expect(api.opsCancelSubscription.mock.calls).toEqual([['a1', 'Confirmed closure', updatedAt]]);
+    expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('audit log'));
   });
 
   it('ticks and holds Attendance when People is ticked, and sends both', async () => {

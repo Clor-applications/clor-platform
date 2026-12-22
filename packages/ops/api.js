@@ -106,8 +106,8 @@ export const opsResendSignup = (id) => apiFetch(`/ops/signups/${encodeURICompone
 /* One page per customer (server: routes/opsCustomers.ts). */
 const acct = (id) => `/ops/accounts/${encodeURIComponent(id)}`;
 export const opsChangeApps = (id, apps, reason) => apiFetch(`${acct(id)}/apps`, { ...o, method: 'POST', body: { apps, reason } });
-export const opsCancelSubscription = (id, reason) => apiFetch(`${acct(id)}/cancel`, { ...o, method: 'POST', body: { reason } });
-export const opsReopenSubscription = (id, reason) => apiFetch(`${acct(id)}/reopen`, { ...o, method: 'POST', body: { reason } });
+export const opsCancelSubscription = (id, reason, reviewedAt) => apiFetch(`${acct(id)}/cancel`, { ...o, method: 'POST', body: { reason, reviewedAt } });
+export const opsReopenSubscription = (id, reason, reviewedAt) => apiFetch(`${acct(id)}/reopen`, { ...o, method: 'POST', body: { reason, reviewedAt } });
 export const opsCustomerPayments = (id) => apiFetch(`${acct(id)}/payments`, o);
 export const opsCustomerRequests = (id) => apiFetch(`${acct(id)}/requests`, o);
 export const opsCustomerUsers = (id) => apiFetch(`${acct(id)}/users`, o);
