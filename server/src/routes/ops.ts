@@ -321,7 +321,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
     });
     const ids = accountsAll.map((a) => a.id);
     const [subs, owners, last, tags] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, trialEndsAt: true, updatedAt: true, currentPeriodEnd: true, billingInterval: true, gatewayName: true, items: { select: { appCode: true } } } }),
+      platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, trialEndsAt: true, updatedAt: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, billingInterval: true, gatewayName: true, items: { select: { appCode: true } } } }),
       platformPrisma.accountMembership.findMany({ where: { accountId: { in: ids }, role: 'OWNER' }, select: { accountId: true, userId: true }, orderBy: { createdAt: 'asc' } }),
       platformPrisma.user.groupBy({ by: ['accountId'], where: { accountId: { in: ids } }, _max: { lastLoginAt: true } }),
       platformPrisma.accountTag.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, tag: true }, orderBy: { tag: 'asc' } }),
@@ -353,6 +353,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
         trialEndsAt: s?.trialEndsAt || null,
         trialVersion: s?.status === 'trialing' ? s.updatedAt : undefined,
         renewsAt: s?.currentPeriodEnd || null,
+        cancelAtPeriodEnd: s?.cancelAtPeriodEnd ?? false,
         interval: s?.billingInterval || null,
         byHand: s ? !s.gatewayName : false,
         /* Active with no paid period: never invoiced and never lapses. Meant for a grant; a reopened account lands here too (audit, 17 Nov 2026). */
@@ -490,6 +491,7 @@ opsRouter.get('/ops/accounts/:id', (req, res) =>
       subscription: sub
         ? {
             status: sub.status,
+            updatedAt: sub.updatedAt,
             inGoodStanding: inGoodStanding(sub),
             trialEndsAt: sub.trialEndsAt,
             trialVersion: sub.status === 'trialing' ? sub.updatedAt : undefined,

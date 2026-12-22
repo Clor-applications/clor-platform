@@ -37,6 +37,8 @@ export const opsCustomersRouter = Router();
 opsCustomersRouter.use('/ops/accounts', requireAuth, requireOperator);
 
 const reasonBody = z.object({ reason: z.string().trim().min(3).max(500) });
+const subscriptionReason = reasonBody.extend({ reviewedAt: z.string().datetime().optional() });
+const changedPlan = 'The plan changed. Reload the customer and check the current dates and renewal choice before continuing.';
 const SAY_WHY = 'Say why, in a sentence.';
 
 const accountOr404 = async (id: string) => platformPrisma.account.findUnique({ where: { id }, select: { id: true, name: true } });
@@ -77,13 +79,14 @@ opsCustomersRouter.post('/ops/accounts/:id/apps', requireOperatorRole('BILLING')
 opsCustomersRouter.post('/ops/accounts/:id/cancel', requireOperatorRole('BILLING'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: cancel subscription', async () => {
     const id = String(req.params.id);
-    const parsed = reasonBody.safeParse(req.body);
+    const parsed = subscriptionReason.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
-    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true } });
+    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, updatedAt: true } });
     if (!sub) return res.status(409).json({ error: 'This customer has no subscription to cancel.' });
+    if (parsed.data.reviewedAt && parsed.data.reviewedAt !== sub.updatedAt.toISOString()) return res.status(409).json({ error: changedPlan });
     if (sub.status === 'cancelled') return res.status(409).json({ error: 'Already cancelled.' });
-    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: { not: 'cancelled' } }, data: { status: 'cancelled', cancelAtPeriodEnd: false } });
-    if (!done.count) return res.status(409).json({ error: 'Already cancelled.' });
+    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: sub.status, updatedAt: sub.updatedAt }, data: { status: 'cancelled', cancelAtPeriodEnd: false } });
+    if (!done.count) return res.status(409).json({ error: changedPlan });
     await syncAccountEntitlement(id);
     clearAccessCache();
     await audit(req, 'SUBSCRIPTION_CANCELLED', { accountId: id }, { from: sub.status, reason: parsed.data.reason });
@@ -95,10 +98,11 @@ opsCustomersRouter.post('/ops/accounts/:id/cancel', requireOperatorRole('BILLING
 opsCustomersRouter.post('/ops/accounts/:id/reopen', requireOperatorRole('BILLING'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: reopen subscription', async () => {
     const id = String(req.params.id);
-    const parsed = reasonBody.safeParse(req.body);
+    const parsed = subscriptionReason.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
-    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, trialEndsAt: true, currentPeriodEnd: true } });
+    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, trialEndsAt: true, currentPeriodEnd: true, updatedAt: true } });
     if (!sub) return res.status(409).json({ error: 'This customer has no subscription.' });
+    if (parsed.data.reviewedAt && parsed.data.reviewedAt !== sub.updatedAt.toISOString()) return res.status(409).json({ error: changedPlan });
     if (sub.status !== 'cancelled') return res.status(409).json({ error: 'Only a cancelled subscription can be reopened.' });
     const status = sub.trialEndsAt && sub.trialEndsAt.getTime() > Date.now() ? 'trialing' : 'active';
     /*
@@ -107,8 +111,8 @@ opsCustomersRouter.post('/ops/accounts/:id/reopen', requireOperatorRole('BILLING
      * by hand (setSubscription), or the account would reopen lapsed.
      */
     const lapsed = status === 'active' && Boolean(sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() <= Date.now());
-    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: 'cancelled' }, data: { status, ...(lapsed ? { currentPeriodEnd: null } : {}) } });
-    if (!done.count) return res.status(409).json({ error: 'Only a cancelled subscription can be reopened.' });
+    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: 'cancelled', updatedAt: sub.updatedAt }, data: { status, ...(lapsed ? { currentPeriodEnd: null } : {}) } });
+    if (!done.count) return res.status(409).json({ error: changedPlan });
     await syncAccountEntitlement(id);
     clearAccessCache();
     await audit(req, 'SUBSCRIPTION_REOPENED', { accountId: id }, { to: status, reason: parsed.data.reason });

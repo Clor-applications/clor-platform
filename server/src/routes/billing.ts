@@ -419,6 +419,18 @@ billingRouter.post('/billing/apps', async (req, res) => {
   }
 });
 
+// Older clients have no review time. Every write still compares the snapshot
+// we just read, so only one request can change it and notify Support.
+async function setRenewalChoice(sub: NonNullable<Awaited<ReturnType<typeof getSubscription>>>, stop: boolean, reviewedAt: unknown) {
+  if (reviewedAt !== undefined && reviewedAt !== sub.updatedAt.toISOString()) return false;
+  const result = await outsideTenant('billing: change renewal choice', () => platformPrisma.subscription.updateMany({
+    where: { id: sub.id, accountId: sub.accountId, updatedAt: sub.updatedAt, status: sub.status, cancelAtPeriodEnd: !stop },
+    data: { cancelAtPeriodEnd: stop, updatedAt: new Date(Math.max(Date.now(), +sub.updatedAt + 1)) },
+  }));
+  return result.count === 1;
+}
+const planChanged = 'The plan changed. Check the current renewal status and dates before deciding again.';
+
 /** Stop renewing: the account owner only. The plan runs to the end of what is paid; nothing is taken away early. */
 billingRouter.post('/billing/cancel', async (req, res) => {
   const accountId = req.tenant!.accountId;
@@ -428,13 +440,13 @@ billingRouter.post('/billing/cancel', async (req, res) => {
   if (!sub || !['active', 'trialing', 'past_due'].includes(sub.status)) return res.status(409).json({ error: 'There is no running plan to stop.' });
   if (sub.cancelAtPeriodEnd) return res.status(409).json({ error: 'The plan is already set to stop.' });
   const endsAt = sub.status === 'trialing' ? sub.trialEndsAt : sub.currentPeriodEnd;
-  await outsideTenant('billing: stop renewing', () => platformPrisma.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: true } }));
+  if (!(await setRenewalChoice(sub, true, req.body?.reviewedAt))) return res.status(409).json({ error: planChanged });
   const until = endsAt ? endsAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : null;
   /* Sales hears it as a ticket, with the reason, so a person can follow up; a failure to open one never undoes the stop. */
   await openTicket({
     accountId, orgId: req.tenant?.orgId ?? null, userId: req.auth!.userId, category: 'BILLING', app: null, urgent: false, requestId: null,
     subject: 'Plan stopped: will not renew',
-    body: `The account owner turned renewal off from the Admin center.${until ? ` The plan runs until ${until}.` : ''}${reason ? `\n\nWhy:\n${reason}` : ''}`,
+    body: `The account owner turned renewal off in Admin Centre. Check the latest plan before following up. This is not a request to cancel access immediately.${until ? ` The plan runs until ${until}.` : ''}${reason ? `\n\nWhy:\n${reason}` : ''}`,
   }).catch(() => undefined);
   res.json({ cancelAtPeriodEnd: true, endsAt });
 });
@@ -446,7 +458,7 @@ billingRouter.post('/billing/resume', async (req, res) => {
   const sub = await getSubscription(accountId);
   if (!sub?.cancelAtPeriodEnd) return res.status(409).json({ error: 'The plan is not set to stop.' });
   if (!['active', 'trialing', 'past_due'].includes(sub.status)) return res.status(409).json({ error: 'This plan has ended. Write to sales@clor.in to start again.' });
-  await outsideTenant('billing: renew again', () => platformPrisma.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: false } }));
+  if (!(await setRenewalChoice(sub, false, req.body?.reviewedAt))) return res.status(409).json({ error: planChanged });
   res.json({ cancelAtPeriodEnd: false });
 });
 

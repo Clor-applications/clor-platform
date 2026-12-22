@@ -283,6 +283,20 @@ describe('paying an invoice online', () => {
 });
 
 describe('renewal invoices', () => {
+  it('checks again at issue time if renewal stopped after an automatic draft was prepared', async () => {
+    const c = await company('stopdraft');
+    const { istDate } = await import('../utils/istDate.js');
+    const end = new Date(Date.now() + 2 * 86_400_000);
+    await setSub(c.accountId, { status: 'active', billingInterval: 'month', currentPeriodEnd: end, periodAmount: 50000 });
+    const draft = await createDraft({ accountId: c.accountId, lines: [{ description: 'Monthly plan', quantity: 1, unitAmount: 50000 }], months: 1 }, null,
+      { source: 'RENEWAL', renewalFor: istDate(end) });
+    await setSub(c.accountId, { cancelAtPeriodEnd: true });
+    await expect(issueInvoice(draft.id, null)).rejects.toMatchObject({ status: 409, code: 'RENEWAL_CHANGED' });
+    await setSub(c.accountId, { cancelAtPeriodEnd: false, currentPeriodEnd: new Date(+end + 30 * 86_400_000) });
+    await expect(issueInvoice(draft.id, null)).rejects.toMatchObject({ status: 409, code: 'RENEWAL_CHANGED' });
+    expect(await platformPrisma.billingInvoice.findUnique({ where: { id: draft.id } })).toMatchObject({ status: 'DRAFT', number: null });
+  });
+
   it('issues the next period once, at the list price after the offer ends, and emails the owner', async () => {
     const cust = await company('renew');
     const ends = new Date(Date.now() + 3 * 86_400_000);

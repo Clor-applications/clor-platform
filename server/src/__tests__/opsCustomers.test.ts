@@ -103,6 +103,24 @@ describe('a customer’s page in the operator console', () => {
     await request(app).get('/api/ops/accounts').query({ limit: 1000 }).set(reader.h).expect(400);
   }, 120_000);
 
+  it('does not immediately cancel or reopen a subscription changed since Billing reviewed it', async () => {
+    const c = await company('period'), fin = await staff('BILLING');
+    const path = '/api/ops/accounts/' + c.accountId;
+    const read = async () => (await request(app).get(path).set(fin.h).expect(200)).body.subscription;
+    const change = (action: string, reviewedAt: string) => request(app).post(path + '/' + action).set(fin.h)
+      .send({ reason: 'Confirmed with the owner', reviewedAt });
+    const prior = await read();
+    expect(prior.updatedAt).toBeTruthy();
+    await platformPrisma.subscription.update({ where: { accountId: c.accountId }, data: { cancelAtPeriodEnd: true } });
+    await change('cancel', prior.updatedAt).expect(409);
+    const stopping = await read();
+    expect(stopping).toMatchObject({ status: 'trialing', cancelAtPeriodEnd: true });
+    await change('cancel', stopping.updatedAt).expect(200);
+    await change('reopen', stopping.updatedAt).expect(409);
+    expect((await read()).status).toBe('cancelled');
+    await change('reopen', (await read()).updatedAt).expect(200);
+  });
+
   it('lets Finance change apps, cancel and reopen; not Support, Sales or Read-only; each with a reason on the record', async () => {
     const fin = await staff('BILLING');
     const sup = await staff('SUPPORT');

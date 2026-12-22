@@ -1,3 +1,4 @@
+import { PaymentsError } from './providers.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { exclusive, leaseFor } from '../services/jobLease.js';
@@ -130,7 +131,7 @@ export async function runRenewals(now = new Date(), only?: string[]): Promise<Re
         }
         inv = await issueInvoice(draftId, null);
       } catch (e) {
-        if (isUnique(e)) {
+        if (isUnique(e) || (e instanceof PaymentsError && e.code === 'RENEWAL_CHANGED')) {
           out.skipped += 1;
           continue;
         }

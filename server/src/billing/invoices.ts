@@ -1,3 +1,4 @@
+import { istDate } from '../utils/istDate.js';
 import { invoiceBalances } from './invoiceBalance.js';
 import { requestAdjustment } from './paymentReview.js';
 import { Prisma } from '../generated/platform/index.js';
@@ -233,6 +234,16 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
   const po = await purchaseOrderOn(inv.accountId, inv.periodStart || now.toISOString().slice(0, 10));
   return outsideTenant('billing: issue an invoice', () =>
     platformPrisma.$transaction(async (tx) => {
+      // A draft may predate the owner's decision. Serialize the final issue
+      // with renewal changes before allocating a number or taking any credit.
+      if (inv.source === 'RENEWAL') {
+        await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId" = ${inv.accountId} FOR UPDATE`;
+        const sub = await tx.subscription.findUnique({ where: { accountId: inv.accountId },
+          select: { currentPeriodEnd: true, cancelAtPeriodEnd: true, status: true } });
+        if (sub?.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd || istDate(sub.currentPeriodEnd) !== inv.renewalFor) {
+          throw new PaymentsError('The renewal is off or the period changed. Check the current plan before billing.', 409, [], 'RENEWAL_CHANGED');
+        }
+      }
       await tx.platformSetting.upsert({ where: { key: INVOICING_KEY }, create: { key: INVOICING_KEY, value: {} }, update: {} });
       await tx.$queryRaw`SELECT key FROM "PlatformSetting" WHERE key = ${INVOICING_KEY} FOR UPDATE`;
       const row = await tx.platformSetting.findUnique({ where: { key: INVOICING_KEY } });
