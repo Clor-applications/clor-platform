@@ -3621,7 +3621,7 @@ button.ws-stat:hover {
   outline-offset: 2px;
 }
 @media (max-width: 768px) {
-  .ws-setup-filters .ws-btn, .ws-step-work summary, .ws-step-work .ws-btn,
+  .ws-setup-filters .ws-btn, .ws-step-work summary, .ws-step-work .ws-btn, .ws-step-work .ui-select,
   .ws-guided-step .ws-step-heading .ws-btn, .wsh-setup-gauge .ws-link {
     min-height: 44px !important;
     height: auto !important;

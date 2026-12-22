@@ -136,7 +136,7 @@ it('checks a new ticket after a lost response without sending the problem twice'
   fireEvent.click(button('Review support request'));
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(button('Send to CLOR'));
-  await screen.findByText(/A new ticket is linked · T7/);
+  expect(await screen.findByText(/A new ticket is linked · T7/)).toHaveFocus();
   expect(api.mock.calls.filter(([, opts]) => opts.method === 'POST')).toHaveLength(1);
   expect(screen.queryByText('Send to CLOR')).toBeNull();
   fireEvent.click(button('With CLOR · T7'));

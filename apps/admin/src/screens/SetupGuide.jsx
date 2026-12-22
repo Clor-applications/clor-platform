@@ -196,7 +196,7 @@ function OpenChecklist({ orgId, steps, open, onClose, goTo, openApp, retry, comp
                 </button>
               )}
             </div>
-            <StepWork work={work} step={s.key} done={s.done} openTicket={canOpen('support') && goTo
+            <StepWork work={work} feedback={feedback} step={s.key} done={s.done} openTicket={canOpen('support') && goTo
               ? ticket => { onClose(); goTo('support', { ticket }); } : null} />
           </li>
         ))}

@@ -3,7 +3,7 @@ import { followUpText } from './setupFollowUp';
 
 const ticketState = { OPEN: 'With CLOR', WAITING: 'CLOR replied', SOLVED: 'Solved', CLOSED: 'Closed' };
 
-export function StepWork({ work, step, done, openTicket }) {
+export function StepWork({ work, step, done, openTicket, feedback }) {
   const row = work.data?.steps.find(item => item.step === step);
   if (!row) return null;
   const owner = work.data.members.find(person => person.id === row.ownerId);
@@ -19,7 +19,7 @@ export function StepWork({ work, step, done, openTicket }) {
       <WorkControls key={row.version} row={row} work={work} />
     </details>}
     {guidance && <span>{guidance}</span>}
-    {work.notice?.step === step && <span role="status">{work.notice.text}</span>}
+    {work.notice?.step === step && <span ref={feedback} tabIndex={-1} role="status">{work.notice.text}</span>}
     {ticket && (openTicket
       ? <button type="button" className="ws-btn ws-btn--small" onClick={() => openTicket(ticket.id)}>
         {ticketState[ticket.status] || 'Check support'} · {ticket.code}
