@@ -115,7 +115,7 @@ it('keeps the operator on the selected account and removes the declined follow-u
   const row = { ...follow, mine: true, unassigned: false, followUp: { ...follow.followUp, version: 2 } };
   const work = vi.spyOn(api, 'opsWork').mockResolvedValue(page([row]));
   vi.spyOn(api, 'opsFollowUps').mockResolvedValue({ items: [{ ...row.followUp, accountId: 'a1', mine: true, trial: true, delivery: [], name: 'River Mill' }] });
-  const save = vi.spyOn(api, 'opsSaveFollowUp').mockResolvedValue({});
+  const save = vi.spyOn(api, 'opsSaveFollowUp').mockResolvedValue({ version: 3 });
   render(<MyWork me={sales} go={vi.fn()} accountId="a1" />);
   fireEvent.click(await screen.findByText('View follow-up'));
   fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'DECLINE' } });

@@ -21,6 +21,7 @@ const time = v => new Date(v).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolk
 const blocked = item => item.paused || item.invoice?.held || item.invoice?.status === 'VOID';
 
 function instruction(item) {
+  if (item.declined && blocked(item)) return 'Follow-ups are off. Keep them off while the account or invoice is under review. Ask Billing to check before contacting the customer.';
   if (item.declined) return 'Customer declined. Leave reminders off unless they ask to resume.';
   if (item.invoice?.held) return 'Finance is checking payment. Do not ask the customer to pay again.';
   if (item.paused) return 'Access is paused. Check the account with Support before contacting the customer.';
@@ -39,32 +40,60 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const claim = !item.mine && !item.declined;
-  const valid = claim || (action && note.trim().length >= 5 && (action !== 'CONTACT' || next >= today()));
+  const [uncertain, setUncertain] = useState(false);
+  const reopen = action === 'REOPEN';
+  const requestedDate = action === 'CONTACT' || reopen ? next : '';
+  const valid = claim || (action && note.trim().length >= 5 && (requestedDate ? requestedDate >= today() : action !== 'CONTACT'));
+  const outcome = claim ? 'Assigned to you.' : action === 'DECLINE' ? 'Follow-up closed for this period.' :
+    (reopen ? 'Follow-up reopened and assigned to you.' : 'Contact recorded.') + (requestedDate ? ' Follow up on ' + date(requestedDate) + '.' : '');
   const submit = async () => {
-    if (busy || !valid) return;
+    if (busy || !valid || uncertain) return;
     setBusy(true);
     setError('');
     try {
-      await opsSaveFollowUp(item.accountId, { version: item.version, cycle: item.cycle, action: claim ? 'CLAIM' : action,
-        ...(!claim && { note: note.trim() }), ...(action === 'CONTACT' && { next }) });
-      onDone(claim ? 'Assigned to you.' : action === 'DECLINE' ? 'Follow-up closed for this period.' :
-        action === 'REOPEN' ? 'Follow-up reopened and assigned to you.' : 'Contact recorded. Follow up on ' + date(next) + '.');
+      const saved = await opsSaveFollowUp(item.accountId, { version: item.version, cycle: item.cycle, action: claim ? 'CLAIM' : action,
+        ...(!claim && { note: note.trim() }), ...(requestedDate && { next: requestedDate }) });
+      if (saved?.version !== item.version + 1) throw new Error('Missing follow-up confirmation');
+      onDone(outcome);
     } catch (e) {
-      setError(e.status === 409 ? 'The account or follow-up changed. Close this panel and refresh the list.' : errorWords(e, 'save the follow-up'));
+      if (!e.status || e.status >= 500 || e.status === 408 || e.status === 409) {
+        setUncertain(true);
+        setError('The follow-up may have changed. Check the saved record before calling or sending anything. This check only reads the record.');
+      } else setError(errorWords(e, 'save the follow-up'));
     } finally {
       setBusy(false);
     }
   };
+  const check = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const refused = action === 'DECLINE';
+      const response = await opsFollowUps({ accountId: item.accountId, ...(refused && { view: 'declined' }) });
+      const latest = response.items.find(r => r.accountId === item.accountId && r.cycle === item.cycle);
+      const matches = latest?.mine && latest.version === item.version + 1 && Boolean(latest.declined) === refused &&
+        (claim || (latest.note === note.trim() && (latest.next || '') === requestedDate));
+      onDone(matches ? 'Saved record checked. ' + outcome :
+        'Could not confirm that change. Check the open and declined lists and the staff audit log before contacting the customer.');
+    } catch {
+      setError('Could not check the saved follow-up. Try the check again. Leave the customer’s contact on hold.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const editable = canEdit && !(item.declined && blocked(item));
   return <WsDrawer open title={item.trial ? 'Trial follow-up' : 'Renewal follow-up'} description={item.name} onClose={onClose} busy={busy} dirty={Boolean(note || next)}
-    footer={canEdit && <div className="ws flex flex-wrap justify-end gap-2">
-      <button className="ws-btn ws-btn--primary" disabled={busy || !valid} onClick={submit}>
+    footer={editable && <div className="ws flex flex-wrap justify-end gap-2">
+      {uncertain ? <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={check}>
+        {busy ? 'Checking…' : 'Check saved follow-up'}
+      </button> : <button className="ws-btn ws-btn--primary" disabled={busy || !valid} onClick={submit}>
         {busy ? 'Saving…' : claim ? item.owner ? 'Take over follow-up' : 'Assign to me' :
           action === 'DECLINE' ? 'Close follow-up' : action === 'REOPEN' ? 'Reopen follow-up' : 'Save follow-up'}
-      </button>
+      </button>}
     </div>}>
     <div className="ops-follow-up grid gap-4 text-sm" style={{ overflowWrap: 'anywhere' }}>
       {error && <p role="alert">{error}</p>}
-      <p className="ws-notice">{instruction(item)}</p>
+      {!uncertain && <p className="ws-notice">{instruction(item)}</p>}
       <div>
         <h3 className="ws-h2">{item.trial ? 'Trial ends' : 'Next period'} · {date(item.date)}</h3>
         {item.offerEnds && <p>Offer ends {date(item.offerEnds)}. {item.regular && 'Regular pricing applies at renewal.'}</p>}
@@ -91,24 +120,24 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
           </li>)}</ul> : <p>No recent emails.</p>}
         </details>
       </div>
-      {!canEdit ? <p>Sales and Finance can manage this follow-up.</p> : claim ?
+      {!canEdit ? <p>Sales and Finance can manage this follow-up.</p> : !editable ? null : claim ?
         <p>Assignment changes who is responsible. It sends no message.</p> : <>
         <label className="ws-field"><span>Action</span>
-          <select className="ui-select" value={action} disabled={busy} onChange={e => setAction(e.target.value)}>
+          <select className="ui-select" value={action} disabled={busy || uncertain} onChange={e => { setAction(e.target.value); setNext(''); }}>
             <option value="">Choose an action</option>
             {!item.declined && !blocked(item) && <option value="CONTACT">Record a conversation</option>}
             {!item.declined && <option value="DECLINE">Customer declined follow-up</option>}
             {item.declined && <option value="REOPEN">Customer asked to resume</option>}
           </select>
         </label>
-        {action === 'CONTACT' && <label className="ws-field"><span>Next contact date (IST)</span>
-          <input className="ui-input" type="date" min={today()} value={next} disabled={busy} onChange={e => setNext(e.target.value)} />
+        {(action === 'CONTACT' || reopen) && <label className="ws-field"><span>{reopen ? 'Requested callback date (IST, optional)' : 'Next contact date (IST)'}</span>
+          <input className="ui-input" type="date" min={today()} value={next} disabled={busy || uncertain} onChange={e => setNext(e.target.value)} />
         </label>}
         {action && <>
           <p>{action === 'DECLINE' ? 'This stops reminders for this period. The subscription and invoices stay unchanged.' :
-            action === 'REOPEN' ? 'Record the customer’s request. Their email preferences still apply.' : 'This records a staff task. No message will be sent.'}</p>
+            action === 'REOPEN' ? 'Only reopen at the customer’s request. Add a date if they asked for a callback. Their email choices stay unchanged.' : 'This records a staff task. No message will be sent.'}</p>
           <label className="ws-field"><span>Staff note</span>
-            <textarea rows={3} className="ui-input mb-5" disabled={busy} maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
+            <textarea rows={3} className="ui-input mb-5" disabled={busy || uncertain} maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
             <span>At least 5 characters. Leave out bank details and passwords.</span>
           </label>
         </>}
@@ -119,11 +148,13 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
 
 // A queue snapshot is never enough to contact a client. Load the current
 // invoice, contact restrictions and history before showing any decision.
-export function QueueFollowUp({ row, onClose, onDone, openCustomer, openInvoice }) {
+export function QueueFollowUp({ row, canEdit = true, onClose, onDone, openCustomer, openInvoice }) {
   const accountId = row.accountId;
-  const { data, error, reload } = useQueue(useCallback(() => opsFollowUps({ accountId }), [accountId]), 'check this follow-up');
+  const declined = Boolean(row.declined);
+  const { data, error, reload } = useQueue(useCallback(() =>
+    opsFollowUps({ accountId, ...(declined && { view: 'declined' }) }), [accountId, declined]), 'check this follow-up');
   const item = data?.items.find(r => r.accountId === accountId && r.cycle === row.followUp.cycle && r.version === row.followUp.version);
-  if (item) return <FollowUp item={item} canEdit onClose={onClose} onDone={onDone} openCustomer={openCustomer} openInvoice={openInvoice} />;
+  if (item && Boolean(item.declined) === declined) return <FollowUp item={item} canEdit={canEdit} onClose={onClose} onDone={onDone} openCustomer={openCustomer} openInvoice={openInvoice} />;
   return <WsDrawer open title="Check follow-up" description={row.customer} onClose={onClose}>
     {error ? <Err onRetry={reload}>{error}</Err> : data ? <div className="grid gap-3">
       <p role="alert">This follow-up changed or closed. Check the latest details before contacting the client.</p>
@@ -139,10 +170,15 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
   const [error, setError] = useState('');
   const [item, setItem] = useState(null);
   const [message, setMessage] = useState('');
-  const reload = changes => { setError(''); setData(null); setFilter(f => ({ ...f, ...changes })); };
+  const reload = (changes, notice = '') => { setMessage(notice); setError(''); setData(null); setFilter(f => ({ ...f, ...changes })); };
   useEffect(() => {
     let live = true;
-    opsFollowUps(filter).then(r => { if (live) setData(r); })
+    opsFollowUps(filter)
+      .then(r => {
+        if (!live) return;
+        if (!r.items.length && filter.page) setFilter(f => ({ ...f, page: 0 }));
+        else setData(r);
+      })
       .catch(err => { if (live) setError(errorWords(err, 'load follow-ups')); });
     return () => { live = false; };
   }, [filter]);
@@ -159,6 +195,7 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
       <button className="ws-btn ws-btn--quiet" type="submit">Search</button>
       {(filter.q || filter.view !== 'all') && <button type="button" className="ws-link" onClick={() => { setSearch(''); reload({ q: '', view: 'all', page: 0 }); }}>Clear filters</button>}
     </form>
+    {filter.view === 'declined' && <p className="ws-card-blurb">Includes current periods outside the 30-day window. Reopen only when the client asks.</p>}
     {message && <p role="status" className="ws-notice">{message}</p>}
     {error ? <Err onRetry={() => reload({})}>{error}</Err> : !data ? <Loading label="Checking renewals…" /> :
       !data.items.length ? <Empty>No follow-ups match this view.</Empty> :
@@ -180,7 +217,8 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
         </tr>)}</tbody>
       </table></div>}
     {data && <Pager page={filter.page} hasMore={data.more} onPage={page => reload({ page })} />}
-    {item && <FollowUp item={item} canEdit={may(role, 'BILLING', 'SALES')} onClose={() => setItem(null)}
-      onDone={msg => { setMessage(msg); setItem(null); reload({}); }} openCustomer={openCustomer} openInvoice={openInvoice} />}
+    {item && <QueueFollowUp row={{ accountId: item.accountId, followUp: item, customer: item.name, declined: item.declined }}
+      canEdit={may(role, 'BILLING', 'SALES')} onClose={() => { setItem(null); reload({}); }}
+      onDone={msg => { setItem(null); reload({}, msg); }} openCustomer={openCustomer} openInvoice={openInvoice} />}
   </>;
 }

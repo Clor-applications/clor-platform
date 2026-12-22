@@ -37,7 +37,7 @@ it('shows delivery history without actions for a read-only operator', async () =
 });
 
 it('holds collection, requires a reason to stop follow-ups, and refreshes without sending email', async () => {
-  api.get.mockResolvedValueOnce({ items: [{ ...item, invoice: { held: true, number: 'INV1' } }] });
+  api.get.mockResolvedValue({ items: [{ ...item, invoice: { held: true, number: 'INV1' } }] });
   render(<RenewalWork role="BILLING" />);
   fireEvent.click(await screen.findByText('View follow-up'));
   expect(await screen.findByText(/Finance is checking/)).toBeVisible();
@@ -48,4 +48,48 @@ it('holds collection, requires a reason to stop follow-ups, and refreshes withou
   fireEvent.click(screen.getByText('Close follow-up'));
   await waitFor(() => expect(api.save).toHaveBeenCalledWith('a1', { cycle: item.cycle, version: 3, action: 'DECLINE', note: 'Customer declined' }));
   expect(await screen.findByText(/Follow-up closed/)).toBeVisible();
+});
+
+it('reads the current choice before showing contact advice even from the full list', async () => {
+  api.get.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [] });
+  render(<RenewalWork role="SALES" />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/changed or closed/)).toBeVisible();
+  expect(api.get).toHaveBeenLastCalledWith({ accountId: 'a1' });
+  expect(screen.queryByLabelText('Action')).toBeNull();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it('checks a lost refusal without sending the note twice', async () => {
+  api.save.mockRejectedValueOnce(new Error('offline'));
+  render(<RenewalWork role="SALES" />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'DECLINE' } });
+  fireEvent.change(screen.getByLabelText(/Staff note/), { target: { value: 'No more calls' } });
+  fireEvent.click(screen.getByText('Close follow-up'));
+  const check = await screen.findByText('Check saved follow-up');
+  expect(screen.queryByText('Close follow-up')).toBeNull();
+  api.get.mockRejectedValueOnce(new Error('not connected')).mockResolvedValueOnce({ items: [
+    { ...item, version: 4, declined: true, note: 'No more calls', next: null },
+  ] }).mockResolvedValue({ items: [] });
+  fireEvent.click(check);
+  await screen.findByText(/Could not check the saved follow-up/);
+  fireEvent.click(screen.getByText('Check saved follow-up'));
+  expect(await screen.findByText(/Follow-up closed for this period/)).toBeVisible();
+  expect(api.get).toHaveBeenCalledWith({ accountId: 'a1', view: 'declined' });
+  expect(api.save).toHaveBeenCalledTimes(1);
+});
+
+it('schedules a requested callback without asking the owner to enable email', async () => {
+  const declined = { ...item, declined: true, enabled: false };
+  api.get.mockImplementation(async ({ view }) => ({ items: view === 'declined' ? [declined] : [] }));
+  render(<RenewalWork role="BILLING" />);
+  fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'declined' } });
+  fireEvent.click(await screen.findByText('View follow-up'));
+  fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'REOPEN' } });
+  fireEvent.change(screen.getByLabelText(/Staff note/), { target: { value: 'Called back for help' } });
+  fireEvent.change(screen.getByLabelText(/Requested callback date/), { target: { value: '2099-01-01' } });
+  fireEvent.click(screen.getByText('Reopen follow-up'));
+  expect(await screen.findByText(/Follow up on 1 Jan 2099/)).toBeVisible();
+  expect(api.save).toHaveBeenCalledWith('a1', { version: 3, cycle: item.cycle, action: 'REOPEN', note: 'Called back for help', next: '2099-01-01' });
 });
