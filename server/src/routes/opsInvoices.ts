@@ -10,7 +10,7 @@ import { requireOperatorStepUp } from '../services/stepUp.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { PaymentsError } from '../billing/providers.js';
 import { taxSetting } from '../services/pricing/settings.js';
-import { createDraft, deleteDraft, getInvoice, isOverdue, issueInvoice, listInvoices, markInvoicePaid, payToFor, suggestedLines, buyerFor, updateDraft, voidInvoice, INVOICE_STATUSES } from '../billing/invoices.js';
+import { createDraft, deleteDraft, getInvoice, invoiceSettlement, isOverdue, issueInvoice, listInvoices, markInvoicePaid, payToFor, suggestedLines, buyerFor, updateDraft, voidInvoice, INVOICE_STATUSES } from '../billing/invoices.js';
 import { financialYear, formatNumber, invoicing, saveBooksLink, saveInvoicing } from '../billing/invoicing.js';
 import { autoSend, booksChoices, sendToBooks, testBooks } from '../billing/booksConnector.js';
 import { onlinePayment } from '../billing/payLinks.js';
@@ -92,7 +92,7 @@ async function full(id: string) {
   const last = (await lastSends([inv.id])).get(inv.id);
   const emailTo = inv.status === 'PAID' || inv.status === 'VOID' ? null : ((await recipientFor(inv))?.email ?? null);
   const creditBalance = inv.status === 'DRAFT' && mayUseSubscriptionCredits(inv) ? await availableSubscriptionCredits(inv.accountId) : null;
-  return { ...inv, checkingPayment: Boolean(inv.paymentReviewId), payTo: inv.paymentReviewId ? null : payTo, account, creditBalance, overdue: !inv.paymentReviewId && isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
+  return { ...inv, ...await invoiceSettlement(inv), checkingPayment: Boolean(inv.paymentReviewId), payTo: inv.paymentReviewId ? null : payTo, account, creditBalance, overdue: !inv.paymentReviewId && isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
 }
 
 /** What an attempt to email an invoice came to, in the words the console shows. Never throws. */

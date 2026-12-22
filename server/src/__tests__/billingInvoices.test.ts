@@ -196,6 +196,8 @@ describe('invoices to customers', () => {
     await decision(otherOp.h, 'APPROVE', 2).expect(409);
     const p = await request(app).get(`/api/ops/invoices/${d.body.id}`).set(h).expect(200);
     expect(p.body).toMatchObject({ status: 'PAID', paidAmount: 149000, tdsDeducted: 1000, paymentReference: 'UTR123456789012' });
+    const history = (await request(app).get('/api/billing/invoices').set(at(cust)).expect(200)).body;
+    expect(history.invoices[0]).toMatchObject({ total: 198000, paidAmount: 149000, tdsDeducted: 1000, creditApplied: 0 });
     expect((await getSubscription(accountId))?.status).toBe('active');
     expect((await getSubscription(accountId))?.currentPeriodEnd).toBeTruthy();
     await request(app).post(`/api/ops/invoices/${d.body.id}/mark-paid`).set(h).send({ reference: 'UTR999999999999', paidOn: new Date().toISOString().slice(0, 10) }).expect(409);
@@ -206,6 +208,31 @@ describe('invoices to customers', () => {
     expect(log.map((e) => e.action)).toEqual(['INVOICE_DRAFTED', 'INVOICE_DRAFT_CHANGED', 'INVOICE_ISSUED', 'INVOICE_ADJUSTMENT_REQUESTED']);
     /* The shortfall CLOR agreed to is on the operator log. */
     expect((log.at(-1)?.detail as any)?.shortBy).toBe(48000);
+  });
+
+  it('keeps a single receipt and the date in India after competing payment confirmations', async () => {
+    const { h } = await operator();
+    const cust = await company();
+    const accountId = await accountOf(cust);
+    const path = '/api/ops/invoices';
+    const { body: draft } = await request(app).post(path).set(h).send({ accountId, lines: LINES }).expect(201);
+    const one = path + '/' + draft.id;
+    await request(app).post(one + '/issue').set(h).send({ email: false }).expect(200);
+    const paidOn = '2026-04-01';
+    const submit = () => request(app).post(one + '/mark-paid').set(h).send({ reference: 'utr7654321000', paidOn });
+    const results = await Promise.all([submit(), submit()]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const events = await db(() => platformPrisma.paymentEvent.findMany({ where: { accountId } }));
+    expect(events).toHaveLength(1);
+    expect(JSON.parse(events[0].payload!)).toMatchObject({ paidOn });
+    expect(events[0].normalized).toMatchObject({ invoice: { currency: 'INR', amountPaid: draft.total } });
+    const ops = (await request(app).get(one).set(h).expect(200)).body;
+    const pathForClient = '/api/billing/invoices/' + draft.id;
+    const client = (await request(app).get(pathForClient).set(at(cust)).expect(200)).body;
+    expect(ops.receipt).toBe('RCPT-' + ops.number);
+    expect(client).toMatchObject({ receipt: ops.receipt, paidAmount: draft.total, creditApplied: 0 });
+    expect(client).not.toHaveProperty('paidByUserId');
+    await request(app).get(pathForClient).set(at(await company())).expect(404);
   });
 
   it('includes receipts from midnight IST through the last millisecond of the day', async () => {
@@ -250,6 +277,11 @@ describe('invoices to customers', () => {
     expect(replies.map(({ status }) => status).sort()).toEqual([200, 409]);
     const settled = replies.find(({ status }) => status === 200)!.body;
     expect(settled).toMatchObject({ status: 'PAID', paidAmount: 247500, payTo: null, payLinkId: null, emailed: false });
+    expect(settled.creditApplied).toBe(247500);
+    const history = (await request(app).get('/api/billing/invoices').set(at(cust)).expect(200)).body;
+    expect(history.invoices.find((i: any) => i.id === settled.id)).toMatchObject({ paidAmount: 247500, creditApplied: 247500 });
+    const client = (await request(app).get('/api/billing/invoices/' + settled.id).set(at(cust)).expect(200)).body;
+    expect(client).toMatchObject({ creditApplied: 247500, receipt: settled.receipt, paymentReference: null });
     const credit = (await request(app).get(path).set(h).expect(200)).body;
     expect(credit.balance).toBe(0);
     expect(credit.entries).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'INVOICE', amount: -247500, invoiceId: settled.id })]));

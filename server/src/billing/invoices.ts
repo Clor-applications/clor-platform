@@ -432,6 +432,28 @@ export const summary = (r: any) => ({
 
 /* ------------------------------------------------- the customer's own view */
 
+// A credit settles an invoice without a bank transfer. Look up the actual ledger
+// entries in one account-scoped read, never infer a credit from a typed reference.
+type InvoiceKey = { id: string; status: string };
+async function invoiceCredits(accountId: string, rows: InvoiceKey[]) {
+  const ids = rows.filter(r => r.status === 'PAID').map(r => r.id);
+  if (!ids.length) return new Map<string, number>();
+  const entries = await outsideTenant('billing: subscription credits applied to invoices', () =>
+    platformPrisma.billingCreditEntry.findMany({
+      where: { accountId, kind: 'INVOICE', invoiceId: { in: ids } },
+      select: { invoiceId: true, amount: true },
+    }));
+  return new Map(entries.map(entry => [entry.invoiceId, -entry.amount]));
+}
+
+export async function invoiceSettlement(inv: InvoiceKey & { accountId: string; number: string | null; paymentEventId: string | null }) {
+  const credits = await invoiceCredits(inv.accountId, [inv]);
+  return {
+    creditApplied: credits.get(inv.id) ?? 0,
+    receipt: inv.status === 'PAID' && inv.paymentEventId ? receiptNumber(inv.number) : null,
+  };
+}
+
 /** A customer sees its own issued, paid and cancelled invoices; never a draft. */
 export async function invoicesForAccount(accountId: string, after?: string) {
   return outsideTenant('billing: an account’s own invoices', async () => {
@@ -451,18 +473,24 @@ export async function invoicesForAccount(accountId: string, after?: string) {
       orderBy: [{ issueDate: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
       take: limit + 1,
     });
-    return { invoices: rows.slice(0, limit).map(summary), next: rows.length > limit ? rows[limit - 1].id : null };
+    const page = rows.slice(0, limit);
+    const credits = await invoiceCredits(accountId, page);
+    return {
+      invoices: page.map(r => ({ ...summary(r), paidAmount: r.paidAmount, creditApplied: credits.get(r.id) ?? 0 })),
+      next: rows.length > limit ? page[limit - 1].id : null,
+    };
   });
 }
 
 export async function invoiceForAccount(accountId: string, id: string) {
   const inv = await outsideTenant('billing: an account’s own invoice', () => platformPrisma.billingInvoice.findFirst({ where: { id, accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } } }));
   if (!inv) throw new PaymentsError('No such invoice.', 404);
-  return customerView(inv);
+  const settlement = await invoiceSettlement(inv);
+  return customerView(inv, settlement);
 }
 
 /** What the customer may read: no staff ids, no Books connector detail. A paid or cancelled invoice drops the way to pay. */
-export function customerView(inv: any) {
+function customerView(inv: any, settlement: Awaited<ReturnType<typeof invoiceSettlement>>) {
   return {
     id: inv.id,
     number: inv.number,
@@ -470,7 +498,7 @@ export function customerView(inv: any) {
     overdue: !inv.paymentReviewId && isOverdue(inv),
     checkingPayment: Boolean(inv.paymentReviewId),
     paymentStarted: inv.status === 'ISSUED' && Boolean(inv.payLinkId) && !inv.paymentReviewId,
-    receipt: inv.status === 'PAID' && inv.paymentEventId ? receiptNumber(inv.number) : null,
+    ...settlement,
     issueDate: inv.issueDate,
     dueDate: inv.dueDate,
     periodStart: inv.periodStart,
@@ -486,7 +514,7 @@ export function customerView(inv: any) {
     payTo: inv.status === 'ISSUED' && !inv.paymentReviewId ? inv.payTo : null,
     paidAt: inv.paidAt,
     paidAmount: inv.paidAmount,
-    paymentReference: inv.paymentReference,
+    paymentReference: settlement.creditApplied ? null : inv.paymentReference,
     voidedAt: inv.voidedAt,
     poNumber: inv.poNumber ?? null,
     poDate: inv.poDate ?? null,

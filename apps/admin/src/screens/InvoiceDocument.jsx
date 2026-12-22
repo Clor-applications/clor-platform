@@ -158,8 +158,9 @@ export function InvoiceDocument({ invoice: inv, from = null, proforma = false })
       {inv.status === 'PAID' ? (
         <p style={{ marginTop: 24, fontWeight: 600, overflowWrap: 'anywhere' }}>
           {inv.receipt && <><strong>Payment receipt · {inv.receipt}</strong><br /></>}
-          Paid {inr(inv.paidAmount)} on {day(inv.paidAt)}
-          {inv.paymentReference ? `, reference ${inv.paymentReference}` : ''}
+          {inv.creditApplied ? `Covered by ${inr(inv.creditApplied)} in subscription credits on ${day(inv.paidAt)}. No money was collected`
+            : `Paid ${inr(inv.paidAmount)} on ${day(inv.paidAt)}`}
+          {!inv.creditApplied && inv.paymentReference ? `, reference ${inv.paymentReference}` : ''}
           {inv.tdsDeducted ? `, with ${inr(inv.tdsDeducted)} TDS deducted` : ''}.
           {difference > 0 ? <><br />CLOR accepted {inr(difference)} less. Nothing more is due on this invoice.</> : ' Thank you.'}
         </p>

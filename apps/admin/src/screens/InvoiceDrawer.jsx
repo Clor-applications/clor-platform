@@ -202,17 +202,17 @@ export function InvoiceDrawer({ viewer }) {
   );
 }
 
-export const invoiceDay = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+export const invoiceDay = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 /** Paid is ordinary text. Reserve coloured tags for exceptions. */
 export function InvoicePill({ inv }) {
   if (inv.checkingPayment) return <span className="ws-pill ws-pill--warn">Payment under review</span>;
   if (inv.paymentStarted) return <span className="ws-pill ws-pill--warn">Check payment</span>;
-  if (inv.status === 'PAID') return <span>Paid</span>;
+  if (inv.status === 'PAID') return <span>{inv.creditApplied ? 'Paid with credits' : 'Paid'}</span>;
   if (inv.status === 'VOID') return <span className="ws-pill ws-pill--neutral">Cancelled</span>;
   if (inv.status === 'ISSUED' && inv.overdue) return <span className="ws-pill ws-pill--danger">Overdue</span>;
   if (inv.status === 'ISSUED') {
-    const due = inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
+    const due = inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) : null;
     return <span className="ws-pill ws-pill--warn">{due ? `Due ${due}` : 'Unpaid'}</span>;
   }
   return <span className="ws-pill ws-pill--neutral">{inv.status}</span>;

@@ -208,6 +208,19 @@ describe('invoices in Workspace, Billing', () => {
 });
 
 describe('the Invoices page’s figures (WS-10)', () => {
+  it('counts money received separately from credits, withheld tax and waivers at midnight in India', async () => {
+    const { invoiceFigures } = await import('./Invoices');
+    const paidAt = '2026-03-31T18:30:00.000Z';
+    const row = { status: 'PAID', paidAt, issueDate: paidAt, total: 198000, taxTotal: 3000 };
+    const figures = invoiceFigures([
+      { ...row, paidAmount: 149000, tdsDeducted: 1000 },
+      { ...row, paidAmount: 198000, creditApplied: 198000 },
+      { ...row, paidAt: '2026-03-31T18:29:59.999Z' },
+      { ...row, paidAt: '2027-03-31T18:30:00.000Z' },
+    ], new Date(paidAt));
+    expect(figures).toMatchObject({ paidThisFy: 149000, paidCount: 2, credits: 198000, withheld: 1000, waived: 48000, gstThisFy: 12000 });
+  });
+
   it('says the period billed, and the year’s GST as input credit from the list alone', async () => {
     const { invoicePeriod } = await import('./InvoiceDrawer');
     const { invoiceFigures } = await import('./Invoices');

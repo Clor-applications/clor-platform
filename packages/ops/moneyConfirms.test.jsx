@@ -278,6 +278,32 @@ describe('marking an invoice paid', () => {
     expect(markPaidWords(inv, 100000, 10000).message).toMatch(/₹80 short/);
   });
 
+  it.each([
+    [{ status: 'PAID', paymentReference: 'UTR123456', paidAmount: 118000, paidAt: '2026-03-31T18:30:00Z' }, /tax and date match/],
+    [{ status: 'PAID', paymentReference: 'UTR123456', paidAmount: 117000, paidAt: '2026-03-31T18:30:00Z' }, /payment details differ/],
+    [{ checkingPayment: true }, /Ask Finance to compare the request/],
+    [{ status: 'VOID' }, /trace the transfer/],
+  ])('checks a lost payment confirmation without posting it again (%j)', async (changed, word) => {
+    api.one.mockResolvedValueOnce(inv).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(inv).mockResolvedValueOnce({ ...inv, ...changed });
+    api.confirm.mockResolvedValue(true);
+    api.paid.mockRejectedValue({ status: 503 });
+    render(<InvoicePage id="i1" role="BILLING" back={() => {}} openCustomer={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark paid' }));
+    fireEvent.change(await screen.findByLabelText('UTR or bank reference'), { target: { value: 'utr123456' } });
+    fireEvent.change(screen.getByLabelText('Money arrived on'), { target: { value: '2026-04-01' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark paid' }));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const button = await screen.findByRole('button', { name: 'Check payment status' });
+      expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull();
+      expect(screen.queryByText(/utr123456/i)).toBeNull();
+      fireEvent.click(button);
+    }
+    expect(await screen.findByText(word)).toBeTruthy();
+    expect(api.paid).toHaveBeenCalledTimes(1);
+    expect(api.one).toHaveBeenCalledTimes(4);
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull();
+  });
+
   it('a missing UTR is shown on the field, with no confirm', async () => {
     api.one.mockResolvedValue(inv);
     render(<InvoicePage id="i1" role="BILLING" back={() => {}} openCustomer={() => {}} />);

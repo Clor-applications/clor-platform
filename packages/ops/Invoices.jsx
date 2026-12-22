@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
+import { istDay, todayIso as today } from '@ui/utils/dates';
 import { GST_STATE_BY_CODE } from '@ui/utils/gst';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
 import { InvoiceDocument, InvoiceStatus } from '../../apps/admin/src/screens/InvoiceDocument';
@@ -44,7 +45,6 @@ import { SelectField } from '@ui/components/ui/SelectField';
 const STATES = Object.entries(GST_STATE_BY_CODE)
   .filter(([, n]) => !/\(Old\)/.test(n))
   .sort((a, b) => a[1].localeCompare(b[1]));
-const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const FILTERS = [
   ['all', 'All'],
   ['DRAFT', 'Drafts'],
@@ -113,12 +113,24 @@ export function markPaidWords(inv, amount, tds = 0) {
   const lines = [
     `${inr(amount)} from ${who}${tds ? `, with ${inr(tds)} TDS kept back` : ''}, against ${inv.number || 'this invoice'} for ${inr(inv.total)}.`,
     inv.source === 'ADDON' ? 'Settlement keeps the added seats on the plan.' :
+      inv.periodStart ? 'This pays for the billed period. Time already covered on the plan is not added twice. Paused and cancelled plans stay closed.' :
       `Settlement covers ${monthsWord(inv.months || 1)} more on an active plan. Paused and cancelled plans stay closed.`,
   ];
   const short = inv.total - covered;
   if (short > 0) lines.push(`This is ${inr(short)} short of the invoice. Payment requests pause until another billing operator reviews the agreement in Payments. Approval closes the invoice and waives the difference.`);
   else if (short < 0) lines.push(`This is ${inr(-short)} more than the invoice. Check the amount with Finance before recording it.`);
   return { short: Math.max(0, short), message: lines.join(' ') };
+}
+
+function paymentResult(current, attempt) {
+  if (current.checkingPayment) return 'A payment is under review. Ask Finance to compare the request with this transfer. Do not record it again.';
+  if (current.status === 'VOID') return 'The invoice was cancelled. Ask Finance to trace the transfer before contacting the client.';
+  const matches = !current.creditApplied && current.paymentReference?.toUpperCase() === attempt.reference.toUpperCase()
+    && current.paidAmount === attempt.amount && (current.tdsDeducted ?? 0) === (attempt.tdsDeducted ?? 0)
+    && current.paidAt && istDay(current.paidAt) === attempt.paidOn;
+  return matches
+    ? 'The bank reference, amount, tax and date match. Check the receipt below. No further payment is due.'
+    : 'This invoice is paid, but the payment details differ. Ask Finance to compare both records. Do not collect again.';
 }
 
 /* ------------------------------------------------------------------ list */
@@ -621,21 +633,27 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
     try {
       const current = await opsInvoice(id);
       if (current?.id !== id) throw new Error();
+      if (recovery.payment && !current.checkingPayment && !['PAID', 'VOID'].includes(current.status)) {
+        setRecovery({ payment: recovery.payment, message: 'The invoice does not show the payment yet. Ask Finance to check the Payments log and the bank record before taking any further action.' });
+        return;
+      }
       setInv(current);
-      setRecovery({ checked: true });
+      setRecovery({ checked: true, result: recovery.payment && paymentResult(current, recovery.payment) });
     } catch (e) {
-      setRecovery({ message: recovery.message, error: errorWords(e, 'check this invoice') });
+      setRecovery({ ...recovery, checking: false, error: errorWords(e, 'check this invoice') });
     }
   };
   if (recovery && !recovery.checked) return (
     <section className="grid gap-4 ops-invoice-check" aria-labelledby="check-invoice-title">
-      <h1 className="ops-h2" id="check-invoice-title">Check the invoice</h1>
+      <h1 className="ops-h2" id="check-invoice-title">{recovery.payment ? 'Check the payment' : 'Check the invoice'}</h1>
       <p role="alert" className="ws-notice">{recovery.message}</p>
-      <p>You reviewed {inr(inv.total)} for {inv.account?.name || inv.buyer?.name || 'this customer'}. Check the latest record before trying again. Checking cannot issue an invoice, use credits or send an email.</p>
+      {recovery.payment ? (
+        <p>Check {inr(recovery.payment.amount)} for {inv.account?.name || 'this customer'} against invoice {inv.number}. Checking only reads the invoice. Do not record the transfer again or ask the client to pay again.</p>
+      ) : <p>You reviewed {inr(inv.total)} for {inv.account?.name || inv.buyer?.name || 'this customer'}. Check the latest record before trying again. Checking cannot issue an invoice, use credits or send an email.</p>}
       <Err>{recovery.error}</Err>
       <div className="flex gap-2 flex-wrap">
         <button type="button" ref={checkButton} className="ws-btn ws-btn--primary" disabled={recovery.checking} onClick={checkInvoice}>
-          {recovery.checking ? 'Checking…' : 'Check invoice status'}
+          {recovery.checking ? 'Checking…' : recovery.payment ? 'Check payment status' : 'Check invoice status'}
         </button>
         <button type="button" className="ws-btn ws-btn--quiet" onClick={back}>{backLabel}</button>
       </div>
@@ -730,11 +748,11 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
       />
 
       <div className="grid gap-6" style={{ gridTemplateColumns: 'minmax(0, 1fr)', maxWidth: 960 }}>
-        {recovery?.checked && <p className="ws-notice" role="status">
-          {inv.status === 'DRAFT' ? 'This is still a draft. Review the latest lines, dates, total and recipient before issuing.'
+        {recovery?.checked && <p className="ws-notice" role="status" ref={checkButton} tabIndex={-1}>
+          {recovery.result || (inv.status === 'DRAFT' ? 'This is still a draft. Review the latest lines, dates, total and recipient before issuing.'
             : inv.status === 'ISSUED' ? 'This invoice was issued. The client can open it in Admin Centre. Check Email history before sending a copy.'
               : inv.status === 'PAID' ? 'This invoice is paid. Check the payment reference before discussing another charge.'
-                : 'This invoice was cancelled. Do not request payment.'}
+                : 'This invoice was cancelled. Do not request payment.')}
         </p>}
         {numbered ? (
           <p className="ws-item-sub" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }}>
@@ -903,7 +921,10 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
         onClose={() => setDoing(null)}
         onConfirm={async (reason) => done(await opsVoidInvoice(inv.id, reason), `${inv.number} is cancelled.`)}
       />
-      {doing === 'paid' ? <MarkPaid inv={inv} onClose={() => setDoing(null)} onDone={(r) => done(r, r.reviewId ? r.paymentDetail : r.paidUntil ? `Paid. ${inv.account?.name || 'The account'} is paid until ${day(r.paidUntil)}.` : 'Paid.')} /> : null}
+      {doing === 'paid' ? <MarkPaid inv={inv} onUncertain={payment => {
+        setDoing(null);
+        setRecovery({ payment, message: 'We could not confirm this payment. It may already be recorded.' });
+      }} onClose={() => setDoing(null)} onDone={(r) => done(r, r.reviewId ? r.paymentDetail : r.paidUntil ? `Paid. ${inv.account?.name || 'The account'} is paid until ${day(r.paidUntil)}.` : 'Paid.')} /> : null}
     </>
   );
 }
@@ -951,7 +972,7 @@ function EmailsSent({ sends, failed, retry }) {
   );
 }
 
-function MarkPaid({ inv, onClose, onDone }) {
+function MarkPaid({ inv, onClose, onDone, onUncertain }) {
   const [first] = useState(() => ({ reference: '', paidOn: today(), amount: rupeesText(inv.total), tds: '', note: '' }));
   const [f, setF] = useState(first);
   const [busy, setBusy] = useState(false);
@@ -976,6 +997,7 @@ function MarkPaid({ inv, onClose, onDone }) {
     const found = {};
     if (!/^[A-Za-z0-9/-]{6,40}$/.test(f.reference.trim())) found.reference = 'Enter the UTR or bank reference: 6 to 40 letters and digits.';
     if (!f.paidOn) found.paidOn = 'Enter the date the money arrived.';
+    else if (f.paidOn > today()) found.paidOn = 'The payment date cannot be in the future.';
     if (!amount) found.amount = 'Enter the amount received, in rupees, like 11800 or 11800.50.';
     if (amount + tds > inv.total) found.amount = 'The amount and TDS exceed the invoice. Check the difference with Finance.';
     if (short && f.note.trim().length < 8) found.note = 'Explain the agreement in at least 8 characters.';
@@ -986,20 +1008,25 @@ function MarkPaid({ inv, onClose, onDone }) {
     const words = markPaidWords(inv, amount, tds);
     const ok = await confirmDialog({
       title: words.short ? `Request approval for a ${inr(words.short)} shortfall?` : `Mark ${inv.number} paid?`,
-      message: words.message,
+      message: `${words.message} Received on ${day(f.paidOn)}, reference ending ${f.reference.trim().slice(-4)}.${inv.paymentStarted || inv.payLinkId ? ' Check the online payment with Finance first to avoid counting the transfer twice.' : ''}`,
       confirmLabel: words.short ? 'Send for approval' : 'Mark paid',
       cancelLabel: 'Go back',
       tone: words.short ? 'danger' : 'primary',
     });
     if (!ok) return;
+    const attempt = { reference: f.reference.trim(), paidOn: f.paidOn, amount, tdsDeducted: tds || null };
     setBusy(true);
+    let result;
     try {
-      onDone(await opsMarkInvoicePaid(inv.id, { reference: f.reference.trim(), paidOn: f.paidOn, amount, tdsDeducted: tds || null, acceptShort: words.short > 0, ...(short ? { note: f.note.trim() } : {}) }));
+      result = await opsMarkInvoicePaid(inv.id, { ...attempt, acceptShort: words.short > 0, ...(short ? { note: f.note.trim() } : {}) });
     } catch (e) {
+      if (!e?.status || [408, 409].includes(e.status) || e.status >= 500) return onUncertain(attempt);
       setError(errorWords(e, 'mark the invoice paid'));
+      return;
     } finally {
       setBusy(false);
     }
+    onDone(result);
   };
   return (
     <WsDrawer

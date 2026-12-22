@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { istDay } from '@ui/utils/dates';
 import { emoji } from '@ui/components/ui/emoji';
 
 import { CountLine } from '@ui/components/ui/CountLine';
@@ -26,20 +27,33 @@ const EMPTY_ICON = emoji('page-facing-up');
 
 /** 1 April of the Indian financial year that `now` falls in. */
 export function fyStart(now = new Date()) {
-  const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  return new Date(y, 3, 1);
+  const date = istDay(now);
+  const y = Number(date.slice(0, 4)) - (date.slice(5, 7) < '04' ? 1 : 0);
+  return new Date(`${y}-04-01T00:00:00+05:30`);
 }
 
 /** The Invoices page's figures, from the list alone. */
 export function invoiceFigures(invoices, now = new Date()) {
   const from = fyStart(now);
-  const paid = invoices.filter((i) => i.status === 'PAID' && new Date(i.paidAt || i.issueDate) >= from);
+  const until = new Date(`${Number(istDay(from).slice(0, 4)) + 1}-04-01T00:00:00+05:30`);
+  const inYear = value => new Date(value) >= from && new Date(value) < until;
+  const paid = invoices.filter(i => i.status === 'PAID' && inYear(i.paidAt || i.issueDate));
+  let paidThisFy = 0, credits = 0, withheld = 0, waived = 0;
+  for (const i of paid) {
+    const tds = i.tdsDeducted ?? 0;
+    const credit = i.creditApplied ?? 0;
+    const settled = i.paidAmount ?? i.total - tds;
+    paidThisFy += Math.max(0, settled - credit);
+    credits += credit;
+    withheld += tds;
+    waived += Math.max(0, i.total - tds - settled);
+  }
   const unpaid = invoices.filter((i) => i.status === 'ISSUED' && !i.checkingPayment);
   /* GST charged on this year's issued and paid invoices. */
-  const thisFy = invoices.filter((i) => (i.status === 'PAID' || i.status === 'ISSUED') && new Date(i.issueDate || i.createdAt) >= from);
+  const thisFy = invoices.filter((i) => (i.status === 'PAID' || i.status === 'ISSUED') && inYear(i.issueDate || i.createdAt));
   const next = [...unpaid].sort((a, b) => new Date(a.dueDate || a.issueDate) - new Date(b.dueDate || b.issueDate))[0] || null;
   return {
-    paidThisFy: paid.reduce((n, i) => n + Number(i.total || 0), 0),
+    paidThisFy, credits, withheld, waived,
     paidCount: paid.length,
     next,
     unpaidTotal: unpaid.reduce((n, i) => n + Number(i.total || 0), 0),
@@ -62,8 +76,13 @@ export default function Invoices({ params }) {
     openInvoice(wanted);
   }, [wanted, invoices, openInvoice]);
   const f = invoices ? invoiceFigures(invoices) : null;
-  const fy = fyStart();
-  const fyName = `FY ${fy.getFullYear()}–${String(fy.getFullYear() + 1).slice(2)}`;
+  const year = Number(istDay(fyStart()).slice(0, 4));
+  const fyName = `FY ${year}–${String(year + 1).slice(2)}`;
+  const exclusions = f ? [
+    f.credits && `${inr(f.credits)} in subscription credits`,
+    f.withheld && `${inr(f.withheld)} in tax withheld (TDS)`,
+    f.waived && `${inr(f.waived)} waived by CLOR`,
+  ].filter(Boolean) : [];
 
   return (
     <div className="ws ws-billing-invoices">
@@ -84,10 +103,14 @@ export default function Invoices({ params }) {
         {f ? (
           <CountLine label="Invoice figures" items={[
             { key: 'due', label: f.next ? `${f.overdue ? 'to pay, overdue since' : 'to pay, next due'} ${invoiceDay(f.next.dueDate)}` : 'to pay', value: f.unpaidTotal ? inr(f.unpaidTotal) : null, tone: f.overdue ? 'neg' : undefined },
-            { key: 'paid', label: `paid in ${fyName}`, value: f.paidThisFy ? inr(f.paidThisFy) : null },
+            { key: 'paid', label: `paid in ${fyName}`, value: f.paidCount ? inr(f.paidThisFy) : null },
             { key: 'gst', label: `GST on invoices in ${fyName}`, value: f.gstThisFy ? inr(f.gstThisFy) : null },
           ]} />
         ) : null}
+
+        {exclusions.length > 0 && (
+          <p className="ws-foot-note">The amount paid excludes {new Intl.ListFormat('en-IN').format(exclusions)}.</p>
+        )}
 
         <section className="ws-section" aria-label="Invoice history">
           {restricted ? (

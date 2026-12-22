@@ -1,4 +1,4 @@
-const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|finance review|invoice (?:is |still )?(?:under review|unpaid)|unpaid invoice|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt)\b/;
+const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|finance review|invoice (?:is |still )?(?:under review|unpaid)|unpaid invoice|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt|receipt total|tax withheld|invoice waiver)\b/;
 const renewalOfferWords = /\b(after (?:the |my )?(?:offer|discount)|(?:offer|discount) (?:ends?|expires?)|covered by (?:the )?offer|offer covers|fully covered|free month|zero bill|100 off|100 percent off|0 bill)\b/;
 const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
 
@@ -22,8 +22,8 @@ export const clientQuestions = [
     path: '/monitoring',
     caller: 'Please hold off on paying again. Was this for your CLOR plan or a transaction you recorded in Books? Please keep your bank details and codes private.',
     first: 'Ask the client to pause. Do not ask them to pay again. Check whether this was for a CLOR plan or a sale in Books. Never ask for a card number, bank statement or sign-in code.',
-    contact: 'For a plan, ask Billing to check Ops → Payments → Payments log. Clear filters and compare the invoice and receipt with the payment provider’s record. A missing entry alone does not mean payment failed. For a Books sale, contact Support.',
-    verify: 'Ask Support to keep updates in the same ticket. If the client already sent a question, have them check the conversation before sending another. Agree who will follow up and when. Billing must confirm each charge and the balance. Do not promise a refund.',
+    contact: 'For a plan, ask Billing to check Ops → Payments → Payments log. Clear filters and compare the invoice and receipt with the payment provider’s record. If Mark paid lost its confirmation, Billing can select Check payment status. This only reads the invoice. A missing entry alone does not mean payment failed. Do not enter the transfer again. For a Books sale, contact Support.',
+    verify: 'Ask Support to keep updates in the same ticket. If the client already sent a question, have them check the conversation before sending another. Agree who will follow up and when. Billing must confirm each charge and the balance. The amount paid excludes subscription credits, tax withheld by the client (TDS) and any difference CLOR agreed to waive. Do not promise a refund.',
     note: 'Please check the original CLOR payment and any repeat charge against the invoice and provider record. Confirm the balance and who will update the client. No payment or refund is requested.',
   },
   {

@@ -2,6 +2,7 @@ import { captureInvoicePayment, payInvoice, type Review } from './paymentReview.
 import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '../generated/platform/index.js';
+import { istDate } from '../utils/istDate.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { getSubscription, syncAccountEntitlement } from '../services/subscriptions.js';
 import type { NormalizedEvent } from './gateway.js';
@@ -235,7 +236,7 @@ export async function recordManualPayment(input: { accountId: string; amount: nu
     amount: input.amount,
     reference,
     subscription: sub ? { status: 'active', currentPeriodEnd: until } : undefined,
-    raw: { amount: input.amount, reference, paidOn: input.paidOn.toISOString().slice(0, 10), months: input.months, note: input.note || null },
+    raw: { amount: input.amount, reference, paidOn: istDate(input.paidOn), months: input.months, note: input.note || null },
   };
   const r = await applyGatewayEvent(ev, { userId: input.userId });
   if (r.duplicate) throw new PaymentsError(`A payment with reference ${reference} is already recorded.`, 409);
@@ -273,11 +274,11 @@ export async function recordInvoicePaymentTransaction(tx: Prisma.TransactionClie
       eventId: gateway + ':' + reference,
       type,
       accountId: input.accountId,
-      payload: JSON.stringify({ amount: input.amount, reference, paidOn: input.paidOn.toISOString().slice(0, 10), months: input.months, note: label }),
+      payload: JSON.stringify({ amount: input.amount, reference, paidOn: istDate(input.paidOn), months: input.months, note: label }),
       amount: input.amount,
       reference,
       /* Kept as an invoice payment, so Retry never applies it a second time (retryable). */
-      normalized: { gateway, eventId: gateway + ':' + reference, type, accountId: input.accountId, amount: input.amount, reference, subscription: null, invoice: { invoiceId: input.invoiceId, linkId: '', amountPaid: input.amount } },
+      normalized: { gateway, eventId: gateway + ':' + reference, type, accountId: input.accountId, amount: input.amount, reference, subscription: null, invoice: { invoiceId: input.invoiceId, linkId: '', currency: 'INR', amountPaid: input.amount } },
       status: 'RECORDED',
       recordedByUserId: input.userId, matchedInvoiceId: input.invoiceId,
     },
