@@ -116,6 +116,8 @@ it.each([
   ['trial reminders after extension', 'client-followup', 'renewals'],
   ['resume follow ups', 'client-followup', 'renewals'],
   ['check saved follow-up', 'client-followup', 'renewals'],
+  ['overdue call alert', 'client-callback', 'tickets'],
+  ['missed support callback', 'client-callback', 'tickets'],
   ['Request a billing callback', 'client-callback', 'tickets'],
   ['just one call please', 'client-callback', 'tickets'],
   ['call me back about a trial', 'client-callback', 'tickets'],

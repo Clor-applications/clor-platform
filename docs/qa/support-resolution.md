@@ -17,6 +17,19 @@ Open one incident in two signed-in sessions. Use an Engineer and an Owner. With 
 - Check the second task, update the result and submit after the service recovers. A Viewer should see both checked tickets in the history with no controls for closing the incident.
 - Confirm Console sends no client reply. Support checks each case with its own client in Ops. A successful engineering check alone cannot close the client’s ticket.
 
+## A promised call and a client reply
+
+Use an approved trial company, a Support operator and a read-only colleague. Keep real clients and contact details out of the test.
+
+1. Record that the client declined regular contact. Check that a trial ending soon generates no invitation to call. A later extension must keep that decision for the new trial end date.
+2. In Admin Centre, request one callback from Billing. In Ops, open the billing ticket and choose **Plan one callback**. Enter the agreed time in India. Save once. If the result is unclear, choose **Check latest ticket** and compare the owner, action and deadline.
+3. Leave **Keep the next step with Support** selected and choose **Send reply**. The client should see **With CLOR**. Check that the ticket stays out of **Needs your reply**. The client must see neither the private task nor the staff owner. A lost confirmation followed by **Retry same reply** should leave one public message.
+4. When Support genuinely needs an answer, clear that choice and send a question. The client should see **Waiting for you**. Either way, the scheduled task stays in **My work**. When overdue, it should appear in Support alerts. The read-only colleague can view the ticket but cannot act on it.
+5. Leave **It is solved** open in Admin Centre. Change the planned time in Ops. The old client view must require a refresh before it can remove that task. Choose **Keep open** when a call is still expected.
+6. After the call, confirm the outcome with the client. Resolve the test ticket and check that its deadline and alert clear on the next run. Verify the original refusal, subscription and reminder preferences still apply.
+
+Deploy the service before the web clients. An older Admin Centre tab must reload before resolving a ticket with a scheduled task. Use the latest Ops version to send confirmations so that they stay with Support.
+
 ## Release checks
 
 Apply the platform migration in `20270110090000_support_recovery` before updating the platform API. Roll out both APIs before the corresponding web builds. After the Console service update, an older page cannot close an incident with linked tickets. Reload the updated Console and check each task. Verify the existing CLOR signing and verification keys are paired between the platform and the matching Console environment. Keep keys and handover codes out of logs, screenshots and review notes.

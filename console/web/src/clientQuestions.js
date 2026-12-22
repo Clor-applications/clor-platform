@@ -137,12 +137,12 @@ export const clientQuestions = [
   },
   {
     title: 'A client wants one billing callback',
-    match: /\b((?:billing|support|one time|single|one|ticket) call ?back|(?:one|single) call|call me back|plan one callback)\b/,
+    match: /\b((?:billing|support|one time|single|one|ticket) call ?back|(?:one|single) call|call me back|plan one callback|overdue (?:support )?call|missed support call ?back)\b/,
     id: 'client-callback', label: 'One billing callback', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
     caller: 'Is this just one call? Which day, time and time zone work for you? Please wait for Support to confirm the time in your ticket.',
     first: 'Check the company and look for an existing ticket. If follow-ups have stopped, the owner can open Admin Centre → Billing → Plan & seats → Ask about a callback. Use the same ticket for updates. Leave Renewals closed for one call.',
     contact: 'Ask Support to open the billing ticket in Ops → Tickets. Choose Plan one callback or check the existing follow-up. Pick the person who will call and enter the agreed time in India. Review and save. Only Support can plan the call.',
-    verify: 'Check the owner and time in My work. If the save is unclear, choose Check latest ticket before trying again. Saving creates a staff task. Use Send reply to confirm with the client. Marking it solved removes the call.',
+    verify: 'Check the owner and time in My work. If the save is unclear, choose Check latest ticket before trying again. When confirming the call, leave Keep the next step with Support checked and use Send reply. The client sees “With CLOR”. An overdue call alert means Support should check the ticket before calling. Marking it solved removes the call.',
     note: 'Please check the existing billing ticket and agree one call with the client. Confirm the time in the ticket. Keep regular follow-ups stopped and leave reminder settings unchanged.',
   },
   {
