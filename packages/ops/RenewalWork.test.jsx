@@ -24,6 +24,7 @@ it('retries a failed list, supports empty results and clears search', async () =
   expect(api.get).toHaveBeenLastCalledWith({ view: 'all', q: 'Bright', page: 0 });
   fireEvent.click(screen.getByText('Clear filters'));
   expect(screen.getByRole('searchbox')).toHaveValue('');
+  expect(await screen.findByText('Bright Textiles')).toBeVisible();
 });
 
 it('shows delivery history without actions for a read-only operator', async () => {

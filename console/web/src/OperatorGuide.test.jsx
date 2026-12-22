@@ -587,9 +587,11 @@ it('lets a Viewer browse a named ticket question and open only that handoff with
   expect(go).toHaveBeenCalledWith('/control?task=operations&question=client-ticket');
 });
 
-it.each(['after the offer', 'discount ends', 'when my offer expires'])('separates estimates from payment requests for %s', query => {
+it.each(['after the offer', 'discount ends', 'when my offer expires', 'free month', 'covered by offer', '100% off', '₹0 bill'])('separates estimates from payment requests for %s', query => {
   const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
   expect(answer.id).toBe('client-renewal');
   expect(answer.first).toContain('After the offer');
   expect(answer.first).toContain('current add-ons and GST');
+  expect(answer.first).toContain('do not request payment');
+  expect(answer.contact).toContain('access date and renewal history');
 });

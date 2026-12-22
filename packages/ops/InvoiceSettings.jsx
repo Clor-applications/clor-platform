@@ -1,10 +1,11 @@
-import { namesText, renewalRunWords, plural } from './invoiceSettingsText';
+import { inr } from './money';
+import { renewalRunWords, plural } from './invoiceSettingsText';
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsBooksChoices, opsInvoicing, opsRenewals, opsRunRenewals, opsSaveBooksLink, opsSaveInvoicing, opsSaveSelfServe, opsTestBooks } from './api';
-import { PageFeedback, Err, ErrorSummary, FieldMsg, Loading, day, fieldErr, may, errorWords } from './kit';
+import { PageFeedback, Pager, Err, ErrorSummary, FieldMsg, Loading, day, fieldErr, may, errorWords } from './kit';
 import { Button } from '@ui/components/ui/Primitives';
 
 /**
@@ -143,28 +144,31 @@ function Renewals({ s: settings, mayChange, onSaved }) {
   const [problems, setProblems] = useState([]);
   const [list, setList] = useState(null);
   const [listError, setListError] = useState('');
-  const loadList = useCallback(() => {
+  const [page, setPage] = useState(0);
+  const [excluded, setExcluded] = useState([]);
+  const [more, setMore] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const loadList = () => setRefresh(n => n + 1);
+  useEffect(() => {
+    let current = true;
+    setList(null);
     setListError('');
-    opsRenewals()
-      .then((r) => setList(r?.upcoming || []))
-      .catch((e) => setListError(errorWords(e, 'load the renewals coming up')));
-  }, []);
-  useEffect(loadList, [loadList]);
+    opsRenewals(page)
+      .then(r => {
+        if (!current) return;
+        setList(r.upcoming);
+        setMore(Boolean(r.more));
+      })
+      .catch(e => { if (current) setListError(errorWords(e, 'load the renewals coming up')); });
+    return () => { current = false; };
+  }, [page, refresh]);
   const changed = on !== s.renewals.on || Number(days) !== s.renewals.daysBefore;
-  /* Turning them on: the next run (within six hours) issues every renewal inside the new window that has no invoice yet. */
-  const wouldIssue = (list || []).filter((r) => !r.covered && !r.invoice && new Date(`${r.renewsOn}T00:00:00+05:30`).getTime() <= Date.now() + Number(days || 0) * 86_400_000);
   const save = async (e) => {
     e.preventDefault();
     if (on && !s.renewals.on) {
-      const n = wouldIssue.length;
       const ok = await confirmDialog({
         title: 'Turn on renewal invoices?',
-        message:
-          list === null
-            ? `CLOR then issues and emails each renewal invoice ${days} ${Number(days) === 1 ? 'day' : 'days'} before the period ends. The list of renewals could not be read, so how many go out first is not known.`
-            : n
-              ? `${plural(n, 'renewal invoice')} ${n === 1 ? 'goes' : 'go'} out at the next run, within six hours, and ${n === 1 ? 'is' : 'are'} emailed to the account ${n === 1 ? 'owner' : 'owners'}: ${namesText(wouldIssue.map((r) => r.name))}. After that, each goes ${days} ${Number(days) === 1 ? 'day' : 'days'} before its period ends.`
-              : `No renewal is inside the ${days}-day window today, so nothing goes out at once. After that, each goes ${days} ${Number(days) === 1 ? 'day' : 'days'} before its period ends.`,
+        message: `This applies to every customer on every page. Within six hours CLOR will issue and email eligible invoices due in the next ${plural(Number(days), 'day')} or already due. Fully covered periods renew without an invoice. Issued invoices can only be cancelled.`,
         confirmLabel: 'Turn on renewal invoices',
         tone: 'primary',
       });
@@ -183,21 +187,27 @@ function Renewals({ s: settings, mayChange, onSaved }) {
       setBusy('');
     }
   };
-  const dueRows = (list || []).filter((r) => r.dueNow && !r.invoice && !r.covered);
+  const canIssue = r => r.dueNow && !r.invoice && !r.covered && !r.paused && r.version && r.total > 0;
+  const dueRows = (list || []).filter(r => canIssue(r) && !excluded.includes(r.accountId));
   const runNow = async () => {
-    if (busy) return;
+    if (busy || !dueRows.length) return;
+    const reviewed = dueRows.map(({ accountId, version, renewsOn, total }) => ({ accountId, version, renewsOn, total }));
     const words = renewalRunWords(dueRows);
     if (!(await confirmDialog({ ...words, tone: 'primary' }))) return;
     setBusy('run');
     setProblems([]);
     try {
-      const r = await opsRunRenewals();
-      notify.success(r.issued ? `${r.issued} renewal ${r.issued === 1 ? 'invoice' : 'invoices'} issued.` : 'Nothing was due.');
-      if (r.failed?.length) setProblems(r.failed.map((f) => f.reason));
-      loadList();
+      const r = await opsRunRenewals(reviewed);
+      if (r.issued) notify.success(`${plural(r.issued, 'renewal invoice')} issued.`);
+      const failures = (r.failed || []).map(f => f.reason);
+      if (r.skipped) failures.push('Some renewals changed during the run. Check the updated list and any saved drafts before issuing again.');
+      setProblems(failures);
     } catch (err) {
-      setProblems([errorWords(err, 'issue the renewal invoices')]);
+      setProblems([err?.status === 409
+        ? 'Renewals changed. Check the refreshed dates, amounts and invoice status before confirming again.'
+        : 'Could not confirm the result. Check Invoices for each customer before trying again.']);
     } finally {
+      loadList();
       setBusy('');
     }
   };
@@ -223,22 +233,36 @@ function Renewals({ s: settings, mayChange, onSaved }) {
         ) : list === null ? (
           <Loading />
         ) : list.length ? (
-          <ul className="ws-list" aria-label="Renewals in the next 30 days">
-            {list.map((r) => (
-              <li key={r.accountId} className="ws-item" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <span className="ws-item-text">
-                  <span className="ws-item-title">{r.name}</span>
-                  <span className="ws-item-sub">
-                    {r.planName}, {r.interval === 'year' ? 'yearly' : 'monthly'} · renews {day(r.renewsOn)}
+          <>
+            {(page > 0 || more) && <p className="ws-card-blurb" role="status">Page {page + 1} · Issue now applies only to this page. Automatic renewals apply to all pages.</p>}
+            {mayChange && s.renewals.on && list.some(canIssue) && <p className="ws-card-blurb">
+              Choose which invoices to issue now. Unchecking a customer leaves their automatic renewal on.
+            </p>}
+            <ul className="ws-list" aria-label="Renewals in the next 30 days">
+              {list.map((r) => (
+                <li key={r.accountId} className="ws-item" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  {mayChange && s.renewals.on && canIssue(r) && <input type="checkbox" disabled={Boolean(busy)}
+                    aria-label={`Issue now for ${r.name} · ${inr(r.total)}`} checked={!excluded.includes(r.accountId)}
+                    onChange={e => setExcluded(e.target.checked ? excluded.filter(id => id !== r.accountId) : [...excluded, r.accountId])} />}
+                  <span className="ws-item-text">
+                    <span className="ws-item-title">{r.name}</span>
+                    <span className="ws-item-sub">
+                      {r.planName}, {r.interval === 'year' ? 'yearly' : 'monthly'} · renews {day(r.renewsOn)}
+                    </span>
                   </span>
-                </span>
-                <span className="ws-item-sub">{r.invoice ? `Invoice ${r.invoice.number || 'drafted'}` : r.covered ? 'Covered by offer · No invoice' : r.dueNow ? 'Due now' : 'Not yet'}</span>
-              </li>
-            ))}
-          </ul>
+                  <span className="ws-item-sub">
+                    {r.invoice ? (r.invoice.status === 'VOID' ? 'Invoice cancelled' : r.invoice.status === 'DRAFT' ? 'Draft saved' : `Invoice ${r.invoice.number}`)
+                      : r.paused ? 'Access paused' : r.covered ? 'Covered by offer · No invoice'
+                        : !r.version || !r.total ? 'Check price with Billing' : `${inr(r.total)} · ${r.dueNow ? 'Due now' : 'Not yet'}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
-          <p className="ws-card-blurb">No paid subscription renews in the next 30 days.</p>
+          <p className="ws-card-blurb">{page ? 'No renewals remain on this page.' : 'No paid subscription renews in the next 30 days.'}</p>
         )}
+        {list && !busy && <Pager page={page} hasMore={more} onPage={next => { setProblems([]); setPage(next); }} />}
         <Problems list={problems} />
         {mayChange ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -247,7 +271,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
             </Button>
             {s.renewals.on ? (
               <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'run'} disabled={Boolean(busy) || !due} onClick={runNow}>
-                {due ? `Issue the ${due} due now` : 'Nothing due now'}
+                {due ? `Issue ${plural(due, 'selected invoice')}` : list === null ? 'Issue invoices' : list.some(canIssue) ? 'Select invoices' : page || more ? 'Nothing due on this page' : 'Nothing due now'}
               </Button>
             ) : null}
             <span className="ws-card-blurb">Asks for a code from your authenticator app. It also runs on its own every six hours.</span>

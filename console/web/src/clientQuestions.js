@@ -1,5 +1,5 @@
 const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|finance review|invoice (?:is |still )?(?:under review|unpaid)|unpaid invoice|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt)\b/;
-const afterOfferWords = /\b(after (?:the |my )?(?:offer|discount)|(?:offer|discount) (?:ends?|expires?))\b/;
+const renewalOfferWords = /\b(after (?:the |my )?(?:offer|discount)|(?:offer|discount) (?:ends?|expires?)|covered by (?:the )?offer|offer covers|fully covered|free month|zero bill|100 off|100 percent off|0 bill)\b/;
 const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
 
 // Only fixed wording and Ops destinations. Never put the operator's search
@@ -181,10 +181,10 @@ export const clientQuestions = [
     match: /\b(renew|renewing|renewal|renewals|next bill|next invoice|plan name|subscription|cancel my plan)\b/,
     id: 'client-renewal', label: 'Next bill', team: 'Billing', workspace: 'Subscriptions', destination: 'subscriptions',
     caller: 'Does Billing show an estimate for your next bill or an invoice that is due? We can check the date and amount with Billing.',
-    first: 'Ask the owner to open Billing in Admin Centre. Check whether they mean the estimated next bill or an amount already due. An estimate is not a payment request. On Plan & seats, “After the offer” shows a later estimate with current add-ons and GST. Check whether the price is monthly or yearly.',
-    contact: 'Ask Billing to compare the current plan, renewal date, discount and any issued invoice. If a payment may already have gone through, ask the client to pause.',
+    first: 'Ask the owner to open Billing in Admin Centre. Check whether they mean the estimated next bill or an amount already due. An estimate is not a payment request. On Plan & seats, “After the offer” shows a later estimate with current add-ons and GST. Check whether the price is monthly or yearly. If the offer covers the whole period and the next estimate is ₹0, do not request payment for that period.',
+    contact: 'If access stopped during a free month, ask Billing to check the access date and renewal history. Compare any paid add-ons with the actual invoice. If a payment may already have gone through, ask the client to pause.',
     verify: 'Wait for Billing to confirm the amount, date and any payment already received. Ask the owner to check the plan and balance in Admin Centre.',
-    note: 'Please compare the subscription, next estimate and any issued invoice. Confirm what is due, when and whether a payment is already recorded.',
+    note: 'Please check the access date, discount, paid add-ons, next estimate and any issued invoice. Confirm what is due, when and whether a payment is already recorded.',
   },
   {
     title: 'An accountant needs access to a client’s company',
@@ -337,7 +337,7 @@ export function clientMatches(query) {
   const payment = paymentWords.test(words.replace(/\bpayment reminders?\b/g, 'reminders'));
   const booksPayment = payment && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
   const matches = clientQuestions.filter(q => {
-    if (q.id === 'client-renewal' && afterOfferWords.test(words)) return true;
+    if (q.id === 'client-renewal' && renewalOfferWords.test(words)) return true;
     if (!q.match.test(words)) return false;
     if (q.id === 'client-import' && !/\b(branch(?:es)?|invitations?|invites?|admin centre|recheck unfinished rows|download corrections|correct row|skipped rows)\b/.test(words)) return false;
     if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
@@ -361,7 +361,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
     || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
-    || (afterOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))
+    || (renewalOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))
     || matches.find(q => q.id === 'client-inactivity');
   return priority ? [priority] : matches;
 }

@@ -216,7 +216,7 @@ export async function payToFor(total: number, number: string) {
 }
 
 /** Issue a draft: the next number of this financial year's series, today's date, and everything on it frozen. */
-export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number } = {}) {
+export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number; renewal?: { version: Date; draftVersion: Date; total?: number } } = {}) {
   const inv = await getInvoice(id);
   if (inv.status !== 'DRAFT') throw new PaymentsError('This invoice is already issued.', 409);
   if (inv.total <= 0) throw new PaymentsError('An invoice for ₹0 cannot be issued. Put a price on the lines.', 400);
@@ -239,7 +239,14 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
       if (inv.source === 'RENEWAL') {
         await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId" = ${inv.accountId} FOR UPDATE`;
         const sub = await tx.subscription.findUnique({ where: { accountId: inv.accountId },
-          select: { currentPeriodEnd: true, cancelAtPeriodEnd: true, status: true } });
+          select: { currentPeriodEnd: true, cancelAtPeriodEnd: true, status: true, updatedAt: true } });
+        if (opts.renewal) {
+          const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Account" WHERE id = ${inv.accountId} AND "suspendedAt" IS NULL FOR SHARE`;
+          if (!active.length || +opts.renewal.draftVersion !== +inv.updatedAt || sub?.updatedAt.getTime() !== opts.renewal.version.getTime()
+              || (opts.renewal.total !== undefined && t.total !== opts.renewal.total)) {
+            throw new PaymentsError('The renewal changed. Review the draft before billing.', 409, [], 'RENEWAL_CHANGED');
+          }
+        }
         if (sub?.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd || istDate(sub.currentPeriodEnd) !== inv.renewalFor) {
           throw new PaymentsError('The renewal is off or the period changed. Check the current plan before billing.', 409, [], 'RENEWAL_CHANGED');
         }
@@ -248,13 +255,14 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
       await tx.$queryRaw`SELECT key FROM "PlatformSetting" WHERE key = ${INVOICING_KEY} FOR UPDATE`;
       const row = await tx.platformSetting.findUnique({ where: { key: INVOICING_KEY } });
       const cur = readInvoicing(row?.value);
+      if (opts.renewal && !cur.renewals.on) throw new PaymentsError('Automatic renewals are off.', 409, [], 'RENEWAL_CHANGED');
       const n = (cur.counters[fy] || 0) + 1;
       const number = formatNumber(cur.prefix, fy, n);
       if (useCredits && !userId) throw new PaymentsError('A billing operator must apply credits.', 403);
       if (useCredits && userId) await spendSubscriptionCredits(tx, { ...inv, total: t.total }, userId);
       const payTo = useCredits ? null : await payToFor(t.total, number);
       const done = await tx.billingInvoice.updateMany({
-        where: { id, status: 'DRAFT', ...(useCredits ? { updatedAt: inv.updatedAt } : {}) },
+        where: { id, status: 'DRAFT', ...(useCredits || opts.renewal ? { updatedAt: inv.updatedAt } : {}) },
         data: {
           status: 'ISSUED',
           number,

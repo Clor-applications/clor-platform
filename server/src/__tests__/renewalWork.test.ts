@@ -6,7 +6,8 @@ import { opsKit, at, rnd, bearer } from './opsTestKit.js';
 import { renewalForCustomer } from '../billing/renewalWork.js';
 import { saveInvoicing } from '../billing/invoicing.js';
 import { runRenewals } from '../billing/renewals.js';
-import { markInvoicePaid } from '../billing/invoices.js';
+import { periodEnd } from '../services/pricing/deals.js';
+import { createDraft, dealLine, markInvoicePaid } from '../billing/invoices.js';
 import { runTrialReminders } from '../billing/trialReminders.js';
 import { deliver } from '../services/mailer.js';
 import { beforeReminder, reminderGate } from '../billing/reminderPolicy.js';
@@ -384,7 +385,9 @@ it('renews a fully covered offer once at the boundary, then bills only the first
   const before = new Date(+start - 86400000);
   await runRenewals(before, [accountId]);
   expect(await subscription()).toEqual(sub);
-  await runRenewals(start, [accountId], 'invoicesOnly');
+  await request(app).post('/api/ops/invoicing/renewals/run').set(approver.h).send({
+    reviewed: [{ accountId, renewsOn: istDate(start), version: sub.updatedAt, total: 100000 }],
+  }).expect(409);
   expect(await subscription()).toEqual(sub);
   const runs = await Promise.all([runRenewals(start, [accountId]), runRenewals(start, [accountId], 'coveredOnly')]);
   expect(await subscription()).toMatchObject({ currentPeriodStart: start, currentPeriodEnd: finish, offerEndsAt: finish });
@@ -446,4 +449,80 @@ it('honours the automatic switch and the leap-year boundary on a covered yearly 
   }
   expect(await run()).toMatchObject({ issued: 0, covered: 1 });
   expect(await db.subscription.findUnique({ where: { accountId } })).toMatchObject({ currentPeriodStart: start, currentPeriodEnd: finish });
+});
+
+it('reaches covered and paid renewals past 500 earlier accounts even on a repeat run', async () => {
+  const past = new Date(+noon - 86400000);
+  const accounts = Array.from({ length: 500 }, (_, index) => ({ id: 'batch-' + rnd() + '-' + index, name: 'On hold', suspendedAt: past }));
+  const ids = accounts.map(a => a.id);
+  await db.account.createMany({ data: accounts });
+  const free = await company('coveredlate'), paid = await company('paidlate');
+  const offer = { ...deal, trialEndsAt: null, periodAmount: 0, offerId: 'batch-test', offerEndsAt: null };
+  try {
+    await db.subscription.createMany({ data: ids.map(accountId => ({ ...offer, accountId, currentPeriodEnd: past })) });
+    await db.subscription.update({ where: { accountId: free.accountId }, data: { ...offer, currentPeriodEnd: noon } });
+    await db.subscription.update({ where: { accountId: paid.accountId }, data: deal });
+    const scope = [...ids, free.accountId, paid.accountId];
+    const viewer = await staff('READ_ONLY');
+    const listPage = async (page: number) => (await request(app).get('/api/ops/invoicing/renewals').query({ page }).set(viewer.h).expect(200)).body;
+    const first = await listPage(0), second = await listPage(1);
+    expect(first.more).toBe(true);
+    expect(first.upcoming).toHaveLength(25);
+    expect(new Set([...first.upcoming, ...second.upcoming].map(row => row.accountId)).size).toBe(50);
+    expect(second.upcoming.every((r: any) => r.paused && !r.dueNow)).toBe(true);
+    expect(await runRenewals(noon, scope, 'coveredOnly')).toMatchObject({ skipped: 500, covered: 1, issued: 0 });
+    expect(await runRenewals(noon, scope)).toMatchObject({ skipped: 500, covered: 0, issued: 1 });
+    expect(await runRenewals(noon, scope)).toMatchObject({ skipped: 501, covered: 0, issued: 0 });
+    expect(await db.billingInvoice.count({ where: { accountId: { in: scope } } })).toBe(1);
+    expect(await db.operatorAuditEvent.count({ where: { targetAccountId: free.accountId, action: 'RENEWAL_OFFER_COVERED' } })).toBe(1);
+  } finally {
+    await db.subscription.deleteMany({ where: { accountId: { in: ids } } });
+    await db.account.deleteMany({ where: { id: { in: ids } } });
+  }
+}, 60000);
+
+it('only issues the reviewed page of renewals and rejects changed prices, older tabs and repeat approvals', async () => {
+  const a = await company('review'), b = await company('unreviewed'), billing = await staff('BILLING');
+  const route = '/api/ops/invoicing/renewals';
+  const set = (accountId: string, amount: number) => db.subscription.update({ where: { accountId }, data: {
+    ...deal, offerEndsAt: null, periodAmount: amount, currentPeriodEnd: new Date(Date.now() - 5 * 86400000),
+  } });
+  const submit = (body: object) => request(app).post(route + '/run').set(billing.h).send(body);
+  const review = async () => {
+    const list = (await request(app).get(route).set(billing.h).query({ page: 0 }).expect(200)).body;
+    const { accountId, version, renewsOn, total } = list.upcoming.find((r: any) => r.accountId === a.accountId);
+    return { reviewed: [{ accountId, version, renewsOn, total }] };
+  };
+  await set(a.accountId, 50000);
+  const old = await review();
+  await set(b.accountId, 70000);
+  await set(a.accountId, 60000);
+  await submit({}).expect(409);
+  await request(app).post(route + '/run').set((await staff('READ_ONLY')).h).send(old).expect(403);
+  await submit(old).expect(409);
+  const fresh = await review();
+  expect(fresh.reviewed[0].total).toBe(60000);
+  await submit({ reviewed: [...fresh.reviewed, ...fresh.reviewed] }).expect(400);
+  await submit({ reviewed: [{ ...fresh.reviewed[0], total: 1 }] }).expect(409);
+  expect(await db.billingInvoice.count({ where: { accountId: { in: [a.accountId,b.accountId] } } })).toBe(0);
+  expect((await submit(fresh).expect(200)).body).toMatchObject({ issued: 1, skipped: 0 });
+  await submit(fresh).expect(409);
+  expect(await db.billingInvoice.findMany({ where: { accountId: { in: [a.accountId,b.accountId] } } })).toMatchObject([{ accountId: a.accountId, total: 60000, status: 'ISSUED' }]);
+  expect(await db.emailOutbox.count({ where: { accountId: b.accountId, templateKey: 'billing.renewal_invoice' } })).toBe(0);
+});
+
+it('retries an interrupted draft only while its saved period and prices still agree', async () => {
+  const { accountId } = await company();
+  const sub = await db.subscription.update({ where: { accountId }, data: deal });
+  const first = istDate(end);
+  const draft = await createDraft({
+    accountId, lines: [dealLine(sub, end)!], periodStart: first,
+    periodEnd: addDays(istDate(periodEnd(end, 'YEARLY')), -1), months: 12,
+  }, null, { source: 'RENEWAL', renewalFor: first });
+  await db.subscription.update({ where: { accountId }, data: { listAmount: 130000 } });
+  expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 0, skipped: 1 });
+  expect(await db.billingInvoice.findUnique({ where: { id: draft.id } })).toMatchObject({ status: 'DRAFT', number: null });
+  await db.subscription.update({ where: { accountId }, data: { listAmount: deal.listAmount } });
+  expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 1 });
+  expect(await db.billingInvoice.findMany({ where: { accountId } })).toMatchObject([{ id: draft.id, status: 'ISSUED', subtotal: deal.listAmount }]);
 });

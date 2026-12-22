@@ -12,8 +12,9 @@ import { autoSend } from './booksConnector.js';
 import type { Subscription } from '../generated/platform/index.js';
 import { syncAccountEntitlement } from '../services/subscriptions.js';
 import { clearAccessCache } from '../utils/accessCache.js';
-import { offerCoversPlan, renewalLines } from './renewalPricing.js';
-import { createDraft, issueInvoice } from './invoices.js';
+import { offerCoversPlan, renewalLines, renewalPrices } from './renewalPricing.js';
+import { isDeepStrictEqual } from 'node:util';
+import { cleanLines, createDraft, issueInvoice } from './invoices.js';
 import { recipientFor, recordedSend } from './invoiceEmail.js';
 import { invoicing } from './invoicing.js';
 import { istDate as istDay } from '../utils/istDate.js';
@@ -43,10 +44,16 @@ const isUnique = (e: unknown) => (e as { code?: string })?.code === 'P2002';
 
 export type RenewalRun = { issued: number; covered: number; skipped: number; failed: Array<{ accountId: string; reason: string }> };
 
-/** The subscriptions whose next period should be invoiced now. */
-export async function dueRenewals(now = new Date(), daysBefore = 7, only?: string[], coveredOnly = false) {
+const BATCH_SIZE = 500;
+export const RENEWAL_PAGE_SIZE = 25;
+type Slice = { page: number } | { afterId: string | undefined };
+type Review = { accountId: string; renewsOn: string; version: string; total: number };
+
+/** Staff see date order. Jobs use a stable key because a renewal changes the date. */
+export async function dueRenewals(now = new Date(), daysBefore = 7, only?: string[], coveredOnly = false, slice: Slice = { afterId: undefined }) {
   return platformPrisma.subscription.findMany({
     where: {
+      ...('afterId' in slice && slice.afterId ? { id: { gt: slice.afterId } } : {}),
       ...(only ? { accountId: { in: only } } : {}),
       status: 'active',
       cancelAtPeriodEnd: false,
@@ -55,8 +62,9 @@ export async function dueRenewals(now = new Date(), daysBefore = 7, only?: strin
       billingInterval: { in: ['month', 'year'] },
       currentPeriodEnd: { lte: new Date(now.getTime() + daysBefore * 86_400_000), gt: new Date(now.getTime() - PAST_DAYS * 86_400_000) },
     },
-    orderBy: { currentPeriodEnd: 'asc' },
-    take: 500,
+    orderBy: 'page' in slice ? [{ currentPeriodEnd: 'asc' }, { id: 'asc' }] : [{ id: 'asc' }],
+    skip: 'page' in slice ? slice.page * RENEWAL_PAGE_SIZE : 0,
+    take: 'page' in slice ? RENEWAL_PAGE_SIZE + 1 : BATCH_SIZE,
   });
 }
 
@@ -125,82 +133,107 @@ async function renewCoveredPeriod(snapshot: Subscription, now: Date, startIso: s
 }
 
 /** One pass: invoice every subscription that is due (`only`: just these accounts, for tests). */
-export async function runRenewals(now = new Date(), only?: string[], mode: 'scheduled' | 'invoicesOnly' | 'coveredOnly' = 'scheduled'): Promise<RenewalRun> {
+export async function runRenewals(now = new Date(), only?: string[], mode: 'scheduled' | 'coveredOnly' | { reviewed: Review[] } = 'scheduled'): Promise<RenewalRun> {
   return outsideTenant('billing: renewal invoices', async () => {
     const settings = await invoicing();
     const out: RenewalRun = { issued: 0, covered: 0, skipped: 0, failed: [] };
     if (!settings.renewals.on) return out;
     const coveredOnly = mode === 'coveredOnly';
-    const due = await dueRenewals(now, coveredOnly ? 0 : settings.renewals.daysBefore, only, coveredOnly);
-    const accounts = await platformPrisma.account.findMany({ where: { id: { in: due.map(s => s.accountId) }, suspendedAt: null }, select: { id: true } });
-    const eligible = new Set(accounts.map(a => a.id));
-    for (const sub of due) {
-      if (!eligible.has(sub.accountId)) {
-        out.skipped += 1;
-        continue;
+    const review = typeof mode === 'object' ? new Map(mode.reviewed.map(r => [r.accountId, r])) : null;
+    const scope = review ? [...review.keys()] : only;
+    let afterId: string | undefined;
+    for (;;) {
+      const due = await dueRenewals(now, coveredOnly ? 0 : settings.renewals.daysBefore, scope, coveredOnly, { afterId });
+      if (review) {
+        // Verify the entire selection before issuing the first invoice.
+        const prices = await renewalPrices(due, now);
+        if (due.length !== review.size || prices.some(({ sub, inv, customer }) => {
+          const seen = review.get(sub.accountId);
+          return !seen || inv || customer.paused || seen.version !== sub.updatedAt.toISOString()
+            || seen.renewsOn !== customer.date || seen.total !== customer.total;
+        })) throw new PaymentsError('The renewals changed. Refresh the list and check the dates and amounts again.', 409);
       }
-      const startIso = istDay(sub.currentPeriodEnd!);
-      const period = sub.billingInterval === 'year' ? 'YEARLY' : 'MONTHLY';
-      const lastIso = new Date(periodEnd(utcDay(startIso), period).getTime() - 86_400_000).toISOString().slice(0, 10);
-      const had = await platformPrisma.billingInvoice.findFirst({ where: { accountId: sub.accountId, renewalFor: startIso }, select: { id: true, status: true } });
-      /* Issued already, or cancelled by staff: done. A draft left by a run that failed to issue it is tried again. */
-      if (had && had.status !== 'DRAFT') {
-        out.skipped += 1;
-        continue;
-      }
-      let draftId: string | null = had?.id ?? null;
-      let inv: Awaited<ReturnType<typeof issueInvoice>>;
-      try {
-        // The manual button authorises issuing invoices only. A saved draft
-        // from before a full discount must never be sent automatically.
-        const covered = offerCoversPlan(sub);
-        const lines = draftId || coveredOnly ? [] : renewalLines(sub, await addOnLines(sub.accountId, sub.billingInterval));
-        if (coveredOnly || (draftId ? covered : !lines.length)) {
-          if (covered && !draftId && mode !== 'invoicesOnly' && await renewCoveredPeriod(sub, now, startIso)) {
-            clearAccessCache();
-            out.covered += 1;
-          } else out.skipped += 1;
-          continue;
-        }
-        if (!draftId) {
-          const draft = await createDraft(
-            { accountId: sub.accountId, lines, periodStart: startIso, periodEnd: lastIso, months: period === 'YEARLY' ? 12 : 1, note: 'Renewal of your CLOR subscription.' },
-            null,
-            { source: 'RENEWAL', renewalFor: startIso },
-          );
-          draftId = draft.id;
-        }
-        inv = await issueInvoice(draftId, null);
-      } catch (e) {
-        if (isUnique(e) || (e instanceof PaymentsError && e.code === 'RENEWAL_CHANGED')) {
-          out.skipped += 1;
-          continue;
-        }
-        /* A draft that could not be issued stays under Invoices, Drafts, and the next run tries it again. */
-        const reason = `${draftId ? 'Drafted, not issued' : 'Not drafted'}: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`;
-        out.failed.push({ accountId: sub.accountId, reason });
-        await platformPrisma.operatorAuditEvent
-          .create({ data: { operatorUserId: SYSTEM_OPERATOR, action: 'INVOICE_RENEWAL_FAILED', targetAccountId: sub.accountId, detail: { invoiceId: draftId, period: `${startIso} to ${lastIso}`, reason } as any } })
-          .catch(() => null);
-        continue;
-      }
-      out.issued += 1;
-      /* Issued: what follows is told, never counted as a failure to issue. */
-      const emailed = await tellOwner(sub.accountId, inv).catch(() => false);
-      await autoSend(inv.id).catch(() => null);
-      await platformPrisma.operatorAuditEvent
-        .create({
-          data: {
-            operatorUserId: SYSTEM_OPERATOR,
-            action: 'INVOICE_RENEWAL_ISSUED',
-            targetAccountId: sub.accountId,
-            detail: { invoiceId: inv.id, number: inv.number, total: rupees(inv.total), period: `${startIso} to ${lastIso}`, emailed: emailed ? 'yes' : 'no, send it from Billing' } as any,
-          },
-        })
-        .catch(() => null);
+      if (!due.length) break;
+      await processBatch(due, now, coveredOnly, review, out);
+      if (review || due.length < BATCH_SIZE || !(await invoicing()).renewals.on) break;
+      afterId = due[due.length - 1].id;
     }
     return out;
   });
+}
+
+async function processBatch(due: Subscription[], now: Date, coveredOnly: boolean, review: Map<string, Review> | null, out: RenewalRun) {
+  const accounts = await platformPrisma.account.findMany({ where: { id: { in: due.map(s => s.accountId) }, suspendedAt: null }, select: { id: true } });
+  const eligible = new Set(accounts.map(a => a.id));
+  for (const sub of due) {
+    if (!eligible.has(sub.accountId)) {
+      out.skipped += 1;
+      continue;
+    }
+    const startIso = istDay(sub.currentPeriodEnd!);
+    const period = sub.billingInterval === 'year' ? 'YEARLY' : 'MONTHLY';
+    const lastIso = new Date(periodEnd(utcDay(startIso), period).getTime() - 86_400_000).toISOString().slice(0, 10);
+    const had = await platformPrisma.billingInvoice.findFirst({ where: { accountId: sub.accountId, renewalFor: startIso }, select: { id: true, status: true, lines: true, periodStart: true, periodEnd: true, months: true, updatedAt: true } });
+    /* Issued already, or cancelled by staff: done. A draft left by a run that failed to issue it is tried again. */
+    if (had && (review || had.status !== 'DRAFT')) {
+      out.skipped += 1;
+      continue;
+    }
+    let draft = had;
+    let inv: Awaited<ReturnType<typeof issueInvoice>>;
+    try {
+      // The manual button authorises issuing invoices only. A saved draft
+      // from before a full discount must never be sent automatically.
+      const covered = offerCoversPlan(sub);
+      const lines = coveredOnly ? [] : renewalLines(sub, await addOnLines(sub.accountId, sub.billingInterval));
+      // Only retry an interrupted draft if it still represents this period and price.
+      if (had && (had.months !== (period === 'YEARLY' ? 12 : 1) || had.periodStart !== startIso || had.periodEnd !== lastIso || !isDeepStrictEqual(had.lines, cleanLines(lines).lines))) {
+        out.skipped += 1;
+        continue;
+      }
+      if (!lines.length) {
+        if (covered && !draft && !review && await renewCoveredPeriod(sub, now, startIso)) {
+          clearAccessCache();
+          out.covered += 1;
+        } else out.skipped += 1;
+        continue;
+      }
+      if (!draft) {
+        draft = await createDraft(
+          { accountId: sub.accountId, lines, periodStart: startIso, periodEnd: lastIso, months: period === 'YEARLY' ? 12 : 1, note: 'Renewal of your CLOR subscription.' },
+          null,
+          { source: 'RENEWAL', renewalFor: startIso },
+        );
+      }
+      inv = await issueInvoice(draft.id, null, { renewal: { version: sub.updatedAt, draftVersion: draft.updatedAt, total: review?.get(sub.accountId)?.total } });
+    } catch (e) {
+      if (isUnique(e) || (e instanceof PaymentsError && e.code === 'RENEWAL_CHANGED')) {
+        out.skipped += 1;
+        continue;
+      }
+      /* A draft that could not be issued stays under Invoices, Drafts, and the next run tries it again. */
+      const reason = `${draft ? 'Drafted, not issued' : 'Not drafted'}: ${String(e instanceof Error ? e.message : e).slice(0, 200)}`;
+      out.failed.push({ accountId: sub.accountId, reason });
+      await platformPrisma.operatorAuditEvent
+        .create({ data: { operatorUserId: SYSTEM_OPERATOR, action: 'INVOICE_RENEWAL_FAILED', targetAccountId: sub.accountId, detail: { invoiceId: draft?.id ?? null, period: `${startIso} to ${lastIso}`, reason } as any } })
+        .catch(() => null);
+      continue;
+    }
+    out.issued += 1;
+    /* Issued: what follows is told, never counted as a failure to issue. */
+    const emailed = await tellOwner(sub.accountId, inv).catch(() => false);
+    await autoSend(inv.id).catch(() => null);
+    await platformPrisma.operatorAuditEvent
+      .create({
+        data: {
+          operatorUserId: SYSTEM_OPERATOR,
+          action: 'INVOICE_RENEWAL_ISSUED',
+          targetAccountId: sub.accountId,
+          detail: { invoiceId: inv.id, number: inv.number, total: rupees(inv.total), period: `${startIso} to ${lastIso}`, emailed: emailed ? 'yes' : 'no, send it from Billing' } as any,
+        },
+      })
+      .catch(() => null);
+  }
 }
 
 export function startRenewals({ intervalMs = EVERY_MS, startupDelayMs = 180_000 } = {}) {

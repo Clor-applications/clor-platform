@@ -33,8 +33,8 @@ vi.mock('./api', () => ({
   opsInvoicing: () => api.settings(),
   opsSaveInvoicing: vi.fn(),
   opsSaveSelfServe: vi.fn(),
-  opsRenewals: () => api.renewals(),
-  opsRunRenewals: () => api.runRenewals(),
+  opsRenewals: page => api.renewals(page),
+  opsRunRenewals: reviewed => api.runRenewals(reviewed),
   opsBooksChoices: () => Promise.resolve({ accounts: [] }),
   opsSaveBooksLink: vi.fn(),
   opsTestBooks: vi.fn(),
@@ -112,8 +112,8 @@ describe('switching the active payment gateway', () => {
 describe('issuing the renewal invoices due now', () => {
   const settings = { prefix: 'CLOR', dueDays: 15, financialYear: '26-27', nextNumber: 'CLOR/26-27/0001', nextNumberValue: 1, gst: { registered: false }, manualPayments: true, renewals: { on: true, daysBefore: 7 }, books: { enabled: false, autoSend: false } };
   const due = [
-    { accountId: 'a1', name: 'Kaveri Traders', planName: 'People', interval: 'month', renewsOn: '2026-11-25', invoice: null, dueNow: true },
-    { accountId: 'a2', name: 'Godavari Foods', planName: 'Books', interval: 'year', renewsOn: '2026-11-26', invoice: null, dueNow: true },
+    { accountId: 'a1', version: 'v1', total: 120000, name: 'Kaveri Traders', planName: 'People', interval: 'month', renewsOn: '2026-11-25', invoice: null, dueNow: true },
+    { accountId: 'a2', version: 'v2', total: 20000, name: 'Godavari Foods', planName: 'Books', interval: 'year', renewsOn: '2026-11-26', invoice: null, dueNow: true },
     { accountId: 'a3', name: 'Later Ltd', planName: 'Books', interval: 'month', renewsOn: '2026-12-15', invoice: null, dueNow: false },
   ];
 
@@ -123,14 +123,46 @@ describe('issuing the renewal invoices due now', () => {
     api.confirm.mockResolvedValue(true);
     api.runRenewals.mockResolvedValue({ issued: 2, failed: [] });
     render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Issue the 2 due now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Issue 2 selected invoices' }));
     await waitFor(() => expect(api.confirm).toHaveBeenCalled());
     const asked = api.confirm.mock.calls[0][0];
-    expect(asked.title).toBe('Issue 2 renewal invoices?');
+    expect(asked.title).toBe('Issue 2 renewal invoices for ₹1,400?');
     expect(asked.message).toMatch(/2 invoices are issued now/);
     expect(asked.message).toMatch(/Kaveri Traders and Godavari Foods/);
     expect(asked.message).not.toMatch(/Later Ltd/);
     await waitFor(() => expect(api.runRenewals).toHaveBeenCalled());
+  });
+
+  it('limits a run to this page, then reloads changed amounts for fresh confirmation', async () => {
+    api.settings.mockResolvedValue(settings);
+    api.renewals.mockResolvedValueOnce({ upcoming: [due[0]], more: true })
+      .mockResolvedValueOnce({ upcoming: [due[1]] })
+      .mockResolvedValueOnce({ upcoming: [{ ...due[1], version: 'v3', total: 34000 }] });
+    api.confirm.mockResolvedValue(true);
+    api.runRenewals.mockRejectedValue({ status: 409 });
+    render(<InvoiceSettings role="BILLING" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText(/Page 2 · Issue now/)).toBeVisible();
+    expect(screen.queryByText('Kaveri Traders')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Issue 1 selected invoice' }));
+    expect(await screen.findByText(/Renewals changed/)).toBeVisible();
+    expect(await screen.findByText('₹340 · Due now')).toBeVisible();
+    expect(api.confirm.mock.calls[0][0].title).toBe('Issue 1 renewal invoice for ₹200?');
+    expect(api.runRenewals).toHaveBeenCalledExactlyOnceWith([{ accountId: 'a2', version: 'v2', renewsOn: '2026-11-26', total: 20000 }]);
+    expect(api.renewals.mock.calls).toEqual([[0], [1], [1]]);
+  });
+
+  it('allows Billing to exclude a due customer from this manual run', async () => {
+    api.settings.mockResolvedValue(settings);
+    api.renewals.mockResolvedValue({ upcoming: due });
+    api.confirm.mockResolvedValue(true);
+    api.runRenewals.mockResolvedValue({ issued: 1, failed: [] });
+    render(<InvoiceSettings role="BILLING" />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Issue now for Kaveri/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Issue 1 selected invoice' }));
+    await waitFor(() => expect(api.runRenewals).toHaveBeenCalledExactlyOnceWith([{ accountId: 'a2', version: 'v2', renewsOn: '2026-11-26', total: 20000 }]));
+    expect(api.confirm.mock.calls[0][0].message).not.toContain('Kaveri');
+    expect(await screen.findByText('Kaveri Traders')).toBeVisible();
   });
 
   it('leaves covered periods out of the manual invoice run', async () => {
@@ -146,7 +178,7 @@ describe('issuing the renewal invoices due now', () => {
     api.renewals.mockResolvedValue({ upcoming: due });
     api.confirm.mockResolvedValue(false);
     render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Issue the 2 due now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Issue 2 selected invoices' }));
     await waitFor(() => expect(api.confirm).toHaveBeenCalled());
     expect(api.runRenewals).not.toHaveBeenCalled();
   });

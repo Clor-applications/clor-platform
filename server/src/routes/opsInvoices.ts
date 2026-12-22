@@ -16,8 +16,8 @@ import { autoSend, booksChoices, sendToBooks, testBooks } from '../billing/books
 import { onlinePayment } from '../billing/payLinks.js';
 import { invoiceSends, lastSends, recipientFor, sendInvoiceEmail, type SendKind, type SendResult } from '../billing/invoiceEmail.js';
 import { followUps, recordFollowUp, querySchema as followUpQuery, updateSchema as followUpUpdate } from '../billing/renewalWork.js';
-import { offerCoversPlan } from '../billing/renewalPricing.js';
-import { dueRenewals, runRenewals } from '../billing/renewals.js';
+import { renewalPrices } from '../billing/renewalPricing.js';
+import { dueRenewals, RENEWAL_PAGE_SIZE, runRenewals } from '../billing/renewals.js';
 import { reminderForecast } from '../billing/invoiceReminders.js';
 import { changesFor, saveSelfServe, selfServeSettings, takeBack } from '../billing/selfServe.js';
 import { activeAddOns } from '../billing/addOns.js';
@@ -27,7 +27,6 @@ import { accountNames } from './opsDeals.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { audit } from './ops.js';
 import { certificateReceived, certificatesDue, listVendorDocuments, proformaToInvoice, recentProformas, removeVendorDocument, saveVendorDocument, vendorDocumentFile } from '../billing/round67.js';
-import { istDate as istDay } from '../utils/istDate.js';
 
 /**
  * CLOR's invoices to its customers, in the operator console (Money,
@@ -498,49 +497,59 @@ opsInvoicesRouter.post('/ops/invoicing/follow-ups/:accountId', requireOperatorRo
   }),
 );
 
-opsInvoicesRouter.get('/ops/invoicing/renewals', (_req, res) =>
+opsInvoicesRouter.get('/ops/invoicing/renewals', (req, res) =>
   outsideTenant('ops: renewals coming up', async () => {
+    const page = z.coerce.number().int().min(0).max(100000).default(0).safeParse(req.query.page);
+    if (!page.success) return res.status(400).json({ error: 'Choose a valid page.' });
     const s = await invoicing();
-    const subs = await dueRenewals(new Date(), 30);
-    const ids = subs.map((x) => x.accountId);
-    const [accounts, titles, done, extras] = await Promise.all([
-      platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true } }),
-      accountNames(ids),
-      platformPrisma.billingInvoice.findMany({ where: { accountId: { in: ids }, source: 'RENEWAL', renewalFor: { not: null } }, select: { accountId: true, renewalFor: true, id: true, number: true, status: true } }),
-      platformPrisma.subscriptionAddOn.findMany({ where: { accountId: { in: ids }, status: 'ACTIVE', listAmount: { gt: 0 } }, select: { accountId: true } }),
-    ]);
-    const paidExtras = new Set(extras.map(a => a.accountId));
-    const name = new Map(accounts.map((a) => [a.id, a]));
+    const now = new Date();
+    const rows = await dueRenewals(now, 30, undefined, false, { page: page.data });
+    const subs = rows.slice(0, RENEWAL_PAGE_SIZE);
+    const [titles, prices] = await Promise.all([accountNames(subs.map(sub => sub.accountId)), renewalPrices(subs, now)]);
     res.json({
       renewals: s.renewals,
-      upcoming: subs.map((x) => {
-        const starts = istDay(x.currentPeriodEnd!);
-        const covered = offerCoversPlan(x) && !paidExtras.has(x.accountId);
-        const inv = done.find((d) => d.accountId === x.accountId && d.renewalFor === starts);
-        return {
-          accountId: x.accountId,
-          name: titles.get(x.accountId) || name.get(x.accountId)?.name || 'A customer',
-          code: name.get(x.accountId)?.code || null,
-          planName: x.planName,
-          interval: x.billingInterval,
-          renewsOn: starts,
-          invoice: inv ? { id: inv.id, number: inv.number, status: inv.status } : null,
-          covered,
-          dueNow: !covered && x.currentPeriodEnd!.getTime() <= Date.now() + s.renewals.daysBefore * 86_400_000,
-        };
-      }),
+      more: rows.length > subs.length,
+      upcoming: prices.map(({ sub, name, code, inv, customer }) => ({
+        accountId: sub.accountId,
+        name: titles.get(sub.accountId) || name,
+        code: code || null,
+        planName: sub.planName,
+        interval: sub.billingInterval,
+        renewsOn: customer.date,
+        version: sub.updatedAt.toISOString(),
+        total: customer.total,
+        invoice: inv ? { id: inv.id, number: inv.number, status: inv.status } : null,
+        covered: !inv && customer.total === 0,
+        paused: customer.paused,
+        dueNow: !inv && (customer.total ?? 0) > 0 && sub.currentPeriodEnd!.getTime() <= +now + s.renewals.daysBefore * 86_400_000,
+      })),
     });
   }),
 );
 
-/** Issue the renewal invoices that are due now, without waiting for the next run (every six hours). */
+const renewalReview = z.object({
+  reviewed: z.array(z.object({
+    accountId: z.string().min(1).max(64), renewsOn: z.iso.date(), version: z.iso.datetime(), total: z.number().int().positive(),
+  }).strict()).min(1).max(RENEWAL_PAGE_SIZE),
+}).strict();
+
+/** The manual action covers only the displayed accounts the operator confirmed. */
 opsInvoicesRouter.post('/ops/invoicing/renewals/run', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: issue renewal invoices now', async () => {
+    if (!req.body?.reviewed) return res.status(409).json({ error: 'Refresh Invoice settings and review the renewals before issuing.' });
+    const parsed = renewalReview.safeParse(req.body);
+    if (!parsed.success || new Set(parsed.data.reviewed.map(r => r.accountId)).size !== parsed.data.reviewed.length) {
+      return res.status(400).json({ error: 'Check the selected renewals and try again.' });
+    }
     const s = await invoicing();
     if (!s.renewals.on) return res.status(409).json({ error: 'Renewal invoices are turned off. Turn them on in Invoice settings first.' });
-    const r = await runRenewals(new Date(), undefined, 'invoicesOnly');
-    await audit(req, 'INVOICE_RENEWALS_RUN', {}, { issued: r.issued, skipped: r.skipped, failed: r.failed.length });
-    res.json(r);
+    try {
+      const r = await runRenewals(new Date(), undefined, parsed.data);
+      await audit(req, 'INVOICE_RENEWALS_RUN', {}, { reviewed: parsed.data.reviewed.length, issued: r.issued, skipped: r.skipped, failed: r.failed.length });
+      res.json(r);
+    } catch (e) {
+      return refused(res, e);
+    }
   }),
 );
 

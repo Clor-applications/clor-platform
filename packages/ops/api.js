@@ -184,8 +184,8 @@ export const opsSaveSelfServe = (body) => apiFetch('/ops/self-serve', { ...o, me
 export const opsSeatChanges = (accountId) => apiFetch(`/ops/accounts/${encodeURIComponent(accountId)}/seat-changes`, o);
 export const opsTakeBackSeats = (id, reason) => apiFetch(`/ops/seat-changes/${encodeURIComponent(id)}/cancel`, { ...o, method: 'POST', body: { reason } });
 export const opsEndAddOn = (id, reason) => apiFetch(`/ops/add-ons/${encodeURIComponent(id)}/end`, { ...o, method: 'POST', body: { reason } });
-export const opsRenewals = () => apiFetch('/ops/invoicing/renewals', o);
-export const opsRunRenewals = () => apiFetch('/ops/invoicing/renewals/run', { ...o, method: 'POST', body: {} });
+export const opsRenewals = (page = 0) => apiFetch(`/ops/invoicing/renewals${q({ page })}`, o);
+export const opsRunRenewals = (reviewed) => apiFetch('/ops/invoicing/renewals/run', { ...o, method: 'POST', body: { reviewed } });
 
 /* Customer tickets (Ops plan P1; server: routes/opsTickets.ts). */
 export const opsTickets = (params) => apiFetch(`/ops/tickets${q(params)}`, o);
