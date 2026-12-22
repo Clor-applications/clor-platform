@@ -1358,6 +1358,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/support/tickets/search",
+      "reason": "Read-only ticket history. Search text stays out of URLs. The support router requires authentication and tenant context. Results and totals use the signed-in account and only the caller’s own tickets unless their account role is OWNER or ADMIN. The body cannot override this scope. No messages or attachments are returned."
+    },
+    {
+      "method": "POST",
       "path": "/api/support/tickets",
       "reason": "Customer support tickets (support.ts): any signed-in member of the account may ask CLOR for help, like the Help link; requireAuth and requireTenantContext; a member reaches only tickets they opened (owners and admins: their own account), never another account; opening is limited to 10 an hour per person; no business records are read or changed."
     },
@@ -1365,6 +1370,21 @@
       "method": "POST",
       "path": "/api/support/tickets/:id/reply",
       "reason": "Customer support tickets (support.ts): any signed-in member of the account may ask CLOR for help, like the Help link; requireAuth and requireTenantContext; a member reaches only tickets they opened (owners and admins: their own account), never another account; opening is limited to 10 an hour per person; no business records are read or changed."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/support/tickets/:id/screenshot",
+      "reason": "Customer self-service. requireAuth and requireTenantContext guard /support. Temporary support sessions are refused. Deletion checks the ticket ID and signed-in account in the same query and requires the opener unless the caller owns or administers this account. Only the image is removed."
+    },
+    {
+      "method": "POST",
+      "path": "/api/support/tickets/:id/check",
+      "reason": "Customer self-service. requireAuth and requireTenantContext run on /support. Support grants are refused. ticketForCustomer requires the signed-in account and the opener, or an account owner or admin. customerCheck checks the pending or failed result and the reviewed ticket version before writing."
+    },
+    {
+      "method": "POST",
+      "path": "/api/support/tickets/:id/engineering-consent",
+      "reason": "Customer self-service. requireAuth and requireTenantContext run on /support. Support grants are refused. ticketForCustomer requires the signed-in account and the opener, or an account owner or admin. Sharing changes are conditional on account, ticket and reviewed version."
     },
     {
       "method": "POST",

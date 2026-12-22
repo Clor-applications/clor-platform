@@ -17,15 +17,35 @@ describe('setup guide', () => {
     expect(done(setupSteps(base))).toEqual({ company: false, invite: false, access: true, secure: false });
   });
 
+  it('uses the current company check separately from account-wide pending totals', () => {
+    expect(done(setupSteps({ ...base, pendingHere: true })).invite).toBe(true);
+    expect(done(setupSteps({ ...base, pendingHere: false, invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] })).invite).toBe(false);
+  });
+
   it('ticks each step from real data', () => {
     const s = setupSteps({
       ...base,
       overview: { companies: [{ orgId: 'c1', gstin: '29ABCDE1234F1Z5' }] },
       profile: { pan: 'AABCC1234D', addressLine: '8, Main Road' },
-      invitations: [{ status: 'PENDING' }],
+      invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }],
       policy: { requireAdminTwoFactor: true },
     });
     expect(done(s)).toEqual({ company: true, invite: true, access: true, secure: true });
+  });
+
+  it('ignores suspended members, other companies and expired links when resuming setup', () => {
+    const steps = setupSteps({
+      ...base, profile: { pan: 'AABCC1234D', addressLine: '8, Main Road' },
+      directory: { members: [...base.directory.members,
+        { status: 'ACTIVE', companies: [{ orgId: 'c2' }] }, { status: 'SUSPENDED', companies: [{ orgId: 'c1' }] }] },
+      invitations: [
+        { status: 'PENDING', grants: [{ orgId: 'c2' }] },
+        { status: 'EXPIRED', grants: [{ orgId: 'c1' }] },
+        { status: 'PENDING' },
+      ],
+    });
+    expect(done(steps)).toEqual({ company: true, invite: false, access: true, secure: false });
+    expect(steps.some(step => step.screen === 'attendance')).toBe(false);
   });
 
   it('flags a person in this company with no app', () => {

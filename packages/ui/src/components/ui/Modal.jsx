@@ -20,7 +20,7 @@ import { useLayer } from './layerStack';
 const EXIT_MS = 140;
 
 /* `footer`: fixed actions under the scrolling body. `dirty`: unsaved edits — the backdrop then does not close it, and Escape or × asks first (spec v1 §5.1). */
-const Modal = ({ children, onClose, title = '', maxWidthClass = 'max-w-4xl', headerActions = null, showCloseIcon = true, footer = null, dirty = false, busy = false }) => {
+const Modal = ({ children, onClose, title = '', maxWidthClass = 'max-w-4xl', headerActions = null, showCloseIcon = true, footer = null, dirty = false, discardPrompt, busy = false }) => {
   /*
    * Closing is a state, not an event.
    *
@@ -39,6 +39,8 @@ const Modal = ({ children, onClose, title = '', maxWidthClass = 'max-w-4xl', hea
    * be closed is far worse than one that closes a frame early, so a timer of
    * the same length closes it regardless and whichever lands first wins.
    */
+  const promptRef = useRef(discardPrompt);
+  useEffect(() => { promptRef.current = discardPrompt; }, [discardPrompt]);
   const dirtyRef = useRef(dirty);
   useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
   /* `busy`: a request the dialog sent is still running. Escape, × and the backdrop wait for it. */
@@ -59,7 +61,7 @@ const Modal = ({ children, onClose, title = '', maxWidthClass = 'max-w-4xl', hea
   }, []);
   const beginClose = useCallback(async () => {
     if (busyRef.current) return;
-    if (dirtyRef.current && !(await confirmDialog({ title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true }))) return;
+    if (dirtyRef.current && !(await confirmDialog(promptRef.current ?? { title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true }))) return;
     setClosing(true);
   }, []);
 

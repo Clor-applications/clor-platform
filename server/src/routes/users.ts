@@ -1,3 +1,5 @@
+import { companyRoleSnapshot, describeCompanyRole } from '../services/companyRoleReview.js';
+import { assignedAccess } from '../services/assignedAccess.js';
 import { flagCreatorRemoved } from '../services/credentialReview.js';
 import { actorFrom } from '../services/credentials.js';
 import { Router, type Request as ExpressRequest } from 'express';
@@ -33,11 +35,14 @@ import {
   identityBlockedIn,
   wouldRemoveLastAdmin,
   LastAdminError,
+  availableAdmins,
+  guardAdminDeparture,
+  lockAdminChanges,
   assertAnAdminRemains,
 } from '../services/roleGuards.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { OutsideAccessError, checkOutsideTerms, grantOutsideAccess, refusalOf } from '../services/outsideAccess.js';
-import { AccountMembershipError, ensureAccountMembership } from '../services/accountMembership.js';
+import { AccountMembershipError, guardOwnerDeparture, ensureAccountMembership } from '../services/accountMembership.js';
 import { removeCompanyUser } from '../services/removeCompanyUser.js';
 import { QuotaBusyError, lockQuota } from '../services/quotaLock.js';
 import { otherCompany } from '../utils/companyWords.js';
@@ -56,6 +61,7 @@ const updateUserSchema = z
   .refine((v) => Object.keys(v).length > 0, { message: 'No fields to update' });
 
 const setPrimaryRoleSchema = z.object({
+  expected: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   roleId: z.string().min(1).optional().nullable(),
 });
 
@@ -215,20 +221,24 @@ const leaveSchema = z.object({
 });
 
 const leaverRefusal = (res: any, e: unknown) => {
-  if (e instanceof LeaverError) return res.status(e.status).json({ error: e.message, code: e.code });
+  if (e instanceof LeaverError || e instanceof AccountMembershipError) return res.status(e.status).json({ error: e.message, code: e.code });
   throw e;
 };
 
 usersRouter.get('/orgs/:orgId/users/:userId/leaving', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
   const { accountId } = req.tenant!;
+  if (String(req.params.orgId) !== req.tenant!.orgId) return otherCompany(res);
   const userId = String(req.params.userId);
   const member = await platformPrisma.userOrgMembership.findFirst({ where: { accountId, orgId: String(req.params.orgId), userId }, select: { id: true } });
   if (!member) return res.status(404).json({ error: 'This person is not in this company.' });
+  const refusal = await elsewhereRefusal(req.auth!.userId, userId);
+  if (refusal) return res.status(refusal.status).json(refusal.body);
   res.json({ pending: await pendingFor(accountId, userId), reasons: LEAVE_REASONS.map((key) => ({ key, label: LEAVE_REASON_LABEL[key] })) });
 });
 
 usersRouter.post('/orgs/:orgId/users/:userId/leave', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
   const { accountId } = req.tenant!;
+  if (String(req.params.orgId) !== req.tenant!.orgId) return otherCompany(res);
   const orgId = String(req.params.orgId);
   const userId = String(req.params.userId);
   const body = leaveSchema.parse(req.body);
@@ -267,6 +277,7 @@ usersRouter.post('/orgs/:orgId/users/:userId/leave', requirePermission('SETTINGS
 
 usersRouter.post('/orgs/:orgId/users/:userId/reactivate', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
   const { accountId } = req.tenant!;
+  if (String(req.params.orgId) !== req.tenant!.orgId) return otherCompany(res);
   const orgId = String(req.params.orgId);
   const userId = String(req.params.userId);
   const member = await platformPrisma.userOrgMembership.findFirst({ where: { accountId, orgId, userId }, select: { id: true } });
@@ -348,7 +359,7 @@ usersRouter.patch('/orgs/:orgId/users/:userId', requirePermission('SETTINGS', Pe
     if (clash) return res.status(409).json({ error: 'That email address is already in use. Add the person from Users instead, or use another address.' });
   }
 
-  const updated = await platformPrisma.user.update({
+  const change = {
     where: { id: userId },
     data: {
       // A changed address has not been proven by anyone yet.
@@ -358,7 +369,23 @@ usersRouter.patch('/orgs/:orgId/users/:userId', requirePermission('SETTINGS', Pe
       ...('isActive' in body ? { isActive: Boolean(body.isActive) } : {}),
     },
     select: { id: true, email: true, fullName: true, isActive: true },
-  });
+  } as const;
+  let updated;
+  try {
+    updated = body.isActive === false
+      ? await outsideTenant('global sign-in: retain an administrator in every company', () =>
+          platformPrisma.$transaction(async tx => {
+            await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+            await guardOwnerDeparture(tx, req.auth!.userId, userId);
+            await guardAdminDeparture(tx, userId);
+            return tx.user.update(change);
+          }))
+      : await platformPrisma.user.update(change);
+  } catch (err) {
+    if (err instanceof AccountMembershipError) return res.status(err.status).json({ error: err.message, code: err.code });
+    if (err instanceof LastAdminError) return res.status(409).json(LAST_ADMIN_ERROR);
+    throw err;
+  }
   /* Batch 5: what they made keeps working; it is flagged for someone to check, in every company. */
   if (body.isActive === false) await flagCreatorRemoved({ accountId, userId, orgIds: 'ALL' }, 'The person who made it was switched off', actorFrom(req));
 
@@ -492,27 +519,50 @@ usersRouter.put('/users/:userId/companies', requirePermission('SETTINGS', Permis
    * a permission waiting to come back the moment anybody re-adds them, silently
    * and at whatever level they had before.
    */
-  await platformPrisma.$transaction([
-    ...(toRemove.length
-      ? [
-          platformPrisma.userRoleAssignment.deleteMany({ where: { accountId, userId, orgId: { in: toRemove } } }),
-          platformPrisma.userRoleProfile.deleteMany({ where: { accountId, userId, orgId: { in: toRemove } } }),
-          /* Branch and warehouse grants go too, or re-adding the company silently restores them (as DELETE /orgs/:orgId/users/:userId does). */
-          platformPrisma.userWarehouseRoleAssignment.deleteMany({ where: { accountId, userId, orgId: { in: toRemove } } }),
-          platformPrisma.userWarehouseAccess.deleteMany({ where: { accountId, userId, orgId: { in: toRemove } } }),
-          platformPrisma.userBranchMembership.deleteMany({ where: { accountId, userId, orgId: { in: toRemove } } }),
-          platformPrisma.userOrgMembership.deleteMany({ where: { accountId, userId, orgId: { in: toRemove } } }),
-        ]
-      : []),
-    ...toAdd.map((orgId) =>
-      platformPrisma.userOrgMembership.create({ data: { accountId, orgId, userId } })
-    ),
-  ]);
+  try {
+    await platformPrisma.$transaction(async tx => {
+      for (const orgId of [...toRemove].sort()) {
+        await lockAdminChanges(tx, accountId, orgId);
+        const admins = await availableAdmins(tx, accountId, orgId);
+        if (admins.size === 1 && admins.has(userId)) throw new LastAdminError();
+      }
+      if (toRemove.length) {
+        const where = { accountId, userId, orgId: { in: toRemove } };
+        await tx.userRoleAssignment.deleteMany({ where });
+        await tx.userRoleProfile.deleteMany({ where });
+        await tx.userWarehouseRoleAssignment.deleteMany({ where });
+        await tx.userWarehouseAccess.deleteMany({ where });
+        await tx.userBranchMembership.deleteMany({ where });
+        await tx.userOrgMembership.deleteMany({ where });
+      }
+      for (const orgId of toAdd) await tx.userOrgMembership.create({ data: { accountId, orgId, userId } });
+    });
+  } catch (err) {
+    if (err instanceof LastAdminError) return res.status(409).json(LAST_ADMIN_ERROR);
+    throw err;
+  }
 
   /* Batch 5: in the companies they lost, what they made is flagged for review. */
   if (toRemove.length) await flagCreatorRemoved({ accountId, userId, orgIds: toRemove }, 'The person who made it no longer works in this company', actorFrom(req));
   res.json({ ok: true, added: toAdd.length, removed: toRemove.length });
   }));
+
+// An explicit blank choice removes only direct company-wide roles.
+usersRouter.get('/orgs/:orgId/users/:userId/role-review',
+  requirePermission('SETTINGS', PermissionAction.VIEW, 'Users'),
+  requirePermission('SETTINGS', PermissionAction.VIEW, 'Roles'),
+  requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
+    const { accountId, orgId } = req.tenant!;
+    const userId = String(req.params.userId);
+    if (String(req.params.orgId) !== orgId) return otherCompany(res);
+    const roleId = z.string().max(256).parse(req.query.roleId) || null;
+    if (!await isMember(accountId, orgId, userId)) return res.status(404).json({ error: 'This person is no longer in this company.' });
+    const snapshot = await platformPrisma.$transaction(tx => companyRoleSnapshot(tx, { accountId, orgId, userId }, roleId), { isolationLevel: 'RepeatableRead' });
+    if (!snapshot) return res.status(409).json({ error: 'This role is unavailable. Check the company and reload the roles.' });
+    const refused = await assignmentRefusal(req, accountId, orgId, userId, snapshot.selected || null, null);
+    if (refused) return res.status(refused.status).json(refused.body);
+    res.set('Cache-Control', 'no-store').json(describeCompanyRole(snapshot));
+  });
 
 usersRouter.put('/orgs/:orgId/users/:userId/role', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
   const accountId = req.tenant!.accountId;
@@ -533,8 +583,21 @@ usersRouter.put('/orgs/:orgId/users/:userId/role', requirePermission('SETTINGS',
   const refused = await assignmentRefusal(req, accountId, orgId, userId, role, null);
   if (refused) return res.status(refused.status).json(refused.body);
 
+  if (role?.roleType === RoleType.ADMIN && userId !== createdByUserId) {
+    const granter = await platformPrisma.user.findUnique({ where: { id: createdByUserId }, select: { totpEnabledAt: true } });
+    if (granter?.totpEnabledAt && !hasValidStepUp(req)) {
+      return res.status(403).json({ error: 'Enter the code from your authenticator app to make someone an administrator.', code: 'STEP_UP_REQUIRED' });
+    }
+  }
+
   try {
-    await platformPrisma.$transaction(async (tx) => {
+    const applied = await platformPrisma.$transaction(async (tx) => {
+      await lockAdminChanges(tx, accountId, orgId);
+      const scope = { accountId, orgId, userId };
+      if (body.expected) {
+        const current = await companyRoleSnapshot(tx, scope, role?.id || null);
+        if (!current || current.version !== body.expected || current.selected?.roleType !== role?.roleType) return false;
+      } else if (!await tx.userOrgMembership.findFirst({ where: scope, select: { id: true } })) return false;
       // Clear org-wide roles
       await tx.userRoleAssignment.deleteMany({ where: { accountId, orgId, userId, branchId: null } });
       if (role) {
@@ -543,7 +606,9 @@ usersRouter.put('/orgs/:orgId/users/:userId/role', requirePermission('SETTINGS',
         });
       }
       await assertAnAdminRemains(tx, accountId, orgId);
+      return true;
     });
+    if (!applied) return res.status(409).json({ code: 'ACCESS_CHANGED', error: 'Access changed after the review. Check the latest roles before saving.' });
   } catch (err) {
     if (err instanceof LastAdminError) return res.status(409).json(LAST_ADMIN_ERROR);
     throw err;
@@ -630,20 +695,8 @@ usersRouter.get('/orgs/:orgId/users/:userId/access', requirePermission('SETTINGS
   // No branch: every assignment counts, wherever it applies.
   const access = await resolveAccess(accountId, orgId, userId);
 
-  const [direct, profiles, branches, memberships, warehouses, warehouseRoles] = await Promise.all([
-    platformPrisma.userRoleAssignment.findMany({
-      where: { accountId, orgId, userId },
-      select: { branchId: true, role: { select: { id: true, name: true, roleType: true, ownDocumentsOnly: true } } },
-    }),
-    platformPrisma.userRoleProfile.findMany({
-      where: { accountId, orgId, userId },
-      select: { profile: { select: { id: true, name: true, roles: { select: { roleId: true } } } } },
-    }),
-    platformPrisma.branch.findMany({ where: { accountId, orgId }, select: { id: true, branchName: true } }),
-    platformPrisma.userBranchMembership.findMany({ where: { accountId, orgId, userId }, select: { branchId: true }, orderBy: [{ createdAt: 'asc' }] }),
-    platformPrisma.userWarehouseAccess.findMany({ where: { accountId, orgId, userId }, select: { warehouseId: true } }),
-    platformPrisma.userWarehouseRoleAssignment.findMany({ where: { accountId, orgId, userId }, select: { warehouseId: true, roleId: true } }),
-  ]);
+  const { direct, profiles, memberships, warehouses, warehouseRoles, version } = await assignedAccess(platformPrisma, accountId, orgId, userId);
+  const branches = await platformPrisma.branch.findMany({ where: { accountId, orgId }, select: { id: true, branchName: true } });
   const branchName = new Map(branches.map((b) => [b.id, b.branchName]));
 
   const profileRoleIds = [...new Set(profiles.flatMap((p) => p.profile.roles.map((r) => r.roleId)))];
@@ -654,6 +707,8 @@ usersRouter.get('/orgs/:orgId/users/:userId/access', requirePermission('SETTINGS
   const restrictions = await resolveUserPermissions(accountId, orgId, userId);
 
   res.json({
+    version,
+    profiles: profiles.map(p => ({ name: p.profile.name, branchId: p.branchId, roleIds: p.profile.roles.map(r => r.roleId) })),
     isAdmin: access.isAdmin,
     ownDocumentsOnly: access.ownDocumentsOnly,
     roles: [
@@ -679,6 +734,7 @@ usersRouter.get('/orgs/:orgId/users/:userId/access', requirePermission('SETTINGS
 });
 
 const userScopeSchema = z.object({
+  expected: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   branches: z.array(z.object({ branchId: z.string().min(1), roleId: z.string().min(1) })).min(1),
   warehouseIds: z.array(z.string()).default([]),
   warehouseRoles: z.array(z.object({ warehouseId: z.string().min(1), roleId: z.string().min(1) })).default([]),
@@ -700,7 +756,7 @@ const userScopeSchema = z.object({
  *  - a company administrator is not edited here: they reach every branch
  *    already, and this would replace their company-wide role with branch ones.
  *
- * Role profiles are left as they are.
+ * Only profiles for branches being removed are revoked.
  */
 usersRouter.put('/orgs/:orgId/users/:userId/access', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
   const { accountId, orgId } = req.tenant!;
@@ -785,7 +841,12 @@ usersRouter.put('/orgs/:orgId/users/:userId/access', requirePermission('SETTINGS
   }
 
   try {
-    await platformPrisma.$transaction(async (tx) => {
+    const applied = await platformPrisma.$transaction(async (tx) => {
+      await lockAdminChanges(tx, accountId, orgId);
+      if (!await tx.userOrgMembership.findFirst({ where: { accountId, orgId, userId }, select: { id: true } })) return false;
+      if (body.expected && (await assignedAccess(tx, accountId, orgId, userId)).version !== body.expected) return false;
+      const removed = [...leavingBranches].filter(id => !branchIds.includes(id));
+      if (removed.length) await tx.userRoleProfile.deleteMany({ where: { accountId, orgId, userId, branchId: { in: removed } } });
       await tx.userWarehouseRoleAssignment.deleteMany({ where: { accountId, orgId, userId } });
       await tx.userWarehouseAccess.deleteMany({ where: { accountId, orgId, userId } });
       await tx.userRoleAssignment.deleteMany({ where: { accountId, orgId, userId } });
@@ -803,7 +864,9 @@ usersRouter.put('/orgs/:orgId/users/:userId/access', requirePermission('SETTINGS
         });
       }
       await assertAnAdminRemains(tx, accountId, orgId);
+      return true;
     });
+    if (!applied) return res.status(409).json({ code: 'ACCESS_CHANGED', error: 'This person’s access changed while you were editing. Reopen the form and review their latest roles.' });
   } catch (err) {
     if (err instanceof LastAdminError) return res.status(409).json(LAST_ADMIN_ERROR);
     throw err;
@@ -934,7 +997,7 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
    * An account with no entitlement row is on the default plan, which is
    * unlimited, so this refuses nobody until a plan is deliberately assigned.
    */
-  /* W-6.1: the seat check and the new login happen under the account's quota lock; released when the response ends, whatever path it takes. */
+  /* W-6.1: the seat check and the new login happen under the account's quota lock; release before replying, even if the client leaves mid-request. */
   let releaseQuota: () => Promise<void>;
   try {
     releaseQuota = await lockQuota(accountId, 'USERS');
@@ -942,148 +1005,153 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
     if (e instanceof QuotaBusyError) return res.status(e.status).json({ error: e.message, code: e.code });
     throw e;
   }
-  res.once('close', () => void releaseQuota().catch(() => {}));
-  const seatsFull = await userLimitReason(accountId);
-  if (seatsFull) return res.status(403).json({ error: seatsFull, code: 'USER_LIMIT' });
+  // The connection may close before the write finishes. Keep ownership
+  // through the seat check and login commit, including refusals and errors.
+  const prepareLogin = async () => {
+    const seatsFull = await userLimitReason(accountId);
+    if (seatsFull) return { status: 403, payload: { error: seatsFull, code: 'USER_LIMIT' } };
 
-  /*
-   * An email is one person, everywhere.
-   *
-   * A person already registered is INVITED into this company rather than
-   * refused: the accountant a client brings in, or a colleague who already has
-   * a login from another business, should not need a second identity with the
-   * same address. Their existing login is given a membership here.
-   *
-   * This used to answer 409 for an email registered under another account, so
-   * the only person who could ever be added to a company was somebody who had
-   * never used the product before.
-   *
-   * The reply deliberately does NOT echo the existing user's details when they
-   * come from elsewhere. Confirming that an address is registered is a small
-   * leak, and returning the name attached to it is a larger one.
-   */
-  const existing = staffUsername ? null : await platformPrisma.user.findFirst({
-    where: { email },
-    select: { id: true, email: true, fullName: true, accountId: true, isActive: true, emailVerifiedAt: true },
-  });
-
-  let invited: { id: string; email: string; fullName: string | null; accountId: string } | null = null;
-  if (existing) {
-    if (!existing.isActive) {
-      return res.status(409).json({ error: 'That email address belongs to a deactivated user.' });
-    }
     /*
-     * A-02: signing up never proves the address. Somebody could register
-     * cfo@yourclient.com first and inherit the access an administrator later
-     * gives that address. A login from another account is attached only once
-     * its owner has confirmed the email; ours (made by this account) are ours.
+     * An email is one person, everywhere.
+     *
+     * A person already registered is INVITED into this company rather than
+     * refused: the accountant a client brings in, or a colleague who already has
+     * a login from another business, should not need a second identity with the
+     * same address. Their existing login is given a membership here.
+     *
+     * This used to answer 409 for an email registered under another account, so
+     * the only person who could ever be added to a company was somebody who had
+     * never used the product before.
+     *
+     * The reply deliberately does NOT echo the existing user's details when they
+     * come from elsewhere. Confirming that an address is registered is a small
+     * leak, and returning the name attached to it is a larger one.
      */
-    if (existing.accountId !== accountId && !existing.emailVerifiedAt) {
-      return res.status(409).json({
-        error: 'That address already has a CLOR sign-in that has not been confirmed. Ask the person to confirm their email from the link CLOR sent them, then add them again.',
-        code: 'unverified_identity',
-      });
-    }
-    const already = await platformPrisma.userOrgMembership.findFirst({
-      where: { orgId: req.tenant!.orgId, userId: existing.id },
-      select: { id: true },
+    const existing = staffUsername ? null : await platformPrisma.user.findFirst({
+      where: { email },
+      select: { id: true, email: true, fullName: true, accountId: true, isActive: true, emailVerifiedAt: true },
     });
-    if (already) {
+
+    let invited: { id: string; email: string; fullName: string | null; accountId: string } | null = null;
+    if (existing) {
+      if (!existing.isActive) {
+        return { status: 409, payload: { error: 'That email address belongs to a deactivated user.' } };
+      }
       /*
-       * GAP-006: an outside person whose access here was ended or paused is
-       * added again by a fresh grant — the administrator's act, recorded.
+       * A-02: signing up never proves the address. Somebody could register
+       * cfo@yourclient.com first and inherit the access an administrator later
+       * gives that address. A login from another account is attached only once
+       * its owner has confirmed the email; ours (made by this account) are ours.
        */
-      if (existing.accountId !== accountId) {
-        const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: req.tenant!.orgId, userId: existing.id } } });
-        if (refusalOf(row)) {
-          try {
-            await grantOutsideAccess({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt });
-          } catch (e) {
-            if (e instanceof OutsideAccessError) return res.status(e.status).json({ error: e.message });
-            throw e;
+      if (existing.accountId !== accountId && !existing.emailVerifiedAt) {
+        return { status: 409, payload: {
+          error: 'That address already has a CLOR sign-in that has not been confirmed. Ask the person to confirm their email from the link CLOR sent them, then add them again.',
+          code: 'unverified_identity',
+        } };
+      }
+      const already = await platformPrisma.userOrgMembership.findFirst({
+        where: { orgId: req.tenant!.orgId, userId: existing.id },
+        select: { id: true },
+      });
+      if (already) {
+        /*
+         * GAP-006: an outside person whose access here was ended or paused is
+         * added again by a fresh grant — the administrator's act, recorded.
+         */
+        if (existing.accountId !== accountId) {
+          const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: req.tenant!.orgId, userId: existing.id } } });
+          if (refusalOf(row)) {
+            try {
+              await grantOutsideAccess({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt });
+            } catch (e) {
+              if (e instanceof OutsideAccessError) return { status: e.status, payload: { error: e.message } };
+              throw e;
+            }
+            if (req.res) req.res.locals.audited = true;
+            await platformPrisma.auditLog.create({ data: { accountId, orgId: req.tenant!.orgId, branchId: req.tenant!.branchId, entity: 'User', entityId: existing.id, action: 'OUTSIDE_ACCESS_GRANTED', message: `Let ${existing.email} in again from another account`, createdByUserId } });
+            return { status: 200, payload: { user: { id: existing.id, email: existing.email }, regranted: true } };
           }
-          if (req.res) req.res.locals.audited = true;
-          await platformPrisma.auditLog.create({ data: { accountId, orgId: req.tenant!.orgId, branchId: req.tenant!.branchId, entity: 'User', entityId: existing.id, action: 'OUTSIDE_ACCESS_GRANTED', message: `Let ${existing.email} in again from another account`, createdByUserId } });
-          return res.status(200).json({ user: { id: existing.id, email: existing.email }, regranted: true });
         }
+        return { status: 409, payload: { error: 'That person already has access to this company.' } };
       }
-      return res.status(409).json({ error: 'That person already has access to this company.' });
+      invited = {
+        id: existing.id,
+        email: existing.email,
+        fullName: existing.accountId === accountId ? existing.fullName : null,
+        accountId: existing.accountId,
+      };
     }
-    invited = {
-      id: existing.id,
-      email: existing.email,
-      fullName: existing.accountId === accountId ? existing.fullName : null,
-      accountId: existing.accountId,
-    };
-  }
 
-  /*
-   * #4: each company the person is added to must allow their address's
-   * domain. Only this account's companies are read (review S5: another
-   * account's list must not show through), and an owner, or someone from
-   * another account let in by an engagement, is not held to it (S2, S3).
-   */
-  {
-    const domainRefused = await domainRefusalForPerson(invited?.id, accountId, orgIds, email);
-    if (staffUsername) {
-      const policy = await getAuthPolicy(accountId, req.tenant!.orgId);
-      if (domainRefused || policy.requireVerifiedEmail) return res.status(400).json({
-        error: 'This company requires an email address for sign-in. Invite this person by email instead.',
-        code: 'STAFF_EMAIL_REQUIRED',
-      });
-    } else if (domainRefused) return res.status(400).json({ error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' });
-  }
-
-  /* A new login meets the adding company's password rules (SX-13). */
-  if (!invited) {
-    const weak = validatePassword(body.password, await getAuthPolicy(accountId, req.tenant!.orgId));
-    if (weak) return res.status(400).json({ error: weak, code: 'WEAK_PASSWORD' });
-  }
-
-  /*
-   * An invited person keeps the login they already have. Setting a password for
-   * somebody else's existing identity would be an account takeover dressed as
-   * an invitation.
-   */
-  const user = invited ?? await outsideTenant('user creation: global username', () =>
-    platformPrisma.$transaction(async (tx) => {
-      if (username) {
-        /* Both variants share one lock so the old username field and staff logins cannot collide. */
-        const loginKey = staffLoginKey(username);
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${loginKey}, 0))::text`;
-        const taken = await tx.user.findFirst({
-          where: { OR: [{ username: staffUsername ? { equals: username, mode: 'insensitive' } : username }, { email: loginKey }] },
-          select: { id: true },
-        });
-        if (taken) return null;
-      }
-      const created = await tx.user.create({
-        data: {
-          accountId,
-          email,
-          username,
-          fullName: body.fullName,
-          phone: body.mobile?.trim() || null,
-          passwordHash: await bcrypt.hash(body.password, Number(process.env.BCRYPT_ROUNDS || 12)),
-        },
-        select: { id: true, email: true, fullName: true, accountId: true },
-      });
+    /*
+     * #4: each company the person is added to must allow their address's
+     * domain. Only this account's companies are read (review S5: another
+     * account's list must not show through), and an owner, or someone from
+     * another account let in by an engagement, is not held to it (S2, S3).
+     */
+    {
+      const domainRefused = await domainRefusalForPerson(invited?.id, accountId, orgIds, email);
       if (staffUsername) {
-        const orgId = req.tenant!.orgId;
-        const membership = { accountId, orgId, userId: created.id };
-        await tx.accountMembership.create({
-          data: { accountId, userId: created.id, role: 'MEMBER', addedByUserId: createdByUserId },
+        const policy = await getAuthPolicy(accountId, req.tenant!.orgId);
+        if (domainRefused || policy.requireVerifiedEmail) return { status: 400, payload: {
+          error: 'This company requires an email address for sign-in. Invite this person by email instead.',
+          code: 'STAFF_EMAIL_REQUIRED',
+        } };
+      } else if (domainRefused) return { status: 400, payload: { error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' } };
+    }
+
+    /* A new login meets the adding company's password rules (SX-13). */
+    if (!invited) {
+      const weak = validatePassword(body.password, await getAuthPolicy(accountId, req.tenant!.orgId));
+      if (weak) return { status: 400, payload: { error: weak, code: 'WEAK_PASSWORD' } };
+    }
+
+    /*
+     * An invited person keeps the login they already have. Setting a password for
+     * somebody else's existing identity would be an account takeover dressed as
+     * an invitation.
+     */
+    const user = invited ?? await outsideTenant('user creation: global username', () =>
+      platformPrisma.$transaction(async (tx) => {
+        if (username) {
+          /* Both variants share one lock so the old username field and staff logins cannot collide. */
+          const loginKey = staffLoginKey(username);
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${loginKey}, 0))::text`;
+          const taken = await tx.user.findFirst({
+            where: { OR: [{ username: staffUsername ? { equals: username, mode: 'insensitive' } : username }, { email: loginKey }] },
+            select: { id: true },
+          });
+          if (taken) return null;
+        }
+        const created = await tx.user.create({
+          data: {
+            accountId,
+            email,
+            username,
+            fullName: body.fullName,
+            phone: body.mobile?.trim() || null,
+            passwordHash: await bcrypt.hash(body.password, Number(process.env.BCRYPT_ROUNDS || 12)),
+          },
+          select: { id: true, email: true, fullName: true, accountId: true },
         });
-        await tx.userOrgMembership.create({ data: membership });
-        const requested = body.branchIdsByOrg[orgId];
-        const branchIds = requested?.length ? [...new Set(requested)] : [req.tenant!.branchId];
-        await tx.userBranchMembership.createMany({ data: branchIds.map((branchId) => ({ ...membership, branchId })) });
-      }
-      return created;
-    }));
-  if (!user) return res.status(409).json({ error: 'That username is already taken. Choose another.' });
-  /* The login now exists and counts: the next request may check. */
-  await releaseQuota();
+        if (staffUsername) {
+          const orgId = req.tenant!.orgId;
+          const membership = { accountId, orgId, userId: created.id };
+          await tx.accountMembership.create({
+            data: { accountId, userId: created.id, role: 'MEMBER', addedByUserId: createdByUserId },
+          });
+          await tx.userOrgMembership.create({ data: membership });
+          const requested = body.branchIdsByOrg[orgId];
+          const branchIds = requested?.length ? [...new Set(requested)] : [req.tenant!.branchId];
+          await tx.userBranchMembership.createMany({ data: branchIds.map((branchId) => ({ ...membership, branchId })) });
+        }
+        return created;
+      }));
+    if (!user) return { status: 409, payload: { error: 'That username is already taken. Choose another.' } };
+    return { user, invited };
+  };
+  const login = await prepareLogin().finally(releaseQuota);
+  if (login.status !== undefined) return res.status(login.status).json(login.payload);
+  const { user, invited } = login;
   /* A new login belongs to this account (W-1.1); an invited person from elsewhere keeps their own account. */
   if (!invited && !staffUsername) await ensureAccountMembership(accountId, user.id, 'MEMBER', createdByUserId);
   // A new person is numbered in the company that added them; someone who
@@ -1187,6 +1255,7 @@ usersRouter.delete('/orgs/:orgId/users/:userId', requirePermission('SETTINGS', P
 });
 
 const assignBranchesSchema = z.object({
+  expectedBranchIds: z.array(z.string()).optional(),
   branchIds: z.array(z.string()).min(1),
 });
 
@@ -1222,6 +1291,10 @@ usersRouter.post('/orgs/:orgId/users/:userId/branches', requirePermission('SETTI
   // Giving or taking a branch is done by somebody who manages users in that branch.
   const existingBranches = await platformPrisma.userBranchMembership.findMany({ where: { accountId, orgId, userId }, select: { branchId: true } });
   const before = new Set(existingBranches.map((row) => row.branchId));
+  const expected = body.expectedBranchIds;
+  if (expected && (new Set(expected).size !== before.size || expected.some(id => !before.has(id)))) {
+    return res.status(409).json({ code: 'ACCESS_CHANGED', error: 'This person’s branches changed. Reopen the form to review the latest list.' });
+  }
   const changed = [...branchIds.filter((id) => !before.has(id)), ...[...before].filter((id) => !branchIds.includes(id))];
   for (const branchId of changed) {
     const { refusal } = await grantAuthority(req, branchId, permKey('SETTINGS', 'Users', 'EDIT'));
@@ -1236,18 +1309,29 @@ usersRouter.post('/orgs/:orgId/users/:userId/branches', requirePermission('SETTI
     if (domainRefused) return res.status(400).json({ error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' });
   }
 
-  // ensure org membership exists
-  await platformPrisma.userOrgMembership.upsert({
-    where: { accountId_orgId_userId: { accountId, orgId, userId } },
-    update: {},
-    create: { accountId, orgId, userId },
+  // Apply the list in one transaction with the same company lock as the
+  // roles-by-branch editor. Do not leave dormant rights on a removed branch.
+  const saved = await platformPrisma.$transaction(async tx => {
+    await lockAdminChanges(tx, accountId, orgId);
+    const member = await tx.userOrgMembership.findFirst({ where: { accountId, orgId, userId }, select: { id: true } });
+    const current = await tx.userBranchMembership.findMany({ where: { accountId, orgId, userId }, select: { branchId: true } });
+    if (member?.id !== alreadyMember?.id || current.length !== before.size || current.some(r => !before.has(r.branchId))) return false;
+    if (!member) await tx.userOrgMembership.create({ data: { accountId, orgId, userId } });
+    const removed = [...before].filter(id => !branchIds.includes(id));
+    if (removed.length) {
+      const where = { accountId, orgId, userId, branchId: { in: removed } };
+      await tx.userRoleAssignment.deleteMany({ where });
+      await tx.userRoleProfile.deleteMany({ where });
+      await tx.userWarehouseRoleAssignment.deleteMany({ where });
+      await tx.userWarehouseAccess.deleteMany({ where });
+      await tx.userBranchMembership.deleteMany({ where });
+    }
+    for (const branchId of branchIds) {
+      if (!before.has(branchId)) await tx.userBranchMembership.create({ data: { accountId, orgId, branchId, userId } });
+    }
+    return true;
   });
-
-  // replace branch membership for this org
-  await platformPrisma.userBranchMembership.deleteMany({ where: { accountId, orgId, userId } });
-  for (const branchId of branchIds) {
-    await platformPrisma.userBranchMembership.create({ data: { accountId, orgId, branchId, userId } });
-  }
+  if (!saved) return res.status(409).json({ error: 'Branch access changed. Reopen the list before saving.', code: 'ACCESS_CHANGED' });
 
   res.json({ ok: true });
 });

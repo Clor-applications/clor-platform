@@ -1,3 +1,4 @@
+import { withInvitationDelivery } from '../services/invitationDelivery.js';
 import { Router } from 'express';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -13,7 +14,8 @@ import { getSubscription, syncAccountEntitlement } from '../services/subscriptio
 import { applyGrant, askForGrant, recordGrant, type AppsGrant } from '../services/ops/grants.js';
 import { DealError } from '../services/pricing/deals.js';
 import { InvitationError, resendInvitation } from '../services/accountInvitations.js';
-import { deliver, sendTemplate } from '../services/mailer.js';
+import { failedEmailReview, REVIEW_MS } from '../services/ops/emailReview.js';
+import { deliverReviewedFailure, sendTemplate } from '../services/mailer.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
 import { operatorActionLabel } from '../constants/operatorActions.js';
 import { audit } from './ops.js';
@@ -35,6 +37,8 @@ export const opsCustomersRouter = Router();
 opsCustomersRouter.use('/ops/accounts', requireAuth, requireOperator);
 
 const reasonBody = z.object({ reason: z.string().trim().min(3).max(500) });
+const subscriptionReason = reasonBody.extend({ reviewedAt: z.string().datetime().optional() });
+const changedPlan = 'The plan changed. Reload the customer and check the current dates and renewal choice before continuing.';
 const SAY_WHY = 'Say why, in a sentence.';
 
 const accountOr404 = async (id: string) => platformPrisma.account.findUnique({ where: { id }, select: { id: true, name: true } });
@@ -75,13 +79,14 @@ opsCustomersRouter.post('/ops/accounts/:id/apps', requireOperatorRole('BILLING')
 opsCustomersRouter.post('/ops/accounts/:id/cancel', requireOperatorRole('BILLING'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: cancel subscription', async () => {
     const id = String(req.params.id);
-    const parsed = reasonBody.safeParse(req.body);
+    const parsed = subscriptionReason.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
-    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true } });
+    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, updatedAt: true } });
     if (!sub) return res.status(409).json({ error: 'This customer has no subscription to cancel.' });
+    if (parsed.data.reviewedAt && parsed.data.reviewedAt !== sub.updatedAt.toISOString()) return res.status(409).json({ error: changedPlan });
     if (sub.status === 'cancelled') return res.status(409).json({ error: 'Already cancelled.' });
-    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: { not: 'cancelled' } }, data: { status: 'cancelled', cancelAtPeriodEnd: false } });
-    if (!done.count) return res.status(409).json({ error: 'Already cancelled.' });
+    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: sub.status, updatedAt: sub.updatedAt }, data: { status: 'cancelled', cancelAtPeriodEnd: false } });
+    if (!done.count) return res.status(409).json({ error: changedPlan });
     await syncAccountEntitlement(id);
     clearAccessCache();
     await audit(req, 'SUBSCRIPTION_CANCELLED', { accountId: id }, { from: sub.status, reason: parsed.data.reason });
@@ -93,10 +98,11 @@ opsCustomersRouter.post('/ops/accounts/:id/cancel', requireOperatorRole('BILLING
 opsCustomersRouter.post('/ops/accounts/:id/reopen', requireOperatorRole('BILLING'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: reopen subscription', async () => {
     const id = String(req.params.id);
-    const parsed = reasonBody.safeParse(req.body);
+    const parsed = subscriptionReason.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
-    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, trialEndsAt: true, currentPeriodEnd: true } });
+    const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, trialEndsAt: true, currentPeriodEnd: true, updatedAt: true } });
     if (!sub) return res.status(409).json({ error: 'This customer has no subscription.' });
+    if (parsed.data.reviewedAt && parsed.data.reviewedAt !== sub.updatedAt.toISOString()) return res.status(409).json({ error: changedPlan });
     if (sub.status !== 'cancelled') return res.status(409).json({ error: 'Only a cancelled subscription can be reopened.' });
     const status = sub.trialEndsAt && sub.trialEndsAt.getTime() > Date.now() ? 'trialing' : 'active';
     /*
@@ -105,8 +111,8 @@ opsCustomersRouter.post('/ops/accounts/:id/reopen', requireOperatorRole('BILLING
      * by hand (setSubscription), or the account would reopen lapsed.
      */
     const lapsed = status === 'active' && Boolean(sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() <= Date.now());
-    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: 'cancelled' }, data: { status, ...(lapsed ? { currentPeriodEnd: null } : {}) } });
-    if (!done.count) return res.status(409).json({ error: 'Only a cancelled subscription can be reopened.' });
+    const done = await platformPrisma.subscription.updateMany({ where: { accountId: id, status: 'cancelled', updatedAt: sub.updatedAt }, data: { status, ...(lapsed ? { currentPeriodEnd: null } : {}) } });
+    if (!done.count) return res.status(409).json({ error: changedPlan });
     await syncAccountEntitlement(id);
     clearAccessCache();
     await audit(req, 'SUBSCRIPTION_REOPENED', { accountId: id }, { to: status, reason: parsed.data.reason });
@@ -199,7 +205,7 @@ opsCustomersRouter.get('/ops/accounts/:id/users', (req, res) =>
           wrongPasswords: u?.failedLoginCount || 0,
         };
       }),
-      invitations: invites.map((i) => ({ ...i, expired: i.status === 'EXPIRED' || i.expiresAt.getTime() < Date.now() })),
+      invitations: await withInvitationDelivery(id, invites.map((i) => ({ ...i, expired: i.status === 'EXPIRED' || i.expiresAt.getTime() < Date.now() }))),
     });
   }),
 );
@@ -296,26 +302,38 @@ opsCustomersRouter.post('/ops/accounts/:id/users/:userId/reset-authenticator', r
   }),
 );
 
-/** Send again every email that failed for this customer in the last week (at most 50). */
+const reviewBody = z.object({ checkedAt: z.number().int().positive(), version: z.string().length(64) });
+const reviewChanged = { code: 'EMAIL_REVIEW_CHANGED', error: 'The email list changed or the review expired. Nothing was sent by this request. Close this window and refresh connections.' };
+
+/** Retry only the reviewed batch, newest first, at most 50. */
 opsCustomersRouter.post('/ops/accounts/:id/emails/retry', requireOperatorRole('SUPPORT'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: retry failed emails', async () => {
     const id = String(req.params.id);
     const parsed = reasonBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
     if (!(await accountOr404(id))) return res.status(404).json({ error: 'No such customer' });
-    const rows = await platformPrisma.emailOutbox.findMany({
-      where: { accountId: id, status: 'FAILED', createdAt: { gt: new Date(Date.now() - 7 * 86_400_000) } },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-      select: { id: true, accountId: true, orgId: true },
-    });
-    let sent = 0;
-    for (const r of rows) {
-      const after = await deliver(r.id, r.accountId, r.orgId).catch(() => null);
-      if ((after as any)?.status === 'SENT') sent += 1;
+    const checked = reviewBody.safeParse(req.body.review);
+    const now = Date.now();
+    if (!checked.success || checked.data.checkedAt > now || now - checked.data.checkedAt >= REVIEW_MS) {
+      return res.status(409).json(reviewChanged);
     }
-    await audit(req, 'EMAILS_RETRIED', { accountId: id }, { tried: rows.length, sent, reason: parsed.data.reason });
-    res.json({ tried: rows.length, sent, stillFailing: rows.length - sent });
+    const { rows, review } = await failedEmailReview(id, now, checked.data.checkedAt);
+    if (!rows.length || review.version !== checked.data.version) return res.status(409).json(reviewChanged);
+
+    let sent = 0, skipped = 0, unknown = 0;
+    for (const row of rows) {
+      try {
+        const after = await deliverReviewedFailure(row);
+        if (!after) skipped += 1;
+        else if (after.status === 'SENT') sent += 1;
+      } catch {
+        unknown += 1;
+      }
+    }
+    const tried = rows.length - skipped - unknown;
+    const result = { tried, sent, stillFailing: tried - sent, skipped, unknown };
+    await audit(req, 'EMAILS_RETRIED', { accountId: id }, { ...result, reason: parsed.data.reason });
+    res.json(result);
   }),
 );
 
@@ -327,7 +345,7 @@ opsCustomersRouter.post('/ops/accounts/:id/invitations/:invitationId/resend', re
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
     try {
       const inv = await resendInvitation(req, String(req.params.invitationId), { accountId: id });
-      await audit(req, 'USER_INVITE_RESENT', { accountId: id }, { email: inv.email, invitationId: inv.id, reason: parsed.data.reason });
+      await audit(req, 'USER_INVITE_RESENT', { accountId: id }, { email: inv.email, invitationId: inv.id, delivery: inv.delivery, reason: parsed.data.reason });
       res.json({ invitation: inv });
     } catch (e) {
       if (e instanceof InvitationError) return res.status(e.status).json({ error: e.message, code: e.code });

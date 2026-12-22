@@ -1,8 +1,13 @@
 import { apiFetch } from '@platform/http';
 
+export function reviewAdminImport(orgId, kind, details) {
+  const path = kind === 'invitations' ? '/account/invitations' : `/orgs/${encodeURIComponent(orgId)}/branches`;
+  return apiFetch(`${path}/import-review`, { method: 'POST', body: { ...details, orgId }, skipWarehouseHeader: true });
+}
+
 // Branches
-export function listBranches(orgId) {
-  return apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true });
+export function listBranches(orgId, { download = false } = {}) {
+  return apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches${download ? '?download=1' : ''}`, { skipWarehouseHeader: true });
 }
 
 export function createBranch(orgId, payload) {
@@ -73,10 +78,16 @@ export function reactivateCompany(orgId) {
   return apiFetch(`/account/companies/${encodeURIComponent(orgId)}/reactivate`, { method: 'POST', skipWarehouseHeader: true });
 }
 
-export function setUserPrimaryRole(orgId, userId, roleId) {
+export function reviewUserPrimaryRole(orgId, userId, roleId) {
+  return apiFetch(`/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/role-review?roleId=${encodeURIComponent(roleId || '')}`, {
+    skipWarehouseHeader: true,
+  });
+}
+
+export function setUserPrimaryRole(orgId, userId, roleId, expected) {
   return apiFetch(`/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/role`, {
     method: 'PUT',
-    body: { roleId: roleId || null },
+    body: { roleId: roleId || null, expected },
     skipWarehouseHeader: true,
   });
 }
@@ -89,10 +100,10 @@ export function changeUserPassword(orgId, userId, password) {
   });
 }
 
-export function assignUserBranches(orgId, userId, branchIds) {
+export function assignUserBranches(orgId, userId, branchIds, expectedBranchIds) {
   return apiFetch(`/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/branches`, {
     method: 'POST',
-    body: { branchIds },
+    body: { branchIds, expectedBranchIds },
     skipWarehouseHeader: true,
   });
 }

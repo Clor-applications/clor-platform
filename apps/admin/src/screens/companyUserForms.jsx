@@ -9,6 +9,7 @@ import {
   deleteUser,
   assignUserRole,
   updateUser,
+  reviewUserPrimaryRole,
   setUserPrimaryRole,
   changeUserPassword,
   listBranches,
@@ -24,7 +25,9 @@ import {
 import { useFeatures } from '@ui/permissions/useFeatures';
 import { failWords } from './failWords';
 import { selectedBranchId } from '@platform/context';
+import CompanyRoleReview from './CompanyRoleReview';
 import RoleSelect from './RoleSelect';
+import AccessChangePreview from './AccessChangePreview';
 import UserLocationAccessTable from './UserLocationAccessTable';
 import { Empty, Loading, askDiscard } from './wsKit';
 import './workspace.css';
@@ -53,7 +56,7 @@ const nameOf = (u) => u?.fullName || u?.name || u?.email || '';
 const EMPTY_FORM = { fullName: '', email: '', username: '', mobile: '', password: '', roleId: '', isActive: true };
 const EMPTY_ACCESS = { branches: [], warehouseIds: [], warehouseRoles: [] };
 
-export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser } = {}) {
+export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSaved, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser, setupWarning = '' } = {}) {
   const { isEnabled } = useFeatures();
   const branchesEnabled = isEnabled('branches');
   const [roles, setRoles] = useState([]);
@@ -73,8 +76,11 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   const [editForm, setEditForm] = useState({ fullName: '', email: '', mobile: '', roleId: '' });
   /* The edit form as it opened, so closing asks only when something was changed. */
   const [editStart, setEditStart] = useState(null);
+  const [roleReview, setRoleReview] = useState(null);
+  const [checkRole, setCheckRole] = useState(false);
   /* Roles by branch: the person's branches with a role in each, and their warehouses. */
   const [access, setAccess] = useState(EMPTY_ACCESS);
+  const [heldAccess, setHeldAccess] = useState(null);
   const [accessBranches, setAccessBranches] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [branchIds, setBranchIds] = useState([]);
@@ -111,7 +117,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
     setRoles(Array.isArray(roleResult.value?.roles) ? roleResult.value.roles : []);
     setBranches(Array.isArray(branchResult.value?.branches) ? branchResult.value.branches : []);
     const messages = [roleError, branchesFailed ? failWords(branchResult.reason, 'load the branches') : ''].filter(Boolean);
-    setError([...new Set(messages)].join(' '));
+    if (messages.length) setError([...new Set(messages)].join(' '));
     setCatalogOrg(orgId);
     setLoading(false);
   };
@@ -153,6 +159,8 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   };
 
   const openRole = (u) => {
+    setRoleReview(null);
+    setCheckRole(false);
     setEditForm({ roleId: u.roleId || '' });
     open('role', u);
   };
@@ -166,20 +174,20 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
 
   const openBranches = async (u) => {
     const request = open('branches', u);
+    setBranchIds([]);
     setPanelLoading(true);
     try {
       const res = await getUserBranches(orgId, u.id);
       if (request !== panelRequest.current) return;
       const ids = uniqueIds(res?.branchIds);
+      if (!Array.isArray(res?.branchIds) || ids.some(id => !allBranchIds.includes(id))) {
+        setError('Some branches could not be checked. Reload the member list before changing access.');
+        return;
+      }
       initialPanelValues.current = ids;
       setBranchIds(ids);
     } catch (e) {
       if (request !== panelRequest.current) return;
-      /* Could not read what they have: still allow setting it. */
-      const first = defaultBranch();
-      const ids = first ? [normalizeId(first)] : [];
-      initialPanelValues.current = ids;
-      setBranchIds(ids);
       setError(errorWords(e, 'load their branches'));
     } finally {
       if (request === panelRequest.current) setPanelLoading(false);
@@ -195,16 +203,27 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   const openAccess = async (u) => {
     const request = open('access', u);
     setAccess(EMPTY_ACCESS);
+    setHeldAccess(null);
     setPanelLoading(true);
     try {
       const [held, branchList, warehouseList] = await Promise.all([
         getUserAccess(orgId, u.id),
         /* The branch list is not loaded with the page where the Branches feature is off; a role still belongs to a branch. */
-        branches.length ? Promise.resolve({ branches }) : listBranches(orgId).catch(() => ({ branches: [] })),
+        branches.length ? Promise.resolve({ branches }) : listBranches(orgId),
         /* Warehouses belong to Accounting: a company without it has none, and that is not an error here. */
         Promise.resolve().then(() => listWarehouses(orgId)).catch(() => ({ warehouses: [] })),
       ]);
       if (request !== panelRequest.current) return;
+      const availableWarehouses = warehouseList?.warehouses || [];
+      const branchIds = uniqueIds(held?.branchIds);
+      const warehouseIds = uniqueIds(held?.warehouseIds);
+      if (!Array.isArray(held?.branchIds) || !Array.isArray(held?.roles) || !Array.isArray(branchList?.branches)
+        || branchIds.some(id => !branchList.branches.some(b => b.id === id))
+        || warehouseIds.some(id => !availableWarehouses.some(w => w.id === id))) {
+        setError('Some locations are missing. Reload the list or ask a company administrator to review the person’s full access.');
+        return;
+      }
+      setHeldAccess({ ...held, branchIds, warehouseIds });
       const direct = (held?.roles || []).filter((row) => row.roleId);
       const companyWide = direct.find((row) => !row.branchId)?.roleId || '';
       setAccessBranches(Array.isArray(branchList?.branches) ? branchList.branches : []);
@@ -269,14 +288,41 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
     }, 'add the user');
   };
 
-  const submitRole = (e) => {
+  const submitRole = async (e) => {
     e.preventDefault();
-    act(async () => {
-      await setUserPrimaryRole(orgId, panel.user.id, editForm.roleId || null);
+    if (busy || panelLoading || panel?.kind !== 'role') return;
+    const request = panelRequest.current;
+    const person = panel.user;
+    const roleId = editForm.roleId || null;
+    const saving = roleReview && !checkRole && !roleReview.unchanged;
+    setBusy(true);
+    setError('');
+    try {
+      if (!roleReview || checkRole) {
+        const latest = await reviewUserPrimaryRole(orgId, person.id, roleId);
+        if (request !== panelRequest.current) return;
+        if (!latest?.version) throw new Error('No review available.');
+        setRoleReview(latest);
+        setCheckRole(false);
+        return;
+      }
+      if (saving) await setUserPrimaryRole(orgId, person.id, roleId, roleReview.version);
+      if (request !== panelRequest.current) return;
       close();
-      notify.success(`Company role saved for ${nameOf(panel.user)}.`);
+      if (saving) onRoleSaved?.(`Company role saved for ${nameOf(person)}.`);
       await refresh();
-    }, 'save their company role');
+    } catch (err) {
+      if (request !== panelRequest.current) return;
+      if (saving) {
+        setRoleReview(null);
+        setCheckRole(true);
+      }
+      setError(saving && (!err.status || err.status >= 500)
+        ? 'We could not confirm the save. Check the latest role before trying again.'
+        : failWords(err, saving ? 'save their company role' : 'review their company role'));
+    } finally {
+      if (request === panelRequest.current) setBusy(false);
+    }
   };
 
   const submitEdit = (e) => {
@@ -296,13 +342,14 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
 
   const submitBranches = (e) => {
     e.preventDefault();
+    if (!initialPanelValues.current || panelLoading || busy) return;
     const ids = uniqueIds(branchIds);
     if (!ids.length) {
       setError('Choose at least one branch.');
       return;
     }
     act(async () => {
-      await assignUserBranches(orgId, panel.user.id, ids);
+      await assignUserBranches(orgId, panel.user.id, ids, initialPanelValues.current);
       close();
       await onChanged?.();
     }, 'save their branches');
@@ -310,12 +357,15 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
 
   const submitAccess = (e) => {
     e.preventDefault();
+    if (!heldAccess || busy) return;
     if (!access.branches.length || access.branches.some((row) => !row.roleId)) {
       setError('Select at least one branch and a role for each selected branch.');
       return;
     }
     act(async () => {
-      await setUserAccess(orgId, panel.user.id, access);
+      const changes = heldAccess.version ? { ...access, expected: heldAccess.version } : access;
+      await setUserAccess(orgId, panel.user.id, changes);
+      notify.success('Access updated. Ask them to refresh CLOR and check their branch list.');
       close();
       await refresh();
     }, 'save their branches and roles');
@@ -335,30 +385,44 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   };
 
   /* Leaving is not a switch: it asks why and when, and who takes over what was waiting on them. */
+  const checkWork = async (u, request) => {
+    setLeave(l => ({ ...l, workError: '', pending: null }));
+    try {
+      const info = await getLeaving(orgId, u.id);
+      if (request !== panelRequest.current) return;
+      if (!info?.pending || !info.reasons?.length) throw new Error('The work check is incomplete. Try again.');
+      setLeave(l => ({ ...l, reasons: info.reasons, pending: info.pending }));
+    } catch (err) {
+      if (request === panelRequest.current) setLeave(l => ({ ...l, workError: failWords(err, 'check what is waiting on them') }));
+    }
+  };
   const openLeave = async (u) => {
     const request = open('leave', u);
     const initial = { reason: '', lastWorkingDay: new Date().toISOString().slice(0, 10), note: '', handoverUserId: '', releaseEmail: false };
     initialPanelValues.current = initial;
     setLeave({ ...initial, reasons: [], pending: null });
-    try {
-      const info = await getLeaving(orgId, u.id);
-      if (request === panelRequest.current) setLeave((l) => ({ ...l, reasons: info.reasons || [], pending: info.pending || null }));
-    } catch (err) {
-      if (request === panelRequest.current) setError(failWords(err, 'check what is waiting on them'));
-    }
+    await checkWork(u, request);
   };
   const submitLeave = (e) => {
     e.preventDefault();
     const u = panel?.user;
-    if (!u || !leave) return;
+    if (!u || !leave?.pending || busy) return;
+    const { approvals, deskRequests, exceptions } = leave.pending;
+    if ((approvals || deskRequests || exceptions) && !leave.handoverUserId) {
+      setError('Choose who will take over the open work first.');
+      return;
+    }
     act(async () => {
-      await markUserLeft(orgId, u.id, {
+      const result = await markUserLeft(orgId, u.id, {
         reason: leave.reason,
         lastWorkingDay: leave.lastWorkingDay,
         note: leave.note || null,
         handoverUserId: leave.handoverUserId || null,
         releaseEmail: leave.releaseEmail,
       });
+      const moved = result?.handover;
+      const count = moved ? moved.approvals + moved.deskRequests + moved.exceptions : 0;
+      notify.success(count ? `Sign-in stopped. Handed over ${count} open ${count === 1 ? 'item' : 'items'}.` : 'Sign-in stopped. Their records have been kept.');
       close();
       await onChanged?.();
     }, 'mark them as left');
@@ -384,7 +448,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   const suspend = async (u) => {
     if (rowBusy || !(await confirmDialog({
       title: `Suspend sign-in for ${nameOf(u)}?`,
-      message: 'They can’t sign in to CLOR until reactivated. Their roles and records stay.',
+      message: 'They can’t sign in to CLOR until reactivated. Their roles and records stay.' + setupWarning,
       confirmLabel: 'Suspend sign-in',
       tone: 'danger',
     }))) return;
@@ -403,7 +467,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
 
   const remove = async (u) => {
     if (rowBusy) return;
-    if (!(await confirmDialog({ title: `Remove ${nameOf(u)} from this company?`, message: 'They can no longer open this company, every role they hold here goes, and their seats here are freed. You can add them again later.', confirmLabel: 'Remove from company', tone: 'danger' }))) return;
+    if (!(await confirmDialog({ title: `Remove ${nameOf(u)} from this company?`, message: 'They can no longer open this company, every role they hold here goes, and their seats here are freed. You can add them again later.' + setupWarning, confirmLabel: 'Remove from company', tone: 'danger' }))) return;
     setRowBusy(`${u.id}:remove`);
     try {
       await removeUser(orgId, u.id);
@@ -433,7 +497,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   /* Typed into a form panel: closing it, by Cancel or the drawer's own ways out, asks first. */
   const initial = initialPanelValues.current;
   const panelDirty = !busy && (
-    (panel?.kind === 'role' && editForm.roleId !== (panel.user.roleId || ''))
+    (panel?.kind === 'role' && !roleReview?.unchanged && editForm.roleId !== (panel.user.roleId || ''))
     || (panel?.kind === 'create' && Object.keys(EMPTY_FORM).some((k) => form[k] !== EMPTY_FORM[k]))
     || (panel?.kind === 'edit' && editStart && Object.keys(editStart).some((k) => editForm[k] !== editStart[k]))
     || (panel?.kind === 'password' && Boolean(password))
@@ -456,10 +520,10 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
     }
     (onCancel || close)();
   };
-  const footer = (formId, label) => (
+  const footer = (formId, label, blocked = false) => (
     <>
       <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={cancel}>Cancel</button>
-      <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={panelLoading} type="submit" form={formId}>{label}</Button>
+      <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={panelLoading || blocked} type="submit" form={formId}>{label}</Button>
     </>
   );
 
@@ -523,14 +587,26 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
       ),
     };
   } else if (panel?.kind === 'role' && u) {
+    const missing = editForm.roleId && !assignableRoles.some(r => r.id === editForm.roleId);
+    const label = checkRole ? 'Check latest role' : !roleReview ? 'Review role' : roleReview.unchanged ? 'Back to member' : 'Save role';
     drawer = {
       title: `Company role: ${nameOf(u)}`,
-      description: 'Choose the role they hold across this company.',
-      actions: footer('ws-user-role-edit', 'Save role'),
+      description: checkRole ? 'Check what was saved.' : roleReview?.unchanged ? 'Current role confirmed.' : roleReview ? 'Review the changes before saving.' : 'Choose what they can do across this company.',
+      actions: footer('ws-user-role-edit', label, Boolean((missing || loading || roleLoadError) && !checkRole && !roleReview)),
       body: (
         <form id="ws-user-role-edit" onSubmit={submitRole} className="grid gap-4">
           {errorNote}
-          {companyRoleField}
+          {roleReview ? <CompanyRoleReview review={roleReview} company={u.company} busy={busy} onBack={() => {
+            setRoleReview(null);
+            setError('');
+            loadData();
+          }} /> : checkRole ? <p className="text-sm">Choose Check latest role to see the saved permissions. This check makes no changes.</p> : <>
+            <p className="text-sm"><strong>{u.company}</strong><br />Current company roles · {u.companyRoles?.map(r => r.name).join(', ') || 'None'}</p>
+            <fieldset className="min-w-0" disabled={busy || loading}>{companyRoleField}</fieldset>
+            {roleLoadError && <button type="button" className="ws-btn ws-btn--quiet" disabled={loading} onClick={loadData}>Reload roles</button>}
+            {missing && <p role="alert">The selected role is unavailable. Choose another role or reopen the member.</p>}
+            <p className="text-sm">Saving replaces every direct company role here. Select “No role” to remove them. Branch roles and roles from profiles stay in place.</p>
+          </>}
         </form>
       ),
     };
@@ -559,15 +635,19 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
     };
   } else if (panel?.kind === 'branches' && u) {
     const picked = new Set(uniqueIds(branchIds));
+    const before = new Set(initial || []);
+    const gain = branchesSorted.filter(b => picked.has(b.id) && !before.has(b.id)).map(branchLabel);
+    const lose = branchesSorted.filter(b => !picked.has(b.id) && before.has(b.id)).map(branchLabel);
     const all = allBranchIds.length > 0 && allBranchIds.every((id) => picked.has(id));
     drawer = {
       title: `Branches: ${nameOf(u)}`,
       description: '',
-      actions: footer('ws-user-branches', 'Save branches'),
+      actions: footer('ws-user-branches', 'Save branches', !initial || !(gain.length || lose.length)),
       body: (
         <form id="ws-user-branches" onSubmit={submitBranches} className="grid gap-3">
           {errorNote}
-          {panelLoading ? <Loading shape="rows" rows={3} label="Loading branches…" /> : null}
+          {panelLoading ? <Loading shape="rows" rows={3} label="Loading branches…" /> : !initial ?
+            <button type="button" className="ws-btn" onClick={() => openBranches(u)}>Retry branch check</button> : <>
           <ul className="ws-list">
             {checkRow('__all', all, (want) => setBranchIds(want ? allBranchIds : []), 'All branches', 'Access to every branch')}
             {branchesSorted.map((b) => {
@@ -580,7 +660,12 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
               }), branchLabel(b));
             })}
           </ul>
-          {!panelLoading && branchesSorted.length === 0 ? <Empty icon={BRANCH_ICON} compact>No branches yet. Add them in Home → Branches.</Empty> : null}
+          <div className="ws-access-preview" role="status">
+            {!!gain.length && <p><strong>Gain access</strong> · {gain.join(', ')}. Company-wide roles apply. Use Roles by branch to give a different role here.</p>}
+            {!!lose.length && <p><strong>Lose access</strong> · {lose.join(', ')}. This removes branch roles, profiles and warehouse access there. Adding the branch back won’t restore those permissions.</p>}
+          </div>
+          {branchesSorted.length === 0 ? <Empty icon={BRANCH_ICON} compact>No branches yet. Add them in Home → Branches.</Empty> : null}
+          </>}
         </form>
       ),
     };
@@ -588,15 +673,23 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
     drawer = {
       title: `Roles by branch: ${nameOf(u)}`,
       description: 'Saving replaces the roles assigned to them in this company with the ones listed here.',
-      actions: footer('ws-user-access', 'Save access'),
+      actions: footer('ws-user-access', 'Save access', !heldAccess || !roles.length),
       wide: true,
       body: (
         <form id="ws-user-access" onSubmit={submitAccess} className="grid gap-3">
           {errorNote}
           {panelLoading ? (
             <Loading shape="card" rows={3} label="Loading their branches and roles…" />
+          ) : heldAccess && roles.length ? (
+            <>
+              <UserLocationAccessTable branches={accessBranches} warehouses={warehouses} roles={roles} value={access} onChange={setAccess} />
+              <AccessChangePreview held={heldAccess} branches={accessBranches} warehouses={warehouses} roles={roles} value={access} />
+            </>
           ) : (
-            <UserLocationAccessTable branches={accessBranches} warehouses={warehouses} roles={roles} value={access} onChange={setAccess} />
+            <div>
+              {!error && <p role="alert">{roleLoadError || 'The role list is unavailable. Reload the list before making changes.'}</p>}
+              <button type="button" className="ws-btn" onClick={() => { loadData(); openAccess(u); }}>Retry access check</button>
+            </div>
           )}
         </form>
       ),
@@ -604,14 +697,17 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   } else if (panel?.kind === 'leave' && u && leave) {
     const p = leave.pending;
     const waiting = p ? p.approvals + p.deskRequests + p.exceptions : 0;
-    const successors = directory.filter((x) => x.id !== u.id && x.isActive !== false);
+    const work = p ? [[p.approvals, 'approval'], [p.deskRequests, 'HR request'], [p.exceptions, 'attendance exception']]
+      .filter(([count]) => count).map(([count, label]) => count + ' ' + label + (count === 1 ? '' : 's')).join(', ') : '';
+    const successors = directory.filter((x) => x.id !== u.id && x.isActive !== false && x.status !== 'SUSPENDED');
     drawer = {
-      title: `${nameOf(u)} has left`,
+      title: `Mark ${nameOf(u)} as left?`,
       description: 'They stop signing in at once. Their name stays on everything they did, and their seat is free for someone new.',
-      actions: footer('ws-user-leave', 'Mark as left'),
+      actions: footer('ws-user-leave', 'Mark as left', !p || Boolean(waiting && !leave.handoverUserId)),
       body: (
         <form id="ws-user-leave" onSubmit={submitLeave} className="grid gap-4">
           {errorNote}
+          {setupWarning && <p className="ws-notice">{setupWarning.trim()}</p>}
           <label className="grid gap-1">
             <span className="text-sm font-semibold">Why they left</span>
             <select className="ui-select w-full" required value={leave.reason} onChange={(e) => setLeave((l) => ({ ...l, reason: e.target.value }))}>
@@ -629,14 +725,18 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
           </label>
           <label className="grid gap-1">
             <span className="text-sm font-semibold">Hand over their work to</span>
-            <SelectField className="ui-select w-full" value={leave.handoverUserId} onChange={(e) => setLeave((l) => ({ ...l, handoverUserId: e.target.value }))}>
-              <option value="">Nobody</option>
+            <SelectField aria-label="Hand over their work to" required={Boolean(waiting)} disabled={!p} className="ui-select w-full" value={leave.handoverUserId} onChange={(e) => setLeave((l) => ({ ...l, handoverUserId: e.target.value }))}>
+              <option value="">{!p ? 'Check open work first' : waiting ? 'Choose an active colleague' : 'No handover needed'}</option>
               {successors.map((x) => <option key={x.id} value={x.id}>{nameOf(x)}</option>)}
             </SelectField>
             <span className="ui-caption">
-              {p == null ? 'Checking what is waiting on them…' : waiting ? `Waiting on them: ${p.approvals} approvals, ${p.deskRequests} HR requests, ${p.exceptions} attendance exceptions.` : 'Nothing is waiting on them.'}
+              {!p ? (leave.workError ? 'Check their work before continuing.' : 'Checking their open work…') : waiting ? `Open work includes ${work}. Choose someone who can open every affected company.${p.approvals ? ' They cannot approve their own request.' : ''}` : 'Nothing is waiting on them.'}
             </span>
           </label>
+          {leave.workError && <div>
+            <p role="alert">{leave.workError}</p>
+            <button type="button" className="ws-btn" onClick={() => checkWork(u, ++panelRequest.current)}>Retry work check</button>
+          </div>}
           {(u.email || !u.username) ? <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={leave.releaseEmail} onChange={(e) => setLeave((l) => ({ ...l, releaseEmail: e.target.checked }))} />
             <span className="text-sm">Free their email address for the next person <span className="ui-caption">(for a shared address like accounts@)</span></span>

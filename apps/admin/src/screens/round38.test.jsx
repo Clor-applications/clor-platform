@@ -8,6 +8,7 @@ vi.mock('@platform/admin/account', () => ({ openTicket: vi.fn(() => Promise.reso
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn() }, confirmDialog: vi.fn(() => Promise.resolve(true)) }));
 
 import { openTicket } from '@platform/admin/account';
+import { CallMe } from './CallMe';
 import AskSupport, { STATUS_URL, ticketAppHere, ticketReady } from '../../../../packages/shell/AskSupport';
 
 afterEach(cleanup);
@@ -77,4 +78,35 @@ describe('round 38: Ask CLOR support', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(openTicket).toHaveBeenCalledWith(expect.objectContaining({ subject: 'PF settings will not save', category: 'QUESTION', urgent: false }));
   });
+});
+
+it('keeps the same request when the call confirmation is missing', async () => {
+  openTicket.mockClear().mockRejectedValueOnce(new Error('offline'));
+  render(<CallMe />);
+  fireEvent.click(screen.getByText('Call me'));
+  const phone = screen.getByLabelText('Mobile number to call');
+  fireEvent.change(phone, { target: { value: '98450 12345' } });
+  fireEvent.click(screen.getByText('Ask for a call'));
+  const retry = await screen.findByText('Retry same call request');
+  expect(phone).toBeDisabled();
+  fireEvent.click(retry);
+  await screen.findByText(/Asked as ticket/);
+  expect(openTicket.mock.calls[0][0].submissionId).toEqual(expect.any(String));
+  expect(openTicket.mock.calls[1]).toEqual(openTicket.mock.calls[0]);
+});
+
+it('uses the same ticket when the Help form gets an incomplete confirmation', async () => {
+  openTicket.mockClear().mockResolvedValueOnce({});
+  const onClose = vi.fn();
+  render(<AskSupport onClose={onClose} />);
+  fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'PF settings' } });
+  fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 'It will not save the rate.' } });
+  fireEvent.click(screen.getByRole('button', { name: /Send to CLOR/ }));
+  const retry = await screen.findByText('Retry same ticket');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('What happened')).toBeDisabled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(openTicket.mock.calls[0][0].submissionId).toEqual(expect.any(String));
+  expect(openTicket.mock.calls[1]).toEqual(openTicket.mock.calls[0]);
 });

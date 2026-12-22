@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 /**
@@ -31,7 +31,10 @@ const company = async (label: string) => {
   return c;
 };
 const tag = () => Math.random().toString(36).slice(2, 7).toUpperCase();
-const subOf = (accountId: string) => platformPrisma.subscription.findUnique({ where: { accountId }, include: { items: true } });
+// A rollback preserves every item but SQL does not guarantee the order of rows without an explicit sort.
+const subOf = (accountId: string) => platformPrisma.subscription.findUnique({
+  where: { accountId }, include: { items: { orderBy: { appCode: 'asc' } } },
+});
 const appsOf = async (accountId: string) => ((await subOf(accountId))?.items || []).map((i) => i.appCode).sort();
 const approvalOf = (id: string) => platformPrisma.opsApproval.findUniqueOrThrow({ where: { id } });
 
@@ -57,6 +60,55 @@ describe('what a grant takes off', () => {
 });
 
 describe('a grant over the limit', () => {
+  it('rolls the grant back if the request expires before the decision is saved', async () => {
+    const asker = await staff('BILLING');
+    const reviewer = await staff('BILLING');
+    const { accountId } = await company('grantdeadline');
+    const before = await subOf(accountId);
+    const body = { apps: [{ appCode: 'people', priceModel: 'free' }], status: 'active', reason: 'Short pilot' };
+    const { id } = (await request(app).post('/api/billing/accounts/' + accountId + '/subscription').set(asker.h).send(body).expect(202)).body.approval;
+    await platformPrisma.opsApproval.update({ where: { id }, data: { expiresAt: new Date(0) } });
+    const { applyGrant } = await import('../services/ops/grants.js');
+    const { DecisionUnavailable } = await import('../services/ops/approvals.js');
+    await expect(applyGrant(accountId, { route: 'plan', body }, {
+      approval: { id, reviewer: reviewer.userId, note: null },
+    })).rejects.toBeInstanceOf(DecisionUnavailable);
+    expect(await subOf(accountId)).toEqual(before);
+    await request(app).post('/api/ops/approvals/' + id + '/approve').set(reviewer.h).send({}).expect(409);
+    expect((await approvalOf(id)).status).toBe('EXPIRED');
+  }, 90_000);
+
+  it('keeps a committed plan approved when the invoice result cannot be recorded', async () => {
+    const asker = await staff('BILLING');
+    const reviewer = await staff('BILLING');
+    const { accountId } = await company('invoicecheck');
+    const plan = (await request(app).post('/api/ops/custom-plans').set(asker.h).send({
+      accountId, name: 'Pilot plan', apps: ['accounting'], unit: 'USER', includedUnits: 5,
+      monthlyPrice: 100000, monthlyExtra: 10000, yearlyPrice: null, yearlyExtra: 0, gstApplies: false,
+    }).expect(201)).body.plan;
+    const code = 'PILOT' + tag();
+    await request(app).post('/api/ops/offers').set(asker.h).send({ code, name: 'Pilot price', kind: 'PERCENT', value: 40 }).expect(201);
+    const { id } = (await request(app).post('/api/ops/accounts/' + accountId + '/deal').set(asker.h)
+      .send({ source: 'custom', ref: plan.id, period: 'MONTHLY', quantity: 5, offerCode: code, draftInvoice: true, reason: 'Pilot price' }).expect(202)).body.approval;
+    const path = '/api/ops/approvals/' + id + '/approve';
+    const interrupted = vi.spyOn(platformPrisma.opsApproval, 'update').mockRejectedValueOnce(new Error('Simulated result interruption'));
+    try {
+      const response = await request(app).post(path).set(reviewer.h).send({});
+      expect(response.status).toBeGreaterThanOrEqual(500);
+      expect(interrupted).toHaveBeenCalledOnce();
+    } finally {
+      interrupted.mockRestore();
+    }
+    const detail = await request(app).get('/api/ops/approvals').query({ id }).set(reviewer.h).expect(200);
+    expect(detail.headers['cache-control']).toContain('no-store');
+    expect(detail.body.approvals).toMatchObject([{ id, status: 'APPROVED', canDecide: false, result: { invoiceCheck: true } }]);
+    expect((await subOf(accountId))?.planName).toBe('Pilot plan');
+    expect((await lastAudit(reviewer.userId, 'APPROVAL_GRANTED'))?.detail).toMatchObject({ approvalId: id });
+    await request(app).post(path).set(reviewer.h).send({}).expect(409);
+    expect(await platformPrisma.billingInvoice.count({ where: { accountId } })).toBe(1);
+    expect((await platformPrisma.offer.findUniqueOrThrow({ where: { code } })).redemptions).toBe(1);
+  }, 90_000);
+
   it('opens a request, changes nothing, and is set only when someone else approves it', async () => {
     const asker = await staff('BILLING');
     const approver = await staff('BILLING');
@@ -138,6 +190,8 @@ describe('approved after the plan was changed directly', () => {
     expect((await subOf(c.accountId))?.status).toBe('cancelled');
     expect(await appsOf(c.accountId)).toEqual(before);
     expect((await approvalOf(id)).status).toBe('FAILED');
+    const detail = await request(app).get('/api/ops/approvals').query({ id }).set(approver.h).expect(200);
+    expect(detail.body.approvals).toMatchObject([{ id, statusWord: 'Change not applied', canDecide: false }]);
   }, 180_000);
 
   it('a deal is refused, plainly, and nothing is set', async () => {

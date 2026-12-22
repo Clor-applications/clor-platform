@@ -1,3 +1,5 @@
+import { authoriseImportReview, directoryDownload, importReview } from '../services/adminImport.js';
+import { userIsAdmin } from '../services/roleGuards.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -5,7 +7,7 @@ import { platformPrisma } from '../utils/platformPrisma.js';
 import { validateGstinOrThrow } from '../utils/gstin.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
-import { requirePermission } from '../middleware/rbac.js';
+import { authorize, requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { sentOnly } from '../utils/sentOnly.js';
 import { otherCompany } from '../utils/companyWords.js';
@@ -55,12 +57,27 @@ branchesRouter.get('/orgs/:orgId/branches', async (req, res) => {
 
   if (orgId !== req.tenant!.orgId) return otherCompany(res);
 
+  if (req.query.download === '1') {
+    const refusal = await authorize(req, 'MASTERS', PermissionAction.VIEW, 'Company/Branch setup');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+  }
+  const allBranches = req.tenant!.supportGrant || await userIsAdmin(accountId, orgId, req.auth!.userId);
   const rows = await platformPrisma.branch.findMany({
-    where: { accountId, orgId },
+    where: { accountId, orgId, ...(allBranches ? {} : { id: { in: req.tenant!.allowedBranchIds } }) },
     orderBy: [{ branchCode: 'asc' }],
   });
 
-  res.json({ branches: rows });
+  if (req.query.download !== '1') return res.json({ branches: rows });
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ branches: rows, download: await directoryDownload(req, 'branches') });
+});
+
+branchesRouter.post('/orgs/:orgId/branches/import-review', requirePermission('MASTERS', PermissionAction.CREATE, 'Company/Branch setup'), async (req, res) => {
+  const { orgId } = req.tenant!;
+  const review = importReview.parse(req.body);
+  if (orgId !== String(req.params.orgId) || orgId !== review.orgId) return otherCompany(res);
+  res.locals.audited = true;
+  res.json(await authoriseImportReview(req, 'branches', review));
 });
 
 branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', PermissionAction.CREATE, 'Company/Branch setup'), async (req, res) => {
@@ -70,6 +87,9 @@ branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', Permis
 
   if (orgId !== req.tenant!.orgId) return otherCompany(res);
 
+  if (req.body?.reviewedBy !== undefined && (req.body.reviewedBy !== userId || req.body.createOnly !== true)) {
+    return res.status(403).json({ error: 'The sign-in changed. Review the file again.' });
+  }
   const body = branchSchema.parse(req.body);
   if (body.branchType === 'SERVICE' && body.warehouse) return res.status(400).json({ error: 'A service branch has no warehouses. Make it a Trading or Both branch first.' });
   if (body.branchType !== 'SERVICE' && !body.warehouse) return res.status(400).json({ error: 'A Trading or Both branch needs its first warehouse. Add its details.' });
@@ -97,6 +117,11 @@ branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', Permis
    * this is fixing, so it must not be reachable by a half-failed create.
    */
   const created = await platformPrisma.$transaction(async (tx) => {
+    if (req.body.createOnly === true) {
+      const code = body.branchCode.trim().toUpperCase();
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`branch-import:${orgId}:${code}`}, 0))`;
+      if (await tx.branch.findFirst({ where: { accountId, orgId, branchCode: { equals: code, mode: 'insensitive' } }, select: { id: true } })) return null;
+    }
     const branch = await tx.branch.create({
     data: {
       accountId,
@@ -127,6 +152,7 @@ branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', Permis
 
     return branch;
   });
+  if (!created) return res.status(409).json({ error: 'This branch code is already in use.', code: 'BRANCH_EXISTS' });
 
   /*
    * A trading or mixed branch is created together with its first warehouse.

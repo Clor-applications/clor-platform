@@ -24,10 +24,10 @@ export class OutsideAccessError extends Error {
 
 /** Why an engagement does not open the company now, or null when it does. */
 export function refusalOf(row: NonNullable<Row> | null, now = new Date()) {
-  if (!row) return { code: 'OUTSIDE_ACCESS_ENDED', error: 'Your access to this company was not granted by it, or has ended. Ask the company to add you again.' };
+  if (!row) return { code: 'OUTSIDE_ACCESS_ENDED', error: 'Your access to this company was not granted by it, or has ended. Ask the company to review the end date.' };
   if (row.status === 'REVOKED') return { code: 'OUTSIDE_ACCESS_ENDED', error: 'This company has ended your access.' };
   if (row.status === 'SUSPENDED') return { code: 'OUTSIDE_ACCESS_SUSPENDED', error: 'This company has paused your access.' };
-  if (row.expiresAt && row.expiresAt <= now) return { code: 'OUTSIDE_ACCESS_EXPIRED', error: `Your access to this company ended on ${dateWords(row.expiresAt)}. Ask the company to add you again.` };
+  if (row.expiresAt && row.expiresAt <= now) return { code: 'OUTSIDE_ACCESS_EXPIRED', error: `Your access to this company ended on ${dateWords(row.expiresAt)}. Ask the company to review the end date.` };
   return null;
 }
 
@@ -96,20 +96,31 @@ export async function grantOutsideAccess(t: { accountId: string; orgId: string; 
   });
 }
 
-async function load(orgId: string, id: string, byUserId: string) {
+export function checkReview(row: { updatedAt: Date }, reviewedAt: unknown) {
+  if (reviewedAt !== undefined && reviewedAt !== row.updatedAt.toISOString()) {
+    throw new OutsideAccessError(409, 'The access changed after you opened it. Refresh and review the new details.', 'ACCESS_CHANGED');
+  }
+}
+
+async function load(orgId: string, id: string, byUserId: string, reviewedAt: unknown) {
   const row = await platformPrisma.outsideAccess.findFirst({ where: { id, orgId } });
   if (!row) throw new OutsideAccessError(404, 'No such outside access.');
   /* Nobody widens, extends or restores their own access (05 §6). */
   if (row.userId === byUserId) throw new OutsideAccessError(403, 'Your own access is changed by somebody else in the company.', 'own_access');
+  checkReview(row, reviewedAt);
   return row;
 }
 
-export async function changeOutsideAccess(orgId: string, id: string, byUserId: string, patch: { apps?: unknown; expiresAt?: unknown }) {
-  const row = await load(orgId, id, byUserId);
+export async function changeOutsideAccess(orgId: string, id: string, byUserId: string, patch: { apps?: unknown; expiresAt?: unknown; reviewedAt?: unknown }) {
+  const row = await load(orgId, id, byUserId, patch.reviewedAt);
   if (row.status === 'REVOKED') throw new OutsideAccessError(409, 'This access has ended. Add the person again to grant it afresh.');
   const data: Record<string, unknown> = {};
   if ('apps' in patch) data.apps = cleanApps(patch.apps);
   if ('expiresAt' in patch) data.expiresAt = cleanExpiry(patch.expiresAt);
+  if (!Object.keys(data).length) throw new OutsideAccessError(400, 'Choose an app or change the end date.');
+  if (row.expiresAt && row.expiresAt <= new Date() && !data.expiresAt) {
+    throw new OutsideAccessError(400, 'Choose a new end date before renewing expired access.');
+  }
   return claimOutsideAccess(row, data);
 }
 
@@ -120,14 +131,17 @@ export async function changeOutsideAccess(orgId: string, id: string, byUserId: s
  * came back. Now the second gets a 409 and looks again.
  */
 async function claimOutsideAccess(row: { id: string; orgId: string; status: string; updatedAt: Date }, data: Record<string, unknown>) {
-  const r = await platformPrisma.outsideAccess.updateMany({ where: { id: row.id, orgId: row.orgId, status: row.status, updatedAt: row.updatedAt }, data });
+  const r = await platformPrisma.outsideAccess.updateMany({ where: { id: row.id, orgId: row.orgId, status: row.status, updatedAt: row.updatedAt }, data: { ...data, updatedAt: new Date(Math.max(Date.now(), +row.updatedAt + 1)) } });
   if (!r.count) throw new OutsideAccessError(409, 'Someone changed this access a moment ago. Refresh to see it as it is now.', 'ACCESS_CHANGED');
   return platformPrisma.outsideAccess.findUniqueOrThrow({ where: { id: row.id } });
 }
 
-export async function setOutsideAccessStatus(orgId: string, id: string, byUserId: string, to: 'ACTIVE' | 'SUSPENDED' | 'REVOKED', reason?: unknown) {
-  const row = await load(orgId, id, byUserId);
+export async function setOutsideAccessStatus(orgId: string, id: string, byUserId: string, to: 'ACTIVE' | 'SUSPENDED' | 'REVOKED', reason?: unknown, reviewedAt?: unknown) {
+  const row = await load(orgId, id, byUserId, reviewedAt);
   if (row.status === 'REVOKED') throw new OutsideAccessError(409, 'This access has ended. Add the person again to grant it afresh.');
+  if (to === 'ACTIVE' && row.expiresAt && row.expiresAt <= new Date()) {
+    throw new OutsideAccessError(409, 'The end date has passed. Change the date first, then resume access.', 'ACCESS_EXPIRED');
+  }
   if (row.status === to) return row;
   const why = reason == null ? null : String(reason).trim().slice(0, 300) || null;
   return claimOutsideAccess(row, to === 'ACTIVE' ? { status: 'ACTIVE', endedByUserId: null, endedAt: null, reason: null } : { status: to, endedByUserId: byUserId, endedAt: new Date(), reason: why });
@@ -137,6 +151,22 @@ export async function setOutsideAccessStatus(orgId: string, id: string, byUserId
 export async function listOutsideAccess(orgId: string, now = new Date()) {
   const rows = await platformPrisma.outsideAccess.findMany({ where: { orgId }, orderBy: [{ status: 'asc' }, { createdAt: 'desc' }] });
   if (!rows.length) return [];
+  const scope = { orgId, userId: { in: rows.map(r => r.userId) } };
+  const [members, branches, direct, profiles, warehouseRoles] = await Promise.all([
+    platformPrisma.userOrgMembership.findMany({ where: scope, select: { userId: true } }),
+    platformPrisma.userBranchMembership.findMany({ where: scope, select: { userId: true, branch: { select: { branchName: true } } } }),
+    platformPrisma.userRoleAssignment.findMany({ where: scope, select: { userId: true } }),
+    platformPrisma.userRoleProfile.findMany({ where: scope, select: { userId: true } }),
+    platformPrisma.userWarehouseRoleAssignment.findMany({ where: scope, select: { userId: true } }),
+  ]);
+  const assigned = new Set([...direct, ...profiles, ...warehouseRoles].map(m => m.userId));
+  const present = new Set(members.map(m => m.userId));
+  const locations = new Map<string, string[]>();
+  for (const { userId, branch } of branches) {
+    const names = locations.get(userId) || [];
+    names.push(branch.branchName);
+    locations.set(userId, names);
+  }
   const people = await outsideTenant('outside access: names of the people and the companies they come from', async () => {
     const ids = [...new Set(rows.flatMap((r) => [r.userId, r.approvedByUserId, r.endedByUserId].filter(Boolean) as string[]))];
     const users = await platformPrisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true, code: true } });
@@ -160,6 +190,8 @@ export async function listOutsideAccess(orgId: string, now = new Date()) {
       person: { id: r.userId, name: u?.fullName || null, email: u?.email || null, code: u?.code || null },
       from: home ? { code: home.code || null, name: home.name || null } : null,
       status: r.status,
+      updatedAt: r.updatedAt,
+      member: present.has(r.userId), hasRole: assigned.has(r.userId), branches: locations.get(r.userId) || [],
       effective: refused ? refused.code.replace('OUTSIDE_ACCESS_', '') : 'ACTIVE',
       apps: appsOf(r),
       expiresAt: r.expiresAt,

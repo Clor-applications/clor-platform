@@ -1,6 +1,8 @@
+import { captureInvoicePayment, payInvoice, type Review } from './paymentReview.js';
 import { randomUUID } from 'node:crypto';
 
 import type { Prisma } from '../generated/platform/index.js';
+import { istDate } from '../utils/istDate.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { getSubscription, syncAccountEntitlement } from '../services/subscriptions.js';
 import type { NormalizedEvent } from './gateway.js';
@@ -17,8 +19,9 @@ import { cancelUnsentInvoiceMail } from './invoiceMailCancel.js';
  * a replay changes nothing. An event that could not be applied is kept as
  * FAILED with the reason, and staff can apply it again (Retry).
  */
-export type EventStatus = 'APPLIED' | 'RECORDED' | 'FAILED' | 'REJECTED';
+export type EventStatus = 'APPLIED' | 'RECORDED' | 'FAILED' | 'REJECTED' | 'REVIEW' | 'PROCESSING';
 
+export const receiptNumber = (number: string | null) => number ? 'RCPT-' + number : null;
 const STATUS_WORD: Record<string, string> = { active: 'active', trialing: 'on trial', past_due: 'overdue', paused: 'paused', cancelled: 'cancelled' };
 const day = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
@@ -41,58 +44,6 @@ const eventFrom = (n: any): NormalizedEvent => ({
   occurredAt: n.occurredAt ? new Date(n.occurredAt) : undefined,
   raw: null,
 });
-
-/**
- * A payment link for one of CLOR's invoices was paid (billing/payLinks.ts):
- * the invoice is marked paid with the provider's payment id, and the
- * subscription is active and paid for the invoice's months, counted from when
- * the current paid period ends (or today), as Mark paid does.
- */
-async function payInvoice(ev: NormalizedEvent, rowId: string): Promise<{ status: EventStatus; detail: string | null }> {
-  const p = ev.invoice!;
-  const inv =
-    (p.invoiceId ? await platformPrisma.billingInvoice.findUnique({ where: { id: p.invoiceId } }) : null) ||
-    (await platformPrisma.billingInvoice.findFirst({ where: { payLinkId: p.linkId } }));
-  if (!inv) return { status: 'RECORDED', detail: 'The payment did not name an invoice CLOR knows, so nothing changed. Find the customer and mark their invoice paid by hand.' };
-  if (inv.status === 'PAID') {
-    /* A retry of this same event: the invoice was paid by it, only the access update failed. */
-    if (inv.paymentEventId === rowId) {
-      await syncAccountEntitlement(inv.accountId);
-      return { status: 'APPLIED', detail: `Invoice ${inv.number} is paid, and the customer's access is up to date.` };
-    }
-    if (p.amountPaid && p.amountPaid > 0)
-      return { status: 'RECORDED', detail: `Invoice ${inv.number} was already paid, and this second payment of ₹${(p.amountPaid / 100).toFixed(2)} (link ${p.linkId}) changed nothing. Refund it from the provider’s dashboard.` };
-    return { status: 'RECORDED', detail: `Invoice ${inv.number} was already paid, so nothing changed.` };
-  }
-  if (inv.status !== 'ISSUED') return { status: 'RECORDED', detail: `Invoice ${inv.number} was cancelled before this payment arrived. Refund the customer from the provider’s dashboard.` };
-  if (p.amountPaid != null && p.amountPaid < inv.total)
-    return { status: 'RECORDED', detail: `The customer paid ₹${(p.amountPaid / 100).toFixed(2)}, less than invoice ${inv.number}’s ₹${(inv.total / 100).toFixed(2)}, so it stays unpaid. Settle the difference with them.` };
-  const sub = await getSubscription(inv.accountId);
-  /* Seats the customer added themselves (billing/selfServe.ts): paying for them keeps them, and moves nothing else. */
-  const addon = inv.source === 'ADDON';
-  /* A cancelled or paused subscription is not started again by a late payment: a person decides. */
-  const moves = !addon && Boolean(sub && LIVE.includes(sub.status));
-  const until = paidUntil(sub?.currentPeriodEnd ?? null, inv.months, inv.periodStart);
-  const paid = await platformPrisma.$transaction(async (tx) => {
-    const done = await tx.billingInvoice.updateMany({
-      where: { id: inv.id, status: 'ISSUED' },
-      data: { status: 'PAID', paidAt: new Date(), paidAmount: p.amountPaid ?? inv.total, paymentReference: ev.reference ? String(ev.reference).slice(0, 60) : p.linkId, paymentEventId: rowId },
-    });
-    if (!done.count) return false;
-    if (addon) await tx.subscriptionChange.updateMany({ where: { invoiceId: inv.id, status: 'OPEN' }, data: { status: 'PAID', settledAt: new Date() } });
-    if (moves) await tx.subscription.updateMany({ where: { accountId: inv.accountId }, data: { status: 'active', currentPeriodEnd: until, gatewayName: ev.gateway } });
-    return true;
-  });
-  if (!paid) return { status: 'RECORDED', detail: `Invoice ${inv.number} changed a moment ago, so nothing changed. Open it to check.` };
-  /* A reminder the mail server had refused is not tried again now that the money is in. */
-  await cancelUnsentInvoiceMail(inv.id, 'PAID');
-  if (addon) return { status: 'APPLIED', detail: `Invoice ${inv.number} paid online. The seats added with it stay on the plan.` };
-  if (!sub) return { status: 'APPLIED', detail: `Invoice ${inv.number} is paid. The account has no subscription, so nothing else changed.` };
-  if (!moves)
-    return { status: 'RECORDED', detail: `Invoice ${inv.number} is paid, but the subscription is ${STATUS_WORD[sub.status] || sub.status}, so it was not started again. Restart it or refund the customer.` };
-  await syncAccountEntitlement(inv.accountId);
-  return { status: 'APPLIED', detail: `Invoice ${inv.number} paid online. The subscription is active, paid until ${day(until)}.` };
-}
 
 /** Subscription states a payment moves on; a cancelled or paused one waits for a person. */
 const LIVE = ['active', 'trialing', 'past_due'];
@@ -123,16 +74,23 @@ export function paidUntil(currentPeriodEnd: Date | null, months: number, periodS
 async function newerApplied(ev: NormalizedEvent, rowId: string) {
   if (!ev.occurredAt || !ev.accountId) return false;
   const at = new Date(ev.occurredAt).getTime();
-  const rows = await platformPrisma.paymentEvent.findMany({
-    where: { accountId: ev.accountId, gateway: ev.gateway, status: 'APPLIED', id: { not: rowId } },
-    orderBy: { receivedAt: 'desc' },
-    take: 50,
-    select: { normalized: true },
-  });
-  return rows.some((r) => {
-    const n = r.normalized as { subscription?: unknown; occurredAt?: string | null } | null;
-    return Boolean(n?.subscription && n.occurredAt && new Date(n.occurredAt).getTime() > at);
-  });
+  let last: string | undefined;
+  for (;;) {
+    const rows: { id: string; normalized: Prisma.JsonValue | null; settlementKey: string | null; processedAt: Date | null }[] = await platformPrisma.paymentEvent.findMany({
+      where: { accountId: ev.accountId, gateway: ev.gateway, status: 'APPLIED', id: { not: rowId, ...(last ? { lt: last } : {}) } },
+      orderBy: { id: 'desc' }, take: 100,
+      select: { id: true, normalized: true, settlementKey: true, processedAt: true },
+    });
+    if (rows.some(r => {
+      const n = r.normalized as { subscription?: unknown; occurredAt?: string | null } | null;
+      if (r.settlementKey && ev.subscription?.status === 'past_due') {
+        return new Date(n?.occurredAt || r.processedAt || 0).getTime() >= at;
+      }
+      return Boolean(n?.subscription && n.occurredAt && new Date(n.occurredAt).getTime() > at);
+    })) return true;
+    if (rows.length < 100) return false;
+    last = rows[rows.length - 1].id;
+  }
 }
 
 /**
@@ -179,11 +137,20 @@ async function applyTo(ev: NormalizedEvent, rowId: string): Promise<{ status: Ev
 async function applyRow(id: string, ev: NormalizedEvent) {
   try {
     const r = await applyTo(ev, id);
+    // Invoice, subscription and log are committed together by payInvoice.
+    if (ev.invoice) return { applied: r.status === 'APPLIED', id, ...r };
     await platformPrisma.paymentEvent.update({ where: { id }, data: { status: r.status, detail: r.detail, processed: true, processedAt: new Date(), attempts: { increment: 1 } } });
     return { applied: true, id, status: r.status, detail: r.detail };
   } catch (e) {
-    const detail = `The subscription could not be updated: ${String(e instanceof Error ? e.message : e).slice(0, 200)}. Retry when this is fixed.`;
-    await platformPrisma.paymentEvent.update({ where: { id }, data: { status: 'FAILED', detail, attempts: { increment: 1 } } });
+    const detail = ev.invoice ? 'Payment processing stopped. Retry this event in Payments. Do not collect again.' : `The subscription could not be updated: ${String(e instanceof Error ? e.message : e).slice(0, 200)}. Retry when this is fixed.`;
+    const changed = await platformPrisma.paymentEvent.updateMany({
+      where: { id, ...(ev.invoice ? { OR: [{ status: 'FAILED' }, { status: 'PROCESSING', processed: false }] } : {}) },
+      data: { status: 'FAILED', detail, attempts: { increment: 1 } },
+    });
+    if (!changed.count) {
+      const current = await platformPrisma.paymentEvent.findUniqueOrThrow({ where: { id } });
+      return { applied: false, id, status: current.status as EventStatus, detail: current.detail };
+    }
     return { applied: false, id, status: 'FAILED' as EventStatus, detail };
   }
 }
@@ -197,20 +164,19 @@ const isUnique = (e: unknown) => (e as { code?: string })?.code === 'P2002';
 export async function applyGatewayEvent(ev: NormalizedEvent, by?: { userId?: string }): Promise<{ applied: boolean; duplicate?: boolean; id?: string; status?: EventStatus; detail?: string | null }> {
   let id: string;
   try {
-    const row = await platformPrisma.paymentEvent.create({
-      data: {
-        gateway: ev.gateway,
-        eventId: ev.eventId,
-        type: ev.type,
-        accountId: ev.accountId ?? null,
-        payload: JSON.stringify(ev.raw ?? null).slice(0, 20_000),
-        amount: ev.amount ?? null,
-        reference: ev.reference ?? null,
-        normalized: normalizedOf(ev),
-        status: 'RECORDED',
-        recordedByUserId: by?.userId ?? null,
-      },
-    });
+    const data = {
+      gateway: ev.gateway,
+      eventId: ev.eventId,
+      type: ev.type,
+      accountId: ev.accountId ?? null,
+      payload: JSON.stringify(ev.raw ?? null).slice(0, 20_000),
+      amount: ev.amount ?? null,
+      reference: ev.reference ?? null,
+      normalized: normalizedOf(ev),
+      status: 'RECORDED',
+      recordedByUserId: by?.userId ?? null,
+    };
+    const row = ev.invoice ? await captureInvoicePayment(ev, data) : await platformPrisma.paymentEvent.create({ data });
     id = row.id;
   } catch (e) {
     if (isUnique(e)) return { applied: false, duplicate: true };
@@ -220,9 +186,9 @@ export async function applyGatewayEvent(ev: NormalizedEvent, by?: { userId?: str
 }
 
 /** Whether Retry makes sense: it failed, or it waits for a subscription that may exist now. */
-export const retryable = (row: { status: string; normalized: unknown }) => {
+export const retryable = (row: { status: string; normalized: unknown; receivedAt?: Date }) => {
   const n = row.normalized as { subscription?: unknown; accountId?: string; invoice?: unknown } | null;
-  if (n?.invoice) return row.status === 'FAILED';
+  if (n?.invoice) return row.status === 'FAILED' || (row.status === 'PROCESSING' && !!row.receivedAt && Date.now() - +row.receivedAt >= 120_000);
   return (row.status === 'FAILED' || row.status === 'RECORDED') && Boolean(n?.subscription && n?.accountId);
 };
 
@@ -270,7 +236,7 @@ export async function recordManualPayment(input: { accountId: string; amount: nu
     amount: input.amount,
     reference,
     subscription: sub ? { status: 'active', currentPeriodEnd: until } : undefined,
-    raw: { amount: input.amount, reference, paidOn: input.paidOn.toISOString().slice(0, 10), months: input.months, note: input.note || null },
+    raw: { amount: input.amount, reference, paidOn: istDate(input.paidOn), months: input.months, note: input.note || null },
   };
   const r = await applyGatewayEvent(ev, { userId: input.userId });
   if (r.duplicate) throw new PaymentsError(`A payment with reference ${reference} is already recorded.`, 409);
@@ -294,7 +260,7 @@ export async function recordManualPayment(input: { accountId: string; amount: nu
  * cancelled or paused subscription is not started again: the invoice is paid
  * and a person decides.
  */
-type InvoicePayment = { invoiceId: string; number: string | null; accountId: string; amount: number; reference: string; paidOn: Date; months: number; periodStart?: string | null; userId: string };
+type InvoicePayment = { invoiceId: string; number: string | null; accountId: string; amount: number; reference: string; paidOn: Date; months: number; periodStart?: string | null; userId: string; tdsDeducted?: number };
 
 export async function recordInvoicePaymentTransaction(tx: Prisma.TransactionClient, input: InvoicePayment, credit = false) {
   const reference = input.reference.trim().toUpperCase();
@@ -308,18 +274,18 @@ export async function recordInvoicePaymentTransaction(tx: Prisma.TransactionClie
       eventId: gateway + ':' + reference,
       type,
       accountId: input.accountId,
-      payload: JSON.stringify({ amount: input.amount, reference, paidOn: input.paidOn.toISOString().slice(0, 10), months: input.months, note: label }),
+      payload: JSON.stringify({ amount: input.amount, reference, paidOn: istDate(input.paidOn), months: input.months, note: label }),
       amount: input.amount,
       reference,
       /* Kept as an invoice payment, so Retry never applies it a second time (retryable). */
-      normalized: { gateway, eventId: gateway + ':' + reference, type, accountId: input.accountId, amount: input.amount, reference, subscription: null, invoice: { invoiceId: input.invoiceId, linkId: '', amountPaid: input.amount } },
+      normalized: { gateway, eventId: gateway + ':' + reference, type, accountId: input.accountId, amount: input.amount, reference, subscription: null, invoice: { invoiceId: input.invoiceId, linkId: '', currency: 'INR', amountPaid: input.amount } },
       status: 'RECORDED',
-      recordedByUserId: input.userId,
+      recordedByUserId: input.userId, matchedInvoiceId: input.invoiceId,
     },
   });
   const claimed = await tx.billingInvoice.updateMany({
-    where: { id: input.invoiceId, status: 'ISSUED' },
-    data: { status: 'PAID', paidAt: input.paidOn, paidAmount: input.amount, paymentReference: reference, paymentEventId: row.id, paidByUserId: input.userId },
+    where: { id: input.invoiceId, accountId: input.accountId, status: 'ISSUED', paymentReviewId: null },
+    data: { status: 'PAID', paidAt: input.paidOn, paidAmount: input.amount, paymentReference: reference, paymentEventId: row.id, paidByUserId: input.userId, tdsDeducted: input.tdsDeducted || null },
   });
   if (!claimed.count) throw new PaymentsError('This invoice changed a moment ago. Open it again.', 409);
   /* Seats the customer added themselves (billing/selfServe.ts): paid, they stay; the paid period does not move. */
@@ -379,10 +345,10 @@ export function describe(type: string): string {
   return type;
 }
 
-export const EVENT_STATUSES: EventStatus[] = ['APPLIED', 'RECORDED', 'FAILED', 'REJECTED'];
+export const EVENT_STATUSES: EventStatus[] = ['APPLIED', 'RECORDED', 'FAILED', 'REJECTED', 'REVIEW', 'PROCESSING'];
 
 /** The Payments log, newest first, 50 at a time. */
-export async function listEvents(q: { status?: string; gateway?: string; before?: string; beforeId?: string; week?: boolean }) {
+export async function listEvents(q: { status?: string; gateway?: string; before?: string; beforeId?: string; week?: boolean; actor?: string; finance?: boolean }) {
   const where: Record<string, unknown> = {};
   if (q.status && (EVENT_STATUSES as string[]).includes(q.status)) where.status = q.status;
   if (q.gateway) where.gateway = q.gateway;
@@ -397,13 +363,39 @@ export async function listEvents(q: { status?: string; gateway?: string; before?
   const ids = [...new Set(page.map((r) => r.accountId).filter(Boolean))] as string[];
   const accounts = ids.length ? await platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
   const name = new Map(accounts.map((a) => [a.id, a.name]));
+  const invoiceIds = page.flatMap(r => r.matchedInvoiceId ? [r.matchedInvoiceId] : []);
+  const owners = page.flatMap(r => (r.review as Review | null)?.owner || []);
+  const [invoices, subs, operators] = await Promise.all([
+    platformPrisma.billingInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, number: true, status: true, total: true, paymentReviewId: true, paymentEventId: true } }),
+    platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, currentPeriodEnd: true } }),
+    platformPrisma.user.findMany({ where: { id: { in: owners } }, select: { id: true, fullName: true } }),
+  ]);
+  const context = (row: typeof page[number]) => {
+    const inv = invoices.find(i => i.id === row.matchedInvoiceId);
+    const review = row.review as Review | null;
+    const currency = (row.normalized as NormalizedEvent | null)?.invoice?.currency;
+    const reportedAmount = row.amount == null || !currency ? null : currency === 'INR' ? '₹' + (row.amount / 100).toFixed(2) : 'Different currency';
+    const sub = subs.find(s => s.accountId === row.accountId);
+    return {
+      reportedAmount,
+      invoice: inv ? { id: inv.id, number: inv.number, total: inv.total, status: inv.status, held: inv.paymentReviewId === row.id,
+        receipt: inv.paymentEventId === row.id ? receiptNumber(inv.number) : null, subscription: sub?.status, paidUntil: sub?.currentPeriodEnd } : null,
+      review: review ? {
+        version: row.reviewVersion, reason: review.reason, canMatch: review.canMatch,
+        owner: operators.find(o => o.id === review.owner)?.fullName || (review.owner ? 'Billing operator' : null),
+        mine: Boolean(q.actor && review.owner === q.actor), proposed: review.proposal?.action,
+        ...(q.finance ? { adjustment: review.adjustment, originalActor: q.actor === row.recordedByUserId, note: review.proposal?.note, reference: review.proposal?.reference, amount: review.proposal?.amount, decision: review.decision?.note } : {}),
+      } : null,
+    };
+  };
   return {
     events: page.map((r) => ({
       id: r.id,
       at: r.receivedAt,
       gateway: r.gateway,
       type: r.type,
-      what: describe(r.type),
+      what: r.status === 'PROCESSING' ? 'Checking payment' : r.status === 'FAILED' && r.matchedInvoiceId ? 'Payment needs attention' : r.status === 'REVIEW' ? 'Payment needs review' : r.review && !r.settlementKey ? 'Review closed without settlement' : describe(r.type),
+      ...context(r),
       accountId: r.accountId,
       accountName: r.accountId ? (name.get(r.accountId) ?? null) : null,
       amount: r.amount,

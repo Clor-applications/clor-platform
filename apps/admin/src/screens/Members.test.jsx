@@ -5,7 +5,7 @@ const api = vi.hoisted(() => ({ accountPeople: vi.fn(), createInvitation: vi.fn(
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 const companyApi = vi.hoisted(() => ({
   createUser: vi.fn(), updateUser: vi.fn(), assignUserRole: vi.fn(), listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
-  setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
+  reviewUserPrimaryRole: vi.fn(), setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
   getUserAccess: vi.fn(), setUserAccess: vi.fn(), changeUserPassword: vi.fn(),
   getLeaving: vi.fn(), markUserLeft: vi.fn(), reactivateUser: vi.fn(), deleteUser: vi.fn(),
 }));
@@ -36,11 +36,18 @@ const ACCESS = {
   companies: [{ orgId: 'c2', name: 'Anand Exports', isAdmin: false, apps: ['payroll'], branches: ['Head office'], roles: [{ name: 'Payroll User', via: 'direct', grantedBy: 'Rohit', grantedAt: '2026-10-02' }], sensitive: ['PAYROLL::Payslips::VIEW'] }],
 };
 
+const rolePreview = (extra = {}) => ({
+  version: 'reviewed', name: 'Kavya', active: true, from: ['Payroll User'], to: 'Payroll Manager',
+  groups: [], company: { gain: ['Approve pay runs'], lose: ['Edit payslips'] }, profiles: [], branchRoles: [], excluded: [],
+  ...extra,
+});
+
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset().mockResolvedValue({}));
   api.accountPeople.mockResolvedValue(DIR);
   api.memberAccess.mockResolvedValue(ACCESS);
   Object.values(companyApi).forEach((fn) => fn.mockReset().mockResolvedValue({}));
+  companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview());
   companyApi.listRoles.mockResolvedValue({ roles: [{ id: 'r2', name: 'Payroll User' }, { id: 'r3', name: 'Payroll Manager' }] });
   companyApi.listBranches.mockResolvedValue({ branches: [{ id: 'b1', name: 'Head office' }] });
   companyApi.getLeaving.mockResolvedValue({ pending: { approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
@@ -48,6 +55,33 @@ beforeEach(() => {
 
 /* W-4: the account's people, their effective access, and separate acts. */
 describe('Workspace → Members', () => {
+  it('stops a members download if account access changed while the list was open', async () => {
+    render(<Members tenant={{ id: 'c1', name: 'Anand Traders' }} />);
+    await screen.findByText('Kavya');
+    api.accountPeople.mockResolvedValueOnce({ ...DIR, reach: 'company', download: { orgId: 'c1', expiresAt: new Date(Date.now() + 60000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(api.accountPeople).toHaveBeenLastCalledWith({ download: true });
+  });
+
+  it('reviews setup in the current company and warns before suspending a member', async () => {
+    const { confirmDialog } = await import('@ui/components/ui/notify');
+    confirmDialog.mockResolvedValueOnce(false);
+    api.memberAccess.mockResolvedValue({ ...ACCESS, handover: [
+      { key: 'setup:c2', screen: 'home', orgId: 'c2', text: '2 setup steps in Anand Exports.' },
+      { key: 'setup:c1', screen: 'home', orgId: 'c1', text: '1 setup step in Anand Traders.' },
+    ] });
+    const switchCompany = vi.fn();
+    render(<Members tenant={{ id: 'c2' }} switchCompany={switchCompany} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Kavya/ }));
+    expect(await screen.findByRole('button', { name: 'Review setup steps' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch company' }));
+    expect(switchCompany).toHaveBeenCalledWith('c1');
+    fireEvent.click(screen.getByRole('button', { name: 'Suspend in the account' }));
+    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Company setup steps stay') }));
+    expect(api.suspendMember).not.toHaveBeenCalled();
+  });
+
   it('filters by search, status, company, app and role', () => {
     const f = (x) => filterMembers(DIR.people, x).map((m) => m.userId);
     expect(f({ q: 'kav' })).toEqual(['u2']);
@@ -153,13 +187,17 @@ describe('Workspace → Members', () => {
     const role = within(roleForm).getByLabelText('Role');
     expect(role).toHaveValue('r2');
     fireEvent.change(role, { target: { value: 'r3' } });
+    fireEvent.click(within(roleForm).getByRole('button', { name: 'Review role' }));
+    expect(await within(roleForm).findByText('Approve pay runs')).toBeVisible();
+    expect(within(roleForm).getByText('Edit payslips')).toBeVisible();
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
     fireEvent.click(within(roleForm).getByRole('button', { name: 'Save role' }));
-    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', 'r3'));
+    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', 'r3', 'reviewed'));
 
     const member = await screen.findByRole('dialog', { name: 'Kavya' });
     expect(within(member).getByRole('button', { name: 'Change role' })).toHaveFocus();
     fireEvent.click(within(member).getByRole('button', { name: 'Mark as left' }));
-    const leaving = screen.getByRole('dialog', { name: 'Kavya has left' });
+    const leaving = screen.getByRole('dialog', { name: 'Mark Kavya as left?' });
     await within(leaving).findByRole('option', { name: 'Resigned' });
     fireEvent.change(within(leaving).getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
     fireEvent.click(within(leaving).getByRole('button', { name: 'Mark as left' }));
@@ -189,7 +227,7 @@ describe('Workspace → Members', () => {
 
   it('keeps the leave form in a link to one member', async () => {
     render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
-    expect(await screen.findByRole('dialog', { name: 'Kavya has left' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' })).toBeInTheDocument();
     await waitFor(() => expect(companyApi.getLeaving).toHaveBeenCalledWith('c2', 'u2'));
   });
 
@@ -213,6 +251,67 @@ describe('Workspace → Members', () => {
     expect(api.memberAccess).not.toHaveBeenCalled();
   });
 
+  it('requires a live branch list before allowing a replacement and sends the list that was reviewed', async () => {
+    companyApi.listBranches.mockResolvedValue({ branches: [{ id: 'b1', name: 'Head office' }, { id: 'b2', name: 'East office' }] });
+    companyApi.getUserBranches.mockRejectedValueOnce(new Error('Unable to read branches.')).mockResolvedValue({ branchIds: ['b1'] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    const button = await screen.findByRole('button', { name: 'Branches' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const panel = within(await screen.findByRole('dialog', { name: 'Branches: Kavya' }));
+    const retry = await panel.findByRole('button', { name: 'Retry branch check' });
+    const save = panel.getByRole('button', { name: 'Save branches' });
+    expect(save).toBeDisabled();
+    expect(panel.queryAllByRole('checkbox')).toHaveLength(0);
+    fireEvent.click(retry);
+    fireEvent.click(await panel.findByText('East office'));
+    fireEvent.click(panel.getByText('Head office'));
+    expect(panel.getByText('Gain access')).toBeVisible();
+    expect(panel.getByText('Lose access')).toBeVisible();
+    fireEvent.click(save);
+    await waitFor(() => expect(companyApi.assignUserBranches).toHaveBeenCalledWith('c2', 'u2', ['b2'], ['b1']));
+  });
+
+  it('keeps the leaver action unavailable on a failed check and requires a colleague after retry', async () => {
+    companyApi.getLeaving.mockRejectedValueOnce(new Error('Work could not be checked.')).mockResolvedValue({
+      pending: { approvals: 1, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }],
+    });
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    const retry = await panel.findByRole('button', { name: 'Retry work check' });
+    expect(panel.getByRole('button', { name: 'Mark as left' })).toBeDisabled();
+    fireEvent.click(retry);
+    expect(await panel.findByText(/Open work includes/)).toBeVisible();
+    expect(panel.getByRole('button', { name: 'Mark as left' })).toBeDisabled();
+    expect(companyApi.markUserLeft).not.toHaveBeenCalled();
+  });
+
+  it('explains directory changes without treating an old sync as current', async () => {
+    const member = { ...DIR.people[1], directoryActivityAt: '2026-09-01T09:00:00Z' };
+    api.accountPeople.mockResolvedValue({ ...DIR, people: [member] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    expect(await screen.findByText(/The company directory updated/)).toHaveTextContent('Check with the directory administrator');
+  });
+
+  it('shows when outside access has ended and keeps the outside sign-in separate', async () => {
+    const guest = { ...DIR.people[1], home: 'outside', accountRole: null, companies: [{ ...DIR.people[1].companies[0], outsideAccess: 'ENDED', apps: [] }] };
+    api.accountPeople.mockResolvedValue({ ...DIR, people: [guest] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    expect(await screen.findByText(/Outside access has ended/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Mark as left' })).toBeNull();
+  });
+
+  it('does not offer to suspend a company’s last administrator', async () => {
+    api.memberAccess.mockResolvedValue({ ...ACCESS, handover: [{ key: 'sole-admin:c2', orgId: 'c2', text: 'Give another person the administrator role first.' }] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    expect(await screen.findByText(/Give another person/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Suspend in the account' })).toBeDisabled();
+  });
+
   it('uses the existing branch and warehouse role form for a company administrator', async () => {
     api.accountPeople.mockResolvedValue({ reach: 'company', companies: [DIR.companies[1]], people: [DIR.people[1]] });
     companyApi.getUserAccess.mockResolvedValue({ branchIds: ['b1'], roles: [{ roleId: 'r2' }], warehouseIds: [] });
@@ -225,6 +324,8 @@ describe('Workspace → Members', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Roles by branch: Kavya' });
     fireEvent.click(await within(drawer).findByRole('button', { name: 'Add warehouse' }));
     fireEvent.change(within(drawer).getByLabelText('Role at Main store'), { target: { value: 'r3' } });
+    expect(within(drawer).getByText('Gain warehouse · Main store')).toBeVisible();
+    expect(within(drawer).getByText('No access → Payroll Manager', { selector: 'p' })).toHaveTextContent('Payroll Manager');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save access' }));
     await waitFor(() => expect(companyApi.setUserAccess).toHaveBeenCalledWith('c2', 'u2', {
       branches: [{ branchId: 'b1', roleId: 'r2' }],
@@ -304,10 +405,10 @@ describe('Workspace → Members', () => {
     expect(switchCompany).toHaveBeenCalledWith('c1');
   });
 
-  it('says there is nothing to hand over when nothing depends on the person', async () => {
+  it('distinguishes account responsibilities from approvals and other work', async () => {
     render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} />);
     fireEvent.click(await screen.findByText('Kavya'));
-    expect(await screen.findByText(/Nothing to hand over/)).toBeInTheDocument();
+    expect(await screen.findByText(/No account responsibilities flagged/)).toBeInTheDocument();
   });
 
   /* Audit 21 Nov 2026: a failed load showed "Nobody is in the account yet", which invited re-inviting people already in. */
@@ -414,4 +515,88 @@ it('paginates members and returns to page one when the search changes', async ()
   expect(screen.getByText('Showing 26 to 31 of 31 members')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username, employee code or role' }), { target: { value: 'Sample member 1' } });
   expect(screen.getByText('Sample member 1')).toBeInTheDocument();
+});
+
+describe('review before replacing company roles', () => {
+  async function choose(roleId = 'r3') {
+    render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    const button = await screen.findByRole('button', { name: 'Change role' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: roleId } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review role' }));
+  }
+
+  it('shows all direct roles, retained access and a blocked outside app when clearing the role', async () => {
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({
+      from: ['Payroll User', 'Sales Clerk'], to: null, profiles: ['Branch team'], warehouseRoles: 1,
+      limit: { apps: ['accounting'], stopped: true }, excluded: ['View payslips'],
+      groups: [{ branches: ['East office'], changes: { gain: [], lose: [], adminBefore: false, adminAfter: false } }],
+    }));
+    await choose('');
+    expect(companyApi.reviewUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', null);
+    expect(await screen.findByText('Payroll User, Sales Clerk')).toBeVisible();
+    expect(screen.getByText(/No direct company role/)).toBeVisible();
+    expect(screen.getByText(/all 2 direct company roles/)).toBeVisible();
+    expect(screen.getByText(/At East office/)).toBeVisible();
+    expect(screen.getByText(/Access is stopped/)).toBeVisible();
+    expect(screen.getByText(/Branch team/)).toBeVisible();
+    expect(screen.getByText('View payslips')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another role' }));
+    expect(screen.getByLabelText('Role')).toHaveValue('');
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
+  });
+
+  it('finds a task in the full permission list without submitting the role', async () => {
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({ company: {
+      gain: ['View invoices', ...Array.from({ length: 10 }, (_, i) => 'Edit record ' + i), 'Export sales invoices'], lose: [],
+    } }));
+    await choose();
+    fireEvent.click(await screen.findByText('Show 9 more or search'));
+    const search = screen.getByRole('searchbox', { name: 'Find a task · Gains' });
+    fireEvent.change(search, { target: { value: 'invoices EXPORT' } });
+    expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false);
+    expect(screen.getByText('1 of 12 match')).toBeVisible();
+    expect(screen.getByText('Export sales invoices')).toBeVisible();
+    expect(screen.queryByText('View invoices')).toBeNull();
+    fireEvent.change(search, { target: { value: 'none' } });
+    expect(screen.getByText(/No matches/)).toBeVisible();
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
+  });
+
+  it('checks an interrupted save without writing again', async () => {
+    companyApi.setUserPrimaryRole.mockRejectedValueOnce({ status: 503 });
+    await choose();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save role' }));
+    expect(await screen.findByText(/could not confirm the save/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save role' })).toBeNull();
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({ unchanged: true, version: 'new' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check latest role' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to member' }));
+    expect(companyApi.reviewUserPrimaryRole).toHaveBeenCalledTimes(2);
+    expect(companyApi.setUserPrimaryRole).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a fresh decision after a competing change', async () => {
+    companyApi.setUserPrimaryRole.mockRejectedValueOnce({ status: 409, message: 'Access changed.' });
+    await choose();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save role' }));
+    const check = await screen.findByRole('button', { name: 'Check latest role' });
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({ from: ['New role'], version: 'updated' }));
+    fireEvent.click(check);
+    expect(await screen.findByText('New role')).toBeVisible();
+    expect(companyApi.setUserPrimaryRole).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenLastCalledWith('c2', 'u2', 'r3', 'updated'));
+  });
+
+  it('never saves if review is unavailable and leaves the choice available for another review', async () => {
+    companyApi.reviewUserPrimaryRole.mockRejectedValueOnce({ status: 403, message: 'Ask a company administrator.' });
+    await choose();
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.getByLabelText('Role')).toHaveValue('r3');
+    expect(screen.queryByRole('button', { name: 'Save role' })).toBeNull();
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
+  });
 });

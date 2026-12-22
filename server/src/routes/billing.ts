@@ -1,4 +1,6 @@
-import { ACCOUNT_BILLING, accountRoleOf } from '../services/accountMembership.js';
+import { renewalForCustomer } from '../billing/renewalWork.js';
+import { reminderSettings, savePreferences } from '../billing/reminderPolicy.js';
+import { seesAccountInvoices } from '../billing/invoiceAccess.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
@@ -187,31 +189,43 @@ billingRouter.post('/billing/subscription', (_req, res) => {
  * with the amount and invoice number, and CLOR's bank account. For whoever
  * may see the plan.
  */
-/**
- * CLOR's invoices are to the account, not to one of its companies. Seeing the
- * company profile of one company is not enough: it takes an owner,
- * administrator or billing administrator of the account as well.
- */
-const seesAccountInvoices = async (req: Parameters<typeof authorize>[0]) => {
-  if (await authorize(req, 'SETTINGS', PermissionAction.VIEW, 'Company Profile')) return false;
-  const role = await accountRoleOf(req.tenant!.accountId, req.auth!.userId);
-  return Boolean(role && ACCOUNT_BILLING.includes(role));
-};
-
 /** Paying makes a payment link, so it needs the right to change the account's settings, not only to see them. */
 const mayPayInvoices = async (req: Parameters<typeof authorize>[0]) => !(await authorize(req, 'SETTINGS', PermissionAction.EDIT, 'Company Profile'));
 
+billingRouter.get('/billing/renewal', async (req, res) => {
+  if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Ask the account owner or billing administrator to check the next bill.' });
+  const accountId = req.tenant!.accountId;
+  const mayEdit = await mayPayInvoices(req) && await isOwner(accountId, req.auth!.userId);
+  const renewal = await outsideTenant('billing: own renewal', () => renewalForCustomer(accountId));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ ...renewal, mayEdit });
+});
+
+billingRouter.put('/billing/renewal/reminders', async (req, res) => {
+  const accountId = req.tenant!.accountId;
+  if (!(await seesAccountInvoices(req)) || !(await mayPayInvoices(req)) || !(await isOwner(accountId, req.auth!.userId)))
+    return res.status(403).json({ error: 'Only the account owner can change reminder delivery.' });
+  const parsed = reminderSettings.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Choose a start and a later end between 9 am and 7 pm India time.' });
+  const saved = await outsideTenant('billing: save own reminder choices', () => savePreferences(accountId, req.auth!.userId, parsed.data));
+  if (!saved) return res.status(409).json({ error: 'Someone changed the reminder settings. Reload before saving.' });
+  res.json({ preferences: saved });
+});
+
 billingRouter.get('/billing/invoices', async (req, res) => {
   if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Only the people who look after this account see its invoices.' });
-  const [invoices, online, mayPay] = await Promise.all([invoicesForAccount(req.tenant!.accountId), onlinePayment(), mayPayInvoices(req)]);
-  res.json({ invoices, payOnline: online.available && mayPay });
+  const after = req.query.after;
+  if (after !== undefined && (typeof after !== 'string' || !after)) return res.status(400).json({ error: 'Reload the invoice list.' });
+  const [page, online, mayPay] = await Promise.all([invoicesForAccount(req.tenant!.accountId, after), onlinePayment(), mayPayInvoices(req)]);
+  if (!page) return res.status(400).json({ error: 'Reload the invoice list.' });
+  res.json({ ...page, payOnline: online.available && mayPay });
 });
 
 billingRouter.get('/billing/invoices/:id', async (req, res) => {
   if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Only the people who look after this account see its invoices.' });
   try {
     const [inv, online, mayPay] = await Promise.all([invoiceForAccount(req.tenant!.accountId, String(req.params.id)), onlinePayment(), mayPayInvoices(req)]);
-    res.json({ ...inv, payOnline: online.available && mayPay && inv.status === 'ISSUED' });
+    res.json({ ...inv, payOnline: online.available && mayPay && inv.status === 'ISSUED' && !inv.checkingPayment });
   } catch (e) {
     if (e instanceof PaymentsError) return res.status(e.status).json({ error: e.message });
     throw e;
@@ -224,7 +238,8 @@ billingRouter.get('/billing/invoices/:id', async (req, res) => {
  * provider sends them back to `returnTo` when it is CLOR's own page.
  */
 billingRouter.post('/billing/invoices/:id/pay', async (req, res) => {
-  if (!(await mayPayInvoices(req))) return res.status(403).json({ error: 'Only the people who may change this account’s settings pay its invoices.' });
+  if (!(await seesAccountInvoices(req)) || !(await mayPayInvoices(req)))
+    return res.status(403).json({ error: 'Ask an account owner or billing administrator with permission to pay this invoice.' });
   try {
     res.json(await payLinkFor(req.tenant!.accountId, String(req.params.id), { returnTo: req.body?.returnTo, userId: req.auth?.userId ?? null }));
   } catch (e) {
@@ -404,6 +419,18 @@ billingRouter.post('/billing/apps', async (req, res) => {
   }
 });
 
+// Older clients have no review time. Every write still compares the snapshot
+// we just read, so only one request can change it and notify Support.
+async function setRenewalChoice(sub: NonNullable<Awaited<ReturnType<typeof getSubscription>>>, stop: boolean, reviewedAt: unknown) {
+  if (reviewedAt !== undefined && reviewedAt !== sub.updatedAt.toISOString()) return false;
+  const result = await outsideTenant('billing: change renewal choice', () => platformPrisma.subscription.updateMany({
+    where: { id: sub.id, accountId: sub.accountId, updatedAt: sub.updatedAt, status: sub.status, cancelAtPeriodEnd: !stop },
+    data: { cancelAtPeriodEnd: stop, updatedAt: new Date(Math.max(Date.now(), +sub.updatedAt + 1)) },
+  }));
+  return result.count === 1;
+}
+const planChanged = 'The plan changed. Check the current renewal status and dates before deciding again.';
+
 /** Stop renewing: the account owner only. The plan runs to the end of what is paid; nothing is taken away early. */
 billingRouter.post('/billing/cancel', async (req, res) => {
   const accountId = req.tenant!.accountId;
@@ -413,13 +440,13 @@ billingRouter.post('/billing/cancel', async (req, res) => {
   if (!sub || !['active', 'trialing', 'past_due'].includes(sub.status)) return res.status(409).json({ error: 'There is no running plan to stop.' });
   if (sub.cancelAtPeriodEnd) return res.status(409).json({ error: 'The plan is already set to stop.' });
   const endsAt = sub.status === 'trialing' ? sub.trialEndsAt : sub.currentPeriodEnd;
-  await outsideTenant('billing: stop renewing', () => platformPrisma.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: true } }));
+  if (!(await setRenewalChoice(sub, true, req.body?.reviewedAt))) return res.status(409).json({ error: planChanged });
   const until = endsAt ? endsAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : null;
   /* Sales hears it as a ticket, with the reason, so a person can follow up; a failure to open one never undoes the stop. */
   await openTicket({
     accountId, orgId: req.tenant?.orgId ?? null, userId: req.auth!.userId, category: 'BILLING', app: null, urgent: false, requestId: null,
     subject: 'Plan stopped: will not renew',
-    body: `The account owner turned renewal off from the Admin center.${until ? ` The plan runs until ${until}.` : ''}${reason ? `\n\nWhy:\n${reason}` : ''}`,
+    body: `The account owner turned renewal off in Admin Centre. Check the latest plan before following up. This is not a request to cancel access immediately.${until ? ` The plan runs until ${until}.` : ''}${reason ? `\n\nWhy:\n${reason}` : ''}`,
   }).catch(() => undefined);
   res.json({ cancelAtPeriodEnd: true, endsAt });
 });
@@ -431,7 +458,7 @@ billingRouter.post('/billing/resume', async (req, res) => {
   const sub = await getSubscription(accountId);
   if (!sub?.cancelAtPeriodEnd) return res.status(409).json({ error: 'The plan is not set to stop.' });
   if (!['active', 'trialing', 'past_due'].includes(sub.status)) return res.status(409).json({ error: 'This plan has ended. Write to sales@clor.in to start again.' });
-  await outsideTenant('billing: renew again', () => platformPrisma.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: false } }));
+  if (!(await setRenewalChoice(sub, false, req.body?.reviewedAt))) return res.status(409).json({ error: planChanged });
   res.json({ cancelAtPeriodEnd: false });
 });
 

@@ -8,12 +8,14 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { platformCheckRunner } from '../services/ops/platformChecks.js';
 import { storeChecks } from './status.js';
 import { REQUEST_ID } from '../utils/log.js';
+import { ticketCode, ticketReference } from '../services/support/tickets.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
 import { accountConnections, systemHealth, brokenConnections, offlineReaders } from '../services/ops/systemHealth.js';
 import { audit, customerTitle } from './ops.js';
 import { requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { alertRulesSchema, opsAlertRules, OPS_ALERT_RULES_KEY } from '../services/ops/alerts.js';
+import { checkDraft, checks, CheckChanged, previewCheck, publishCheck, runStaffCheck, staffChecks } from '../services/ops/staffChecks.js';
 import { doubledDocuments, type DoubledKind } from '../services/integrity/doubledPostings.js';
 import { parkedEvents, retryParkedEvent } from '../services/events/bus.js';
 
@@ -118,6 +120,7 @@ opsHealthRouter.get('/ops/search', (req, res) =>
     const parsed = searchQuery.safeParse(req.query);
     if (!parsed.success) return res.json({ customers: [], people: [], invoices: [], requestId: null });
     const q = parsed.data.q;
+    const number = ticketReference(q);
     const ci = { contains: q, mode: 'insensitive' as const };
     const digits = q.replace(/\D/g, '');
     const phone = digits.length >= 6 ? digits.slice(-10) : null;
@@ -130,10 +133,13 @@ opsHealthRouter.get('/ops/search', (req, res) =>
     const byPhone = phone ? await accountsByPhone(q) : [];
     if (byPhone.length) accountOr.push({ id: { in: byPhone } });
     const userOr: any[] = [{ email: ci }, { fullName: ci }, { code: ci }];
-    const [accounts, users, invoices] = await Promise.all([
+    const [accounts, users, invoices, ticket] = await Promise.all([
       platformPrisma.account.findMany({ where: { OR: accountOr }, take: 8, orderBy: { createdAt: 'desc' }, select: { id: true, name: true, code: true, suspendedAt: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
       platformPrisma.user.findMany({ where: { OR: userOr }, take: 8, orderBy: { createdAt: 'desc' }, select: { id: true, fullName: true, email: true, accountId: true } }),
       platformPrisma.billingInvoice.findMany({ where: { number: ci }, take: 5, orderBy: { createdAt: 'desc' }, select: { id: true, number: true, status: true, total: true, accountId: true } }),
+      number !== null && number > 0 && number <= 2147483647 ? platformPrisma.supportTicket.findUnique({
+        where: { number }, select: { id: true, number: true, status: true },
+      }) : null,
     ]);
     /* Every customer named the way the Customers list names it: the business, not the owner. */
     const ids = [...new Set([...accounts.map((a) => a.id), ...users.map((u) => u.accountId)])];
@@ -148,7 +154,8 @@ opsHealthRouter.get('/ops/search', (req, res) =>
     const ownerName = new Map<string, string>();
     for (const o of owners) if (!ownerName.has(o.accountId) && nameOf.get(o.userId)) ownerName.set(o.accountId, nameOf.get(o.userId)!);
     const titleOf = new Map(accts.map((a) => [a.id, customerTitle(a.name, ownerName.get(a.id), a.orgs[0]?.name)]));
-    res.json({
+    res.set('Cache-Control', 'private, no-store').json({
+      ticket: ticket ? { id: ticket.id, code: ticketCode(ticket.number), status: ticket.status } : null,
       customers: accounts.map((a) => ({ id: a.id, title: titleOf.get(a.id) || a.name, code: a.code, suspended: Boolean(a.suspendedAt) })),
       people: users.map((u) => ({ id: u.id, name: u.fullName, email: u.email, accountId: u.accountId, accountName: titleOf.get(u.accountId) || null })),
       invoices,
@@ -212,7 +219,7 @@ opsHealthRouter.get('/ops/alerts', (req, res) =>
     const openWhere = { ...where, resolvedAt: null };
     const closedWhere = { ...where, resolvedAt: { gt: new Date(Date.now() - 7 * 86_400_000) } };
     // Older clients request both lists in one call. New clients page just the selected view.
-    const [rules, open, closed, total, active, critical, unacknowledged] = await Promise.all([
+    const [rules, open, closed, total, active, critical, unacknowledged, automations] = await Promise.all([
       opsAlertRules(),
       view === 'closed' ? [] : platformPrisma.opsAlert.findMany({
         where: openWhere, orderBy: [{ severity: 'asc' }, { firstSeenAt: 'asc' }, { id: 'asc' }],
@@ -226,6 +233,7 @@ opsHealthRouter.get('/ops/alerts', (req, res) =>
       platformPrisma.opsAlert.count({ where: { resolvedAt: null } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, severity: 'critical' } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, acknowledgedAt: null } }),
+      staffChecks(),
     ]);
     const ackIds = [...new Set([...open, ...closed].map(a => a.acknowledgedBy).filter(Boolean) as string[])];
     const ackers = ackIds.length ? await platformPrisma.user.findMany({ where: { id: { in: ackIds } }, select: { id: true, fullName: true, email: true } }) : [];
@@ -236,8 +244,44 @@ opsHealthRouter.get('/ops/alerts', (req, res) =>
       closed: closed.map(shape),
       counts: { open: active, critical, unacknowledged },
       total, page, pageSize,
-      rules,
+      rules, automations,
     });
+  }),
+);
+
+const staleCheck = 'The rule or its latest check changed. Refresh Alerts and review it again.';
+opsHealthRouter.post('/ops/alerts/checks/preview', requireOperatorRole('SUPER_ADMIN'), (req, res) =>
+  outsideTenant('ops: preview staff alerts', async () => {
+    const draft = checkDraft.safeParse(req.body);
+    if (!draft.success) return res.status(400).json({ error: 'Check the waiting time, scope and team.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    try { res.json(await previewCheck(draft.data)); }
+    catch (error) {
+      if (error instanceof CheckChanged) return res.status(409).json({ error: staleCheck });
+      throw error;
+    }
+  }),
+);
+opsHealthRouter.put('/ops/alerts/checks', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: change a staff alert rule', async () => {
+    const input = z.object({ enabled: z.boolean(), draft: checkDraft }).strict().safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Check the waiting time, scope and team.' });
+    try { res.json(await publishCheck(input.data.draft, input.data.enabled, req.auth!.userId)); }
+    catch (error) {
+      if (error instanceof CheckChanged) return res.status(409).json({ error: staleCheck });
+      throw error;
+    }
+  }),
+);
+opsHealthRouter.post('/ops/alerts/checks/retry', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: retry one failed alert check', async () => {
+    const input = z.object({ key: z.enum(checks), id: z.uuid() }).strict().safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Choose a failed check.' });
+    try { res.json(await runStaffCheck(input.data.key, new Date(), { id: input.data.id, actor: req.auth!.userId })); }
+    catch (error) {
+      if (error instanceof CheckChanged) return res.status(409).json({ error: staleCheck });
+      throw error;
+    }
   }),
 );
 

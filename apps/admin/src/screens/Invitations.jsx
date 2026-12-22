@@ -1,16 +1,20 @@
+import { Pagination } from '@ui/components/list/ListPageParts';
+import InvitationReview from './InvitationReview';
+import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
+import AdminImport from './AdminImport';
 import { useInvitationForm } from './useInvitationForm';
 import { ROLE_LABEL } from './invitationRoles';
 import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, RotateCw, Send, XCircle } from '@ui/components/ui/lineIcons';
 
-import { listInvitations, resendInvitation, revokeInvitation } from '@platform/admin/account';
+import { listInvitations, revokeInvitation } from '@platform/admin/account';
 import { confirmDialog } from '@ui/components/ui/notify';
 import { PageHead, WsDrawer } from './wsKit';
 import { CountLine } from '@ui/components/ui/CountLine';
 import './workspace.css';
 import './ws-security.css';
-import { errorWords } from '@ui/utils/errorWords';
+import { dayTimeText, errorWords } from '@ui/utils/errorWords';
 
 /**
  * Workspace → Invitations (W-3).
@@ -31,101 +35,171 @@ const STATUS = {
   REVOKED: ['Withdrawn', 'ws-pill ws-pill--neutral'],
   EXPIRED: ['Expired', 'ws-pill ws-pill--neutral'],
 };
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '');
 
-export default function Invitations({ tenant, companies = [], params }) {
+export default function Invitations(props) {
+  // A new account or search must start with a fresh list and selection.
+  const { tenant, params } = props;
+  return <InvitationList key={JSON.stringify([tenant?.accountId, tenant?.id, params?.email, params?.status])} {...props} />;
+}
+
+function InvitationList({ tenant, companies = [], params }) {
   const companyNames = new Map([...(tenant ? [tenant] : []), ...companies].map((company) => [company.id, company.name]));
-  const [rows, setRows] = useState(null);
+  const [filters, setFilters] = useState(() => ({
+    view: params?.status === 'PENDING' ? 'pending' : 'all',
+    email: typeof params?.email === 'string' ? params.email.toLowerCase() : '',
+    q: '', page: 1, pageSize: 25,
+  }));
+  const [query, setQuery] = useState('');
+  const [data, setData] = useState(null);
+  const [denied, setDenied] = useState(false);
+  const rows = data?.invitations ?? null;
+  const onlyWaiting = filters.view === 'open';
+  const pendingOnly = filters.view === 'pending';
+  const onlyEmail = filters.email;
+  const editing = filters.q !== query.trim().toLowerCase();
   const [error, setError] = useState('');
+  const [importing, setImporting] = useState(false);
   const [loadError, setLoadError] = useState('');
-  /* The row action that is out, as `${id}:resend` or `${id}:withdraw`: that row's buttons wait, nothing is sent twice. */
   const [rowBusy, setRowBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [inviting, setInviting] = useState(false);
-  const load = useCallback(() => {
-    listInvitations()
-      .then((r) => {
-        setRows(r?.invitations || []);
-        setLoadError('');
-      })
-      .catch((e) => {
-        /* Not an empty list: "No invitations yet" after a failed read invited sending them all again. */
+  const [review, setReview] = useState(null);
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const request = useRef(0);
+  const pageStart = useRef(null);
+  const movingPage = useRef(false);
+  useEffect(() => {
+    if (movingPage.current && data) {
+      movingPage.current = false;
+      pageStart.current?.focus();
+    }
+  }, [data]);
+  const load = useCallback(async () => {
+    const attempt = ++request.current;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const latest = await listInvitations(filters);
+      if (!Array.isArray(latest?.invitations)) throw new Error();
+      if (attempt === request.current) {
+        setDenied(false);
+        setData(latest);
+      }
+    } catch (e) {
+      if (attempt === request.current) {
+        if ([401, 403].includes(e?.status)) {
+          setDenied(true);
+          setImporting(false);
+          setInviting(false);
+          setError('');
+          setData(null);
+          setResult(null);
+          setNotice('');
+          setReview(null);
+        }
         setLoadError(errorWords(e, 'load the invitations'));
-      });
-  }, []);
-  useEffect(load, [load]);
+      }
+    } finally {
+      if (attempt === request.current) setLoading(false);
+    }
+  }, [filters]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const invitation = useInvitationForm({
     tenant, companies, open: inviting, close: () => setInviting(false),
-    onSent: (message) => { setNotice(message); setInviting(false); load(); },
+    onSent: (message) => { setResult(null); setNotice(message); setInviting(false); load(); },
   });
 
-  const act = async (fn, id, key, done) => {
-    if (rowBusy) return;
-    setError('');
+  const disabled = loading || !!loadError || !!rowBusy || !!review || editing;
+  const change = (next) => {
+    movingPage.current = !!next.page || !!next.pageSize;
+    request.current++;
+    setData(null);
+    setLoading(true);
+    setLoadError('');
+    setResult(null);
     setNotice('');
-    setRowBusy(`${id}:${key}`);
-    try {
-      await fn(id);
-      setNotice(done);
-      load();
-    } catch (err) {
-      setError(errorWords(err, 'make the change'));
-    } finally {
-      setRowBusy('');
-    }
+    setError('');
+    setFilters(current => ({ ...current, page: 1, ...next }));
+  };
+  const search = value => {
+    const q = value.trim().toLowerCase();
+    setQuery(q);
+    change({ q, email: '' });
   };
   const withdraw = async (r) => {
-    if (!(await confirmDialog({ title: `Withdraw the invitation to ${r.email}?`, message: 'Their link stops working; you can invite them again.', confirmLabel: 'Withdraw invitation', tone: 'danger' }))) return;
-    act(revokeInvitation, r.id, 'withdraw', `Withdrew the invitation to ${r.email}.`);
-  };
-
-  const count = (st) => (rows || []).filter((r) => r.status === st).length;
-  /* Round 60 pendinginvites A: everyone who has not joined yet, one list, sent again one by one or all at once. */
-  const [onlyWaiting, setOnlyWaiting] = useState(false);
-  const notJoined = (rows || []).filter((r) => r.status === 'PENDING' || r.status === 'EXPIRED');
-  /* From the search bar: one invited address, shown alone until "Show all". */
-  const [onlyEmail, setOnlyEmail] = useState(() => (typeof params?.email === 'string' ? params.email.toLowerCase() : ''));
-  const one = onlyEmail ? (rows || []).filter((r) => String(r.email || '').toLowerCase() === onlyEmail) : [];
-  const [pendingOnly, setPendingOnly] = useState(params?.status === 'PENDING');
-  const shown = pendingOnly ? (rows || []).filter(row => row.status === 'PENDING') : one.length ? one : onlyWaiting ? notJoined : rows || [];
-  const [sendingAll, setSendingAll] = useState(false);
-  const sendAll = async () => {
-    if (!notJoined.length || sendingAll) return;
-    setSendingAll(true);
+    if (disabled || !(await confirmDialog({ title: `Withdraw the invitation to ${r.email}?`, message: 'Their link stops working. You can invite them again.', confirmLabel: 'Withdraw invitation', tone: 'danger' }))) return;
+    setRowBusy(r.id);
+    setResult(null);
     setError('');
     setNotice('');
-    let sent = 0;
-    const failed = [];
-    for (const r of notJoined) {
-      try {
-        await resendInvitation(r.id);
-        sent += 1;
-      } catch {
-        failed.push(r.email);
-      }
+    try {
+      await revokeInvitation(r.id);
+      setNotice('Withdrew the invitation to ' + r.email + '.');
+    } catch {
+      setError('Could not confirm withdrawal. Check the latest status before trying again.');
+    } finally {
+      setRowBusy('');
+      load();
     }
-    setSendingAll(false);
-    if (sent) setNotice(`Sent again to ${sent === 1 ? 'one person' : `${sent} people`}.`);
-    if (failed.length) setError(`Not sent to ${failed.join(', ')}. Try them one by one.`);
+  };
+
+  const count = st => data?.counts?.[st] ?? (rows || []).filter(r => r.status === st).length;
+  const openCount = count('PENDING') + count('EXPIRED');
+  const allCount = openCount + count('ACCEPTED') + count('REVOKED');
+  // Keep exact-address drills and old service responses scoped on the client too.
+  const shown = (rows || []).filter(r => (!onlyEmail || r.email.toLowerCase() === onlyEmail)
+    && (!filters.q || r.email.toLowerCase().includes(filters.q))
+    && (!pendingOnly || r.status === 'PENDING') && (!onlyWaiting || ['PENDING', 'EXPIRED'].includes(r.status)));
+  const total = data?.total ?? shown.length;
+  const page = data?.page ?? filters.page;
+  const pageCount = Math.ceil(total / filters.pageSize);
+  const recipients = shown.filter(r => ['PENDING', 'EXPIRED'].includes(r.status));
+  const assigned = r => Array.isArray(r.companies) ? r.companies.map(c => c.name || 'Company unavailable')
+    : (r.grants || []).map(g => companyNames.get(g.orgId) || 'Company unavailable');
+  const begin = items => {
+    if (disabled) return;
+    setReview(items.map(r => ({ ...r, companyNames: assigned(r).join(', ') })));
+    setResult(null);
+    setNotice('');
+    setError('');
+  };
+  const finish = outcome => {
+    setReview(null);
+    setResult(outcome);
     load();
   };
 
   return (
-    <div className="ws">
+    <div className="ws ws-invite-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Users & access', 'Invitations']} scope="account"
           title="Invitations"
-          description="People invited to this account. They choose their own password; a link lasts 7 days."
-          actions={
+          description="People invited to this account choose their own password. Each link lasts 7 days."
+          actions={!denied && <>
+            {rows && <button className="ws-btn ws-btn--quiet" disabled={loading || !!rowBusy} onClick={load}>Refresh invitations</button>}
+            {tenant?.id && rows && !loadError && <button className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import invitations</button>}
             <button type="button" className="ws-btn ws-btn--primary" onClick={() => { setInviting(true); setNotice(''); setError(''); }}>
               <Plus size={16} aria-hidden="true" /> Invite people
             </button>
-          }
+          </>}
         />
+        {importing && tenant?.id && <AdminImport key={tenant.id} kind="invitations" orgId={tenant.id} companyName={tenant.name} onClose={() => setImporting(false)} onChange={load} />}
 
-        {rows?.length ? (
+        {!denied && !onlyEmail && <form className="ws-invitation-search" role="search" aria-label="Invitation history"
+          onSubmit={e => { e.preventDefault(); if (!loading && !rowBusy) search(query); }}>
+          <input type="search" className="ui-input" aria-label="Search invitations by email" maxLength={254}
+            placeholder="Search by email" value={query} onChange={e => setQuery(e.target.value)} />
+          <button type="submit" className="ws-btn ws-btn--quiet" disabled={loading || !!rowBusy}>Search</button>
+          {(query || filters.q) && <button type="button" className="ws-row-link" disabled={loading || !!rowBusy} onClick={() => search('')}>Clear search</button>}
+        </form>}
+        {!denied && editing && <p className="ws-item-sub" role="status">Choose Search to update the list before making changes.</p>}
+        {rows && allCount > 0 ? (
           <CountLine label="Invitation figures" items={[
             { key: 'waiting', label: 'waiting', value: count('PENDING') },
             { key: 'joined', label: 'joined', value: count('ACCEPTED') },
@@ -133,42 +207,56 @@ export default function Invitations({ tenant, companies = [], params }) {
           ]} />
         ) : null}
 
-        {!pendingOnly && notJoined.length ? (
-          /* Tabs in their own colours, as on the Inbox (owner, 19 Nov 2026); the resend is a link at the end. */
+        {!onlyEmail && !pendingOnly && rows && (openCount || onlyWaiting) ? (
           <div className="ws-filters ws-filters--one-row" role="group" aria-label="People who have not joined">
             <div className="ws-tabs ws-tone-tabs">
-              <button type="button" className="ws-tab" style={{ '--tab': 'var(--cat-1)' }} aria-pressed={!onlyWaiting} onClick={() => setOnlyWaiting(false)}>
-                All <span className="ws-tone-count">{rows.length}</span>
+              <button type="button" className="ws-tab" style={{ '--tab': 'var(--cat-1)' }} aria-pressed={!onlyWaiting} disabled={disabled} onClick={() => change({ view: 'all' })}>
+                All <span className="ws-tone-count">{allCount}</span>
               </button>
-              <button type="button" className="ws-tab" style={{ '--tab': 'var(--cat-3)' }} aria-pressed={onlyWaiting} onClick={() => setOnlyWaiting(true)}>
-                Not joined yet <span className="ws-tone-count">{notJoined.length}</span>
+              <button type="button" className="ws-tab" style={{ '--tab': 'var(--cat-3)' }} aria-pressed={onlyWaiting} disabled={disabled} onClick={() => change({ view: 'open' })}>
+                Not joined yet <span className="ws-tone-count">{openCount}</span>
               </button>
             </div>
-            <button type="button" className="ws-row-link ws-filters-end" disabled={sendingAll} onClick={sendAll}>
-              <Send size={14} aria-hidden="true" /> {sendingAll ? 'Sending…' : notJoined.length === 1 ? 'Send again' : `Send again to all ${notJoined.length}`}
-            </button>
+            {recipients.length > 1 && <button type="button" className="ws-row-link ws-filters-end" disabled={disabled} onClick={() => begin(recipients)}>
+              <Send size={14} aria-hidden="true" /> Review {recipients.length} recipients{pageCount > 1 ? ' on this page' : ''}
+            </button>}
           </div>
         ) : null}
 
         {pendingOnly && rows && <p className="ws-item-sub" role="status">
-          {shown.length ? 'Showing pending invitations.' : 'No pending invitations.'}{' '}
-          <button type="button" className="ws-row-link" onClick={() => setPendingOnly(false)}>Show all invitations</button>
+          {shown.length ? 'Showing pending invitations.' : filters.q ? 'No matching pending invitations.' : 'No pending invitations.'}{' '}
+          <button type="button" className="ws-row-link" onClick={() => change({ view: 'all' })}>Show all invitations</button>
         </p>}
-        {!pendingOnly && one.length ? (
+        {onlyEmail && rows ? (
           <p className="ws-item-sub" role="status">
-            Showing {one[0].email} only. <button type="button" className="ws-row-link" onClick={() => setOnlyEmail('')}>Show all</button>
+            {shown.length ? 'Showing ' + onlyEmail + ' only.' : 'No matching invitations in this list.'} <button type="button" className="ws-row-link" onClick={() => change({ email: '', view: 'all' })}>Show all</button>
           </p>
         ) : null}
 
+        {review && <InvitationReview rows={review} onClose={() => setReview(null)} onFinish={finish} />}
+        {rows && !data?.counts && rows.length === 200 && <p className="ws-card-blurb">This list may be incomplete. Contact Support if an invitation is missing.</p>}
+        {rows && filters.q && !pendingOnly && <p role="status" className="ws-item-sub">
+          {total === 0 ? 'No matching invitations.' : total + (total === 1 ? ' matching invitation.' : ' matching invitations.')}
+        </p>}
+        {result && <div className="ws-notice" role="status">
+          <strong>{result.sent.length} sent to the email service. {result.skipped ? result.skipped + ' skipped.' : ''}</strong>
+          {result.sent.length > 0 && <details><summary>Addresses sent</summary><ul>{result.sent.map(email => <li key={email}>{email}</li>)}</ul></details>}
+          {result.problems.length > 0 && <ul>{result.problems.map(message => <li key={message}>{message}</li>)}</ul>}
+        </div>}
+        {rows && loading && <p role="status">Refreshing invitations…</p>}
+        {rows && loadError && <p role="alert">This list may be out of date. Refresh invitations before making changes.</p>}
         {notice ? <p role="status" className="ws-notice">{notice}</p> : null}
         {error && !inviting ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
 
+        {rows && (pageCount > 1 || filters.pageSize !== 25) && <p ref={pageStart} tabIndex={-1} className="ws-item-sub">
+          Page {page} of {Math.max(1, pageCount)}
+        </p>}
         {rows === null && loadError ? (
           <ListMessage error title="Couldn’t load invitations" onAction={() => { setLoadError(''); load(); }}>{loadError}</ListMessage>
         ) : rows === null ? (
           <ListSkeleton label="Loading invitations…" />
-        ) : pendingOnly && !shown.length ? null : onlyWaiting && !one.length && notJoined.length === 0 ? (
-          <p className="ws-item-sub">Everyone invited has joined. <button type="button" className="ws-row-link" onClick={() => setOnlyWaiting(false)}>Show all</button></p>
+        ) : (pendingOnly || onlyEmail || filters.q) && !shown.length ? null : onlyWaiting && openCount === 0 ? (
+          <p className="ws-item-sub">No open invitations. <button type="button" className="ws-row-link" disabled={disabled} onClick={() => change({ view: 'all' })}>Show all</button></p>
         ) : rows.length === 0 ? (
           <ListMessage empty title="No invitations yet." action="Invite the first person"
             onAction={() => { setInviting(true); setNotice(''); setError(''); }} />
@@ -190,22 +278,25 @@ export default function Invitations({ tenant, companies = [], params }) {
                 {shown.map((r) => {
                   const [label, pill] = STATUS[r.status] || [r.status, 'ws-pill'];
                   const open = r.status === 'PENDING' || r.status === 'EXPIRED';
-                  const assigned = Array.isArray(r.companies) ? r.companies.map((c) => c.name || c.orgId) : (r.grants || []).map((g) => companyNames.get(g.orgId) || g.orgId);
                   return (
                     <tr key={r.id}>
                       <td><strong style={{ fontWeight: 600 }}>{r.email}</strong></td>
                       <td>{ROLE_LABEL[r.accountRole] || r.accountRole}</td>
-                      <td>{assigned.length ? assigned.join(', ') : '—'}</td>
-                      <td>{r.status === 'ACCEPTED' ? <span className="sr-only">{label}</span> : <span className={pill}>{label}</span>}</td>
-                      <td>{r.status === 'ACCEPTED' ? `Joined ${day(r.acceptedAt)}` : r.status === 'PENDING' ? <>{r.lastSentAt ? <span className="block">Invited {day(r.lastSentAt)}</span> : null}<span className="ws-cell-sub">Expires {day(r.expiresAt)}</span></> : `Sent ${day(r.lastSentAt)}`}</td>
+                      <td>{assigned(r).join(', ') || '—'}</td>
+                      <td><span className={pill}>{label}</span></td>
+                      <td>{open ? <>
+                        <span className="block">{r.status === 'PENDING' ? 'Invited' : 'Last request'} {dayTimeText(r.lastSentAt)} IST</span>
+                        <span className="ws-cell-sub">{invitationDeliveryLabel(r.delivery)}</span>
+                        {r.status === 'PENDING' && <span className="ws-cell-sub">Expires {dayTimeText(r.expiresAt)} IST</span>}
+                      </> : r.status === 'ACCEPTED' ? 'Joined ' + day(r.acceptedAt) : 'Withdrawn ' + day(r.revokedAt)}</td>
                       <td className="num">
                         {open ? (
                           <span className="inline-flex flex-wrap gap-x-4">
-                            <button type="button" className="ws-row-link" disabled={Boolean(rowBusy) || sendingAll} aria-busy={rowBusy === `${r.id}:resend` || undefined} onClick={() => act(resendInvitation, r.id, 'resend', `Sent again to ${r.email}.`)}>
-                              <RotateCw size={14} aria-hidden="true" /> {rowBusy === `${r.id}:resend` ? 'Sending…' : 'Resend'}
+                            <button type="button" className="ws-row-link" disabled={disabled} onClick={() => begin([r])}>
+                              <RotateCw size={14} aria-hidden="true" /> Resend
                             </button>
-                            <button type="button" className="ws-row-link ws-row-link--danger" disabled={Boolean(rowBusy) || sendingAll} aria-busy={rowBusy === `${r.id}:withdraw` || undefined} onClick={() => withdraw(r)}>
-                              <XCircle size={14} aria-hidden="true" /> {rowBusy === `${r.id}:withdraw` ? 'Withdrawing…' : 'Withdraw'}
+                            <button type="button" className="ws-row-link ws-row-link--danger" disabled={disabled} aria-busy={rowBusy === r.id || undefined} onClick={() => withdraw(r)}>
+                              <XCircle size={14} aria-hidden="true" /> {rowBusy === r.id ? 'Withdrawing…' : 'Withdraw'}
                             </button>
                           </span>
                         ) : null}
@@ -217,6 +308,9 @@ export default function Invitations({ tenant, companies = [], params }) {
             </table>
           </div>
         )}
+        {rows && !disabled && (pageCount > 1 || filters.pageSize !== 25) && <Pagination
+          className="ws-invitation-pages" total={total} page={page} perPage={filters.pageSize} pageCount={pageCount}
+          onPage={target => change({ page: target })} onPerPage={pageSize => change({ pageSize })} noun="invitations" />}
       </div>
 
       <WsDrawer

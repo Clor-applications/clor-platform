@@ -225,7 +225,7 @@ function Row({ a, canEdit, busy, error, showState, users, api, onSave, openScree
   );
 }
 
-export default function AutomationsList({ module = 'people', title = 'Automations', openScreen, readOnlyNote = 'Only an admin changes these.', api: given, renderHeader }) {
+export default function AutomationsList({ module = 'people', title = 'Automations', openScreen, readOnlyNote = 'Only an admin changes these.', api: given, renderHeader, ReviewRow }) {
   const api = useMemo(() => given || automationsApi(module), [given, module]);
   const req = useRequest(() => api.load(), [api]);
   const writing = useRef(new Set());
@@ -238,21 +238,36 @@ export default function AutomationsList({ module = 'people', title = 'Automation
       {body}
     </div>
   );
-  if (req.error && !req.data) return shell(<ErrorState error={req.error} onRetry={req.reload} compact={showState} />);
+  if (req.error && (!req.data || ReviewRow)) return shell(<ErrorState error={req.error} onRetry={req.reload} compact={showState} />);
+  const checking = Boolean(ReviewRow && req.refreshing);
+  const savingAny = Object.values(writes).some(row => row?.busy);
   if (!req.data) return shell(<div role="status" aria-label="Loading automations"><SkeletonCard lines={5} /></div>);
   const { canEdit } = req.data;
   const users = req.data.users || [];
   const groups = [...new Set(automations.map((a) => a.group))];
+  // A fresh read resolves an uncertain write. Keep the old controls out of
+  // reach until it finishes, including if access to this company changed.
+  const reloadReviewed = () => {
+    if (writing.current.size || req.refreshing) return;
+    setWrites(previous => {
+      const next = { ...previous };
+      for (const rule of automations) if (rule.version != null) delete next[rule.key];
+      return next;
+    });
+    req.reload();
+  };
   /** Saves one recipe's change; true when it went. */
   const save = async (key, patch) => {
-    if (writing.current.has(key)) return false;
+    if ((ReviewRow && req.refreshing) || writing.current.has(key)) return false;
     writing.current.add(key);
     setWrites((state) => ({ ...state, [key]: { busy: true } }));
     let error = '';
     try {
       const out = await api.save({ [key]: patch });
       const saved = out.automations?.find((a) => a.key === key);
-      if (!saved) throw new Error('The updated rule could not be read. Reload the page to check it.');
+      if (!saved || (patch.version != null && (saved.version !== patch.version + 1 || saved.on !== patch.on))) {
+        throw new Error('The updated rule could not be read. Reload the page to check it.');
+      }
       // The server returns every rule. Keep a late reply from replacing another row's confirmed change.
       req.setData((data) => ({
         ...data,
@@ -262,7 +277,9 @@ export default function AutomationsList({ module = 'people', title = 'Automation
       notify.success(patch.on === undefined ? 'Saved.' : `${saved.on ? 'On' : 'Off'}: ${saved.sentence.replace('{n}', String(saved.n ?? ''))}.`);
       return true;
     } catch (reason) {
-      error = errorWords(reason, 'save the automation');
+      const uncertain = patch.version != null && (!reason?.status || reason.status === 408 || reason.status >= 500);
+      error = uncertain ? 'We could not confirm the change. Check the saved rule before trying again.'
+        : reason?.status === 409 ? 'Someone changed this rule. Reload the saved version before editing.' : errorWords(reason, 'save the automation');
       if (!showState) notify.error(error);
       return false;
     } finally {
@@ -272,14 +289,19 @@ export default function AutomationsList({ module = 'people', title = 'Automation
   };
   return shell(
     <>
-      {!canEdit ? <p className="ui-caption">{readOnlyNote}</p> : showState && automations.length ? <p className="ui-automation-help ui-caption">Switches save immediately. Day counts save when you press Enter or leave the field.</p> : null}
+      {!canEdit ? <p className="ui-caption">{readOnlyNote}</p> : showState && automations.length ? <p className="ui-automation-help ui-caption">{ReviewRow ? 'Preview changes before publishing access reminders. Other switches save immediately.' : 'Switches save immediately. Day counts save when you press Enter or leave the field.'}</p> : null}
       {!automations.length ? <p className="ui-caption">Nothing runs on its own here yet.</p> : null}
-      <div className="ui-automation-groups space-y-6">
+      {checking && <p role="status">Checking saved rules…</p>}
+      <div className="ui-automation-groups space-y-6" hidden={checking}>
         {groups.map((g) => (
           <section key={g} aria-labelledby={`auto-${module}-${g}`}>
             <h2 id={`auto-${module}-${g}`} className="ui-t-sec">{g}</h2>
             <ul className="divide-y border-t">
-              {automations.filter((a) => a.group === g).map((a) => (
+              {automations.filter((a) => a.group === g).map((a) => ReviewRow && a.version != null ? (
+                <ReviewRow key={a.key + ':' + a.version} rule={a} users={users} canEdit={canEdit}
+                  busy={Boolean(writes[a.key]?.busy)} checkingBlocked={savingAny}
+                  error={writes[a.key]?.error} onSave={save} reload={reloadReviewed} />
+              ) : (
                 <Row key={a.key} a={a} canEdit={canEdit} busy={Boolean(writes[a.key]?.busy)} error={writes[a.key]?.error}
                   showState={showState} users={users} api={api} onSave={save} openScreen={openScreen} />
               ))}

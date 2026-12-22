@@ -45,3 +45,27 @@ it('shows billing credit activity and reserves balance changes for the billing r
   expect(screen.getAllByText('₹250')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Add credits' })).toBeNull();
 });
+
+it.each([
+  ['automation rules', 'Staff automations', ['alerts', { section: 'automations' }]],
+  ['attendance alerts', 'Staff automations', ['alerts', { section: 'automations' }]],
+  ['daily calls', 'My work', ['my-work']],
+  ['export reports', 'Review reports', ['insights']],
+  ['broken sync', 'Check broken connections', ['connections']],
+  ['email failed', 'Track an email', ['emailLog']],
+  ['saved quote', 'Demo requests', ['demos']],
+])('routes a task search for %s to the matching workspace', (search, label, target) => {
+  const go = vi.fn();
+  render(<Workflows me={{ role: 'READ_ONLY' }} go={go} has={() => true} />);
+  fireEvent.change(screen.getByLabelText('Search workflows'), { target: { value: search } });
+  fireEvent.click(screen.getByText(label));
+  expect(go.mock.calls).toEqual([target]);
+});
+
+it('keeps restricted tasks and action labels out of search results', () => {
+  render(<Workflows me={{ role: 'READ_ONLY' }} has={path => ['offers', 'demos'].includes(path)} />);
+  for (const search of ['create offers', 'automation rules', 'exports']) {
+    fireEvent.change(screen.getByLabelText('Search workflows'), { target: { value: search } });
+    expect(screen.getByRole('status')).toHaveTextContent('No matching workflows');
+  }
+});

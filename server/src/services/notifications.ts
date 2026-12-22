@@ -1,4 +1,4 @@
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { exclusive, leaseFor } from './jobLease.js';
 import { registerJob } from './jobRegistry.js';
 import { isSampleOrg } from './sampleIdentity.js';
@@ -75,18 +75,19 @@ export async function usersHoldingRoles(accountId: string, orgId: string, roleId
  * another (the unique key on Notification), so a retry, or the same notice
  * queued twice, is one notice. Returns how many rows were written.
  */
-export async function sendNotice(accountId: string, orgId: string, userIds: string[], notice: Notice, opts: { except?: string | null; dedupeKey?: string | null; subjectKey?: string | null } = {}) {
+export async function sendNotice(accountId: string, orgId: string, userIds: string[], notice: Notice, opts: { except?: string | null; dedupeKey?: string | null; subjectKey?: string | null; db?: PlatformDb } = {}) {
+  const db = opts.db ?? platformPrisma;
   let ids = [...new Set(userIds)].filter((id) => id && !id.startsWith('portal:') && id !== 'system' && id !== opts.except);
   if (!ids.length) return 0;
   /* Explore's sample company: its visitor starts with, and keeps, a clean bell. */
   if (await isSampleOrg(orgId)) return 0;
   /* People who muted this kind for this company are skipped. */
-  const muted = await platformPrisma.notificationMute.findMany({ where: { orgId, kind: notice.kind, userId: { in: ids } }, select: { userId: true } });
+  const muted = await db.notificationMute.findMany({ where: { orgId, kind: notice.kind, userId: { in: ids } }, select: { userId: true } });
   const off = new Set(muted.map((m) => m.userId));
   ids = ids.filter((id) => !off.has(id));
   if (!ids.length) return 0;
   const dedupeKey = opts.dedupeKey ? String(opts.dedupeKey).slice(0, 300) : null;
-  const r = await platformPrisma.notification.createMany({
+  const r = await db.notification.createMany({
     data: ids.map((userId) => ({ accountId, orgId, userId, kind: notice.kind, title: notice.title.slice(0, 200), body: notice.body ? String(notice.body).slice(0, 1000) : null, linkJson: notice.link ? JSON.stringify(notice.link) : null, dedupeKey, subjectKey: opts.subjectKey ? String(opts.subjectKey).slice(0, 200) : null })),
     ...(dedupeKey ? { skipDuplicates: true } : {}),
   });

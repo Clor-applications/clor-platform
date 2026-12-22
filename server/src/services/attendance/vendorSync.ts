@@ -36,12 +36,12 @@ export async function syncVendorConnection(device: any, opts: { from?: Date; fet
   }
   const seen = result.payload ? { lastPayload: result.payload, lastPayloadAt: now } : {};
   if (!result.ok) {
-    if (!opts.dryRun) await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastError: result.message, ...seen } });
+    if (!opts.dryRun) await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastReadAttemptAt: now, lastError: result.message, ...seen } });
     return { ok: false, message: result.message, received: result.received, added: 0 };
   }
   if (opts.dryRun) return { ok: true, message: result.message, received: result.received, added: 0, readable: result.lines.length };
   const added = result.lines.length || result.aside?.length ? await ingestPunches(device, result.lines.join('\n'), { sources: result.sources, ids: result.ids, aside: result.aside }) : 0;
-  await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastFetchedAt: now, lastSeenAt: now, lastError: null, ...seen } });
+  await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastReadAttemptAt: now, lastFetchedAt: now, lastSeenAt: now, lastError: null, ...seen } });
   return { ok: true, message: result.message, received: result.received, added, readable: result.lines.length };
 }
 
@@ -55,7 +55,7 @@ export async function syncAllVendorConnections(opts: { fetchImpl?: typeof fetch 
     try {
       added += (await syncVendorConnection(d, opts)).added;
     } catch (e: any) {
-      await peoplePrisma.attendanceDevice.update({ where: { id: d.id }, data: { lastError: String(e?.message || e).slice(0, 300) } }).catch(() => undefined);
+      await peoplePrisma.attendanceDevice.update({ where: { id: d.id }, data: { lastReadAttemptAt: new Date(), lastError: String(e?.message || e).slice(0, 300) } }).catch(() => undefined);
     }
   }
   return { connections: devices.length, added };

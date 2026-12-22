@@ -46,7 +46,7 @@ describe('Change timeline', () => {
     const recent = await screen.findByRole('link', { name: 'Open alert' });
     expect(recent.getAttribute('href')).toBe('/monitoring?alarm=clor-server-down');
     const headings = screen.getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
-    expect(headings).toEqual(['API server health failed', 'Database memory is low', 'API errors are elevated', 'Database memory is low', 'rel-012abcd', 'rel-023abcd']);
+    expect(headings).toEqual(['App availability', 'Memory for reports and searches', 'Failed actions in CLOR apps', 'Memory for reports and searches', 'rel-012abcd', 'rel-023abcd']);
     expect(screen.getByRole('link', { name: 'Open recovery evidence' }).getAttribute('href')).toBe('/monitoring?incident=closed');
     expect(screen.getByRole('link', { name: 'Open release record' }).getAttribute('href')).toBe('/releases?release=rel-023abcd');
   });
@@ -55,7 +55,7 @@ describe('Change timeline', () => {
     vi.mocked(api.incidents).mockResolvedValue({ ...alarms, reachable: false });
     render(<ChangeTimeline go={vi.fn()} />);
     expect(await screen.findByText(/CloudWatch could not be refreshed/)).toBeTruthy();
-    expect(screen.queryByText('API server health failed')).toBeNull();
+    expect(screen.queryByText('App availability')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Releases' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), { target: { value: '24h' } });
     expect(screen.getByRole('link', { name: 'Open live release' })).toBeTruthy();

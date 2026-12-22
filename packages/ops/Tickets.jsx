@@ -4,10 +4,15 @@ import { confirmDialog } from '@ui/components/ui/notify';
 
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
+import TicketPlan from './TicketPlan';
+import { ticketActions, ticketDeadline } from './ticketActions';
+import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
-import { opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
+import { useTicketSend } from '@ui/components/ui/useTicketSend';
+import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
+import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
-import { customerStatus, unpaidOf } from './customerStatus';
+import { customerStatus, paymentCaution, unpaidOf } from './customerStatus';
 import { inr } from './money';
 import { useQueueView } from './useQueue';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
@@ -30,8 +35,15 @@ const PRIORITY = { NORMAL: ['Normal', 'ws-pill'], HIGH: ['High priority', 'ws-pi
 /* In the list only a ticket still open wears a status tag, and only a raised priority wears one (DESIGN.md
    "Status tags"): solved, closed and normal are the expected states. The ticket page keeps its full pill. */
 const isOpen = (t) => t.status === 'OPEN' || t.status === 'WAITING';
-function RowStatus({ status }) {
-  const [word, pill] = STATUS[status] || [status, ''];
+function statusLabel(t) {
+  if (t.status === 'OPEN' && t.followUp && t.lastStaffAt &&
+      (!t.lastCustomerAt || Date.parse(t.lastStaffAt) >= Date.parse(t.lastCustomerAt))) return 'With CLOR';
+  return STATUS[t.status]?.[0] || t.status;
+}
+function RowStatus({ ticket }) {
+  const { status } = ticket;
+  const word = statusLabel(ticket);
+  const pill = STATUS[status]?.[1] || '';
   return status === 'OPEN' || status === 'WAITING' ? <span className={`ws-pill ${pill}`}>{word}</span> : <span className="ws-item-sub">{word}</span>;
 }
 function RowPriority({ priority }) {
@@ -45,7 +57,7 @@ const PAGE = 50;
 
 export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, views }) {
   const [view, setView] = useQueueView(views, 'tickets', initialStatus, {
-    status: ['active', 'attention', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
+    status: ['active', 'all', 'attention', 'failed-checks', 'pending-checks', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
     q: '', page: 0,
   });
   const { status, q, page } = view;
@@ -57,6 +69,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
   const query = JSON.stringify([status, needle, retry, page]);
   const pending = response?.query !== query;
   const d = pending ? null : response.data;
+  const total = d?.total ?? d?.tickets.length ?? 0;
   const error = pending ? '' : response.error;
 
   useEffect(() => {
@@ -85,9 +98,11 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
         <PageHead
           crumbs={['Customers and sales']}
           title="Tickets"
-          description="Questions and problems customers sent from their Admin center. The one waiting longest is at the top."
+          description={status === 'failed-checks' ? 'Clients who tried the task and still need help. Investigate before asking them to check again.'
+            : status === 'pending-checks' ? 'Read any new questions first. Keep the ticket open until the client confirms the result.'
+            : status === 'all' ? 'All tickets, including solved and closed cases. Most recently updated first.' : 'Search within the selected list. Choose All statuses to include solved and closed tickets.'}
           actions={newTicket && may(me?.role, 'SUPPORT') ? <button type="button" className="ws-btn ws-btn--primary" onClick={newTicket}>New ticket</button> : null}
-          counts={d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
+          counts={d && (needle || ['all', 'failed-checks', 'pending-checks'].includes(status)) ? `${total} matching ${total === 1 ? 'ticket' : 'tickets'}` : d ? countLine([[d.counts.open, (k) => `${k} with CLOR`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
         <div className="ops-list-panel">
           <div className="ops-ticket-toolbar">
@@ -97,15 +112,18 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
               onChange={setStatus}
               tabs={[
                 ['active', 'Active'],
+                ['all', 'All statuses'],
                 ['attention', 'Urgent or unassigned'],
-                ['OPEN', 'Needs reply'],
+                ['failed-checks', 'Failed checks'],
+                ['pending-checks', 'Checks requested'],
+                ['OPEN', 'With CLOR'],
                 ['WAITING', 'With customer'],
                 ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
                 ['SOLVED', 'Solved'],
                 ['CLOSED', 'Closed'],
               ]}
             />
-            <input className="ui-input" type="search" aria-label="Find a ticket" maxLength={120} placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="ui-input" type="search" aria-label="Find a ticket" maxLength={120} placeholder="Number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Err onRetry={() => setRetry((attempt) => attempt + 1)}>{error}</Err>
           {pending ? (
@@ -115,10 +133,12 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
               {needle ? (
                 <>
                   <p>No tickets match your search.</p>
+                  {status !== 'all' && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setStatus('all')}>Search all statuses</button>}
                   <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setQ('')}>Clear search</button>
                 </>
               ) : (
-                <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : 'No closed tickets yet.'}</p>
+                <p>{status === 'failed-checks' ? 'No open tickets with failed checks.' : status === 'pending-checks' ? 'No outstanding check requests.'
+                  : status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : status === 'CLOSED' ? 'No closed tickets yet.' : 'No tickets here.'}</p>
               )}
             </div>
           ) : d ? (
@@ -159,7 +179,10 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
                       </td>
                       <td role="cell" data-ticket-col="status">
                         <span className="ops-ticket-field-name" aria-hidden="true">Status</span>
-                        <RowStatus status={t.status} />
+                        <RowStatus ticket={t} />
+                        {t.followUp && <div className="ws-item-sub">{ticketActions[t.followUp.action]} · {ticketDeadline(t.followUp.dueAt)}</div>}
+                        {t.checkState === 'FAILED' && <div className="ws-item-sub">Client check failed</div>}
+                        {t.checkState === 'PENDING' && <div className="ws-item-sub">{t.status === 'OPEN' ? 'Reply needed during check' : 'Check requested'}</div>}
                       </td>
                       <td role="cell" data-ticket-col="priority">
                         <span className="ops-ticket-field-name" aria-hidden="true">Priority</span>
@@ -199,54 +222,144 @@ function useCustomerContext(accountId, ticketId) {
     const put = (k) => (v) => live && setC((cur) => ({ ...cur, [k]: v }));
     const quiet = () => {};
     opsAccount(accountId).then(put('account')).catch(quiet);
-    opsInvoices({ accountId, status: 'ISSUED' }).then((r) => put('owed')(unpaidOf(r?.invoices))).catch(quiet);
+    opsInvoices({ accountId, status: 'ISSUED' }).then((r) => put('owed')(unpaidOf(r?.invoices, r?.balance))).catch(quiet);
     opsTickets({ accountId, status: 'active' }).then((r) => put('others')((r?.tickets || []).filter((x) => x.id !== ticketId).slice(0, 5))).catch(quiet);
     return () => {
       live = false;
     };
   }, [accountId, ticketId]);
-  return c;
+  return [c, () => setC({})];
 }
 
-export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
+export function TicketPage(props) {
+  const { id, me } = props;
+  return <TicketConversation key={JSON.stringify([id, me?.user?.id, me?.role])} {...props} />;
+}
+
+const matchesTicket = (ticket, id, accountId) => ticket?.id === id && ticket.account?.id
+  && (!accountId || ticket.account.id === accountId) && Array.isArray(ticket.messages) && Boolean(ticket.updatedAt);
+const accessLost = 'Access to this ticket could not be confirmed. Check your staff account or ask an Ops owner.';
+
+function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer, openTicket, lookUp, me }) {
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
-  const [body, setBody] = useState('');
+  const [reply, setReply] = useState('');
+  const [privateNote, setPrivateNote] = useState('');
+  const delivery = useTicketSend();
+  const [askClientAt, setAskClientAt] = useState(null);
+  const staffTask = t && isOpen(t) && !['PENDING', 'FAILED'].includes(t.checkState) &&
+    ['CALL', 'CHECK_ENGINEERING'].includes(t.followUp?.action);
+  const keepWithSupport = staffTask && askClientAt !== t.updatedAt;
   const [savedReplyId, setSavedReplyId] = useState('');
   const [internal, setInternal] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const body = internal ? privateNote : reply;
+  const setBody = internal ? setPrivateNote : setReply;
+  const [working, setBusy] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [reviewDraft, setReviewDraft] = useState(false);
+  const busy = working || needsRefresh || reviewDraft || Boolean(delivery.retry);
   const [notice, setNotice] = useState('');
   const canAct = may(me?.role, 'SUPPORT');
 
   const loadTicket = useCallback(() => {
-    opsTicket(id).then((r) => (setT(r), setError(''))).catch((e) => setError(errorWords(e, 'load the ticket')));
+    let live = true;
+    opsTicket(id).then(ticket => {
+      if (!live) return;
+      if (!matchesTicket(ticket, id)) return setError(accessLost);
+      setT(ticket);
+      setError('');
+    }).catch(e => { if (live) setError(errorWords(e, 'load the ticket')); });
+    return () => { live = false; };
   }, [id]);
   useEffect(loadTicket, [loadTicket]);
-  const about = useCustomerContext(t?.account?.id, id);
+  const [about, clearCustomer] = useCustomerContext(t?.account?.id, id);
 
-  const run = async (fn, said) => {
+  const forgetTicket = () => {
+    clearCustomer();
+    setT(null);
+    setError(accessLost);
+    setReply('');
+    setPrivateNote('');
+    setInternal(false);
+    setAskClientAt(null);
+    setSavedReplyId('');
+    delivery.reset();
+    setNeedsRefresh(false);
+    setReviewDraft(false);
+  };
+  const run = async (fn, said, mode = 'change') => {
+    const reading = mode === 'refresh';
+    if (working || (!reading && (needsRefresh || reviewDraft || (delivery.retry && mode !== 'message')))) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const r = await fn();
-      setT(r.ticket || r);
+      const latest = r?.ticket ?? r;
+      if (!matchesTicket(latest, id, t.account.id)) return forgetTicket();
+      if (reading && latest.updatedAt !== t.updatedAt && !delivery.retry && (reply.trim() || privateNote.trim())) {
+        setReviewDraft(true);
+      }
+      setNeedsRefresh(false);
+      setT(latest);
       setError('');
       countsChanged();
       if (said) setNotice(typeof said === 'function' ? said(r) : said);
     } catch (e) {
-      setError(errorWords(e, 'save the change'));
+      if ([401, 403, 404].includes(e.status)) return forgetTicket();
+      if (reading || e.status === 409 || (mode !== 'message' && (!e.status || e.status === 408 || e.status >= 500))) {
+        setNeedsRefresh(true);
+        setError(reading ? 'We could not refresh this ticket. Check your connection and refresh again.'
+          : e.status === 409 ? 'The ticket changed. Refresh the ticket before making changes.'
+            : 'We could not confirm the change. Refresh the ticket before making changes.');
+      } else setError(errorWords(e, 'save the change'));
     } finally {
       setBusy(false);
     }
   };
-  const send = (solve) =>
+  const refresh = () => run(() => opsTicket(id), 'Showing the latest ticket.', 'refresh');
+  const send = (solve, requestCheck = false) =>
     run(async () => {
-      const r = await opsTicketReply(id, { body: body.trim(), internal, solve, ...(savedReplyId && !internal ? { savedReplyId } : {}) });
+      const r = await delivery.send({
+        body: body.trim(), internal, solve, reviewedAt: t.updatedAt,
+        ...(keepWithSupport && !internal && !solve && !requestCheck && { keepWithSupport: true }), ...(requestCheck ? { requestCheck: true } : {}),
+        ...(savedReplyId && !internal ? { savedReplyId } : {}),
+      }, fields => opsTicketReply(id, fields));
       setBody('');
-      setSavedReplyId('');
+      setAskClientAt(null);
+      if (!internal) setSavedReplyId('');
       return r;
-    }, internal ? 'Note added. The customer does not see it.' : (r) => (r.told ? 'Sent. The customer has it by email.' : 'Saved on the ticket. The email did not go; the customer sees it in their Admin center.'));
+    }, r => {
+      if (internal) return r.replayed ? 'This private note was already saved. It stays visible only to staff.' : 'Note added. The customer does not see it.';
+      if (r.replayed) return 'The reply was already saved. No second email was requested. Check the email log for delivery.';
+      return r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
+    }, 'message');
+
+  const pending = t?.followUp && ticketActions[t.followUp.action] + ' · ' + ticketDeadline(t.followUp.dueAt);
+  const removal = pending ? 'This removes the scheduled task from My work. ' + pending : '';
+  const sendAndSolve = async () => {
+    if (pending && !await confirmDialog({
+      title: 'Send reply and mark ' + t.code + ' solved?',
+      message: removal + '. To keep the task, choose Send reply instead.',
+      confirmLabel: 'Send and mark solved', cancelLabel: 'Keep editing',
+    })) return;
+    send(true);
+  };
+  const askForCheck = async () => {
+    const approved = await confirmDialog({
+      title: 'Send this check to ' + t.openedBy.name + '?',
+      message: body.trim() + '\n\nThe customer will see these words and can confirm success or report a failure. Make sure the check cannot repeat a payment or create a duplicate.' +
+        (pending ? '\n\nIf the client confirms success, this task leaves My work. ' + pending : ''),
+      confirmLabel: 'Send for checking', cancelLabel: 'Keep editing',
+    });
+    if (approved) send(false, true);
+  };
+  const prepare = (symptom, ready) => run(async () => {
+    const { handover, handoverAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
+    ready(handover);
+    return { ...t, handoverAt, updatedAt: handoverAt };
+  }, 'Handover ready. Copy the code in Engineering handover.');
+  const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
 
   /* Closing ends the conversation: the customer can no longer reply on it, so it asks first. */
   const changeStatus = async (next) => {
@@ -254,36 +367,57 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
     if (next === 'CLOSED') {
       const ok = await confirmDialog({
         title: `Close ${t.code}?`,
-        message: `${t.account.name}: “${t.subject}”. ${t.openedBy.name} can no longer reply on it, and you cannot send a reply on a closed ticket.`,
+        message: `${t.account.name}: “${t.subject}”. ${t.openedBy.name} can no longer reply on it, and you cannot send a reply on a closed ticket.` + (removal ? ' ' + removal : ''),
         confirmLabel: 'Close ticket',
         cancelLabel: 'Keep it open',
       });
       if (!ok) return;
-    }
-    run(() => opsTicketChange(id, { status: next }), `Status changed to ${STATUS[next]?.[0]?.toLowerCase() || next}.`);
+    } else if (next === 'SOLVED' && pending && !await confirmDialog({
+      title: 'Mark ' + t.code + ' solved?', message: removal,
+      confirmLabel: 'Mark solved', cancelLabel: 'Keep it open',
+    })) return;
+    run(() => opsTicketChange(id, { status: next, reviewedAt: t.updatedAt }), `Status changed to ${STATUS[next]?.[0]?.toLowerCase() || next}.`);
   };
 
   if (!t) return <div className="ws"><div className="ws-inner">{error ? <Err onRetry={() => (setError(''), loadTicket())}>{error}</Err> : <Loading />}</div></div>;
   const mineNow = t.assignedTo?.id === me?.user?.id;
+  const takeOver = Boolean(t.assignedTo && !mineNow);
+  const changeOwner = async () => {
+    if (takeOver && !await confirmDialog({
+      title: 'Take over ' + t.code + '?',
+      message: t.assignedTo.name + ' is listed as the owner. You will replace them and handle future replies.',
+      confirmLabel: 'Take over',
+    })) return;
+    const change = { reviewedAt: t.updatedAt, assignedOperatorId: mineNow ? null : me.user.id, ...(takeOver ? { previousOwnerId: t.assignedTo.id } : {}) };
+    run(() => opsTicketChange(id, change), mineNow ? 'You let it go.' : 'It is yours now.');
+  };
   const acct = about.account?.account ? about.account : null;
   const sub = acct?.subscription;
   const planStatus = !acct ? null : acct.account.suspendedAt ? 'suspended' : sub ? customerStatus(sub.status, sub.trialEndsAt) : acct.account.legacyUnrestrictedAt ? 'legacy' : 'no-plan';
 
   return (
-    <div className="ws">
+    <div className="ws ops-ticket-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Customers and sales', 'Tickets', t.code]}
           title={t.subject}
           description={`${CATEGORY[t.category]}${t.app ? ` · ${appName(t.app)}` : ''} · opened ${when(t.createdAt)}`}
           actions={
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={back}>All tickets</button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={back}>{backLabel}</button>
+              <button type="button" className="ws-btn ws-btn--quiet" disabled={working} onClick={refresh}>Refresh ticket</button>
+            </div>
           }
         />
         {notice ? <p role="status" className="ws-notice">{notice}</p> : null}
         <Err>{error}</Err>
         <div className="ws-layout">
           <div className="ws-main">
+            {t.checkState && !(isOpen(t) && t.checkState === 'PASSED') && <p className="ws-notice" role="status">{t.checkState === 'FAILED'
+              ? 'The customer tried the task and it still fails. Investigate, then send a new check. This ticket stays open.'
+              : t.checkState === 'PENDING' && t.status === 'OPEN' ? 'Read the latest message. Answer any questions before asking the customer to continue. The original check is still open.'
+              : t.checkState === 'PENDING' ? 'Waiting for the customer to check the original task. You can still answer questions.'
+              : 'The customer confirmed the task works.'}</p>}
             <ol className="ws-thread" aria-label="Conversation">
               {t.messages.map((m) => (
                 <li key={m.id} className={`ws-msg${m.fromStaff ? ' ws-msg--staff' : ''}${m.internal ? ' ws-msg--note' : ''}`}>
@@ -294,9 +428,15 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
                 </li>
               ))}
             </ol>
+            {canAct && t.id === id && t.hasScreenshot && <TicketScreenshot key={t.id} busy={busy} load={() => opsTicketScreenshot(t.id)} />}
             {canAct ? (
-              <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (body.trim()) send(false); }}>
-                {!internal ? (
+              <form className="ops-ticket-send grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy && !delivery.retry && body.trim() && (internal || t.status !== 'CLOSED')) send(false); }}>
+                {reviewDraft && !needsRefresh && <div className="ws-notice grid gap-2">
+                  <p role="status">The ticket changed while you were writing. Read the latest messages and check your drafts before continuing.</p>
+                  <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={working}
+                    onClick={() => setReviewDraft(false)}>I reviewed the conversation</button>
+                </div>}
+                {!internal && !busy ? (
                   <SavedReplyPicker
                     ticketId={id}
                     onPick={(r) => {
@@ -307,22 +447,43 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
                 ) : null}
                 <label className="grid">
                   <span>{internal ? 'Internal note (CLOR only)' : `Reply to ${t.openedBy.name}`}</span>
-                  <textarea className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
+                  <textarea disabled={working || Boolean(delivery.retry)} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
                 </label>
                 <label className="flex items-center gap-2">
-                  <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />
+                  <input type="checkbox" checked={internal} disabled={working || Boolean(delivery.retry)} onChange={(e) => setInternal(e.target.checked)} />
                   <span>Internal note: the customer does not see it</span>
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  <button type="submit" className="ws-btn ws-btn--primary" disabled={!body.trim() || busy || (t.status === 'CLOSED' && !internal)}>
-                    {internal ? 'Add note' : 'Send reply'}
+                {staffTask && !internal && !delivery.retry && <div className="grid gap-1">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={keepWithSupport} disabled={busy}
+                      onChange={e => setAskClientAt(e.target.checked ? null : t.updatedAt)} />
+                    Keep the next step with Support
+                  </label>
+                  <p className="ws-card-blurb">{keepWithSupport
+                    ? 'After Send reply, the client will see “With CLOR”. The staff task stays in My work.'
+                    : 'After Send reply, the client will see “Waiting for you”. Use this when you need an answer. The staff task stays scheduled.'}</p>
+                </div>}
+                {delivery.retry ? <div className="grid gap-2">
+                  <p className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
+                  <button type="button" className="ws-btn ws-btn--primary" disabled={working || needsRefresh}
+                    onClick={() => send(delivery.retry.solve, delivery.retry.requestCheck)}>
+                    {internal ? 'Retry private note' : delivery.retry.solve ? 'Retry reply and mark solved' : delivery.retry.requestCheck ? 'Retry request to check' : 'Retry same reply'}
                   </button>
-                  {!internal ? (
-                    <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={() => send(true)}>
-                      Send and mark solved
+                </div> : (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" className="ws-btn ws-btn--primary" disabled={!body.trim() || busy || (t.status === 'CLOSED' && !internal)}>
+                      {internal ? 'Add note' : 'Send reply'}
                     </button>
-                  ) : null}
-                </div>
+                    {!internal && isOpen(t) && t.checkState !== 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy} onClick={askForCheck}>
+                      Ask client to check
+                    </button>}
+                    {!internal && !checking ? (
+                      <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={sendAndSolve}>
+                        Send and mark solved
+                      </button>
+                    ) : null}
+                  </div>
+                )}
               </form>
             ) : (
               <p className="ws-item-sub">Only Support staff answer tickets.</p>
@@ -331,9 +492,10 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
           <aside className="ws-side" aria-label="Ticket details">
             <Panel title="Ticket">
               <dl className="ws-rows">
-                <div><dt>Status</dt><dd><span className={`ws-pill ${STATUS[t.status]?.[1] || ''}`}>{STATUS[t.status]?.[0]}</span></dd></div>
+                <div><dt>Status</dt><dd><span className={`ws-pill ${STATUS[t.status]?.[1] || ''}`}>{statusLabel(t)}</span></dd></div>
                 <div><dt>Priority</dt><dd><span className={`ws-pill ${PRIORITY[t.priority]?.[1] || ''}`}>{PRIORITY[t.priority]?.[0]}</span></dd></div>
                 <div><dt>Looked after by</dt><dd>{t.assignedTo ? (mineNow ? 'You' : t.assignedTo.name) : 'Nobody yet'}</dd></div>
+                {t.billingInvoiceNumber ? <div><dt>Linked invoice</dt><dd className="ui-num">{t.billingInvoiceNumber}</dd></div> : null}
                 {t.requestId ? <div><dt>Request ID</dt><dd className="ui-num">{t.requestId}</dd></div> : null}
               </dl>
               {t.requestId ? (
@@ -343,22 +505,50 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
                 <div className="grid gap-3" style={{ marginTop: 8 }}>
                   <div className="grid">
                     <label htmlFor="tk-priority" className="text-sm">Priority</label>
-                    <select id="tk-priority" className="ui-select" value={t.priority} disabled={busy} onChange={(e) => run(() => opsTicketChange(id, { priority: e.target.value }), 'Priority changed.')}>
+                    <select id="tk-priority" className="ui-select" value={t.priority} disabled={busy} onChange={(e) => run(() => opsTicketChange(id, { priority: e.target.value, reviewedAt: t.updatedAt }), 'Priority changed.')}>
                       {Object.entries(PRIORITY).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                     </select>
                   </div>
                   <div className="grid">
                     <label htmlFor="tk-status" className="text-sm">Status</label>
                     <select id="tk-status" className="ui-select" value={t.status} disabled={busy} onChange={(e) => changeStatus(e.target.value)}>
-                      {Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
+                      {Object.entries(STATUS).filter(([k]) => !checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING')).map(([k, [l]]) => <option key={k} value={k}>{k === 'OPEN' ? 'With CLOR' : l}</option>)}
                     </select>
                   </div>
-                  <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => run(() => opsTicketChange(id, { assignedOperatorId: mineNow ? null : me.user.id }), mineNow ? 'You let it go.' : 'It is yours now.')}>
-                    {mineNow ? 'Let it go' : 'Take it'}
-                  </button>
+                  {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || Boolean(mineNow && t.followUp)} onClick={changeOwner}>
+                    {mineNow ? 'Let it go' : takeOver ? 'Take over' : 'Take it'}
+                  </button>}
                 </div>
               ) : null}
+              {isOpen(t) && <TicketPlan key={t.id + t.updatedAt} ticket={t} me={me} canAct={canAct} busy={busy} refreshing={working} run={run} />}
             </Panel>
+            {canAct && isOpen(t) && <EngineeringReport ticket={t} app={appName(t.app)} busy={busy} prepare={prepare} />}
+            {/\b(accountants?|auditors?|outside access|ca firm|ca access)\b/i.test(t.subject) && (
+              <Panel title="Accountant access">
+                <details className="ops-accountant-help text-sm">
+                  <summary className="cursor-pointer py-3 font-medium">Guide the client</summary>
+                  <ol className="list-decimal pl-5 space-y-2">
+                    <li>Ask the client administrator to open Admin Centre → Users &amp; access → Outside access → Accountants. Check the company and branch.</li>
+                    <li>For a new accountant, use their verified CLOR email. Choose apps, set an end date, then use Review role. Tell them which company to open. No email is sent.</li>
+                    <li>Check the end time in India. Changing an expired date can restore access. Paused also needs Resume. Ended needs a new grant and a check of previous roles.</li>
+                    <li>Leave changes to the client. Never ask for passwords or use CLOR support access for an accountant. Ask them to confirm the intended app works before closing.</li>
+                  </ol>
+                </details>
+              </Panel>
+            )}
+            {/\b(company roles?|change role|save role|role change|branch roles?|lost permissions?|wrong role|member roles?)\b/i.test(t.subject) && (
+              <Panel title="Company role change">
+                <details className="ops-role-help text-sm">
+                  <summary className="cursor-pointer py-3 font-medium">Check a saved role</summary>
+                  <ol className="list-decimal pl-5 space-y-2">
+                    <li>Confirm the task, company and branch. Ask the client administrator to open Admin Centre → Members and choose the person.</li>
+                    <li>After an interrupted save, use Check latest role or reopen the member. Avoid repeating the change.</li>
+                    <li>Change role → Review role shows gains and losses. Saving replaces all direct company roles. A profile or branch role can still give access.</li>
+                    <li>Leave approval to the client. Never ask for codes or recommend administrator access as a shortcut. Confirm the original task before closing.</li>
+                  </ol>
+                </details>
+              </Panel>
+            )}
             <Panel title="Customer">
               <dl className="ws-rows">
                 <div><dt>Account</dt><dd>{t.account.name}</dd></div>
@@ -390,6 +580,7 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
                   </div>
                 ) : null}
               </dl>
+              {paymentCaution(about.owed) && <p className="ws-notice" role="status">{paymentCaution(about.owed)}</p>}
               {about.others?.length ? (
                 <div className="grid gap-1" style={{ marginTop: 8 }}>
                   <h3 id="tk-others" className="text-sm font-semibold">Other open tickets</h3>
@@ -399,7 +590,7 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
                         <button type="button" className="ws-link" style={{ textAlign: 'left' }} onClick={() => openTicket?.(x.id)}>
                           <span className="ui-num">{x.code}</span> {x.subject}
                         </button>
-                        <div className="ws-item-sub">{STATUS[x.status]?.[0] || x.status}</div>
+                        <div className="ws-item-sub">{statusLabel(x)}</div>
                       </li>
                     ))}
                   </ul>

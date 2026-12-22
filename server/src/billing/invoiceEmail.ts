@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { reminderGate } from './reminderPolicy.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { sendTemplate } from '../services/mailer.js';
@@ -133,9 +134,11 @@ const refuseStatus = (status: string): never => {
 };
 
 export type SendOpts = {
+  expectedEmail?: string;
   kind: SendKind;
   step?: string;
   auto?: boolean;
+  reminderAt?: Date;
   userId?: string | null;
   /** How the caller writes the log (a route passes its own, which carries the operator's address); without it the event is written here. */
   audit?: (action: string, accountId: string, detail: Record<string, unknown>) => Promise<unknown>;
@@ -150,10 +153,17 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
   if (!(SEND_KINDS as readonly string[]).includes(kind)) throw new PaymentsError('Choose what to send.', 400);
   const inv = await getInvoice(invoiceId);
   if (inv.status !== 'ISSUED') refuseStatus(inv.status);
+  if (inv.paymentReviewId) throw new PaymentsError('Payment is under review. Wait for Finance before sending a payment request.', 409);
+  if (kind === 'REMINDER' && inv.renewalFor) {
+    const gate = await db(() => reminderGate(inv.accountId, 'renewal:' + inv.renewalFor, opts.reminderAt ?? new Date()));
+    if (gate) throw new PaymentsError(typeof gate === 'string' ? gate : 'Wait for the customer’s reminder hours.', 409);
+  }
   /* The switch on the invoice stops the automatic reminders; a person may still send one. */
   if (auto && kind === 'REMINDER' && inv.remindersOff) return { sent: false, skipped: 'REMINDERS_OFF', to: null };
   const to = await recipientFor(inv);
   if (!to) throw new PaymentsError('Add the customer’s email to the invoice first.', 409);
+  const changedRecipient = () => new PaymentsError('The recipient changed. Review the current email address before sending.', 409);
+  if (opts.expectedEmail !== undefined && to.email !== opts.expectedEmail) throw changedRecipient();
   if (!auto && kind !== 'ISSUED') {
     const justNow = await db(() => platformPrisma.billingInvoiceSend.count({ where: { invoiceId, kind, createdAt: { gt: new Date(Date.now() - SAME_AGAIN_MS) } } }));
     if (justNow) throw new PaymentsError('This was sent a moment ago. Wait a minute before sending it again.', 409);
@@ -171,12 +181,16 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
     /* Read again, last thing: it may have been paid or cancelled since, or found paid while the link was made. */
     const now = await getInvoice(invoiceId);
     if (now.status !== 'ISSUED') refuseStatus(now.status);
+    if (now.paymentReviewId) throw new PaymentsError('Payment is under review. Wait for Finance before sending a payment request.', 409);
+    // Resolving a payment link can take time. Never switch to a fallback owner without a fresh confirmation.
+    if (opts.expectedEmail !== undefined && (await recipientFor(now))?.email !== opts.expectedEmail) throw changedRecipient();
     const dueIso = now.dueDate ? istDay(now.dueDate) : null;
     /* Overdue from the day after the due date, in India: on the due date itself the mail says it is due, not that it is a day late. */
     const overdue = Boolean(dueIso && istDay(new Date()) > dueIso);
     const late = dueIso ? Math.max(1, Math.round((Date.parse(istDay(new Date())) - Date.parse(dueIso)) / DAY)) : 1;
     template = kind === 'REMINDER' ? (overdue ? 'billing.invoice_overdue' : 'billing.invoice_reminder') : 'billing.invoice_issued';
     return sendTemplate({
+      reminderAt: opts.reminderAt,
       templateKey: template,
       to: to.email,
       toName: to.name,
@@ -198,6 +212,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
       },
     });
   });
+  if (!r.skipped && r.delivery === 'SUPPRESSED') return { sent: false, skipped: 'REMINDERS_OFF', to: to.email };
   if (r.skipped) return { sent: false, skipped: 'ALREADY_SENT', to: to.email };
 
   /* The mail is with the mailer: what follows is bookkeeping and never undoes it. */

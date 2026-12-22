@@ -10,6 +10,7 @@
  * Where: VITE_API_URL (a local run), else the API beside VITE_APP_URL, else
  * api.clor.in — the same rule as src/site.js.
  */
+import { readPublicPricing } from '../src/publicPricing.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,16 +35,14 @@ fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.rmSync(out, { force: true });
 try {
   const r = await fetch(`${api}/public/pricing`, { signal: AbortSignal.timeout(8000), headers: { Accept: 'application/json' } });
-  if (r.status === 404) {
+  const body = await readPublicPricing(r);
+  if (!body) {
     fs.writeFileSync(out, JSON.stringify({ none: true }));
     console.log('Pricing: nothing is published; /pricing shows Request a demo.');
-  } else if (r.ok) {
-    const body = await r.json();
+  } else {
     fs.writeFileSync(out, JSON.stringify(body));
     console.log(`Pricing: version ${body.version}, ${body.plans?.length ?? 0} plans, from ${api}`);
-  } else {
-    console.warn(`Pricing: ${api} answered ${r.status}; /pricing is built without prices and asks again in the browser.`);
   }
-} catch (e) {
-  console.warn(`Pricing: ${api} did not answer (${e?.message || e}); /pricing is built without prices and asks again in the browser.`);
+} catch {
+  console.warn('Pricing could not be confirmed. The browser will check again.');
 }

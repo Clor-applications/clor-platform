@@ -11,6 +11,11 @@ export interface Pull {
   body: string;
   draft: boolean;
   branch: string;
+  base: string;
+  baseSha: string;
+  crossRepository: boolean;
+  review: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   headSha: string;
   author: string;
   authorIsBot: boolean;
@@ -94,7 +99,7 @@ export interface GitHub {
   runSteps(runId: number): Promise<RunStep[]>;
   pendingDeployments(runId: number, userToken: string): Promise<PendingDeployment[]>;
   releaseTags(): Promise<ReleaseTag[]>;
-  waitingSince(tag: string | null): Promise<Waiting>;
+  waitingSince(tag: string | null, head?: string): Promise<Waiting>;
 
   dispatch(userToken: string, workflow: string, inputs: Record<string, string>): Promise<void>;
   approveRun(userToken: string, runId: number, environmentIds: number[], comment: string): Promise<void>;
@@ -113,6 +118,32 @@ export const sortNewestFirst = (tags: ReleaseTag[]) => [...tags].sort((a, b) => 
  */
 export const onlyReleaseRecord = (w: Waiting | null | undefined) => Boolean(w && !w.filesTruncated && w.files.length > 0 && w.files.every((f) => f === 'CHANGELOG.md'));
 
+interface Comparison {
+  total_commits: number;
+  commits: { commit: { message: string } }[];
+  files?: { filename: string }[];
+}
+
+// Proposal titles are clues for reviewers. Only the file comparison can establish a record-only change.
+export function releaseComparison(comparison: Comparison): Waiting {
+  const proposals = new Map<number, string>();
+  for (const { commit } of comparison.commits) {
+    const [first, ...body] = commit.message.split(/\r?\n/);
+    const merge = /^Merge pull request #(\d+)\b/.exec(first);
+    const squash = /^(.+) \(#(\d+)\)$/.exec(first);
+    const number = Number(merge?.[1] ?? squash?.[2]);
+    const title = merge ? body.find(line => line.trim()) || first : squash?.[1];
+    if (title && Number.isSafeInteger(number) && number > 0) proposals.set(number, title);
+  }
+  const files = (comparison.files || []).map(f => f.filename);
+  return {
+    commits: comparison.total_commits,
+    pulls: [...proposals].reverse().map(([number, title]) => ({ number, title })),
+    files,
+    filesTruncated: !comparison.files || files.length >= 300 || comparison.total_commits > comparison.commits.length,
+  };
+}
+
 export class GitHubError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -122,8 +153,10 @@ export class GitHubError extends Error {
 const API = 'https://api.github.com';
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
-const PULLS_QUERY = `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){pullRequests(states:OPEN,first:60,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
-  number title url bodyText isDraft headRefName headRefOid additions deletions changedFiles createdAt
+const PULLS_QUERY = `query($owner:String!,$repo:String!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:OPEN,first:60,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){
+  totalCount pageInfo{hasNextPage endCursor}
+  nodes{
+  number title url bodyText isDraft baseRefName baseRefOid headRefName headRefOid isCrossRepository reviewDecision mergeable additions deletions changedFiles createdAt
   author{login __typename}
   labels(first:20){nodes{name}}
   files(first:100){totalCount nodes{path}}
@@ -136,6 +169,30 @@ const TAGS_QUERY = `query($owner:String!,$repo:String!){repository(owner:$owner,
 
 const rollup = (state: string | undefined): Checks =>
   state === 'SUCCESS' ? 'GREEN' : state === 'FAILURE' || state === 'ERROR' ? 'RED' : state === 'PENDING' || state === 'EXPECTED' ? 'RUNNING' : 'NONE';
+
+// A changing list must never be mistaken for a complete set of open proposals.
+type ProposalPage<T> = { totalCount: number; nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+export async function readOpenProposals<T extends { number: number }>(read: (after?: string) => Promise<ProposalPage<T>>) {
+  const result = new Map<number, T>();
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  let total: number | undefined;
+  for (;;) {
+    const { nodes, totalCount, pageInfo } = await read(after);
+    total ??= totalCount;
+    for (const item of nodes) {
+      if (result.has(item.number)) throw new GitHubError(502, 'The open proposal list changed while loading. Check again.');
+      result.set(item.number, item);
+    }
+    const cursor = pageInfo.endCursor;
+    if (total !== totalCount || (pageInfo.hasNextPage
+      ? !cursor || cursors.has(cursor) || !nodes.length || result.size >= total
+      : result.size !== total)) throw new GitHubError(502, 'The open proposal list changed while loading. Check again.');
+    if (!pageInfo.hasNextPage || !cursor) return [...result.values()];
+    cursors.add(cursor);
+    after = cursor;
+  }
+}
 
 export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHub {
   const g = config.github;
@@ -175,8 +232,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
     return installation.token;
   }
   const read = async (url: string) => call(await appToken(), 'GET', url);
-  const graph = async (query: string) => {
-    const j = (await call(await appToken(), 'POST', `${API}/graphql`, { query, variables: { owner: g.owner, repo: g.repo } })) as { data?: any; errors?: Array<{ message: string }> };
+  const graph = async (query: string, after?: string) => {
+    const j = (await call(await appToken(), 'POST', `${API}/graphql`, { query, variables: { owner: g.owner, repo: g.repo, after } })) as { data?: any; errors?: Array<{ message: string }> };
     if (j.errors?.length || !j.data) throw new GitHubError(502, `GitHub answered: ${j.errors?.[0]?.message || 'no data'}`);
     return j.data.repository;
   };
@@ -252,8 +309,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
     },
 
     async openPulls() {
-      const r = await graph(PULLS_QUERY);
-      return r.pullRequests.nodes.map((p: any): Pull => {
+      const nodes = await readOpenProposals(async after => (await graph(PULLS_QUERY, after)).pullRequests);
+      return nodes.map((p: any): Pull => {
         const last = p.commits.nodes[0]?.commit;
         return {
           number: p.number,
@@ -262,6 +319,11 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
           body: String(p.bodyText || '').slice(0, 4000),
           draft: p.isDraft,
           branch: p.headRefName,
+          base: p.baseRefName,
+          baseSha: p.baseRefOid,
+          crossRepository: p.isCrossRepository,
+          review: p.reviewDecision,
+          mergeable: p.mergeable,
           headSha: p.headRefOid,
           author: p.author?.login || 'ghost',
           authorIsBot: p.author?.__typename === 'Bot',
@@ -269,7 +331,7 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
           deletions: p.deletions,
           changedFiles: p.changedFiles,
           files: p.files.nodes.map((f: any) => f.path),
-          filesTruncated: p.files.totalCount > p.files.nodes.length,
+          filesTruncated: p.files.totalCount > p.files.nodes.length || p.changedFiles > p.files.nodes.length,
           labels: p.labels.nodes.map((l: any) => l.name),
           createdAt: p.createdAt,
           pushedAt: last?.pushedDate || last?.committedDate || p.createdAt,
@@ -305,19 +367,10 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
       )).slice(0, 20);
     },
 
-    async waitingSince(tag) {
+    async waitingSince(tag, head = 'main') {
       if (!tag) return { commits: 0, pulls: [], files: [], filesTruncated: false };
-      const j = (await read(`${repo}/compare/${encodeURIComponent(tag)}...main?per_page=100`)) as { total_commits: number; commits: any[]; files?: any[] };
-      const pulls = j.commits
-        .map((c) => {
-          const [first, , ...rest] = String(c.commit.message).split('\n');
-          const m = /^Merge pull request #(\d+)/.exec(first);
-          return m ? { number: Number(m[1]), title: rest.find((l) => l.trim()) || first } : null;
-        })
-        .filter((p): p is { number: number; title: string } => Boolean(p))
-        .reverse();
-      const files = (j.files || []).map((f) => f.filename);
-      return { commits: j.total_commits, pulls, files, filesTruncated: files.length >= 300 || j.total_commits > j.commits.length };
+      const comparison = await read(`${repo}/compare/${encodeURIComponent(tag)}...${encodeURIComponent(head)}?per_page=100`);
+      return releaseComparison(comparison as Comparison);
     },
 
     async dispatch(userToken, workflow, inputs) {
@@ -330,7 +383,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
       await call(userToken, 'POST', `${repo}/issues/${pull}/labels`, { labels: [label] });
     },
     async merge(userToken, pull, headSha) {
-      await call(userToken, 'PUT', `${repo}/pulls/${pull}/merge`, { sha: headSha, merge_method: 'merge' });
+      const result = await call(userToken, 'PUT', `${repo}/pulls/${pull}/merge`, { sha: headSha, merge_method: 'merge' }) as { merged?: boolean } | null;
+      if (result?.merged !== true) throw new GitHubError(409, 'GitHub did not confirm the merge. Check the proposal before trying again.');
     },
     async close(userToken, pull, comment) {
       await call(userToken, 'POST', `${repo}/issues/${pull}/comments`, { body: comment });

@@ -1,5 +1,11 @@
-import { customerStatus, unpaidOf } from './customerStatus';
-import React, { useCallback, useEffect, useState } from 'react';
+import { dayText, dayTimeText } from '@ui/utils/errorWords';
+import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
+import { TrialExtension } from './TrialExtension';
+import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
+import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
+import { activityLabel } from './connectionActivity';
+import { customerStatus, paymentCaution, unpaidOf } from './customerStatus';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
 
 import { notify } from '@ui/components/ui/notify';
@@ -13,6 +19,7 @@ import { Limits } from './Limits';
 import { SupportAccess } from './SupportAccess';
 import { CustomerNotes } from './CustomerNotes';
 import { PhoneRule, PinnedNotes } from './PinnedNotes';
+import { TrialQuote } from './TrialQuote';
 import { DealDrawer } from './Deals';
 import { APP_NAMES, Empty, Err, Loading, Pager, REASON, ReasonDrawer, SELLABLE, Tabs, appsText, day, errorWords, may, reasonShort, when } from './kit';
 import { STATE_WORD } from './statusLabels';
@@ -27,7 +34,6 @@ import {
   opsCustomerPayments,
   opsCustomerRequests,
   opsCustomerUsers,
-  opsExtendTrial,
   opsGrantPlan,
   opsInvoices,
   opsReinstate,
@@ -69,6 +75,8 @@ const STATUS = {
 const FILTERS = [
   ['all', 'All'],
   ['trialing', 'Trial'],
+  ['stalled', 'Stalled trials'],
+  ['quiet', 'Quiet accounts'],
   ['active', 'Active'],
   ['overdue', 'Overdue'],
   ['suspended', 'Suspended'],
@@ -118,7 +126,8 @@ function HealthCell({ health }) {
 }
 
 /** On the customer's page: the word, then each of the three reasons and, where there is one, what to do next. */
-function HealthPanel({ health }) {
+const HEALTH_LINKS = { payment: ['money', 'View billing'], support: ['requests', 'View requests'], usage: ['activity', 'View activity'] };
+function HealthPanel({ health, setTab }) {
   if (!health) return null;
   const [word, tone] = HEALTH[health.level];
   return (
@@ -132,7 +141,10 @@ function HealthPanel({ health }) {
           <li key={r.key}>
             <span className="ops-health-part">{HEALTH_PART[r.key] || r.key}</span>
             <span className={r.level === 'good' ? 'ws-item-sub' : 'ops-ink'}>{r.text}</span>
-            {r.action ? <span className="ops-health-action">{r.action}</span> : null}
+            {r.action && <div className="ops-health-action">
+              <span>{r.action}</span>
+              {HEALTH_LINKS[r.key] && <div><button type="button" className="ops-link" onClick={() => setTab(HEALTH_LINKS[r.key][0])}>{HEALTH_LINKS[r.key][1]}</button></div>}
+            </div>}
           </li>
         ))}
       </ul>
@@ -172,6 +184,9 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
     };
   }, [view, tick]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  useEffect(() => {
+    if (data && view.page >= pages) setView(current => ({ ...current, page: pages - 1 }));
+  }, [data, view.page, pages, setView]);
   const accounts = data && (view.sort === 'health' ? data.accounts : exceptionsFirst(data.accounts, (a) => !isNormal(customerStatus(a.plan, a.trialEndsAt))));
   return (
     <>
@@ -180,6 +195,8 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
         description="Every customer account. Open one to see its companies, subscription, users and support access."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'account' : 'accounts'}` : null}
       />
+      {view.status === 'quiet' && <p className="ws-card-blurb">Active subscriptions with no sign-in in the last 14 days, including accounts nobody has used yet.</p>}
+      {view.status === 'stalled' && <p className="ws-card-blurb">Unexpired trials started 7 to 30 days ago with no sign-in after the first 24 hours. Check contact preferences before calling.</p>}
       <div className="ops-list-panel">
         <div className="ops-account-toolbar" role="search" aria-label="Filter accounts">
           <label className="ops-account-search">
@@ -217,13 +234,13 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
             </div>
           ) : null}
         </div>
+        {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
         <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
         {pending ? (
           <Loading label="Loading accounts…" />
         ) : !accounts ? null : accounts.length === 0 ? (
           <div className="ws-empty">
             <p>{filtered ? 'No accounts match these filters.' : 'No accounts yet.'}</p>
-            {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
           </div>
         ) : (
           <div className="ws-table-wrap">
@@ -263,6 +280,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                       <td role="cell" data-account-col="state">
                         <span className="ops-account-field-name" aria-hidden="true">Status</span>
                         <RowStatus status={status} />
+                        {a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
                       </td>
                       <td role="cell" data-account-col="health">
                         <span className="ops-account-field-name" aria-hidden="true">Health</span>
@@ -276,8 +294,9 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                       <td role="cell" data-account-col="plan">
                         <span className="ops-account-field-name" aria-hidden="true">Plan and apps</span>
                         <div>{planWords(a)}</div>
+                        {a.cancelAtPeriodEnd && a.plan !== 'cancelled' && <div className="ws-item-sub">Renewal off</div>}
                         <div className="ws-item-sub">{appsText(a.apps)}</div>
-                        {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {day(periodEnd)}</div> : null}
+                        {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {dayText(periodEnd)}</div> : null}
                       </td>
                       <td role="cell" data-account-col="size" className="hidden md:table-cell tabular-nums">
                         <div>{a.companies} {a.companies === 1 ? 'company' : 'companies'}</div>
@@ -311,15 +330,25 @@ const TABS = [
   ['activity', 'Timeline'],
 ];
 
-export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, openLink = () => {}, openDenials, openOrgs }) {
+export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts', work, setTab, openDemo, openLink = () => {}, openDenials, openOrgs }) {
   /* An old or mistyped link opens the overview rather than an empty page. */
   const tab = TABS.some(([k]) => k === asked) ? asked : 'overview';
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
+  const readNumber = useRef(0);
   const load = useCallback(() => {
+    const request = ++readNumber.current;
     opsAccount(id)
-      .then((r) => (setD(r), setError('')))
-      .catch((e) => setError(errorWords(e, 'load this account')));
+      .then(r => {
+        if (request !== readNumber.current) return;
+        setError('');
+        setD({ ...r, loadedAt: Date.now() });
+      })
+      .catch(e => {
+        if (request !== readNumber.current) return;
+        setD(null);
+        setError(errorWords(e, 'load this account'));
+      });
   }, [id]);
   useEffect(load, [load]);
   /* The account's invoices, fetched once when the page opens: the line under the name says what is unpaid, and the Invoices and payments tab lists the same rows. */
@@ -328,7 +357,7 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
   useEffect(() => {
     let live = true;
     opsInvoices({ accountId: id })
-      .then((r) => live && setInv({ forId: id, invoices: r?.invoices || [], hasMore: Boolean(r?.hasMore) }))
+      .then((r) => live && setInv({ forId: id, balance: r?.balance, invoices: r?.invoices || [], hasMore: Boolean(r?.hasMore) }))
       .catch((e) => live && setInv({ forId: id, error: errorWords(e, 'load the invoices') }));
     return () => {
       live = false;
@@ -341,22 +370,23 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
   /* Another account's rows never show while this one's are on their way. */
   const inv = got?.forId === id ? got : null;
 
-  if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
+  if (!d) return error ? <Err onRetry={() => { setError(''); load(); }}>{error}</Err> : <Loading />;
   const a = d.account;
   const s = d.subscription;
   const name = a.title || a.name;
   const plan = a.suspendedAt ? 'suspended' : s ? customerStatus(s.status, s.trialEndsAt) : a.legacyUnrestrictedAt ? 'legacy' : 'no-plan';
   const owner = d.members.find((m) => m.role === 'OWNER');
   /* The next date that matters, read without opening the Subscription tab. Open tickets are not here: the account payload carries no count. */
-  const trialFact = s?.status === 'trialing' && s.trialEndsAt ? `trial ${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'ended' : 'ends'} ${day(s.trialEndsAt)}` : null;
+  const trialFact = !s?.cancelAtPeriodEnd && s?.status === 'trialing' && s.trialEndsAt ? `trial ${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'ended' : 'ends'} ${dayText(s.trialEndsAt)}` : null;
   const cancelling = Boolean(s?.cancelAtPeriodEnd) && s.status !== 'cancelled';
-  const renewFact = s?.status === 'active' && s.currentPeriodEnd && !cancelling ? `renews ${day(s.currentPeriodEnd)}` : null;
-  const owed = unpaidOf(inv?.invoices);
+  const end = s?.status === 'trialing' ? s.trialEndsAt : s?.currentPeriodEnd;
+  const renewFact = s?.status === 'active' && s.currentPeriodEnd && !cancelling ? `renews ${dayText(s.currentPeriodEnd)}` : null;
+  const owed = unpaidOf(inv?.invoices, inv?.balance);
   return (
     <>
       <div>
         <button type="button" className="ops-back" onClick={back}>
-          <ArrowLeft size={14} aria-hidden="true" /> Accounts
+          <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
         </button>
       </div>
       <PageHead
@@ -377,15 +407,15 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
         {owner?.email ? <span>owner {owner.email}</span> : null}
         {trialFact ? <span className="tabular-nums">{trialFact}</span> : null}
         {renewFact ? <span className="tabular-nums">{renewFact}</span> : null}
-        {owed.amount ? <span className="tabular-nums">{inr(owed.amount)} unpaid</span> : null}
+        {owed.amount ? <span className="tabular-nums">{inr(owed.amount)} unpaid{inv?.hasMore && !inv.balance ? ' on this page' : ''}</span> : null}
       </div>
       <div className="ops-pills">
         <StatusPill status={plan} />
         {s?.apps?.length ? <span className="ws-pill">{appsText(s.apps)}</span> : null}
-        {cancelling ? <span className="ws-pill ws-pill--warn">Cancels at period end{s.currentPeriodEnd ? `, ${day(s.currentPeriodEnd)}` : ''}</span> : null}
+        {cancelling ? <span className="ws-pill ws-pill--warn">Renewal off{end ? ` · ${s.status === 'trialing' ? 'Trial' : 'Period'} ${Date.parse(end) <= d.loadedAt ? 'ended' : 'ends'} ${dayText(end)}` : ''}</span> : null}
         {a.legacyUnrestrictedAt && !s ? <span className="ws-pill ws-pill--warn">No plan: every app open</span> : null}
       </div>
-      <HealthPanel health={d.health} />
+      <HealthPanel health={d.health} setTab={setTab} />
       {(d.incidents || []).map((i) => (
         <p key={i.id} className="ws-notice" role="status">
           <span className="ws-pill ws-pill--warn">{i.kind === 'MAINTENANCE' ? 'Maintenance' : 'Open incident'}</span> This customer is hit by “{i.title}” ({STATE_WORD[i.state] || i.state}, since {when(i.startsAt)}). {i.owner ? `${i.owner} is handling it.` : 'Nobody is handling it yet.'}{' '}
@@ -405,18 +435,19 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
       {tab !== 'notes' ? <PinnedNotes id={id} onOpen={() => setTab('notes')} /> : null}
       <Tabs label={name} tabs={TABS} value={tab} onChange={setTab} />
       <div role="tabpanel" aria-labelledby={`tab-${tab}`} className="grid gap-8">
+        {tab === 'overview' && work}
         {tab === 'overview' ? <Overview d={d} plan={plan} setTab={setTab} role={role} openDenials={openDenials} openOrgs={openOrgs} /> : null}
-        {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={load} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
+        {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={() => { setD(null); load(); }} openDemo={openDemo} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'limits' ? <Limits id={id} name={name} role={role} /> : null}
         {tab === 'money' ? <Money id={id} inv={inv} setInv={setInv} reloadInvoices={reloadInvoices} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'requests' ? <Requests id={id} openDemo={openDemo} openLink={openLink} /> : null}
         {tab === 'users' ? (
           <>
             <PhoneRule />
-            <Users id={id} role={role} />
+            <Users key={id} id={id} role={role} name={name} />
           </>
         ) : null}
-        {tab === 'connections' ? <Connections id={id} role={role} /> : null}
+        {tab === 'connections' ? <Connections key={id} id={id} role={role} customer={name} /> : null}
         {tab === 'access' ? <SupportAccess id={id} companies={d.companies} role={role} /> : null}
         {tab === 'notes' ? <CustomerNotes id={id} role={role} /> : null}
         {tab === 'activity' ? <Timeline id={id} openLink={openLink} /> : null}
@@ -692,24 +723,22 @@ const toggle = (set, k) => {
 };
 
 const ACTIONS = {
-  trial: { label: 'Extend trial', title: 'Extend the trial', confirm: 'Extend trial', roles: ['BILLING', 'SALES'] },
+  trial: { label: 'Extend trial', roles: ['BILLING', 'SALES'] },
   apps: { label: 'Change apps', title: 'Change apps', confirm: 'Change apps', roles: ['BILLING'] },
   deal: { label: 'New subscription', roles: ['BILLING'] },
   plan: { label: 'Free plan by hand', title: 'Set a free plan by hand', confirm: 'Set plan', roles: ['BILLING'] },
   suspend: { label: 'Suspend', title: 'Suspend this customer', confirm: 'Suspend', roles: ['SUPPORT', 'BILLING'], tone: 'danger' },
   resume: { label: 'Resume', title: 'Resume this customer', confirm: 'Resume', roles: ['SUPPORT', 'BILLING'] },
-  cancel: { label: 'Cancel subscription', title: 'Cancel the subscription', confirm: 'Cancel subscription', roles: ['BILLING'], tone: 'danger' },
+  cancel: { label: 'Cancel subscription now', title: 'End access now?', confirm: 'Cancel now', roles: ['BILLING'], tone: 'danger' },
   reopen: { label: 'Reopen', title: 'Reopen the subscription', confirm: 'Reopen', roles: ['BILLING'] },
 };
 
-function Subscription({ d, name, plan, role, reload, openInvoice }) {
+function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   const a = d.account;
   const s = d.subscription;
   const [action, setAction] = useState(null);
-  const [days, setDays] = useState(14);
   const [apps, setApps] = useState(new Set());
   const [trialDays, setTrialDays] = useState(30);
-  const validExtension = /^\d+$/.test(days) && Number(days) >= 1 && Number(days) <= 90;
   const validTrial = /^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365;
   const [status, setStatus] = useState('trialing');
   const [dealOpen, setDealOpen] = useState(false);
@@ -739,19 +768,17 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
   ].filter(Boolean);
 
   const what = {
-    trial: `${name}'s trial ends on ${day(s?.trialEndsAt)}. The extra days are added to that date, or to today if it has passed.`,
     apps: `Apps added are switched on for every company ${name} has; apps taken away are switched off. Their data stays. An app added comes in free, so it waits in Approvals until a colleague approves it; taking one away is done at once.`,
     plan: `Gives ${name} a plan by hand: a free trial, or active for a deal paid outside CLOR. Only CLOR can set a plan by hand. A trial of up to 90 days is set at once; apps given free for good wait in Approvals until a colleague approves them.`,
     suspend: `Suspending ${name} stops everyone in it from opening any of its companies, to read or to change anything, until you resume. They are told CLOR suspended it and to contact support. Their data stays.`,
     resume: `Everyone in ${name} can sign in and work again.`,
-    cancel: `Cancelling stops every app for every company ${name} has. Nobody can work in them until the subscription is reopened. The account and all its data stay.`,
-    reopen: `Puts ${name}'s subscription back: on trial if the trial still has days left, otherwise active.`,
+    cancel: `This stops access immediately for every company on ${name}’s account. ${s?.cancelAtPeriodEnd ? 'Renewal is already off.' : 'For a stop at the end of the period, ask the owner to turn off renewal in Admin Centre.'} Only continue for a confirmed immediate cancellation. The account, records and existing invoices stay.`,
+    reopen: `Restores ${name}’s subscription for every company. ${s?.trialEndsAt && Date.parse(s.trialEndsAt) > d.loadedAt ? 'The remaining trial resumes.' : s?.currentPeriodEnd && Date.parse(s.currentPeriodEnd) > d.loadedAt ? 'The paid period resumes with renewal enabled.' : 'The plan becomes active without an end date. Confirm the terms with Billing first.'}`,
   };
 
   const run = async (reason) => {
     const id = a.id;
     let r = null;
-    if (action === 'trial') await opsExtendTrial(id, Number(days), reason);
     if (action === 'apps') r = await opsChangeApps(id, [...withIncluded(apps)], reason);
     if (action === 'plan') r = await opsGrantPlan(id, { apps: [...withIncluded(apps)].map((appCode) => ({ appCode, priceModel: 'free' })), status, reason, ...(status === 'trialing' ? { trialDays: Number(trialDays) } : {}) });
     /* Over the limit: nothing changed yet; a colleague approves it in Approvals (server: services/ops/grants.ts). */
@@ -763,11 +790,20 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
     }
     if (action === 'suspend') await opsSuspend(id, reason);
     if (action === 'resume') await opsReinstate(id, reason);
-    if (action === 'cancel') await opsCancelSubscription(id, reason);
-    if (action === 'reopen') await opsReopenSubscription(id, reason);
+    if (action === 'cancel' || action === 'reopen') {
+      const change = action === 'cancel' ? opsCancelSubscription : opsReopenSubscription;
+      try {
+        await change(id, reason, s.updatedAt);
+      } catch (error) {
+        if (error?.status && error.status < 500 && ![408, 409].includes(error.status)) throw error;
+        setAction(null);
+        notify.error('Check the reloaded subscription and staff audit log before trying again. The change may already be saved.');
+        reload();
+        return;
+      }
+    }
     notify.success(
       {
-        trial: `Trial extended by ${days} days.`,
         apps: 'Apps changed.',
         plan: 'Plan set.',
         suspend: `${name} is suspended.`,
@@ -780,10 +816,15 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
     reload();
   };
 
-  const period = s?.currentPeriodStart || s?.currentPeriodEnd ? `${day(s.currentPeriodStart)} to ${day(s.currentPeriodEnd)}` : '—';
+  const period = s?.currentPeriodStart || s?.currentPeriodEnd ? `${dayText(s.currentPeriodStart) || '—'} to ${dayText(s.currentPeriodEnd) || '—'}` : '—';
   const w = d.waitingApproval;
+  const quote = s?.status === 'trialing' && may(role, 'SALES', 'BILLING') && d.trialQuote;
   return (
     <>
+      {s?.cancelAtPeriodEnd && s.status !== 'cancelled' && <p className="ws-notice" role="status">
+        No further action is needed to stop renewal. Check any existing invoice separately. Cancelling now would end access for every company immediately.
+      </p>}
+      {quote && <TrialQuote quote={quote} open={openDemo} />}
       {w ? (
         <p className="ws-notice" role="status">
           Waiting in Approvals: {w.summary}. Asked by {w.mine ? 'you' : w.askedBy}, {when(w.createdAt)}. Nothing changes for {name} until {w.mine ? 'a colleague' : 'someone other than the person who asked'} approves it, by {when(w.expiresAt)}.
@@ -801,7 +842,7 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
             : []),
           ['Billed', !s ? '—' : s.billingInterval === 'year' ? 'Yearly' : s.billingInterval === 'month' ? 'Monthly' : s.gateway ? `Through ${s.gateway}` : 'Set by hand (no payment taken)'],
           ['Period', period],
-          ['Trial', s?.trialEndsAt ? `Ends ${day(s.trialEndsAt)}` : '—'],
+          ['Trial', s?.trialEndsAt ? `${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'Ended' : 'Ends'} ${dayText(s.trialEndsAt)}` : '—'],
           ['Since', s ? day(s.createdAt) : '—'],
         ]}
       />
@@ -812,7 +853,7 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
               <div key={i} className={i ? 'ops-actions-danger' : 'ops-actions-main'}>
                 {group.map((k) => (
                   <button key={k} type="button" className={`ws-btn ${i ? 'ws-btn--danger-quiet' : 'ws-btn--quiet'}`} onClick={() => openAction(k)}>
-                    {ACTIONS[k].label}
+                    {k === 'deal' && quote ? 'Choose a different plan' : ACTIONS[k].label}
                   </button>
                 ))}
               </div>
@@ -833,32 +874,22 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
           reload();
         }}
       />
+      {action === 'trial' && s?.status === 'trialing' && can('trial') && (
+        <TrialExtension key={a.id} account={{ id: a.id, name, trialEndsAt: s.trialEndsAt, trialVersion: s.trialVersion }}
+          onClose={() => setAction(null)} onDone={() => { setAction(null); reload(); }} />
+      )}
       <ReasonDrawer
-        open={Boolean(action)}
+        open={Boolean(action) && action !== 'trial'}
         title={action ? ACTIONS[action].title : ''}
         what={action ? what[action] : ''}
         confirmLabel={action ? ACTIONS[action].confirm : ''}
         cancelLabel={action === 'cancel' ? 'Keep subscription' : 'Cancel'}
         tone={action ? ACTIONS[action].tone : 'primary'}
-        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'trial' || validExtension) && (action !== 'plan' || status !== 'trialing' || validTrial)}
+        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'plan' || status !== 'trialing' || validTrial)}
         dirty={touched}
         onClose={() => setAction(null)}
         onConfirm={run}
       >
-        {action === 'trial' ? (
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Extra days</span>
-            <span className="flex flex-wrap items-center gap-2">
-              <input className="ui-input tabular-nums" type="text" inputMode="numeric" aria-describedby="ops-trial-days-hint" value={days} onChange={touch((e) => setDays(e.target.value))} aria-invalid={!validExtension} style={{ maxWidth: 140 }} />
-              <span className="ui-quick-days" role="group" aria-label="Quick picks">
-                {[7, 14, 30].map((n) => (
-                  <button key={n} type="button" className="ui-quick-day" aria-pressed={Number(days) === n} onClick={touch(() => setDays(n))}>+{n} days</button>
-                ))}
-              </span>
-            </span>
-            <span id="ops-trial-days-hint" className="ws-card-blurb" role={validExtension ? undefined : "alert"}>Enter 1 to 90 whole days.</span>
-          </label>
-        ) : null}
         {action === 'apps' || action === 'plan' ? (
           <fieldset className="grid gap-2">
             <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Apps</legend>
@@ -916,13 +947,13 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
   }, [id]);
   useEffect(loadPayments, [loadPayments]);
   const rows = inv?.invoices || [];
-  const owed = unpaidOf(rows);
+  const owed = unpaidOf(rows, inv?.balance);
   /* The list comes fifty at a time, newest first; older ones are added under the ones already shown. */
   const older = async () => {
     setBusy(true);
     try {
-      const r = await opsInvoices({ accountId: id, before: rows[rows.length - 1].createdAt });
-      setInv({ forId: id, invoices: [...rows, ...(r?.invoices || [])], hasMore: Boolean(r?.hasMore) });
+      const r = await opsInvoices({ accountId: id, before: rows.at(-1).createdAt, beforeId: rows.at(-1).id });
+      setInv({ forId: id, balance: r?.balance, invoices: [...rows, ...(r?.invoices || [])], hasMore: Boolean(r?.hasMore) });
     } catch (e) {
       notify.error(errorWords(e, 'load older invoices'));
     } finally {
@@ -941,15 +972,16 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
           <Empty>No invoices yet. One shows here when a new subscription is set up for this account, or a draft is made for it in Billing and setup, Invoices.</Empty>
         ) : (
           <>
+            {paymentCaution(owed) && <p className="ws-notice" role="status">{paymentCaution(owed)}</p>}
             {owed.count ? (
               <p className="ws-head-meta tabular-nums">
                 {inr(owed.amount)} unpaid on {owed.count} {owed.count === 1 ? 'invoice' : 'invoices'}
                 {owed.overdue ? `; ${owed.overdue} overdue` : ''}
-                {inv.hasMore ? ', among the invoices shown' : ''}
+                {inv.hasMore && !inv.balance ? ', among the invoices shown' : ''}
               </p>
             ) : null}
             <div className="ws-table-wrap">
-              <table className="ws-table">
+              <table className="ws-table ops-stack ops-billing-table">
                 <caption className="sr-only">Invoices</caption>
                 <thead>
                   <tr>
@@ -965,18 +997,18 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id}>
-                      <td>
+                      <td className="ops-primary">
                         <button type="button" className={`ws-name-link${r.number ? ' ui-mono' : ''}`} onClick={() => openInvoice(r.id)}>
                           {r.number || 'Draft'}
                         </button>
                       </td>
-                      <td>{day(r.issueDate)}</td>
-                      <td>{day(r.dueDate)}</td>
-                      <td className="ui-num" style={{ textAlign: 'right' }}>
+                      <td data-label="Issued">{day(r.issueDate)}</td>
+                      <td data-label="Due">{day(r.dueDate)}</td>
+                      <td data-label="Amount" className="num">
                         {inr(r.total)}
                       </td>
-                      <td>
-                        <InvoiceStatus status={r.status} overdue={r.overdue} />
+                      <td data-label="Status">
+                        <InvoiceStatus status={r.status} overdue={r.overdue} checkingPayment={r.checkingPayment} paymentStarted={r.paymentStarted} />
                       </td>
                     </tr>
                   ))}
@@ -1001,7 +1033,7 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
           <p className="ws-card-blurb">No payment events yet. What a payment gateway tells CLOR about this customer shows here.</p>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-stack ops-billing-table">
               <caption className="sr-only">Payment events</caption>
               <thead>
                 <tr><th>When</th><th>Through</th><th>What</th><th>Applied</th></tr>
@@ -1009,10 +1041,10 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
               <tbody>
                 {d.payments.map((p) => (
                   <tr key={p.id}>
-                    <td className="tabular-nums">{when(p.at)}</td>
-                    <td>{p.gateway}</td>
-                    <td>{paymentEventWord(p.type)}</td>
-                    <td>{p.applied ? <span className="ws-pill ws-pill--ok">Applied</span> : <span className="ws-pill ws-pill--danger">Not applied</span>}</td>
+                    <td data-label="When" className="tabular-nums">{when(p.at)}</td>
+                    <td data-label="Through">{p.gateway}</td>
+                    <td data-label="What">{paymentEventWord(p.type)}</td>
+                    <td data-label="Applied">{p.applied ? <span className="ws-pill ws-pill--ok">Applied</span> : <span className="ws-pill ws-pill--danger">Not applied</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1047,7 +1079,7 @@ const paymentEventWord = (t) => PAYMENT_EVENT_WORD[t] || String(t || '').replace
 
 const DEMO_WORDS = { NEW: 'New', CONTACTED: 'Contacted', DEMO_DONE: 'Demo done', ACCOUNT_CREATED: 'Account created', NOT_A_FIT: 'Not a fit' };
 
-const TICKET_WORDS = { OPEN: 'Needs an answer', WAITING: 'Waiting on customer', SOLVED: 'Solved', CLOSED: 'Closed' };
+const TICKET_WORDS = { OPEN: 'With CLOR', WAITING: 'Waiting on customer', SOLVED: 'Solved', CLOSED: 'Closed' };
 
 function Requests({ id, openDemo, openLink }) {
   const [d, setD] = useState(null);
@@ -1109,7 +1141,7 @@ function Requests({ id, openDemo, openLink }) {
 const DRAWER = {
   reset: { title: 'Send a password reset link', confirm: 'Send link', what: (who) => `${who} gets an email with a link to set a new password. It works for 30 minutes. You never see the link or the password.` },
   signout: { title: 'Sign out everywhere', confirm: 'Sign out everywhere', what: (who) => `${who} is signed out on every phone and computer. A page they have open may keep working for up to 15 minutes.` },
-  invite: { title: 'Resend the invitation', confirm: 'Resend invite', what: (who) => `${who} gets a new invitation email. The old link stops working; the new one works for 7 days.` },
+  invite: { title: 'Resend the invitation', confirm: 'Resend invite' },
   unlock: { title: 'Unlock sign-in', confirm: 'Unlock', what: (who) => `${who} was locked out after too many wrong passwords. Unlocking lets them try again now. Their password does not change.` },
   authenticator: {
     title: 'Remove their authenticator',
@@ -1120,12 +1152,37 @@ const DRAWER = {
 
 const ACCOUNT_ROLE = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing administrator', MEMBER: 'Member' };
 
-function Users({ id, role }) {
+function Users({ id, role, name }) {
+  const [receipt, setReceipt] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const request = useRef(0);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [inviteStatus, setInviteStatus] = useState('all');
+  const [invitePage, setInvitePage] = useState(0);
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [act, setAct] = useState(null); // { kind, user | invitation }
   const load = useCallback(() => {
-    opsCustomerUsers(id).then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the users')));
+    const attempt = ++request.current;
+    setRefreshing(true);
+    opsCustomerUsers(id).then(r => {
+      if (attempt !== request.current) return;
+      setD(r);
+      setError('');
+    }).catch(e => {
+      if (attempt !== request.current) return;
+      if ([401, 403].includes(e?.status)) {
+        setD(null);
+        setAct(null);
+        setReceipt('');
+        setInviteSearch('');
+        setInvitePage(0);
+        setInviteStatus('all');
+      }
+      setError(errorWords(e, 'load the users'));
+    }).finally(() => {
+      if (attempt === request.current) setRefreshing(false);
+    });
   }, [id]);
   useEffect(load, [load]);
   const support = may(role, 'SUPPORT');
@@ -1149,8 +1206,19 @@ function Users({ id, role }) {
       notify.success(`Authenticator taken off. Signed out on ${r.sessionsEnded} ${r.sessionsEnded === 1 ? 'device' : 'devices'}${r.told ? '; they were told by email' : ''}.`);
     }
     if (act.kind === 'invite') {
-      await opsResendInvitation(id, act.invitation.id, reason);
-      notify.success(`Invitation sent again to ${act.invitation.email}. The new link works for 7 days.`);
+      const { invitation } = act;
+      try {
+        const response = await opsResendInvitation(id, invitation.id, reason, invitation.sendCount);
+        const updated = response?.invitation;
+        if (updated?.id !== invitation.id || updated.sendCount !== invitation.sendCount + 1) throw new Error();
+        setReceipt(invitation.email + ' · ' + invitationDeliveryLabel(updated.delivery));
+      } catch (err) {
+        if (err?.status && err.status < 500 && err.status !== 409 && err.status !== 404) throw err;
+        const message = err?.status === 409 || err?.status === 404
+          ? 'This invitation may have been replaced or withdrawn. Refresh invitations and check the newest request with the company administrator before resending.'
+          : 'Result unknown. Check the latest time and email status before requesting another link.';
+        setReceipt(invitation.email + ' · ' + message);
+      }
     }
     setAct(null);
     load();
@@ -1158,10 +1226,14 @@ function Users({ id, role }) {
 
   if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
   const who = act?.user ? act.user.name || act.user.email : act?.invitation?.email;
+  const inviteMatches = d.invitations.filter(i => i.email.toLowerCase().includes(inviteSearch.trim().toLowerCase())
+    && (inviteStatus === 'all' || (inviteStatus === 'expired' ? i.expired : !i.expired)));
+  const invitePages = Math.ceil(inviteMatches.length / 10);
+  const shownPage = Math.max(0, Math.min(invitePage, invitePages - 1));
   return (
     <>
       <div className="ws-table-wrap">
-        <table className="ws-table ops-stack">
+        <table className="ws-table ops-stack ops-account-users">
           <caption className="sr-only">Users</caption>
           <thead>
             <tr>
@@ -1202,30 +1274,59 @@ function Users({ id, role }) {
         </table>
       </div>
       <Panel title="Invitations not taken up">
-        {d.invitations.length ? (
-          <ul className="ws-list">
-            {d.invitations.map((i) => (
+        <div className="ops-invite-tools" role="search" aria-label="Open invitations">
+          {d.invitations.length > 0 && <>
+            <input type="search" className="ui-input" value={inviteSearch} aria-label="Find invitation by email"
+              placeholder="Find invitation by email" onChange={e => { setInviteSearch(e.target.value); setInvitePage(0); }} />
+            <select className="ui-select" aria-label="Invitation status" value={inviteStatus}
+              onChange={e => { setInviteStatus(e.target.value); setInvitePage(0); }}>
+              <option value="all">Waiting and expired</option>
+              <option value="waiting">Waiting to join</option>
+              <option value="expired">Expired links</option>
+            </select>
+            {(inviteStatus !== 'all' || inviteSearch) && <button type="button" className="ws-btn ws-btn--quiet"
+              onClick={() => { setInviteSearch(''); setInviteStatus('all'); setInvitePage(0); }}>Clear filters</button>}
+          </>}
+          <button type="button" className="ws-btn ws-btn--quiet ops-invite-refresh" onClick={load} disabled={refreshing}>
+            {refreshing ? 'Refreshing invitations…' : 'Refresh invitations'}
+          </button>
+        </div>
+        {receipt && <p role="status" className="ws-notice">{receipt}</p>}
+        {error && <p role="alert">This list may be out of date. Refresh before resending.</p>}
+        {inviteMatches.length > 0 ? <>
+          <p className="ws-card-blurb" role="status">{inviteMatches.length} {inviteMatches.length === 1 ? 'invitation' : 'invitations'} · Only waiting and expired links appear here.</p>
+          <ul className="ws-list ops-invite-rows">
+            {inviteMatches.slice(shownPage * 10, (shownPage + 1) * 10).map((i) => (
               <li key={i.id}>
                 <div className="ws-item">
                   <span className="ws-item-text">
                     <span className="ws-item-title">{i.email}</span>
                     <span className="ws-item-sub">
-                      {ACCOUNT_ROLE[i.accountRole] || i.accountRole} · sent {i.sendCount} {i.sendCount === 1 ? 'time' : 'times'}, last {day(i.lastSentAt)} · {i.expired ? 'link has run out' : `link works until ${day(i.expiresAt)}`}
+                      {ACCOUNT_ROLE[i.accountRole] || i.accountRole} · Last request {dayTimeText(i.lastSentAt)} IST · {i.expired ? 'Link expired' : 'Expires ' + dayTimeText(i.expiresAt) + ' IST'}
+                    </span>
+                    <span className="ws-item-sub">{invitationDeliveryLabel(i.delivery)}
                     </span>
                   </span>
-                  {support ? <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAct({ kind: 'invite', invitation: i })}>Resend invite</button> : null}
+                  {support ? <button type="button" className="ws-btn ws-btn--quiet ws-btn--small ops-invite-link" disabled={refreshing || !!error} onClick={() => { setReceipt(''); setAct({ kind: 'invite', invitation: i }); }}>Resend invite</button> : null}
                 </div>
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="ws-card-blurb">No invitation is waiting to be accepted.</p>
-        )}
+          <Pager page={shownPage} pages={invitePages} onPage={setInvitePage} />
+        </> : !error && <p className="ws-card-blurb" role="status">
+          {d.invitations.length ? 'No matching invitations. Clear the filters or check the address.' : 'No invitation is waiting to be accepted.'}
+          {' '}For joined or withdrawn invitations, ask the owner to check Admin Centre → Members → Invited.
+        </p>}
       </Panel>
       <ReasonDrawer
         open={Boolean(act)}
         title={DRAWER[act?.kind]?.title || ''}
-        what={act ? DRAWER[act.kind].what(who) : ''}
+        what={act?.kind === 'invite' ? <>
+          <strong className="ops-invite-confirm">{name} · {who}</strong><br />
+          {invitationDeliveryLabel(act.invitation.delivery)}<br />Last request {dayTimeText(act.invitation.lastSentAt)} IST.
+          {' '}Check the owner’s signed-in request and the address. The old link stops working. The new one lasts 7 days.
+          The role stays the same. The customer can read your reason.
+        </> : act ? DRAWER[act.kind].what(who) : ''}
         confirmLabel={DRAWER[act?.kind]?.confirm || ''}
         tone={act?.kind === 'signout' || act?.kind === 'authenticator' ? 'danger' : 'primary'}
         onClose={() => setAct(null)}
@@ -1237,7 +1338,11 @@ function Users({ id, role }) {
 
 /* ------------------------------------------------------------ connections */
 const CONNECTION_STATE = {
-  ok: ['Working', 'ws-pill--ok'],
+  unknown: ['Count unknown', 'ws-pill--warn'],
+  waiting: ['Waiting', 'ws-pill--warn'],
+  review: ['Check totals', 'ws-pill--warn'],
+  import: ['File import', 'ws-pill--off'],
+  ok: ['No issues reported', 'ws-pill--ok'],
   off: ['Off', 'ws-pill--off'],
   offline: ['Not heard from', 'ws-pill--warn'],
   error: ['Reports an error', 'ws-pill--danger'],
@@ -1249,22 +1354,69 @@ const CREDENTIAL_KIND = { API_KEY: 'API keys', SCIM: 'Directory sync tokens', AG
  * and sign-on connections, e-invoicing — and whether each last worked; and
  * their failed email, which Support can send again. Names and errors only.
  */
-function Connections({ id, role }) {
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(false);
-  const load = useCallback(() => {
-    opsCustomerConnections(id).then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the connections')));
-  }, [id]);
-  useEffect(load, [load]);
+async function checkCustomer(id) {
+  const data = await opsCustomerConnections(id);
+  if (!Array.isArray(data?.items) || !Array.isArray(data.credentials)) throw new Error('Could not check this customer’s connections.');
+  return data;
+}
 
-  if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
-  const troubled = d.items.filter((i) => i.state === 'error' || i.state === 'offline').length;
+function emailRetryNotice(customer, count) {
+  const batch = count > 50 ? 'the 50 most recent' : count === 1 ? 'it' : 'each one';
+  return `${customer} had ${count} failed ${count === 1 ? 'email' : 'emails'} in the last 7 days. We’ll retry ${batch} once, with the original recipients and attachments. If the list changes, review it again before sending.`;
+}
+
+function Connections({ id, role, customer }) {
+  const [retry, setRetry] = useState(false);
+  const { data: d, loading, error, refresh } = useConnectionCheck(checkCustomer, id);
+  const [blocked, setBlocked] = useState(false);
+  const canRetry = Boolean(!blocked && d?.emailReview && d.emailsFailedThisWeek && may(role, 'SUPPORT'));
+  const reload = () => { setBlocked(false); refresh(); };
+  return (
+    <>
+      {loading && <Loading />}
+      {error && <Err onRetry={reload}>{errorWords(error, 'load the connections')}</Err>}
+      {d && <ConnectionList d={d} role={role} load={reload} canRetry={canRetry} onRetry={() => setRetry(true)} />}
+      <ReasonDrawer
+        open={retry}
+        ready={canRetry}
+        title="Send failed emails again"
+        what={!canRetry ? 'This check is out of date or unavailable. Close this window and refresh the connections before sending.' : emailRetryNotice(customer, d.emailsFailedThisWeek)}
+        confirmLabel="Send again"
+        onClose={() => setRetry(false)}
+        onConfirm={async (reason) => {
+          let r;
+          try {
+            r = await opsRetryEmails(id, reason, d.emailReview);
+          } catch (err) {
+            if (err?.status === 403 || err?.status === 401 || err?.code === 'STEP_UP_REQUIRED') throw err;
+            setBlocked(true);
+            if (err?.status === 409 || err?.code === 'EMAIL_REVIEW_CHANGED') throw new Error('The list changed or the review expired. This request sent nothing.');
+            throw new Error('We could not confirm delivery. Check the Email log in Platform before trying again.');
+          }
+          const outcome = [
+            r.tried > 0 && `${r.sent} of ${r.tried} sent.`,
+            r.stillFailing && `${r.stillFailing} still failing.`,
+            r.skipped && `${r.skipped} skipped because another sender was handling them or the messages changed.`,
+            r.unknown && `${r.unknown} unconfirmed.`,
+            (r.stillFailing || r.skipped || r.unknown) && 'Check the Email log in Platform.',
+          ].filter(Boolean).join(' ');
+          if (r.unknown || r.stillFailing || r.skipped) notify.error(outcome);
+          else notify.success(outcome);
+          setRetry(false);
+          refresh();
+        }}
+      />
+    </>
+  );
+}
+
+function ConnectionList({ d, role, load, canRetry, onRetry }) {
+  const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting', 'unknown'].includes(i.state)).length;
   return (
     <>
       <Facts
         rows={[
-          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need a look` : ', all fine'}` : 'None set up'],
+          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : ', no issues reported in this list'}` : 'None set up'],
           ['Emails that failed this week', <span key="m" className="tabular-nums">{d.emailsFailedThisWeek}</span>],
           ['Webhook deliveries that failed this week', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
           ['Open reader alerts', <span key="r" className="tabular-nums">{d.openReaderAlerts}</span>],
@@ -1272,9 +1424,12 @@ function Connections({ id, role }) {
       />
       {d.emailsFailedThisWeek && may(role, 'SUPPORT') ? (
         <div>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setRetry(true)}>Send failed emails again</button>
+          {canRetry
+            ? <button type="button" className="ws-btn ws-btn--quiet" onClick={onRetry}>Send failed emails again</button>
+            : <p role="status">Refresh connections and check the failed emails before sending again.</p>}
         </div>
       ) : null}
+      <button type="button" className="ws-btn ws-btn--quiet" onClick={load}>Refresh connections</button>
       <Panel title="What they have connected">
         {d.items.length ? (
           <ul className="ws-list">
@@ -1282,14 +1437,15 @@ function Connections({ id, role }) {
               const [word, cls] = CONNECTION_STATE[i.state] || [i.state, ''];
               return (
                 <li key={`${i.kind}-${i.id}`}>
-                  <div className="ws-item">
-                    <span className="ws-item-text">
+                  <div className="ws-item" style={{ flexWrap: 'wrap', alignItems: 'start' }}>
+                    <span className="ws-item-text" style={{ flexBasis: '18rem' }}>
                       <span className="ws-item-title">{i.name}</span>
                       <span className="ws-item-sub">
                         {i.kind}
-                        {i.lastAt ? ` · last seen ${ago(i.lastAt)}` : ''}
+                        {i.lastAt ? ` · ${activityLabel(i.kind).toLowerCase()} ${ago(i.lastAt)}` : ''}
                         {i.error ? ` · ${i.error}` : ''}
                       </span>
+                      <SyncReceipt reader={i.reader} queue={i.queue} />
                     </span>
                     <span className={`ws-pill ${cls}`}>{word}</span>
                   </div>
@@ -1318,19 +1474,6 @@ function Connections({ id, role }) {
           </ul>
         </Panel>
       ) : null}
-      <ReasonDrawer
-        open={retry}
-        title="Send failed emails again"
-        what={`Every email to this customer that failed in the last week (${d.emailsFailedThisWeek}, at most 50) is tried once more, as it was.`}
-        confirmLabel="Send again"
-        onClose={() => setRetry(false)}
-        onConfirm={async (reason) => {
-          const r = await opsRetryEmails(id, reason);
-          notify.success(r.tried ? `${r.sent} of ${r.tried} went. ${r.stillFailing ? `${r.stillFailing} still failing; see Platform, Email log.` : ''}` : 'Nothing was waiting.');
-          setRetry(false);
-          load();
-        }}
-      />
     </>
   );
 }

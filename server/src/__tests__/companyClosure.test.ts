@@ -64,7 +64,15 @@ async function colleague(c: Ctx, admin: boolean): Promise<Ctx> {
   const email = `close.m.${Date.now()}.${rnd()}@example.com`;
   const made = await request(app).post('/api/users').set(at(c)).send({ email, fullName: 'Colleague', password: 'Passw0rd!23', orgIds: [c.orgId], branchIdsByOrg: { [c.orgId]: [c.branchId] } }).expect(201);
   const role = await roleId(c, admin ? 'Administrator' : 'Viewer');
-  await request(app).put(`/api/orgs/${c.orgId}/users/${made.body.user.id}/role`).set(at(c)).send({ roleId: role.id }).expect(200);
+  const assign = () => request(app).put(`/api/orgs/${c.orgId}/users/${made.body.user.id}/role`).set(at(c));
+  if (admin) {
+    // The owner enrolled an authenticator in makeCompany. Verify promotion is protected before approving it.
+    const refused = await assign().send({ roleId: role.id }).expect(403);
+    expect(refused.body.code).toBe('STEP_UP_REQUIRED');
+    await assign().set('x-step-up', c.stepUp!).send({ roleId: role.id }).expect(200);
+  } else {
+    await assign().send({ roleId: role.id }).expect(200);
+  }
   const login = await request(app).post('/api/auth/login').send({ emailOrUsername: email, password: 'Passw0rd!23' }).expect(200);
   return { ...c, token: login.body.token, userId: made.body.user.id, stepUp: undefined };
 }

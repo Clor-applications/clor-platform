@@ -1077,6 +1077,7 @@ model AttendanceDevice {
   apiSecret       String?
   /// Punches are pulled from here on (with a few minutes' overlap; duplicates drop).
   lastFetchedAt   DateTime?
+  lastReadAttemptAt DateTime?
   lastError       String?
   /// Pull readers on the office LAN: the on-site connector that reaches them (routes/agent.ts); null = CLOR pulls directly.
   agentId         String?
@@ -2666,6 +2667,12 @@ model SiteAgent {
   lastSeenAt      DateTime?
   lastError       String?
   lastSummary     String?
+  /// The preceding report is retained for comparison, without employee data.
+  previousQueueAt DateTime?
+  previousLines   Int?
+  queueReportedAt DateTime?
+  pendingLines    Int?
+  oldestQueuedAt  DateTime?
   isActive        Boolean   @default(true)
   createdByUserId String
   createdAt       DateTime  @default(now())
@@ -2800,6 +2807,7 @@ model ReaderEvent {
   parser        String
   receivedAt    DateTime @default(now())
 
+  @@index([orgId, deviceId, sourceEventId])
   @@index([orgId, deviceId, receivedAt])
   @@index([orgId, payloadHash])
   @@index([receivedAt])
@@ -2817,9 +2825,15 @@ model IngestRun {
   accepted   Int      @default(0)
   duplicates Int      @default(0)
   rejected   Int      @default(0)
+  sourceCount Int?
+  setAside    Int?
+  invalidTimes Int?
+  conflictingIds Int?
+  replayed    Boolean?
   errorsJson String?
   at         DateTime @default(now())
 
+  @@index([at, rejected])
   @@index([orgId, deviceId, at])
   @@index([accountId, orgId, at])
 }

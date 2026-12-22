@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import SetupGuide from './SetupGuide';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookOpen, Briefcase, Users, Wallet } from 'lucide-react';
 
 const api = vi.hoisted(() => ({
   getAccountMe: vi.fn(),
+  listOutsideAccess: vi.fn(),
   listAccountMembers: vi.fn(),
   listInvitations: vi.fn(),
   accountAudit: vi.fn(),
@@ -20,7 +22,7 @@ vi.mock('@platform/admin/account', () => ({
   listTickets: (...a) => api.listTickets(...a),
 }));
 vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getAuthEvents: async () => ({ events: [] }) }));
-vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: async () => ({ outsideAccess: [] }) }));
+vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: () => api.listOutsideAccess() }));
 vi.mock('@platform/admin/admin', () => ({ getAccountOverview: (...a) => api.getAccountOverview(...a) }));
 vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' } }));
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -43,6 +45,7 @@ const NAV = ['home', 'companies', 'members', 'invitations', 'account', 'billing'
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   http.apiFetch.mockReset();
+  api.listOutsideAccess.mockResolvedValue({ outsideAccess: [] });
   api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting', 'payroll'] });
   api.listTickets.mockResolvedValue({ tickets: [] });
   api.getAccountOverview.mockResolvedValue({ account: { name: 'Neev Group' }, plan: { name: 'Growth', inGoodStanding: true, limits: { maxCompanies: 3, maxUsers: 10 } }, usage: { companies: 1, users: 4 }, companies: [{ orgId: 'c1', name: 'Neev Steels', gstin: '' }],
@@ -203,6 +206,20 @@ describe('Home', () => {
     expect(chart.getAllByRole('listitem').map(row => row.textContent)).toEqual(['Neev Steels2', 'Neev Exports1', 'Empty Co0']);
   });
 
+  it.each([
+    [{ unpaid: 0, overdue: 0, due: 0, underReview: 1 }, 'Finance is checking 1 payment'],
+    [{ unpaid: 1, overdue: 1, due: 50000, paymentStarted: 1 }, 'Check payment status'],
+  ])('asks the owner to check an unresolved payment before paying again (%j)', async (invoices, title) => {
+    const data = await api.getAccountOverview();
+    api.getAccountOverview.mockResolvedValue({ ...data, renewal: { ...data.renewal, invoices } });
+    const openScreen = vi.fn();
+    render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={openScreen} openApp={() => {}} />);
+    const item = await screen.findByRole('heading', { name: title });
+    expect(screen.queryByText(/nothing to pay|no outstanding CLOR invoices|pay now/i)).toBeNull();
+    fireEvent.click(within(item.closest('li')).getByRole('button'));
+    expect(openScreen).toHaveBeenCalledWith('billing');
+  });
+
   it('puts a trial about to end and an overdue CLOR invoice at the top', async () => {
     api.getAccountOverview.mockResolvedValue({ plan: { name: 'Growth', inGoodStanding: true, limits: {} }, usage: {}, companies: [], dataHealth: { status: 'none', issues: 0, sources: [], alerts: [] },
       runRate: { monthly: null, unpriced: ['payroll'] },
@@ -272,10 +289,11 @@ describe('Home', () => {
     expect(screen.queryByRole('button', { name: /Invite people/ })).toBeNull();
     expect(screen.queryByRole('region', { name: 'App access' })).toBeNull();
     expect(api.memberDirectory).not.toHaveBeenCalled();
+    expect(http.apiFetch.mock.calls.some(([path]) => path.endsWith('/setup-work'))).toBe(false);
   });
 
   it('says plainly when the subscription is about to end', () => {
-    expect(renewalNotice({ warn: 'trial-ending', daysLeft: 1, endsAt: '2026-11-12' }).title).toBe('Your trial ends tomorrow');
+    expect(renewalNotice({ warn: 'trial-ending', daysLeft: 1, endsAt: '2026-11-12' }).title).toBe('Your trial ends within 24 hours');
     expect(renewalNotice({ warn: 'ending', daysLeft: 0, endsAt: '2026-11-11' }).title).toBe('Your plan stops today');
     expect(renewalNotice({ warn: 'lapsed' }, true)).toBeNull();
     expect(renewalNotice({ warn: null })).toBeNull();
@@ -359,4 +377,241 @@ it('reports an unavailable invitation check and retries just that source', async
   expect(await screen.findByText('No pending invitations')).toBeInTheDocument();
   expect(api.getAccountMe).toHaveBeenCalledTimes(1);
   expect(api.listInvitations).toHaveBeenCalledTimes(2);
+});
+
+it('resumes only a permitted company setup task on a Books-only account', async () => {
+  const openScreen = vi.fn();
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting'] });
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work')
+    ? { orgId: 'c1', me: 'owner', members: [{ id: 'owner', name: 'Owner' }], issues: {}, steps: [{ step: 'invite', ownerId: 'owner' }] } : {});
+  api.listInvitations.mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c2' }] }] });
+  render(<AdminHome tenant={{ ...tenant, subscriptions: ['accounting'] }} catalog={CATALOG}
+    navItems={[{ key: 'home' }, { key: 'members' }]} openScreen={openScreen} />);
+  const panel = await screen.findByRole('region', { name: 'Workspace setup' });
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Invite your team' }));
+  expect(openScreen).toHaveBeenCalledWith('members', { add: 'people' });
+  fireEvent.click(screen.getByRole('button', { name: /Company setup/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(drawer.queryByRole('button', { name: /Add company details/ })).toBeNull();
+  expect(drawer.queryByText(/Attendance/i)).toBeNull();
+  expect(await drawer.findByRole('button', { name: /Continue · Invite your team/ })).toBeEnabled();
+});
+
+it('does not treat a failed setup check as an invitation to add members again', async () => {
+  http.apiFetch.mockResolvedValue({ company: { pan: 'ABCDX1234A', addressLine: 'Main Road' } });
+  api.listInvitations.mockRejectedValueOnce(Error()).mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] });
+  const view = render(<SetupGuide tenant={tenant} screen="members" navItems={[{ key: 'members' }]} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry setup check' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(drawer.getByText(/Invitation sent. Check Invitations/)).toBeVisible();
+  expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
+  api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
+  view.rerender(<SetupGuide tenant={{ ...tenant, id: 'c2' }} screen="members" navItems={[]} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Setup.*of.*done/ })).toBeNull();
+});
+
+it('checks People independently of invitations and opens the permitted employee directory', async () => {
+  const openApp = vi.fn();
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['people'] });
+  http.apiFetch.mockImplementation(async path => path.endsWith('/people/overview') ? { headcount: 0 } : {});
+  render(<AdminHome tenant={{ ...tenant, subscriptions: ['people'] }} navItems={NAV} catalog={CATALOG} openApp={openApp} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Company setup/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(await drawer.findByText(/No current employees/)).toBeVisible();
+  fireEvent.click(drawer.getByRole('button', { name: /Check employees in People/ }));
+  expect(openApp).toHaveBeenCalledWith('people', 'employees');
+  expect(http.apiFetch.mock.calls.filter(([path]) => path.endsWith('/people/overview'))).toHaveLength(1);
+});
+
+it('keeps restricted employee counts unknown and retries an unavailable People check', async () => {
+  const openApp = vi.fn();
+  const company = { ...tenant, subscriptions: ['people'] };
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: [] });
+  http.apiFetch.mockResolvedValue({});
+  const view = render(<SetupGuide tenant={company} screen="company" openApp={openApp} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
+  expect(await screen.findByText(/Ask someone with access to Employees/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Check employees in People/ })).toBeNull();
+  expect(http.apiFetch.mock.calls.some(([path]) => path.endsWith('/people/overview'))).toBe(false);
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: ['people'] });
+  let count = 0;
+  http.apiFetch.mockImplementation(async path => {
+    if (!path.endsWith('/people/overview')) return {};
+    if (!count++) throw new Error('Offline');
+    return { headcount: 2 };
+  });
+  view.rerender(<SetupGuide tenant={company} screen="members" openApp={openApp} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
+  expect(screen.queryByText(/No current employees/)).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry People check' }));
+  expect(await screen.findByText('People shows 2 current employees in your view.')).toBeVisible();
+  expect(openApp).not.toHaveBeenCalled();
+});
+
+it('checks only the chosen apps, shares overview requests on Home and opens the right empty list', async () => {
+  const openApp = vi.fn();
+  const subscriptions = ['accounting', 'people', 'attendance', 'payroll'];
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: subscriptions });
+  http.apiFetch.mockImplementation(async path => {
+    if (path.endsWith('/payroll/overview')) return { overview: { people: { inPayroll: 1 } } };
+    if (path.endsWith('/attendance/overview')) return { headcount: 2 };
+    if (path.endsWith('/attendance/setup-check')) return { hasRecord: true };
+    if (path.endsWith('/customers/setup-check')) return { hasCustomer: false };
+    if (path.endsWith('/people/overview')) return { headcount: 2 };
+    return {};
+  });
+  render(<>
+    <AdminHome tenant={{ ...tenant, subscriptions }} catalog={CATALOG} navItems={NAV} openApp={openApp} />
+    <SetupGuide tenant={{ ...tenant, subscriptions }} screen="home" navItems={NAV} openApp={openApp} />
+  </>);
+  fireEvent.click(await screen.findByRole('button', { name: /Company setup/ }));
+  const guide = within(await screen.findByRole('dialog'));
+  expect(await guide.findByText(/1 person is in payroll/)).toBeVisible();
+  expect(guide.getByText(/at least one attendance record/)).toBeVisible();
+  expect(guide.getByText(/No active customer is visible online/)).toBeVisible();
+  for (const app of ['payroll', 'people', 'attendance']) {
+    expect(http.apiFetch.mock.calls.filter(([path]) => path.endsWith('/' + app + '/overview'))).toHaveLength(1);
+  }
+  fireEvent.click(guide.getByRole('button', { name: /Check customers in Books/ }));
+  expect(openApp).toHaveBeenCalledWith('accounting', 'customers');
+});
+
+it('keeps disabled, restricted, failed and missing app data separate in the setup guide', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['payroll', 'attendance'] });
+  http.apiFetch.mockImplementation(async path => {
+    if (path.endsWith('/attendance/setup-check')) throw { status: 403 };
+    if (path.endsWith('/payroll/overview')) return { overview: { people: { inPayroll: null } } };
+    return {};
+  });
+  const openApp = vi.fn();
+  const subscriptions = ['accounting', 'attendance', 'payroll'];
+  render(<SetupGuide tenant={{ ...tenant, subscriptions }} screen="company" openApp={openApp} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
+  const guide = within(await screen.findByRole('dialog'));
+  expect(guide.queryByText('Check employees in People')).toBeNull();
+  expect(guide.getByText(/Ask someone with access to Customers/)).toBeVisible();
+  expect(guide.getByText(/Ask someone with access to Attendance/)).toBeVisible();
+  expect(guide.getByRole('button', { name: 'Retry Payroll check' })).toBeVisible();
+  expect(guide.queryByText(/No employee is in payroll/)).toBeNull();
+  expect(http.apiFetch.mock.calls.some(([path]) => /customers|people/.test(path))).toBe(false);
+  expect(openApp).not.toHaveBeenCalled();
+});
+
+it('suggests my available step and counts each setup reply only once', async () => {
+  const ticket = { id: 't4', status: 'WAITING', code: 'T4' };
+  const setup = {
+    orgId: 'c1', me: 'one', issues: { information: 'Missing details' },
+    members: [{ id: 'one', name: 'Kavi' }, { id: 'two', name: 'Anu' }],
+    steps: [
+      { step: 'company', ownerId: 'two' }, { step: 'invite', ownerId: 'one', issue: 'information', ticket },
+      { step: 'access', ownerId: 'two' }, { step: 'secure', ownerId: 'one' },
+    ],
+  };
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work') ? setup : {});
+  api.listTickets.mockResolvedValue({ tickets: [ticket, { id: 'other', code: 'T99', status: 'WAITING' }] });
+  const openScreen = vi.fn();
+  const props = { tenant: { ...tenant, subscriptions: [] }, navItems: [...NAV, { key: 'company' }, { key: 'support' }], openScreen };
+  const page = render(<AdminHome {...props} />);
+  const gauge = within(await screen.findByRole('region', { name: 'Workspace setup' }));
+  expect(await gauge.findByRole('button', { name: 'Protect admin sign-in' })).toBeVisible();
+  expect(gauge.getByRole('button', { name: 'My open steps (2)' })).toBeVisible();
+  expect(screen.getByText('CLOR replied to T99')).toBeVisible();
+  expect(api.listTickets).toHaveBeenCalledWith({ view: 'waiting' });
+  fireEvent.click(screen.getByRole('button', { name: /CLOR replied to T99/ }));
+  expect(openScreen).toHaveBeenCalledWith('support', { ticket: 'other' });
+  fireEvent.click(screen.getByRole('button', { name: /Review steps.*needs follow-up/ }));
+  const drawer = within(screen.getByRole('dialog'));
+  await drawer.findByRole('button', { name: /CLOR replied · T4/ });
+  expect(drawer.queryByText('Add company details')).toBeNull();
+  expect(drawer.getByRole('button', { name: 'Follow-up (1)' })).toHaveAttribute('aria-pressed', 'true');
+  page.rerender(<AdminHome {...props} tenant={{ ...props.tenant, id: 'c2' }} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await screen.findByText(/Could not check assignments/);
+  expect(screen.queryByText(/My open steps/)).toBeNull();
+  expect(screen.queryByText(/setup step needs follow-up/)).toBeNull();
+});
+
+it('keeps the assignment visible without recommending a restricted company profile', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: [] });
+  http.apiFetch.mockImplementation(async path => {
+    if (path.endsWith('/company-profile')) throw Object.assign(new Error(), { status: 403 });
+    if (path.endsWith('/setup-work')) return {
+      orgId: 'c1', me: 'one', issues: {}, members: [{ id: 'one', name: 'Kavi' }],
+      steps: [{ step: 'company', ownerId: 'one' }],
+    };
+    return {};
+  });
+  render(<AdminHome tenant={tenant} navItems={[...NAV, { key: 'company' }]} openScreen={vi.fn()} />);
+  const gauge = within(await screen.findByRole('region', { name: 'Workspace setup' }));
+  fireEvent.click(await gauge.findByRole('button', { name: 'My open steps (1)' }));
+  const drawer = within(screen.getByRole('dialog'));
+  expect(await drawer.findByText(/Ask a company administrator to check the PAN/)).toBeVisible();
+  expect(drawer.queryByRole('button', { name: /Add company details/ })).toBeNull();
+  expect(gauge.queryByRole('button', { name: /Add company details/ })).toBeNull();
+});
+
+describe('Company setup links', () => {
+  const code = '4831920657';
+  const open = (setup, updateParams) => render(<AdminHome tenant={{ ...tenant, code }} params={{ setup }}
+    updateParams={updateParams} navItems={NAV} catalog={CATALOG} />);
+
+  it('opens the matching checklist for an owner and removes the request on close', async () => {
+    const update = vi.fn();
+    http.apiFetch.mockResolvedValue({ company: {} });
+    open(code, update);
+    const drawer = await screen.findByRole('dialog', { name: 'Set up your workspace' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ setup: null }));
+  });
+
+  it('does not open setup in another company', async () => {
+    open('1234567890');
+    await screen.findByText(/Check the company code with the account owner/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('explains who can help members without opening privileged information', async () => {
+    api.getAccountMe.mockResolvedValue({ role: 'MEMBER', apps: [] });
+    open(code);
+    await screen.findByText(/Your access stays the same/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.memberDirectory).not.toHaveBeenCalled();
+  });
+});
+
+it.each([0, -2])('explains an ended trial and the next step in India time (%i days left)', daysLeft => {
+  expect(renewalNotice({ warn: 'trial-ending', daysLeft, endsAt: '2026-11-12T20:00:00Z' })).toMatchObject({
+    tone: 'danger', title: 'Your trial has ended', sub: expect.stringMatching(/13 Nov 2026.*IST.*Open Billing/),
+  });
+});
+
+it('shows the full number waiting even when there are more than 200 invitations', async () => {
+  http.apiFetch.mockResolvedValue({});
+  api.listInvitations.mockResolvedValue({ pendingCount: 211, pendingHere: false });
+  render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} />);
+  const actions = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(await actions.findByText('211 pending invitations')).toBeVisible();
+  expect(api.listInvitations).toHaveBeenCalledWith({ view: 'summary' });
+});
+
+it('opens the waiting queue with the complete count across ticket pages', async () => {
+  api.listTickets.mockResolvedValue({ tickets: Array.from({ length: 25 }, (_, i) => ({ id: 'w' + i, status: 'WAITING' })), total: 103 });
+  const openScreen = vi.fn();
+  render(<AdminHome tenant={{ ...tenant, subscriptions: [] }} navItems={[...NAV, { key: 'support' }]} openScreen={openScreen} />);
+  fireEvent.click(await screen.findByRole('button', { name: /CLOR replied to 103 tickets/ }));
+  expect(openScreen).toHaveBeenCalledWith('support', { waiting: true });
+});
+
+it('opens the particular grant that is ending soon, without putting the email in the link', async () => {
+  api.listOutsideAccess.mockResolvedValue({ outsideAccess: [
+    { id: 'first', effective: 'ACTIVE', expiresAt: new Date(Date.now() + 3600000).toISOString(), person: { name: 'Priya', email: 'p@example.com' } },
+  ] });
+  const openScreen = vi.fn();
+  render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={[...NAV, { key: 'outsideAccess', label: 'Outside access' }]} openScreen={openScreen} />);
+  const item = await screen.findByText(/Priya’s access ends/);
+  expect(item.textContent).toContain('IST');
+  fireEvent.click(item.closest('button') || screen.getByText('Review access'));
+  expect(openScreen).toHaveBeenCalledWith('outsideAccess', { grant: 'first' });
 });

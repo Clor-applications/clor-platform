@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Trash2 } from '@ui/components/ui/lineIcons';
+import { Plus } from '@ui/components/ui/lineIcons';
 import { SelectField } from '@ui/components/ui/SelectField';
 
 /*
@@ -75,13 +75,13 @@ export default function UserLocationAccessTable({ branches = [], warehouses = []
   ];
 
   return (
-    <section className="grid gap-3" aria-labelledby="ws-user-locations">
+    <section className="ws-location-editor grid gap-3" aria-labelledby="ws-user-locations">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 id="ws-user-locations" className="ws-panel-title">Branches, warehouses and roles</h3>
-          <p className="ui-caption">A role in each branch. A warehouse role adds to the branch role at that warehouse only.</p>
+          <p className="ui-caption">Choose one role per branch. Warehouse roles add sales, purchase and stock permissions at that warehouse only.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             className="ws-btn ws-btn--quiet ws-btn--small"
@@ -90,7 +90,7 @@ export default function UserLocationAccessTable({ branches = [], warehouses = []
           >
             <Plus size={14} aria-hidden="true" /> Add branch
           </button>
-          {warehouses.length ? (
+          {availableWarehouses.length ? (
             <button
               type="button"
               className="ws-btn ws-btn--quiet ws-btn--small"
@@ -102,89 +102,41 @@ export default function UserLocationAccessTable({ branches = [], warehouses = []
           ) : null}
         </div>
       </div>
-      <div className="ws-table-wrap">
-        <table className="ws-table">
-          <caption className="sr-only">Where this person works and the role they hold there</caption>
-          <thead>
-            <tr>
-              <th>Kind</th>
-              <th>Branch</th>
-              <th>Warehouse</th>
-              <th>Role</th>
-              <th><span className="sr-only">Remove</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => {
-              const branch = branches.find((item) => id(item.id) === row.branchId);
-              const warehouse = warehouseOf(row.warehouseId);
-              /* A role made for one branch is offered only there. */
-              const roleOptions = roles.filter((role) => !role.branchId || id(role.branchId) === row.branchId);
-              const place = row.type === 'Branch' ? label(branch) : label(warehouse);
-              return (
-                <tr key={`${row.type}-${row.branchId}-${row.warehouseId || ''}`}>
-                  <td>{row.type}</td>
-                  <td>
-                    {row.type === 'Branch' ? (
-                      <SelectField aria-label={`Branch for row ${index + 1}`} className="ui-select w-full" value={row.branchId} onChange={(e) => changeBranch(row.branchId, e.target.value)}>
-                        <option value={row.branchId}>{label(branch)}</option>
-                        {availableBranches.map((item) => (
-                          <option key={item.id} value={item.id}>{label(item)}</option>
-                        ))}
-                      </SelectField>
-                    ) : (
-                      label(branch)
-                    )}
-                  </td>
-                  <td>
-                    {row.type === 'Warehouse' ? (
-                      <select aria-label={`Warehouse for row ${index + 1}`} className="ui-select w-full" value={row.warehouseId} onChange={(e) => changeWarehouse(row.warehouseId, e.target.value)}>
-                        <option value={row.warehouseId}>{label(warehouse)}</option>
-                        {availableWarehouses
-                          .filter((item) => id(item.branchId) === row.branchId)
-                          .map((item) => (
-                            <option key={item.id} value={item.id}>{label(item)}</option>
-                          ))}
-                      </select>
-                    ) : (
-                      <span className="ui-caption">{warehouses.length ? 'All warehouses' : '—'}</span>
-                    )}
-                  </td>
-                  <td>
-                    <select
-                      aria-label={`Role at ${place}`}
-                      className="ui-select w-full"
-                      required={row.type === 'Branch'}
-                      value={row.roleId}
-                      onChange={(e) => (row.type === 'Branch' ? setBranchRole(row.branchId, e.target.value) : setWarehouseRole(row.warehouseId, e.target.value))}
-                    >
-                      <option value="">{row.type === 'Branch' ? 'Choose a role' : 'Use branch role'}</option>
-                      {roleOptions.map((role) => (
-                        <option key={role.id} value={role.id}>{role.name}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="num">
-                    <button
-                      type="button"
-                      className="ws-btn ws-btn--quiet ws-btn--small"
-                      aria-label={`Remove ${place}`}
-                      onClick={() => (row.type === 'Branch' ? removeBranch(row.branchId) : removeWarehouse(row.warehouseId))}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-            {!rows.length ? (
-              <tr>
-                <td colSpan={5} className="ui-caption">Add a branch to give access.</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+      {rows.map((row, index) => {
+        const branch = branches.find(item => id(item.id) === row.branchId);
+        const isBranch = row.type === 'Branch';
+        const warehouse = warehouseOf(row.warehouseId);
+        const place = label(isBranch ? branch : warehouse);
+        const roleOptions = roles.filter(role => !role.branchId || id(role.branchId) === row.branchId);
+        const locationId = 'ws-access-location-' + index;
+        return (
+          <div key={`${row.type}-${row.branchId}-${row.warehouseId || ''}`} className="ws-access-location" role="group" aria-label={row.type + ' ' + place}>
+            <div className="ws-access-location-head">
+              <label htmlFor={locationId}>{isBranch ? 'Branch' : 'Warehouse in ' + label(branch)}</label>
+              <button type="button" className="ws-row-link ws-row-link--danger" aria-label={`Remove ${place}`}
+                onClick={() => isBranch ? removeBranch(row.branchId) : removeWarehouse(row.warehouseId)}>Remove</button>
+            </div>
+            {isBranch ? (
+              <SelectField id={locationId} aria-label={`Branch for row ${index + 1}`} className="ui-select w-full" value={row.branchId} onChange={e => changeBranch(row.branchId, e.target.value)}>
+                <option value={row.branchId}>{label(branch)}</option>
+                {availableBranches.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
+              </SelectField>
+            ) : (
+              <select id={locationId} aria-label={`Warehouse for row ${index + 1}`} className="ui-select w-full" value={row.warehouseId} onChange={e => changeWarehouse(row.warehouseId, e.target.value)}>
+                <option value={row.warehouseId}>{label(warehouse)}</option>
+                {availableWarehouses.filter(item => id(item.branchId) === row.branchId).map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
+              </select>
+            )}
+            <label htmlFor={locationId + '-role'}>Role</label>
+            <select id={locationId + '-role'} aria-label={`Role at ${place}`} className="ui-select w-full" required={isBranch} value={row.roleId}
+              onChange={e => isBranch ? setBranchRole(row.branchId, e.target.value) : setWarehouseRole(row.warehouseId, e.target.value)}>
+              <option value="">{isBranch ? 'Choose a role' : 'Use branch role'}</option>
+              {roleOptions.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}
+            </select>
+          </div>
+        );
+      })}
+      {!rows.length && <p className="ui-caption">Add a branch to give access.</p>}
     </section>
   );
 }

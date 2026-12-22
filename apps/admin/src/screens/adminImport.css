@@ -1,0 +1,24 @@
+.ws-import { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.ws-import h3 { font-size: 17px; font-weight: 650; }
+.ws-import :is(p,h3,ol) { margin: 0; }
+.ws-import label { display: block; font-weight: 600; min-width: 0; }
+.ws-import :is(input[type=file],select) { display: block; margin-top: 6px; width: 100%; min-width: 0; font: inherit; }
+.ws-import input[type=checkbox] { vertical-align: middle; margin-inline-end: 6px; }
+.ws-import-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)); }
+.ws-import-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-import-actions [aria-pressed=true] { font-weight: 700; }
+.ws-import-rows { list-style: none; padding: 0; }
+.ws-import-rows li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 12px 0; border-top: 1px solid rgb(var(--ws-line)); }
+.ws-import-rows li > div { flex: 1 1 200px; min-width: 0; }
+.ws-import-rows span { font-weight: 600; }
+.ws-import [role=alert], .ws-import [data-state=issue] { color: rgb(var(--ws-danger)); }
+.ws-import > button { justify-self: start; }
+
+/* Keep the import controls large enough even under the compact workspace theme. */
+.ws-import :is(.ws-btn,.ui-input,select,input[type=file]),
+.ws-import + .ws-drawer-foot .ws-btn { min-height: 44px !important; max-width: 100%; }
+.ws-import .ws-btn, .ws-import + .ws-drawer-foot .ws-btn { white-space: normal; }
+.ws-import-fields .ui-input { display: block; width: 100%; margin-top: 6px; }
+.ws-import-resume { display: grid; gap: 8px; padding: 14px; border: 1px solid rgb(var(--ws-line)); border-radius: 12px; }
+.ws-import-resume button { justify-self: start; }
+.ws-import :is(button,input,select):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

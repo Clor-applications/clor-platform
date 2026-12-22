@@ -1,3 +1,4 @@
+import { platformContext, setPlatformContext } from '@platform/context';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = { memberDirectory: vi.fn(), listInvitations: vi.fn(), apiFetch: vi.fn() };
@@ -62,6 +63,15 @@ describe('Workspace search', () => {
     expect((await findInWorkspace('ravi')).some((r) => r.group === 'Invoices')).toBe(false);
   });
 
+  it('finds older invoices by number and explains payment checks', async () => {
+    api.apiFetch.mockResolvedValueOnce({ invoices: [{ id: 'new' }], next: 'new' }).mockResolvedValueOnce({ invoices: [
+      { id: 'older', number: 'INV-0001', status: 'ISSUED', checkingPayment: true },
+      { id: 'other', number: 'INV-0002', status: 'ISSUED', paymentStarted: true },
+    ] });
+    const found = await findInWorkspace('INV-000');
+    expect(found.map(i => i.detail)).toEqual(['Finance review', 'Check payment']);
+  });
+
   it('finds an invitation by the address it went to, and leaves out the ones who joined', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
@@ -112,4 +122,25 @@ describe('Workspace search', () => {
     expect(manifest.screens.accessHome).toBe(manifest.screens.members);
     expect(manifest.screens.dataHome).toBe(manifest.screens.export);
   });
+});
+
+it('discards results from a previous company, including an in-flight directory lookup', async () => {
+  const original = platformContext();
+  try {
+    setPlatformContext({ user: { id: 'owner' }, orgId: 'old' });
+    let finish;
+    api.memberDirectory.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = findInWorkspace('  RAVI ');
+    expect(api.listInvitations).toHaveBeenCalledWith({ view: 'search', q: 'ravi' });
+    setPlatformContext({ user: { id: 'member' }, orgId: 'new' });
+    api.memberDirectory.mockResolvedValue({ members: [] });
+    finish(directory);
+    expect(await pending).toEqual([]);
+    expect(await findInWorkspace('ravi')).toEqual([]);
+    expect(api.memberDirectory).toHaveBeenCalledTimes(2);
+    expect(api.apiFetch).toHaveBeenCalledTimes(2);
+  } finally {
+    setPlatformContext(original);
+    forgetWorkspaceSearch();
+  }
 });

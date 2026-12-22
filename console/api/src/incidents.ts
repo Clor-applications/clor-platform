@@ -26,6 +26,7 @@ export interface IncidentEvent {
   actor: string;
   note?: string;
   recoveredAt?: number;
+  reviewedTickets?: string[];
 }
 
 export interface RequestEvidence {
@@ -36,13 +37,41 @@ export interface RequestEvidence {
   request: RequestSummary;
 }
 
+export interface SupportEvidence {
+  kind: 'SUPPORT';
+  at: number;
+  actor: string;
+  code: string;
+  app: string | null;
+  reportedAt: number;
+  symptom: string;
+  requestId: string | null;
+}
+
+// The opener remains part of the record. Only a personal acknowledgement
+// identifies the current contact, independently of who recorded progress.
+export interface IncidentContact {
+  kind: 'CONTACT';
+  memberId: string;
+  actor: string;
+  at: number;
+  nextAt: number;
+}
+
 export interface Incident {
   id: string;
   alarmId: AlarmId;
   detectedAt: number;
   owner: string;
   step: IncidentStep;
-  events: Array<IncidentEvent | RequestEvidence>;
+  events: Array<IncidentEvent | RequestEvidence | SupportEvidence | IncidentContact>;
+}
+
+// Reports are appended in order. Compare the exact list reviewed on screen,
+// including when another report arrives during the service check.
+export function ticketsMatch(incident: Incident, reviewed: string[] = []) {
+  const linked = incident.events.flatMap(event => 'kind' in event && event.kind === 'SUPPORT' ? [event.code] : []);
+  return linked.length === reviewed.length && linked.every((code, index) => reviewed[index] === code);
 }
 
 export function readAlarms(raw: unknown): Alarm[] {

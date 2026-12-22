@@ -1,3 +1,5 @@
+import { indiaTime } from './outsideAccessModel';
+import { downloadCsv } from '@ui/utils/csv';
 import { isPrivileged, filterMembers, companiesIn } from './memberFilters';
 import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +17,7 @@ import { deleteUser } from '@platform/admin/admin';
 import { useCompanyUserForms } from './companyUserForms';
 import AddPeople from './AddPeople';
 import UserAccessPanel from './UserAccessPanel';
+import SetupHandover from './SetupHandover';
 import './workspace.css';
 import './ws-access.css';
 import './ws-security.css';
@@ -190,30 +193,55 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     }
   };
 
-  const companyCount = data?.companies?.length || 0;
-  const exportCsv = () => {
-    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Name', 'Email', 'Username', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'].map(q).join(',')];
-    for (const m of rows) {
-      const companies = companiesIn(m, accountReach ? filters.companyId : '');
-      lines.push([
-        m.name || '',
-        m.email || '',
-        m.username || '',
-        m.code,
-        m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
-        STATUS[m.status]?.label,
-        companies.map((c) => c.name).join('; '),
-        [...new Set(companies.flatMap((c) => c.apps))].map((x) => APP_LABEL[x] || x).join('; '),
-        [...new Set(companies.flatMap((c) => c.roles.map((role) => role.name)))].join('; '),
-      ].map(q).join(','));
+  const setupTransferred = async message => {
+    const requestId = detailRequest.current;
+    setError('');
+    setNotice(message);
+    try {
+      const access = await memberAccess(openId);
+      if (detailRequest.current === requestId) setDetail(access);
+    } catch {
+      if (detailRequest.current === requestId) setError('Transfer saved. Reopen the member to refresh their responsibilities.');
     }
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'members.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const companyCount = data?.companies?.length || 0;
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    if (exporting || !rows.length) return;
+    setExporting(true);
+    setError('');
+    try {
+      const fresh = await accountPeople({ download: true });
+      if (fresh?.reach !== data.reach || fresh.download?.orgId !== tenant?.id || !(Date.parse(fresh.download?.expiresAt) > Date.now()))
+        throw new Error('Access changed. Refresh Members before exporting.');
+      const ids = new Set(rows.map(person => person.userId));
+      const current = filterMembers(fresh.people, visibleFilters).filter(person => ids.has(person.userId));
+      if (current.length !== rows.length) {
+        setData(fresh);
+        setError('The members list changed. Check the updated list and export again.');
+        return;
+      }
+      const columns = ['Name', 'Email', 'Username', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'];
+      downloadCsv({
+        fileName: 'members',
+        columns: columns.map(key => ({ key })),
+        rows: current.map(m => {
+          const companies = companiesIn(m, accountReach ? filters.companyId : '');
+          return {
+            Name: m.name, Email: m.email, Username: m.username, 'Employee code': m.code,
+            Access: m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
+            Status: STATUS[m.status]?.label, Companies: companies.map(c => c.name).join('; '),
+            Apps: [...new Set(companies.flatMap(c => c.apps))].map(x => APP_LABEL[x] || x).join('; '),
+            Roles: [...new Set(companies.flatMap(c => c.roles.map(r => r.name)))].join('; '),
+          };
+        }),
+      });
+    } catch (e) {
+      setError(errorWords(e, 'export members'));
+    } finally {
+      setExporting(false);
+    }
   };
   const person = accountDetail ? detail : selected;
   const shown = person && !person.error
@@ -234,15 +262,21 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
       email: member.email,
       isActive: member.status === 'ACTIVE',
     })) : []), [data, companyOrgId]);
+  const setupWarning = accountDetail && detail?.handover?.some(h => h.key.startsWith('setup:'))
+    ? ' Company setup steps stay in their name. Review them under Before they leave to choose a new administrator.' : '';
   const companyForms = useCompanyUserForms(companyOrgId, {
+    setupWarning,
     directory: companyDirectory,
+    onRoleSaved: setNotice,
     onChanged: async () => {
       const directory = load();
       if (accountDetail) {
         const request = detailRequest.current;
         await memberAccess(openId).then((access) => {
           if (detailRequest.current === request) setDetail(access);
-        }).catch(() => {});
+        }).catch(e => {
+          if (detailRequest.current === request) setDetail({ error: errorWords(e, 'refresh this person’s access') });
+        });
       }
       await directory;
     },
@@ -256,6 +290,8 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     email: selected.email,
     username: selected.username,
     mobile: selected.mobile,
+    company: currentCompany.name,
+    companyRoles: currentCompany.roles.filter(role => !role.branchId),
     roleId: currentCompany.roles.findLast((role) => !role.branchId)?.id,
   } : null, [companyOrgId, currentCompany, selected]);
   const companyForm = companyOrgId ? companyForms.panel?.kind : null;
@@ -283,6 +319,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     else if (returnToAction.current) document.getElementById(returnToAction.current)?.focus();
   }, [companyForm]);
   const openCompanyForm = (open) => (event) => {
+    setNotice('');
     returnToAction.current = event.currentTarget.id;
     open();
   };
@@ -319,7 +356,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           description={data ? (accountReach ? 'People and their access across this account.' : 'People and their access in this company.') : undefined}
           actions={
             <>
-              <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!rows.length}>
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={exporting || !rows.length} aria-busy={exporting}>
                 Export
               </button>
               {data && (accountReach || tenant?.id) ? (
@@ -480,12 +517,17 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
       >
         {companyForm ? (
           <div ref={companyFormBody} tabIndex={-1} aria-label={companyDrawer.title}>{companyDrawer.body}</div>
+        ) : loadError ? (
+          <LoadError onRetry={load}>Refresh the members list to check the latest access. {loadError}</LoadError>
         ) : !person ? (
           <Loading shape="card" label="Loading this person’s access…" />
         ) : person.error ? (
           <LoadError onRetry={() => openMember(selected)}>{person.error}</LoadError>
         ) : (
           <div className="ws-member-panel">
+            {selected.directoryActivityAt && <p className="ws-notice">
+              The company directory updated this account on {day(selected.directoryActivityAt)}. Check with the directory administrator before changing sign-in details. A later sync may change them again.
+            </p>}
             {/* Account role and company side by side, each as wide as its words (owner, 19 Nov 2026). */}
             {accountDetail || person.companies.length > 1 ? <div className="ws-member-fields">
             {accountDetail ? <div className="grid gap-2">
@@ -502,7 +544,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   const up = next === 'OWNER' || next === 'ADMIN';
                   const ok = await confirmDialog({
                     title: `Change ${detail.name || detail.email || 'this person'}’s account role to ${ROLE_LABEL[next] || next}?`,
-                    message: up ? 'They will be able to change who has access to this account.' : 'Their access to account settings changes at once.',
+                    message: up ? 'They will be able to change who has access to this account.' : 'Their access to account settings changes at once.' + setupWarning,
                     confirmLabel: 'Change role',
                     tone: next === 'OWNER' ? 'danger' : 'neutral',
                   });
@@ -534,6 +576,12 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   <h3 className="ws-member-company-name">{shown.name}</h3>
                   {shown.isAdmin ? <span className="ws-tag ws-tag--workspace">Company admin</span> : null}
                 </div>
+                {isOutside && <p className="ws-notice">
+                  {shown.outsideAccess === 'ACTIVE' ? (shown.outsideExpiresAt ? 'Outside access ends on ' + indiaTime(shown.outsideExpiresAt) + '.' : 'Outside access has no end date.')
+                    : shown.outsideAccess === 'SUSPENDED' ? 'Outside access is paused.' : 'Outside access has ended.'}
+                  {' '}Review the agreement in Outside access. Their own account stays separate.
+                  {shown.outsideAccess === 'ACTIVE' && !shown.roles.length && ' Use Change role to choose what they may do.'}
+                </p>}
                 <p className="ws-kicker">Apps</p>
                 {shown.apps.length ? (
                   <ul className="ws-member-apps" aria-label={`Apps: ${shown.apps.map((a) => APP_LABEL[a] || a).join(', ')}`}>
@@ -545,7 +593,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                     ))}
                   </ul>
                 ) : (
-                  <p className="ui-caption">No app: no role here opens one.</p>
+                  <p className="ui-caption">No apps available in this company.</p>
                 )}
                 <p className="sr-only">Apps: {shown.apps.length ? shown.apps.map((a) => APP_LABEL[a] || a).join(', ') : 'none'}</p>
                 <p className="ws-kicker">Roles</p>
@@ -656,7 +704,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                     return (
                       <li key={h.key}>
                         <span>{h.text}</span>{' '}
-                        {openScreen && here ? (
+                        {here && h.key === 'setup:' + tenant?.id ? (
+                          <SetupHandover key={detail.userId} orgId={tenant.id} member={detail}
+                            busy={companyBusy} setBusy={setBusy} onSaved={setupTransferred} />
+                        ) : openScreen && here ? (
                           <button type="button" className="ws-row-link" onClick={() => openScreen(h.screen)}>Open</button>
                         ) : switchCompany && h.orgId ? (
                           <button type="button" className="ws-row-link" onClick={() => switchCompany(h.orgId)}>Switch company</button>
@@ -666,7 +717,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   })}
                 </ul>
               ) : (
-                <p className="ui-caption">Nothing to hand over: nothing here depends on this person alone.</p>
+                <p className="ui-caption">No account responsibilities flagged. Choose Mark as left to check their open work.</p>
               )}
             </section> : null}
 
@@ -720,10 +771,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                 <button
                   type="button"
                   className="ws-row-link ws-row-link--danger"
-                  disabled={companyBusy}
+                  disabled={companyBusy || detail.handover?.some(h => h.key === 'sole-owner' || h.key.startsWith('sole-admin:'))}
                   aria-busy={busy === 'suspend' || undefined}
                   onClick={async () => {
-                    if (!(await confirmDialog({ title: `Suspend ${detail.name || detail.email || 'this person'} in the account?`, message: 'They lose access to every company until reinstated. Their records stay.', confirmLabel: 'Suspend in the account', tone: 'danger' }))) return;
+                    if (!(await confirmDialog({ title: `Suspend ${detail.name || detail.email || 'this person'} in the account?`, message: 'They lose access to every company until reinstated. Their records stay.' + setupWarning, confirmLabel: 'Suspend in the account', tone: 'danger' }))) return;
                     act('suspend', () => suspendMember(detail.userId), 'Suspended in every company of the account.');
                   }}
                 >

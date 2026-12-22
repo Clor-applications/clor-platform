@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Search } from 'lucide-react';
 
 import { api } from './api';
+import { checkTitle } from './operatorStatus';
 import { Notice, Pill, exact } from './kit';
 import './request-lookup.css';
 
@@ -10,7 +11,7 @@ function RequestResults({ result, incidents, onAttached }) {
   const [incidentId, setIncidentId] = useState('');
   const [status, setStatus] = useState({});
   const chosen = result.matches[Number(selected)];
-  const alarms = new Map(incidents?.alarms?.map(({ id, title }) => [id, title]));
+  const alarms = new Map(incidents?.alarms?.map(alarm => [alarm.id, alarm]));
   const open = incidents?.incidents?.filter(({ step }) => step !== 'VERIFIED') || [];
   const activeIncident = open.some(({ id }) => id === incidentId);
 
@@ -47,7 +48,7 @@ function RequestResults({ result, incidents, onAttached }) {
         <label>Open incident
           <select value={activeIncident ? incidentId : ''} required onChange={(event) => { setIncidentId(event.target.value); setStatus({}); }} disabled={status.busy}>
             <option value="">Choose an incident</option>
-            {open.map((incident) => <option value={incident.id} key={incident.id}>{alarms.get(incident.alarmId) || incident.alarmId} · {incident.owner}</option>)}
+            {open.map((incident) => <option value={incident.id} key={incident.id}>{checkTitle(alarms.get(incident.alarmId), incident.alarmId)} · {exact(incident.detectedAt)} · {incident.owner}</option>)}
           </select>
         </label>
         <button type="submit" className="ui-btn ui-btn-secondary" disabled={!activeIncident || status.busy || status.done}>Attach to incident</button>

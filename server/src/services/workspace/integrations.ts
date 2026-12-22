@@ -4,6 +4,7 @@ import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { isFeatureEnabled } from '../features.js';
 import { isAppEntitled } from '../subscriptions.js';
+import { connectionProblem, connectorQueue, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
 import { fileImportStatus } from '../attendance/drivers.js';
 import { countWords as plural } from '../../utils/istDate.js';
 
@@ -21,7 +22,11 @@ import { countWords as plural } from '../../utils/istDate.js';
  * the outbox's failures, a key's own expiry.
  */
 export type IntegrationStatus = 'ok' | 'attention' | 'off' | 'import';
-export type IntegrationPart = { name: string; status: IntegrationStatus; note: string | null; lastSeenAt: string | null };
+export type IntegrationPart = {
+  reader?: ReaderStatus;
+  queue?: ReturnType<typeof connectorQueue>;
+  delivery?: { pending: number; oldestAt: Date | null; succeededAt: Date | null };
+  name: string; status: IntegrationStatus; note: string | null; lastSeenAt: string | null };
 export type Integration = {
   key: string;
   label: string;
@@ -54,13 +59,15 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
   /* Readers, connectors and webhooks are set up in People when the company has it, else in Attendance. */
   const timeApp = people ? 'people' : 'attendance';
 
-  const [devices, alerts, agents, hooks, failedDeliveries, providers, scim, keys, mail, mailSent, mailFailed, jobs, jobsFailed] = await Promise.all([
-    timeOn ? peoplePrisma.attendanceDevice.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, vendor: true, lastSeenAt: true, lastFetchedAt: true, lastError: true }, orderBy: { name: 'asc' } }) : [],
+  const [devices, alerts, agents, hooks, failedDeliveries, waitingDeliveries, delivered, providers, scim, keys, mail, mailSent, mailFailed, jobs, jobsFailed, waitingJobs, lastJob] = await Promise.all([
+    timeOn ? peoplePrisma.attendanceDevice.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, vendor: true, lastSeenAt: true, ...readerFields, lastError: true }, orderBy: { name: 'asc' } }) : [],
     timeOn ? peoplePrisma.readerAlert.findMany({ where: { ...where, resolvedAt: null }, select: { kind: true, deviceId: true, title: true } }) : [],
-    timeOn ? peoplePrisma.siteAgent.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, version: true, lastSeenAt: true, lastError: true }, orderBy: { name: 'asc' } }) : [],
+    timeOn ? peoplePrisma.siteAgent.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, ...queueFields, version: true, lastSeenAt: true, lastError: true }, orderBy: { name: 'asc' } }) : [],
     timeOn ? peoplePrisma.webhook.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, lastStatus: true, lastError: true, lastDeliveredAt: true }, orderBy: { name: 'asc' } }) : [],
-    timeOn ? peoplePrisma.webhookDelivery.groupBy({ by: ['webhookId'], where: { orgId, status: 'FAILED', createdAt: { gte: since } }, _count: { _all: true } }) : [],
-    platformPrisma.authProvider.findMany({ where: { ...where, enabled: true }, select: { name: true, kind: true, updatedAt: true } }),
+    timeOn ? peoplePrisma.webhookDelivery.groupBy({ by: ['webhookId'], where: { ...where, status: { in: ['FAILED', 'DEAD'] }, createdAt: { gte: since } }, _count: { _all: true } }) : [],
+    timeOn ? peoplePrisma.webhookDelivery.groupBy({ by: ['webhookId'], where: { ...where, status: 'PENDING' }, _min: { createdAt: true }, _count: { _all: true } }) : [],
+    timeOn ? peoplePrisma.webhookDelivery.groupBy({ by: ['webhookId'], where: { ...where, status: 'OK' }, _max: { deliveredAt: true } }) : [],
+    platformPrisma.authProvider.findMany({ where: { ...where, enabled: true }, select: { name: true, kind: true, lastError: true, lastUsedAt: true } }),
     platformPrisma.scimToken.findMany({ where: { ...where, revokedAt: null }, select: { tokenPrefix: true, lastUsedAt: true, lastError: true } }),
     platformPrisma.credential.findMany({ where: { ...where, kind: 'API_KEY', status: { not: 'REVOKED' } }, select: { label: true, ownerId: true, tokenPrefix: true, status: true, expiresAt: true, needsReviewReason: true, lastUsedAt: true } }),
     platformPrisma.emailSetting.findFirst({ where, select: { provider: true, fromEmail: true, verifiedAt: true, lastError: true } }),
@@ -68,22 +75,30 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     platformPrisma.emailOutbox.count({ where: { accountId, status: 'FAILED', updatedAt: { gte: since } } }),
     timeOn ? peoplePrisma.agentJob.count({ where: { ...where, createdAt: { gte: since } } }) : 0,
     timeOn ? peoplePrisma.agentJob.count({ where: { ...where, status: 'FAILED', createdAt: { gte: since } } }) : 0,
+    timeOn ? peoplePrisma.agentJob.aggregate({ where: { ...where, status: { in: ['PENDING', 'SENT'] } }, _count: { _all: true }, _min: { createdAt: true } }) : null,
+    timeOn ? peoplePrisma.agentJob.aggregate({ where: { ...where, status: 'DONE' }, _max: { doneAt: true } }) : null,
   ]);
 
   const out: Integration[] = [];
 
   if (devices.length) {
+    const receipts = await readerStatuses(devices, now);
     const alertsFor = (id: string) => alerts.filter((a) => a.deviceId === id);
     const parts: IntegrationPart[] = devices.map((d) => {
       const open = alertsFor(d.id);
-      if (d.vendor === 'FILE') return { name: d.name, status: d.lastError ? 'attention' : 'import', note: d.lastError || fileImportStatus(d.lastSeenAt, true), lastSeenAt: iso(d.lastSeenAt) };
-      return { name: d.name, status: open.length || d.lastError ? 'attention' : 'ok', note: open[0]?.title || d.lastError || null, lastSeenAt: iso(latest([d.lastSeenAt, d.lastFetchedAt])) };
+      const reader = receipts.get(d.id)!;
+      const file = d.vendor === 'FILE';
+      const contact = latest([d.lastSeenAt, d.lastFetchedAt]);
+      const quiet = !file && (!contact || contact.getTime() < now.getTime() - DAY);
+      const note = connectionProblem(d.lastError) || (quiet ? contact ? 'No contact for over a day' : 'No contact yet'
+        : needsReview(reader.batch) ? 'Check the latest punch totals' : open.length ? 'Open reader alert' : file ? fileImportStatus(d.lastSeenAt, true) : null);
+      return { name: d.name, status: open.length || d.lastError || quiet || needsReview(reader.batch) ? 'attention' : file ? 'import' : 'ok', note, lastSeenAt: iso(contact), reader };
     });
     const bad = parts.filter((p) => p.status === 'attention').length;
     const files = devices.filter((d) => d.vendor === 'FILE').length;
     out.push({
       key: 'readers', label: 'Attendance readers', about: 'Fingerprint and face machines that send punches to CLOR.',
-      status: worst(parts), summary: `${plural(devices.length, files ? 'source' : 'reader')}${files ? `, ${plural(files, 'file import')}` : ''}${bad ? `, ${bad} need${bad === 1 ? 's' : ''} a look` : files ? '' : ', all sending'}`,
+      status: worst(parts), summary: `${plural(devices.length, files ? 'source' : 'reader')}${files ? `, ${plural(files, 'file import')}` : ''}${bad ? `, ${bad} need${bad === 1 ? 's' : ''} a look` : ''}`,
       lastActivityAt: iso(latest(devices.map((d) => latest([d.lastSeenAt, d.lastFetchedAt])))), parts, manage: { app: timeApp, screen: 'readers' },
     });
   }
@@ -92,7 +107,8 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     const quietSince = new Date(now.getTime() - DAY);
     const parts: IntegrationPart[] = agents.map((a) => {
       const quiet = !a.lastSeenAt || a.lastSeenAt < quietSince;
-      return { name: a.name, status: quiet || a.lastError ? 'attention' : 'ok', note: a.lastError || (a.lastSeenAt ? (quiet ? 'Not heard from in over a day' : a.version ? `Version ${a.version}` : null) : 'Not connected yet'), lastSeenAt: iso(a.lastSeenAt) };
+      const queue = connectorQueue(a, +now);
+      return { name: a.name, queue, status: quiet || a.lastError || queue.pending !== 0 ? 'attention' : 'ok', note: connectionProblem(a.lastError) || (a.lastSeenAt ? (quiet ? 'Not heard from in over a day' : a.version ? `Version ${a.version}` : null) : 'Not connected yet'), lastSeenAt: iso(a.lastSeenAt) };
     });
     out.push({
       key: 'connectors', label: 'On-site connectors', about: 'The small program on your office computer that links readers and Tally to CLOR.',
@@ -100,11 +116,16 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     });
   }
 
-  if (jobs || jobsFailed) {
+  const pending = waitingJobs?._count._all ?? 0;
+  if (jobs || jobsFailed || pending) {
     out.push({
       key: 'tally', label: 'Tally postings', about: 'Entries the connector posts into Tally on your computer.',
-      status: jobsFailed ? 'attention' : 'ok', summary: `${plural(jobs, 'posting')} this week${jobsFailed ? `, ${jobsFailed} failed` : ''}`,
-      lastActivityAt: null, parts: [], manage: { app: timeApp, screen: 'integrations' },
+      status: jobsFailed || pending ? 'attention' : 'ok', summary: `${plural(jobs, 'posting')} this week${jobsFailed ? `, ${jobsFailed} failed` : ''}`,
+      lastActivityAt: iso(lastJob?._max.doneAt), parts: [{
+        name: 'CLOR to Tally', status: jobsFailed || pending ? 'attention' : 'ok', lastSeenAt: null,
+        note: 'Check the voucher in Tally before posting again. A missing reply can mean it was already recorded.',
+        delivery: { pending, oldestAt: waitingJobs?._min.createdAt ?? null, succeededAt: lastJob?._max.doneAt ?? null },
+      }], manage: { app: timeApp, screen: 'integrations' },
     });
   }
 
@@ -113,7 +134,9 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     const parts: IntegrationPart[] = hooks.map((h) => {
       const n = failed.get(h.id) || 0;
       const lastBad = h.lastStatus != null && (h.lastStatus < 200 || h.lastStatus >= 300);
-      return { name: h.name, status: n || lastBad ? 'attention' : 'ok', note: n ? `${plural(n, 'delivery', 'deliveries')} failed this week` : h.lastError || null, lastSeenAt: iso(h.lastDeliveredAt) };
+      const waiting = waitingDeliveries.find(r => r.webhookId === h.id);
+      const delivery = { pending: waiting?._count._all ?? 0, oldestAt: waiting?._min.createdAt ?? null, succeededAt: delivered.find(r => r.webhookId === h.id)?._max.deliveredAt ?? null };
+      return { name: h.name, delivery, status: n || lastBad || h.lastError ? 'attention' : 'ok', note: n ? `${plural(n, 'delivery', 'deliveries')} failed this week` : connectionProblem(h.lastError), lastSeenAt: iso(h.lastDeliveredAt) };
     });
     out.push({
       key: 'webhooks', label: 'Webhooks', about: 'Addresses CLOR tells when something happens, such as a punch or approved leave.',
@@ -124,13 +147,13 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
   if (providers.length) {
     out.push({
       key: 'sso', label: 'Single sign-on', about: 'People sign in with your company account instead of a CLOR password.',
-      status: 'ok', summary: providers.map((p) => `${p.name} (${p.kind})`).join(', '), lastActivityAt: null,
-      parts: [], manage: { app: 'admin', screen: 'sso' },
+      status: providers.some(p => p.lastError) ? 'attention' : 'ok', summary: providers.map((p) => `${p.name} (${p.kind})`).join(', '), lastActivityAt: null,
+      parts: providers.map(p => ({ name: p.name, status: p.lastError ? 'attention' : 'ok', note: connectionProblem(p.lastError), lastSeenAt: iso(p.lastUsedAt) })), manage: { app: 'admin', screen: 'sso' },
     });
   }
 
   if (scim.length) {
-    const parts: IntegrationPart[] = scim.map((t) => ({ name: `Token ${t.tokenPrefix}…`, status: t.lastError ? 'attention' : t.lastUsedAt ? 'ok' : 'off', note: t.lastError || (t.lastUsedAt ? null : 'Not used yet'), lastSeenAt: iso(t.lastUsedAt) }));
+    const parts: IntegrationPart[] = scim.map((t) => ({ name: `Token ${t.tokenPrefix}…`, status: t.lastError ? 'attention' : t.lastUsedAt ? 'ok' : 'off', note: connectionProblem(t.lastError) || (t.lastUsedAt ? null : 'Not used yet'), lastSeenAt: iso(t.lastUsedAt) }));
     out.push({
       key: 'scim', label: 'User provisioning (SCIM)', about: 'Your directory adds and removes CLOR users for you.',
       status: worst(parts), summary: plural(scim.length, 'token'), lastActivityAt: iso(latest(scim.map((t) => t.lastUsedAt))), parts, manage: { app: 'admin', screen: 'sso' },
@@ -160,7 +183,7 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
       key: 'email', label: 'E-mail', about: own ? `Mail goes out through your own server${mail?.fromEmail ? ` as ${mail.fromEmail}` : ''}.` : 'Mail goes out through CLOR.',
       status: mailFailed || mail?.lastError ? 'attention' : 'ok',
       summary: `${plural(mailSent, 'e-mail')} sent this week${mailFailed ? `, ${mailFailed} not delivered` : ''}`,
-      lastActivityAt: null, parts: mail?.lastError ? [{ name: 'Your mail server', status: 'attention', note: mail.lastError, lastSeenAt: null }] : [],
+      lastActivityAt: null, parts: mail?.lastError ? [{ name: 'Your mail server', status: 'attention', note: connectionProblem(mail.lastError), lastSeenAt: null }] : [],
       manage: null, manageNote: own ? 'Your mail server is set in Books, under Settings.' : undefined,
     });
   }

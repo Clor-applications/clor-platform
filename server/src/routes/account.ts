@@ -1,3 +1,5 @@
+import { authoriseImportReview, directoryDownload, importReview } from '../services/adminImport.js';
+import { userIsAdmin } from '../services/roleGuards.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { ARCHIVE_REASONS, ARCHIVE_REASON_LABEL, ArchiveError, type ArchiveReason, archiveCompany, reactivateCompany } from '../services/companyArchive.js';
@@ -27,6 +29,7 @@ import { InvitationError, createInvitation, listInvitations, resendInvitation, r
 import { entitlementFor } from '../services/entitlements.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
+import { dealRate } from '../billing/renewalPricing.js';
 import { getSubscription } from '../services/subscriptions.js';
 import { accountEntities, dataHealth, monthlyRunRate, subscriptionWatch } from '../services/accountHealth.js';
 
@@ -130,8 +133,8 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
     accountEntities(accountId, openIds),
     getSubscription(accountId),
     dataHealth(accountId, openIds),
-    /* CLOR's own invoices to this account that still want paying (roadmap item 8). */
-    platformPrisma.billingInvoice.findMany({ where: { accountId, status: 'ISSUED' }, select: { status: true, dueDate: true, total: true } }),
+    // Include held invoices in the status check, never in the amount to collect.
+    platformPrisma.billingInvoice.findMany({ where: { accountId, status: 'ISSUED' }, select: { status: true, dueDate: true, total: true, paymentReviewId: true, payLinkId: true } }),
   ]);
 
   const headByOrg = new Map(headOffices.map((b) => [b.orgId, b]));
@@ -144,7 +147,9 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
     account: account ? { id: account.id, code: account.code || null, name: account.name, since: account.createdAt } : null,
     plan: {
       key: entitlement.planKey,
-      name: entitlement.planName,
+      // The sold plan names the subscription on quotes and renewals. The
+      // accounting feature tier still determines the key and access limits.
+      name: subscription?.planName?.trim() || entitlement.planName,
       status: entitlement.status,
       inGoodStanding: entitlement.inGoodStanding,
       limits: entitlement.limits,
@@ -160,7 +165,7 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
     security: { withAuthenticator, activeUsers: users.filter((u) => u.isActive).length },
     /* Seats bought per app; null where an app is not seat-metered. Seats in use are the Workspace's to count from the directory. */
     seats: subscription ? subscription.items.map((i) => ({ app: i.appCode, bought: i.seats ?? null })) : null,
-    runRate: monthlyRunRate(subscription),
+    runRate: (subscription && await dealRate(subscription)) ?? monthlyRunRate(subscription),
     renewal: subscriptionWatch(subscription, bills),
     dataHealth: health,
     companies: orgs.map((o) => {
@@ -209,7 +214,7 @@ accountRouter.get('/account/me', async (req, res) => {
    * roles — the launcher shows "Access not assigned" for a switched-on app
    * that is not among them (subscription is not personal access).
    */
-  const access = await resolveAccess(accountId, orgId, req.auth!.userId);
+  const access = await resolveAccess(accountId, orgId, req.auth!.userId, req.tenant!.branchId);
   res.json({ accountId, role, companyAdmin: access.isAdmin, apps: appsOfPermissions(access.permissions, access.isAdmin) });
 });
 
@@ -276,11 +281,50 @@ const invitationError = (res: import('express').Response, e: unknown) => {
   throw e;
 };
 
+const invitationQuery = z.object({
+  view: z.enum(['all', 'open', 'pending', 'search', 'summary']).default('all'),
+  q: z.string().trim().max(254).optional(),
+  email: z.string().trim().min(1).max(254).optional(),
+  page: z.coerce.number().int().positive().max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().positive().max(200).default(200),
+}).refine(({ view, q, email }) => !(q && email) && (view !== 'search' || (q?.length ?? 0) >= 2)
+  && (view !== 'summary' || !(q || email)));
+
 accountRouter.get('/account/invitations', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
-  res.json({ invitations: await listInvitations(req.tenant!.accountId) });
+  const query = invitationQuery.safeParse(req.query);
+  if (!query.success) return res.status(400).json({ error: 'Check the invitation search and page size.' });
+  const { accountId, orgId } = req.tenant!;
+  res.set('Cache-Control', 'private, no-store');
+  res.json(await listInvitations(accountId, orgId, query.data));
+});
+
+accountRouter.post('/account/invitations/import-review', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
+  const { accountId, orgId } = req.tenant!;
+  const review = importReview.extend({ emails: z.array(z.string().max(320)).max(500).default([]) }).parse(req.body);
+  if (orgId !== review.orgId || !await userIsAdmin(accountId, orgId, req.auth!.userId))
+    return res.status(403).json({ error: 'Ask a company administrator to review these invitations.' });
+  // The review records only download scope. Never copy the uploaded email
+  // list to the general mutation log.
+  res.locals.audited = true;
+  const receipt = await authoriseImportReview(req, 'invitations', review);
+  // Check the submitted addresses even if their invitation is older than
+  // the latest 200 records shown on the Invitations page.
+  const existing = review.purpose === 'preview' ? await outsideTenant('invitation import: existing addresses in this account', async () => {
+    const email = { in: review.emails.map(value => value.trim().toLowerCase()) };
+    const invitations = await platformPrisma.accountInvitation.findMany({ where: { accountId, email }, select: { email: true } });
+    const users = await platformPrisma.user.findMany({ where: { accountId, email }, select: { email: true } });
+    return [...new Set([...invitations, ...users].map(row => row.email))];
+  }) : [];
+  res.json({ ...receipt, existing });
 });
 
 accountRouter.post('/account/invitations', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
+  // A sign-in or company can change in another tab during a multi-row import.
+  // The reviewer is a consistency check only. Always enforce the normal grant checks below.
+  if (req.body?.reviewedBy !== undefined && (req.body.reviewedBy !== req.auth!.userId ||
+      req.body.createOnly !== true || req.body.grants?.length !== 1 || req.body.grants[0]?.orgId !== req.tenant!.orgId)) {
+    return res.status(403).json({ error: 'The company or sign-in changed. Review the file again.' });
+  }
   try {
     res.status(201).json(await createInvitation(req, req.body || {}));
   } catch (e) {
@@ -341,7 +385,11 @@ accountRouter.get('/account/people', async (req, res) => {
     const refusal = await authorize(req, 'SETTINGS', PermissionAction.VIEW, 'Users');
     if (refusal) return res.status(refusal.status).json(refusal.body);
   }
-  res.json(await peopleList({ accountId, wide, orgId }));
+  const data = await peopleList({ accountId, wide, orgId });
+  if (req.query.download !== '1') return res.json(data);
+  res.set('Cache-Control', 'private, no-store');
+  const download = await directoryDownload(req, wide ? 'account members' : 'company members');
+  res.json({ ...data, download });
 });
 
 accountRouter.get('/account/members/:userId/access', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
@@ -384,29 +432,43 @@ accountRouter.delete('/account/members/:userId/companies/:orgId', requireAccount
  */
 accountRouter.get('/account/audit', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
   const { accountId } = req.tenant!;
-  const q = req.query as Record<string, string | undefined>;
-  const take = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
-  const where: Record<string, unknown> = { accountId };
-  if (q.action) where.action = String(q.action);
-  if (q.result === 'OK' || q.result === 'DENIED') where.result = q.result;
-  if (q.actor) where.actorUserId = String(q.actor);
-  const range: Record<string, Date> = {};
-  if (q.from && !Number.isNaN(Date.parse(q.from))) range.gte = new Date(q.from);
-  if (q.to && !Number.isNaN(Date.parse(q.to))) range.lte = new Date(q.to);
-  if (Object.keys(range).length) where.createdAt = range;
+  const dateOrInstant = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
+  const parsed = z.object({
+    limit: z.coerce.number().int().positive().optional(), cursor: z.string().optional(),
+    action: z.string().optional(), result: z.enum(['OK', 'DENIED']).optional(), actor: z.string().optional(),
+    from: dateOrInstant.optional(), to: dateOrInstant.optional(), asOf: z.iso.datetime().optional(),
+  }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: 'Check the audit filters and dates.' });
+  const q = parsed.data;
+  const take = Math.min(q.limit ?? 50, 200);
+  const asOf = new Date(Math.min(Date.now(), q.asOf ? Date.parse(q.asOf) : Infinity));
+  // Date-only filters cover the whole reporting day in India. Explicit
+  // timestamps retain their original instant for existing integrations.
+  const start = q.from && new Date(q.from.length === 10 ? q.from + 'T00:00:00+05:30' : q.from);
+  const end = q.to && new Date(q.to.length === 10 ? q.to + 'T23:59:59.999+05:30' : q.to);
+  if (start && end && start > end) return res.status(400).json({ error: 'Choose an end date on or after the start date.' });
+  const where = {
+    accountId, action: q.action || undefined, actorUserId: q.actor || undefined, result: q.result,
+    createdAt: { gte: start || undefined, lte: end && end < asOf ? end : asOf },
+  };
   const page = await outsideTenant('account audit: list', async () => {
-    const rows = await platformPrisma.accountAuditEvent.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: take + 1,
-      ...(q.cursor ? { cursor: { id: String(q.cursor) }, skip: 1 } : {}),
-    });
+    if (q.cursor && !await platformPrisma.accountAuditEvent.findFirst({
+      where: { ...where, id: q.cursor }, select: { id: true },
+    })) return null;
+    const [rows, total] = await Promise.all([
+      platformPrisma.accountAuditEvent.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1,
+        ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+      }),
+      q.cursor ? undefined : platformPrisma.accountAuditEvent.count({ where }),
+    ]);
     const people = await platformPrisma.user.findMany({
       where: { id: { in: [...new Set(rows.flatMap((r) => [r.actorUserId, r.targetType === 'AccountMembership' ? r.targetId : null]).filter(Boolean) as string[])] } },
       select: { id: true, fullName: true, email: true },
     });
     const who = new Map(people.map((p) => [p.id, p.fullName || p.email]));
     return {
+      accountId, viewerId: req.auth!.userId, asOf, total,
       events: rows.slice(0, take).map((r) => ({
         id: r.id,
         at: r.createdAt,
@@ -429,6 +491,8 @@ accountRouter.get('/account/audit', requireAccountRole(...ACCOUNT_ADMINS), async
       next: rows.length > take ? rows[take - 1].id : null,
     };
   });
+  if (!page) return res.status(409).json({ error: 'The report changed. Refresh and try again.' });
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json(page);
 });
 

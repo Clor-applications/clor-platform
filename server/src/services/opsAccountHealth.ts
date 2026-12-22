@@ -1,3 +1,4 @@
+import { invoiceBalances } from '../billing/invoiceBalance.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 
 /**
@@ -25,6 +26,8 @@ export type HealthFacts = {
   createdAt: Date;
   lastActiveAt: Date | null;
   overdueInvoices: number;
+  underReview?: number;
+  paymentStarted?: number;
   failedPayments: number;
   openTickets: number;
   urgentTickets: number;
@@ -37,20 +40,22 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 /** Accounts nobody is expected to be using: there is nothing to judge. */
 const NOT_JUDGED = new Set(['suspended', 'cancelled', 'no-plan']);
 
-export function accountHealth(f: HealthFacts, now = Date.now()): AccountHealth | null {
-  if (NOT_JUDGED.has(f.plan)) return null;
+function paymentReason(f: HealthFacts, now: number): HealthReason {
   const trialRanOut = f.plan === 'trialing' && f.trialEndsAt != null && f.trialEndsAt.getTime() < now;
 
-  const payment: HealthReason =
-    f.plan === 'past_due'
-      ? { key: 'payment', level: 'risk', text: 'Payment is overdue', action: 'Call the owner about the payment' }
-      : f.overdueInvoices
-        ? { key: 'payment', level: 'risk', text: `${n(f.overdueInvoices, 'invoice is', 'invoices are')} past the due date`, action: 'Send the invoice again and call the owner' }
-        : trialRanOut
-          ? { key: 'payment', level: 'risk', text: 'The trial has ended with no plan chosen', action: 'Ask whether to extend the trial or start a plan' }
-          : f.failedPayments
-            ? { key: 'payment', level: 'watch', text: `${n(f.failedPayments, 'payment', 'payments')} failed this week`, action: 'Check the payment in Payments' }
-            : { key: 'payment', level: 'good', text: f.plan === 'trialing' ? 'On trial, nothing due' : 'Nothing overdue', action: null };
+  const paymentLevel = f.plan === 'past_due' || f.overdueInvoices ? 'risk' : 'watch';
+  if (f.underReview) return { key: 'payment', level: paymentLevel, text: `Finance is checking ${n(f.underReview, 'payment', 'payments')}`, action: 'Do not request payment on held invoices. Check Payments with Finance.' };
+  if (f.paymentStarted) return { key: 'payment', level: paymentLevel, text: 'A payment link was created', action: 'Check payment status before contacting the owner.' };
+  if (f.plan === 'past_due') return { key: 'payment', level: 'risk', text: 'Payment is overdue', action: 'Call the owner about the payment' };
+  if (f.overdueInvoices) return { key: 'payment', level: 'risk', text: `${n(f.overdueInvoices, 'invoice is', 'invoices are')} past the due date`, action: 'Send the invoice again and call the owner' };
+  if (trialRanOut) return { key: 'payment', level: 'risk', text: 'The trial has ended with no plan chosen', action: 'Ask whether to extend the trial or start a plan' };
+  if (f.failedPayments) return { key: 'payment', level: 'watch', text: `${n(f.failedPayments, 'payment', 'payments')} failed this week`, action: 'Check the payment in Payments' };
+  return { key: 'payment', level: 'good', text: f.plan === 'trialing' ? 'On trial, nothing due' : 'Nothing overdue', action: null };
+}
+
+export function accountHealth(f: HealthFacts, now = Date.now()): AccountHealth | null {
+  if (NOT_JUDGED.has(f.plan)) return null;
+  const payment = paymentReason(f, now);
 
   const support: HealthReason = f.urgentTickets
     ? { key: 'support', level: 'risk', text: `${n(f.urgentTickets, 'urgent ticket is', 'urgent tickets are')} open`, action: 'Answer the urgent ticket' }
@@ -81,16 +86,16 @@ export const healthRank = (h: AccountHealth | null | undefined) => (h ? RANK[h.l
 
 /** The counts the health needs, for many accounts in three reads. */
 export async function healthCounts(accountIds: string[], now = Date.now()) {
-  const empty = { overdue: new Map<string, number>(), failed: new Map<string, number>(), open: new Map<string, number>(), urgent: new Map<string, number>() };
+  const empty = { balances: new Map<string, { overdue: number; underReview: number; paymentStarted: number }>(), failed: new Map<string, number>(), open: new Map<string, number>(), urgent: new Map<string, number>() };
   if (!accountIds.length) return empty;
   const inIds = { in: accountIds };
-  const [overdue, failed, tickets] = await Promise.all([
-    platformPrisma.billingInvoice.groupBy({ by: ['accountId'], where: { accountId: inIds, status: 'ISSUED', dueDate: { lt: new Date(now) } }, _count: true }),
+  const [balances, failed, tickets] = await Promise.all([
+    invoiceBalances(accountIds, new Date(now)),
     platformPrisma.paymentEvent.groupBy({ by: ['accountId'], where: { accountId: inIds, status: 'FAILED', receivedAt: { gte: new Date(now - 7 * DAY) } }, _count: true }),
     platformPrisma.supportTicket.groupBy({ by: ['accountId', 'priority'], where: { accountId: inIds, status: 'OPEN' }, _count: true }),
   ]);
   const count = (g: { _count: unknown }) => Number(g._count) || 0;
-  for (const g of overdue) empty.overdue.set(g.accountId, count(g));
+  for (const g of balances) if (g.accountId) empty.balances.set(g.accountId, g);
   for (const g of failed) if (g.accountId) empty.failed.set(g.accountId, count(g));
   for (const g of tickets) {
     if (!g.accountId) continue;

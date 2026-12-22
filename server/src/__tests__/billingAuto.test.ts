@@ -33,17 +33,22 @@ const tag = () => Math.random().toString(36).slice(2, 7).toUpperCase();
 const SECRET = 'whsec_rzp_test';
 
 /** Razorpay on recorded answers: links are made and read back from `links`. */
-function fakeRazorpay() {
+function fakeRazorpay(cancel: 'confirmed' | 'failed' | 'unchanged' = 'confirmed') {
   const calls: Array<{ method: string; url: string; body: any }> = [];
-  const links = new Map<string, { status: string; amount_paid: number; payments: any[] }>();
+  const links = new Map<string, { status: string; amount_paid: number; currency?: string; payments: any[] }>();
   let n = 0;
   const gateway = new RazorpayGateway({ mode: 'TEST', keyId: 'rzp_test_AbCdEf123456', keySecret: 'secretSecret123', webhookSecret: SECRET }, async (url, init) => {
     const body = init.body ? JSON.parse(init.body) : null;
     calls.push({ method: init.method, url, body });
     if (init.method === 'POST' && url.endsWith('/payment_links')) {
       const id = `plink_${++n}${tag()}`;
-      links.set(id, { status: 'created', amount_paid: 0, payments: [] });
+      links.set(id, { status: 'created', currency: 'INR', amount_paid: 0, payments: [] });
       return { status: 200, text: async () => JSON.stringify({ id, short_url: `https://rzp.io/i/${id}`, status: 'created' }) };
+    }
+    const cancelling = /payment_links\/([^/?]+)\/cancel$/.exec(url);
+    if (init.method === 'POST' && cancelling && links.has(cancelling[1])) {
+      if (cancel === 'confirmed') links.get(cancelling[1])!.status = 'cancelled';
+      return { status: cancel === 'failed' ? 503 : 200, text: async () => '{}' };
     }
     const m = /payment_links\/([^/?]+)$/.exec(url);
     if (init.method === 'GET' && m && links.has(m[1])) return { status: 200, text: async () => JSON.stringify({ id: m[1], ...links.get(m[1]) }) };
@@ -71,7 +76,7 @@ const signed = (body: unknown) => {
 const paidWebhook = (linkId: string, invoiceId: string, amount: number, paymentId = `pay_${tag()}`) => ({
   event: 'payment_link.paid',
   payload: {
-    payment_link: { entity: { id: linkId, status: 'paid', amount_paid: amount, notes: { invoiceId } } },
+    payment_link: { entity: { id: linkId, status: 'paid', currency: 'INR', amount_paid: amount, notes: { invoiceId } } },
     payment: { entity: { id: paymentId, amount, notes: {} } },
   },
   created_at: Math.floor(Date.now() / 1000),
@@ -118,6 +123,132 @@ describe('paying an invoice online', () => {
     await request(app).post(`/api/billing/invoices/${inv.id}/pay`).set(at(cust)).send({}).expect(409);
   }, 120_000);
 
+  it('holds an incomplete payment, stops collection and requires another billing operator to publish one receipt', async () => {
+    const rzp = fakeRazorpay();
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const path = '/api/billing/invoices/' + inv.id;
+    const ownerBalance = async () => (await request(app).get('/api/account/overview').set(at(cust)).expect(200)).body.renewal.invoices;
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(200);
+    expect(await ownerBalance()).toMatchObject({ unpaid: 1, due: inv.total, paymentStarted: 1 });
+    const link = (await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } })).payLinkId!;
+    const ref = 'pay_' + tag();
+    const missing = paidWebhook(link, inv.id, inv.total, ref);
+    Reflect.deleteProperty(missing.payload.payment_link.entity, 'amount_paid');
+    Reflect.deleteProperty(missing.payload.payment.entity, 'amount');
+    const { raw, sig } = signed(missing);
+    const notify = () => request(app).post('/api/billing/webhook/razorpay').set('content-type', 'application/json').set('x-razorpay-signature', sig).send(raw).expect(200);
+    await notify();
+    expect((await notify()).body.duplicate).toBe(true);
+    const held = (await request(app).get(path).set(at(cust)).expect(200)).body;
+    expect(held).toMatchObject({ status: 'ISSUED', checkingPayment: true, receipt: null, payOnline: false, payTo: null });
+    expect(held).not.toHaveProperty('paymentReviewId');
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(409);
+    const { sendInvoiceEmail } = await import('../billing/invoiceEmail.js');
+    const { markInvoicePaid, voidInvoice } = await import('../billing/invoices.js');
+    await expect(sendInvoiceEmail(inv.id, { kind: 'REMINDER' })).rejects.toThrow(/review/);
+    await expect(markInvoicePaid(inv.id, { paidOn: new Date(), reference: 'UTR' }, 'staff')).rejects.toThrow(/review/);
+    await expect(voidInvoice(inv.id, 'Wrong', 'staff')).rejects.toThrow(/review/);
+    const first = await staff('BILLING');
+    const other = await staff('BILLING');
+    const reader = await staff('READ_ONLY');
+    const queue = async (op: typeof first) => (await request(app).get('/api/ops/payments/events?status=REVIEW').set(op.h).expect(200)).body.events.find((r: any) => r.reference === ref);
+    const staffBalance = async (status = '') => (await request(app).get('/api/ops/invoices').query({ accountId: cust.accountId, status }).set(reader.h).expect(200)).body;
+    const health = async () => (await request(app).get('/api/ops/accounts/' + cust.accountId).set(reader.h).expect(200)).body.health.reasons[0];
+    expect(await ownerBalance()).toEqual({ unpaid: 0, overdue: 0, due: 0, underReview: 1 });
+    const heldList = await staffBalance('REVIEW');
+    expect(heldList.invoices.map((row: any) => row.id)).toEqual([inv.id]);
+    expect(heldList.balance).toEqual({ count: 0, amount: 0, overdue: 0, underReview: 1, paymentStarted: 0 });
+    expect((await staffBalance('UNPAID')).invoices).toHaveLength(0);
+    expect(await health()).toMatchObject({ key: 'payment', level: 'watch', action: expect.stringContaining('Do not request payment') });
+    const item = await queue(first);
+    expect(item).toMatchObject({ invoice: { number: inv.number, held: true, receipt: null }, review: { canMatch: true, mine: false } });
+    const act = (op: typeof first, action: string, version: number, more = {}) => request(app)
+      .post('/api/ops/payments/events/' + item.id + '/review').set(op.h).send({ version, action, note: 'Checked payment in the provider dashboard', ...more });
+    await act(reader, 'TAKE', 0).expect(403);
+    await act(first, 'TAKE', 0).expect(200);
+    await act(other, 'TAKE', 0).expect(409);
+    await act(first, 'MATCH', 1, { reference: ref, amount: inv.total - 1, currency: 'INR' }).expect(409);
+    await act(first, 'MATCH', 1, { reference: ref, amount: inv.total, currency: 'INR' }).expect(200);
+    expect((await queue(reader)).review.note).toBeUndefined();
+    await act(first, 'APPROVE', 2).expect(403);
+    const approvals = await Promise.all([act(other, 'APPROVE', 2), act(other, 'APPROVE', 2)]);
+    expect(approvals.map(r => r.status).sort()).toEqual([200,409]);
+    expect((await notify()).body.duplicate).toBe(true);
+    const settled = (await request(app).get(path).set(at(cust)).expect(200)).body;
+    expect(settled).toMatchObject({ status: 'PAID', checkingPayment: false, receipt: 'RCPT-' + inv.number, paymentReference: ref });
+    expect(await platformPrisma.paymentEvent.count({ where: { matchedInvoiceId: inv.id } })).toBe(1);
+    expect(await queue(other)).toBeUndefined();
+    expect(await ownerBalance()).toEqual({ unpaid: 0, overdue: 0, due: 0 });
+    expect((await staffBalance('REVIEW')).balance).toMatchObject({ count: 0, underReview: 0, paymentStarted: 0 });
+    expect((await health()).level).toBe('good');
+  }, 120000);
+
+  it('recovers an interrupted payment without a second collection and only releases an unsafe match after independent review', async () => {
+    const { captureInvoicePayment, reviewPayment } = await import('../billing/paymentReview.js');
+    const { retryEvent, retryable, applyGatewayEvent } = await import('../billing/events.js');
+    const { linkPaidEvent } = await import('../billing/payLinks.js');
+    const { cust, inv } = await customerWithInvoice();
+    const invoice = await platformPrisma.billingInvoice.update({ where: { id: inv.id }, data: {
+      payLinkId: 'plink_' + tag(), payLinkGateway: 'razorpay', payLinkAmount: inv.total,
+    } });
+    const ev = linkPaidEvent('razorpay', invoice, { paymentId: 'pay_' + tag(), currency: 'INR', amountPaid: inv.total - 1 });
+    const { id } = await captureInvoicePayment(ev, {
+      eventId: ev.eventId, gateway: ev.gateway, type: ev.type, payload: '{}',
+      normalized: JSON.parse(JSON.stringify(ev)), amount: ev.amount, reference: ev.reference,
+    });
+    const held = () => platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } });
+    expect(await held()).toMatchObject({ status: 'ISSUED', paymentReviewId: id });
+    expect((await applyGatewayEvent(ev)).duplicate).toBe(true);
+    await expect(retryEvent(id)).rejects.toThrow(/nothing to apply/);
+    const stale = await platformPrisma.paymentEvent.update({ where: { id }, data: { receivedAt: new Date(Date.now() - 121000) } });
+    expect(retryable(stale)).toBe(true);
+    expect((await retryEvent(id)).status).toBe('REVIEW');
+    await reviewPayment(id, 'one', { version: 0, action: 'TAKE' });
+    await expect(reviewPayment(id, 'one', { version: 1, action: 'MATCH', amount: inv.total, currency: 'INR', reference: ev.reference!, note: 'Wrong amount' })).rejects.toThrow(/exact/);
+    await reviewPayment(id, 'one', { version: 1, action: 'RELEASE', note: 'Provider confirmed refund' });
+    expect((await held()).paymentReviewId).toBe(id);
+    await reviewPayment(id, 'two', { version: 2, action: 'APPROVE', note: 'Refund independently confirmed' });
+    expect(await held()).toMatchObject({ status: 'ISSUED', paymentReviewId: null, payLinkId: null, paymentEventId: null });
+    expect((await applyGatewayEvent(ev)).duplicate).toBe(true);
+    const view = (await request(app).get('/api/billing/invoices/' + inv.id).set(at(cust)).expect(200)).body;
+    expect(view).toMatchObject({ checkingPayment: false, receipt: null });
+  });
+
+  it('keeps one receipt after a late failure and queues currency, identity and reference conflicts', async () => {
+    const { applyGatewayEvent } = await import('../billing/events.js');
+    const { normalizeRazorpay } = await import('../billing/razorpay.js');
+    const ref = 'pay_' + tag();
+    const create = async () => {
+      const { cust, inv } = await customerWithInvoice();
+      const link = 'plink_' + tag();
+      await platformPrisma.billingInvoice.update({ where: { id: inv.id }, data: { payLinkId: link, payLinkGateway: 'razorpay', payLinkAmount: inv.total } });
+      const event = normalizeRazorpay(paidWebhook(link, inv.id, inv.total, ref));
+      return { cust, inv, event };
+    };
+    const a = await create(), b = await create();
+    const results = await Promise.all([applyGatewayEvent(a.event), applyGatewayEvent(b.event)]);
+    expect(results.map(r => r.status).sort()).toEqual(['APPLIED','REVIEW']);
+    const { cust, inv, event } = results[0].status === 'APPLIED' ? a : b;
+    expect((await applyGatewayEvent(event)).duplicate).toBe(true);
+    const failed = normalizeRazorpay({ event: 'subscription.pending', created_at: Math.floor(Date.now() / 1000) - 30,
+      payload: { subscription: { entity: { id: 'sub_' + tag(), status: 'pending', notes: { accountId: cust.accountId } } } } });
+    expect((await applyGatewayEvent(failed)).detail).toMatch(/newer event/);
+    expect((await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: cust.accountId } })).status).toBe('active');
+    const receipt = await request(app).get('/api/billing/invoices/' + inv.id).set(at(cust)).expect(200);
+    expect(receipt.body.receipt).toBe('RCPT-' + inv.number);
+    for (const mismatch of ['account', 'currency', 'amount']) {
+      const c = await create();
+      c.event.reference = 'pay_' + tag();
+      if (mismatch === 'currency') c.event.invoice!.currency = 'USD';
+      if (mismatch === 'account') c.event.accountId = cust.accountId;
+      if (mismatch === 'amount') c.event.invoice!.amountPaid = c.inv.total + 1;
+      const result = await applyGatewayEvent(c.event);
+      expect(result.status).toBe('REVIEW');
+      expect(await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: c.inv.id } })).toMatchObject({ status: 'ISSUED', paymentReviewId: result.id });
+    }
+  }, 120000);
+
   it('marks it paid when the customer comes back before the webhook, and refuses a short payment', async () => {
     const rzp = fakeRazorpay();
     __setGateway(rzp.gateway);
@@ -125,7 +256,7 @@ describe('paying an invoice online', () => {
     await request(app).post(`/api/billing/invoices/${inv.id}/pay`).set(at(cust)).send({ returnTo: 'http://localhost:5173/?x=1' }).expect(200);
     const linkId = (await platformPrisma.billingInvoice.findUnique({ where: { id: inv.id } }))!.payLinkId!;
     expect((await request(app).post(`/api/billing/invoices/${inv.id}/pay/check`).set(at(cust)).send({}).expect(200)).body).toMatchObject({ paid: false, status: 'ISSUED' });
-    rzp.links.set(linkId, { status: 'paid', amount_paid: inv.total, payments: [{ payment_id: 'pay_BACK1', status: 'captured' }] });
+    rzp.links.set(linkId, { status: 'paid', currency: 'INR', amount_paid: inv.total, payments: [{ payment_id: 'pay_BACK1', status: 'captured' }] });
     expect((await request(app).post(`/api/billing/invoices/${inv.id}/pay/check`).set(at(cust)).send({}).expect(200)).body).toMatchObject({ paid: true, status: 'PAID' });
     expect((await platformPrisma.billingInvoice.findUnique({ where: { id: inv.id } }))?.paymentReference).toBe('pay_BACK1');
     /* The webhook arriving later is the same event, kept once. */
@@ -152,6 +283,20 @@ describe('paying an invoice online', () => {
 });
 
 describe('renewal invoices', () => {
+  it('checks again at issue time if renewal stopped after an automatic draft was prepared', async () => {
+    const c = await company('stopdraft');
+    const { istDate } = await import('../utils/istDate.js');
+    const end = new Date(Date.now() + 2 * 86_400_000);
+    await setSub(c.accountId, { status: 'active', billingInterval: 'month', currentPeriodEnd: end, periodAmount: 50000 });
+    const draft = await createDraft({ accountId: c.accountId, lines: [{ description: 'Monthly plan', quantity: 1, unitAmount: 50000 }], months: 1 }, null,
+      { source: 'RENEWAL', renewalFor: istDate(end) });
+    await setSub(c.accountId, { cancelAtPeriodEnd: true });
+    await expect(issueInvoice(draft.id, null)).rejects.toMatchObject({ status: 409, code: 'RENEWAL_CHANGED' });
+    await setSub(c.accountId, { cancelAtPeriodEnd: false, currentPeriodEnd: new Date(+end + 30 * 86_400_000) });
+    await expect(issueInvoice(draft.id, null)).rejects.toMatchObject({ status: 409, code: 'RENEWAL_CHANGED' });
+    expect(await platformPrisma.billingInvoice.findUnique({ where: { id: draft.id } })).toMatchObject({ status: 'DRAFT', number: null });
+  });
+
   it('issues the next period once, at the list price after the offer ends, and emails the owner', async () => {
     const cust = await company('renew');
     const ends = new Date(Date.now() + 3 * 86_400_000);
@@ -207,7 +352,8 @@ describe('two-person approval of big discounts', () => {
     const id = asked.body.approval.id;
     expect((await platformPrisma.subscription.findUnique({ where: { accountId: cust.accountId } }))?.planName ?? null).toBeNull();
     expect((await lastAudit(asker.userId, 'APPROVAL_ASKED'))?.detail).toMatchObject({ approvalId: id, discount: '40%' });
-    expect(await platformPrisma.emailOutbox.count({ where: { toEmail: approver.email, templateKey: 'ops.approval_asked', relatedId: id } })).toBe(1);
+    const notice = await platformPrisma.emailOutbox.findMany({ where: { toEmail: approver.email, templateKey: 'ops.approval_asked', relatedId: id }, select: { bodyText: true } });
+    expect(notice).toEqual([{ bodyText: expect.stringContaining('/#/approvals/' + id) }]);
     expect(await platformPrisma.emailOutbox.count({ where: { toEmail: asker.email, templateKey: 'ops.approval_asked', relatedId: id } })).toBe(0);
 
     const mine = (await request(app).get('/api/ops/approvals').set(asker.h).expect(200)).body.approvals.find((a: any) => a.id === id);
@@ -261,6 +407,23 @@ describe('two-person approval of big discounts', () => {
 });
 
 describe('Cashfree payment links', () => {
+  it('requires the right page, a recognised state and a confirmed zero before resuming', async () => {
+    const { CashfreeGateway } = await import('../billing/cashfree.js');
+    const reply = { link_id: 'page', link_status: 'ACTIVE', link_currency: 'INR', link_amount_paid: '0.00' };
+    const cf = new CashfreeGateway({ mode: 'TEST', appId: 'TEST123', secretKey: 'cfsk_test' }, async () => ({
+      status: 200, text: async () => JSON.stringify(reply),
+    }));
+    await expect(cf.paymentLinkStatus('other')).rejects.toThrow(/verified/);
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBe('open');
+    reply.link_status = 'EXPIRED';
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBe('closed');
+    reply.link_status = 'PARTIALLY_PAID';
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBeUndefined();
+    reply.link_status = 'ACTIVE';
+    reply.link_amount_paid = '0.01';
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBeUndefined();
+  });
+
   it('needs the payer’s mobile number, sends the amount in rupees, and reads a paid link event', async () => {
     const { CashfreeGateway, normalizeCashfree } = await import('../billing/cashfree.js');
     const sent: any[] = [];
@@ -309,12 +472,67 @@ describe('what a payment pays for', () => {
     expect((await platformPrisma.subscription.findUnique({ where: { accountId: cust.accountId } }))?.status).toBe('cancelled');
     expect((await platformPrisma.paymentEvent.findFirst({ where: { eventId: `payment_link.paid:${linkId}` } }))?.detail).toMatch(/not started again/);
 
-    /* A second link for the same invoice, paid too: staff are told to refund it. */
-    const twice = signed(paidWebhook(`plink_OTHER${tag()}`, inv.id, inv.total));
+    /* An unrecognised link cannot establish a second payment or justify a refund. */
+    const unknownLink = 'plink_OTHER' + tag();
+    const twice = signed(paidWebhook(unknownLink, inv.id, inv.total));
     await request(app).post('/api/billing/webhook/razorpay').set('content-type', 'application/json').set('x-razorpay-signature', twice.sig).send(twice.raw).expect(200);
-    const ev = await platformPrisma.paymentEvent.findFirst({ where: { type: 'payment_link.paid', detail: { contains: `${inv.number} was already paid, and this second payment` } } });
-    expect(ev?.detail).toMatch(/Refund it/);
+    const ev = await platformPrisma.paymentEvent.findFirst({ where: { eventId: 'payment_link.paid:' + unknownLink } });
+    expect(ev).toMatchObject({ status: 'REVIEW', matchedInvoiceId: null, accountId: null });
+    expect(ev?.detail).toMatch(/No single invoice/);
   }, 120_000);
+
+  it.each(['failed', 'unchanged'] as const)('does not replace a page after a %s cancellation', async result => {
+    const rzp = fakeRazorpay(result);
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const path = '/api/billing/invoices/' + inv.id;
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(200);
+    const before = await platformPrisma.billingInvoice.update({ where: { id: inv.id }, data: { payLinkAt: new Date(0) } });
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(409);
+    expect(rzp.links.size).toBe(1);
+    expect((await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } })).payLinkId).toBe(before.payLinkId);
+  });
+
+  it('requires account billing access even for a company administrator', async () => {
+    const rzp = fakeRazorpay();
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const accountId_userId = { accountId: cust.accountId, userId: cust.userId };
+    await platformPrisma.accountMembership.update({ where: { accountId_userId }, data: { role: 'MEMBER' } });
+    const path = '/api/billing/invoices/' + inv.id;
+    await request(app).get(path).set(at(cust)).expect(403);
+    await request(app).post(path + '/pay/check').set(at(cust)).send({}).expect(403);
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(403);
+    expect(rzp.calls).toHaveLength(0);
+  });
+
+  it('checks fresh pages too and stops on unknown, partial, conflicting or missing results', async () => {
+    const rzp = fakeRazorpay();
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const path = '/api/billing/invoices/' + inv.id;
+    const pay = () => request(app).post(path + '/pay').set(at(cust)).send({});
+    const check = () => request(app).post(path + '/pay/check').set(at(cust)).send({});
+    await pay().expect(200);
+    const [link, value] = [...rzp.links][0];
+    const detail = (await request(app).get(path).set(at(cust)).expect(200)).body;
+    expect(detail.paymentStarted).toBe(true);
+    expect(detail).not.toHaveProperty('payLinkId');
+    expect((await check().expect(200)).body.canResume).toBe(true);
+    for (const patch of [{ status: 'unknown' }, { amount_paid: 1 }, { currency: 'USD' }, { payments: [{ status: 'captured' }] }]) {
+      rzp.links.set(link, { ...value, ...patch });
+      expect((await check().expect(200)).body.canResume).toBe(false);
+      await pay().expect(409);
+    }
+    rzp.links.delete(link);
+    await check().expect(502);
+    await pay().expect(502);
+    rzp.links.set(link, { ...value, status: 'paid', amount_paid: inv.total, payments: [{ status: 'captured', payment_id: 'pay_' + tag() }] });
+    await pay().expect(409);
+    expect((await check().expect(200)).body).toMatchObject({ paid: true, canResume: false });
+    expect((await request(app).get(path).set(at(cust)).expect(200)).body.paymentStarted).toBe(false);
+    expect(rzp.calls.filter(c => c.method === 'POST')).toHaveLength(1);
+  });
 
   it('cancels the earlier link before making a new one', async () => {
     const rzp = fakeRazorpay();

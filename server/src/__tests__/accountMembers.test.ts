@@ -172,6 +172,34 @@ describe('the account’s people', () => {
     expect((await request(app).delete(path).set(at(o)).expect(409)).body.code).toBe('LAST_COMPANY_ADMIN');
   });
 
+  it('protects account ownership even when a second company administrator can run the company', async () => {
+    const o = await owner('ownership');
+    const peer = await person(o, 'company-admin', 'Owner');
+    const path = `/api/orgs/${o.orgId}/users/${o.userId}`;
+    expect((await request(app).patch(path).set(at(peer)).send({ isActive: false }).expect(403)).body.code).toBe('ACCOUNT_OWNER_ONLY');
+    expect((await request(app).post(`${path}/leave`).set(at(peer)).send({ reason: 'RESIGNED', lastWorkingDay: '2026-10-31' }).expect(403)).body.code).toBe('ACCOUNT_OWNER_ONLY');
+    expect((await request(app).patch(path).set(at(o)).send({ isActive: false }).expect(409)).body.code).toBe('LAST_ACCOUNT_OWNER');
+    await request(app).get('/api/account/me').set(at(o)).expect(200);
+  });
+
+  it('keeps a working administrator when another administrator is suspended, even for simultaneous changes', async () => {
+    const o = await owner('coverage');
+    const a = await person(o, 'first', 'Owner');
+    const b = await person(o, 'second', 'Owner');
+    await outsideTenant('test account owner without company duties', () => platformPrisma.userRoleAssignment.deleteMany({ where: { accountId: o.accountId, orgId: o.orgId, userId: o.userId } }));
+    const suspend = (id: string) => request(app).post(`/api/account/members/${id}/suspend`).set(at(o));
+    const results = await Promise.all([suspend(a.userId), suspend(b.userId)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(results.find(r => r.status === 409)?.body.code).toBe('LAST_COMPANY_ADMIN');
+    const [active, suspended] = results[0].status === 409 ? [a, b] : [b, a];
+    const base = `/api/account/members/${active.userId}`;
+    expect((await request(app).delete(`${base}/companies/${o.orgId}`).set(at(o)).expect(409)).body.code).toBe('LAST_COMPANY_ADMIN');
+    await request(app).get(`/api/orgs/${o.orgId}/permissions/me`).set(at(active)).expect(200);
+    await request(app).get(`/api/orgs/${o.orgId}/permissions/me`).set(at(suspended)).expect(403);
+    await request(app).post(`/api/account/members/${suspended.userId}/reinstate`).set(at(o)).expect(200);
+    await suspend(active.userId).expect(200);
+  });
+
   it('creates a password sign-in without email and reports the username in Members', async () => {
     const o = await owner('staff');
     const username = `staff-${rnd()}`;
@@ -234,6 +262,28 @@ describe('the account’s people', () => {
     expect(denied.every((e: any) => e.result === 'DENIED')).toBe(true);
     const other = await owner('audit-other');
     expect((await request(app).get('/api/account/audit').set(at(other)).expect(200)).body.events.map((e: any) => e.targetId)).not.toContain(p.userId);
+  });
+
+  it('counts whole Indian reporting days and binds each audit page to current access and filters', async () => {
+    const o = await owner('report'), other = await owner('separate');
+    const reader = await person(o, 'report-reader');
+    const atTimes = ['2025-01-31T18:29:59.999Z', '2025-01-31T18:30:00Z', '2025-02-28T18:29:59.999Z', '2025-02-28T18:30:00Z'];
+    await outsideTenant('test account audit dates', () => platformPrisma.accountAuditEvent.createMany({
+      data: atTimes.map(createdAt => ({ accountId: o.accountId, targetType: 'Account', action: 'TEST_REPORT', createdAt: new Date(createdAt) })),
+    }));
+    const query = { from: '2025-02-01', to: '2025-02-28', action: 'TEST_REPORT', limit: 1 };
+    const read = (user: Parameters<typeof at>[0], more = {}) => request(app).get('/api/account/audit').set(at(user)).query({ ...query, ...more });
+    const first = (await read(o).expect(200)).body;
+    expect(first).toMatchObject({ total: 2, accountId: o.accountId, viewerId: o.userId, events: [{ at: atTimes[2] }] });
+    const older = { asOf: first.asOf, cursor: first.next };
+    const second = (await read(o, older).expect(200)).body;
+    expect(second).toMatchObject({ next: null, asOf: first.asOf, events: [{ at: '2025-01-31T18:30:00.000Z' }] });
+    await read(reader, older).expect(403);
+    await read(other, older).expect(409);
+    await read(o, { ...older, action: 'MEMBER_SUSPENDED' }).expect(409);
+    await read(o, { to: '2025-02-29' }).expect(400);
+    await read(o, { to: '2025-01-31' }).expect(400);
+    expect((await read(o, { asOf: '2025-02-15T00:00:00.000Z' }).expect(200)).body.total).toBe(1);
   });
 
   it('signs a member out of every session while keeping their access, and flags who has no authenticator', async () => {

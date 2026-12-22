@@ -1,0 +1,189 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import DeveloperHome from './DeveloperHome';
+import CloudIncidents from './CloudIncidents';
+import { GuardProvider } from './kit';
+import { api } from './api';
+import { shiftNote } from './shiftNote';
+
+const now = Date.UTC(2026, 11, 21, 5);
+const incident = {
+  id: '48fc9a76-f2c2-4c3b-a589-b978591cf394', alarmId: 'clor-api-errors', detectedAt: now - 30000,
+  owner: 'private-opener', step: 'INVESTIGATING', events: [{ kind: 'REQUEST', request: { operation: 'private-op' } },
+    { kind: 'SUPPORT', code: 'private-code', symptom: 'private-symptom' }],
+  contact: { name: 'private-contact', available: true, nextAt: now + 60000 },
+};
+const feed = { preview: false, connected: true, reachable: true, incidents: [incident],
+  alarms: [{ id: incident.alarmId, title: 'private-title', state: 'ALARM', changedAt: incident.detectedAt }] };
+const overview = { preview: false, rows: ['api', 'backup', 'security', 'tests'].map(key => ({ key, checkedAt: now, tone: 'ok' })),
+  failedPulls: [{ number: 43, title: 'private-title', author: 'private-author' }] };
+const release = { preview: false, reachable: true, next: 'BUSY', waiting: { since: 'rel-123', complete: true, empty: true },
+  runs: [{ status: 'waiting', id: 55, title: 'private-release', actor: 'private-staff' }] };
+const copy = vi.fn();
+const click = name => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+const open = async () => {
+  await act(async () => { render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} />); });
+  await click('Prepare shift handover');
+};
+const panel = () => within(screen.getByRole('region', { name: 'Shift handover' }));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  vi.spyOn(api, 'incidents').mockResolvedValue(feed);
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  vi.spyOn(api, 'releases').mockResolvedValue(release);
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: copy.mockReset() } });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it('hands off a backup warning or a missing result without authorising recovery', () => {
+  const note = tone => shiftNote(feed, { ...overview, rows: [{ key: 'backup', checkedAt: now, tone }] }, release, now);
+  expect(note('bad')).toContain('pause the release');
+  expect(note('bad')).toContain('Do not restore data yourself');
+  expect(note('none')).toContain('Backup status unknown');
+  expect(note('ok')).not.toContain('Backup status unknown');
+});
+
+it('refreshes on opening and copies open work once even with a filter applied', async () => {
+  await open();
+  expect(api.incidents).toHaveBeenCalledTimes(2);
+  await click(/^Checks /);
+  await click('Copy handover');
+  const note = copy.mock.calls[0][0];
+  expect(note).toContain(window.location.origin + '/monitoring?incident=' + incident.id);
+  expect(note.match(/Urgent/g)).toHaveLength(1);
+  expect(note).toContain('Team update by');
+  expect(note).toContain('IST');
+  expect(note).toContain('#43');
+  expect(note).toContain('#55');
+  expect(note).not.toContain('private-');
+  expect(api.incidents).toHaveBeenCalledTimes(2);
+  expect(panel().getByText(/Copied. Nothing was sent/)).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(60001));
+  expect(panel().getByText(/Update overdue/)).toBeVisible();
+  expect(panel().queryByText(/Copied. Nothing was sent/)).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(240000));
+  expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
+  await click('Refresh handover');
+  expect(panel().getByRole('button', { name: 'Copy handover' })).toBeVisible();
+  expect(copy).toHaveBeenCalledTimes(1);
+});
+
+it('blocks a stale copy even before a sleeping tab processes its timers', async () => {
+  await open();
+  vi.setSystemTime(now + 300001);
+  await click('Copy handover');
+  expect(copy).not.toHaveBeenCalled();
+  expect(panel().getByText(/Refresh before copying/)).toBeVisible();
+});
+
+it('keeps practice or unidentified results off the clipboard', async () => {
+  api.releases.mockResolvedValue({ ...release, preview: true });
+  await open();
+  expect(panel().getByText(/Practice only/)).toBeVisible();
+  expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
+  api.releases.mockResolvedValue({ ...release, preview: undefined });
+  await click('Refresh handover');
+  expect(panel().getByText(/could not be prepared/)).toBeVisible();
+});
+
+it('excludes previously available information on failure and offers a manual copy', async () => {
+  await open();
+  api.incidents.mockRejectedValue(new Error('private-error'));
+  await click('Refresh handover');
+  copy.mockRejectedValueOnce(new Error('Denied'));
+  await click('Copy handover');
+  expect(copy.mock.calls[0][0]).toContain('Could not confirm service warnings, open incidents');
+  expect(copy.mock.calls[0][0]).not.toContain(incident.id);
+  expect(panel().getByText(/Select and copy/)).toBeVisible();
+  api.overview.mockRejectedValue(new Error('private-error'));
+  api.releases.mockRejectedValue(new Error('private-error'));
+  await click('Refresh handover');
+  expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
+});
+
+it('keeps a second warning separate and asks Support to check a recovery', () => {
+  const alarms = [{ ...feed.alarms[0], changedAt: now }];
+  const note = shiftNote({ ...feed, alarms }, overview, release, now);
+  expect(note).toContain('Compare start times');
+  expect(note).toContain('Warning status unknown');
+  expect(note).toContain(incident.id);
+  const cleared = shiftNote({ ...feed, alarms: [{ ...alarms[0], state: 'OK' }] }, overview, release, now);
+  expect(cleared).toContain('Check recovery');
+  expect(cleared).toContain('original task works');
+  const unknown = shiftNote({ ...feed, reachable: false }, overview, release, now);
+  expect(unknown).toContain('Warning status unknown');
+  expect(unknown).not.toContain('Urgent');
+});
+
+it('retains active warnings without allowing duplicate tracking when incident records are missing', () => {
+  const result = { data: { ...feed, incidents: null }, reload: vi.fn() };
+  const { rerender } = render(<CloudIncidents canEdit result={result} />, { wrapper: GuardProvider });
+  expect(screen.getByText(/Open incident count unknown/)).toBeVisible();
+  expect(screen.getByText('Warning active')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Track incident' })).toBeNull();
+  rerender(<CloudIncidents canEdit result={{ ...result, data: { ...result.data, alarms: [{ ...feed.alarms[0], state: 'OK' }] } }} />);
+  expect(screen.queryByText(/No active warnings/)).toBeNull();
+  rerender(<CloudIncidents canEdit incidentId={incident.id} result={{ ...result, data: { ...feed, connected: false, reachable: false } }} />);
+  expect(screen.getByText(/Cloud alerts are not connected/)).toBeVisible();
+  expect(screen.getByText(/The current warning level is unknown/, { selector: 'p' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Record fix in progress' })).toBeNull();
+});
+
+it('stops copying on an inbox change and keeps a saved platform warning after refresh', async () => {
+  const reload = vi.fn(), markSeen = vi.fn();
+  const home = events => <DeveloperHome me={{ role: 'VIEWER' }} go={vi.fn()} notifications={{
+    events, data: { events, preview: false }, reload, markSeen,
+  }} />;
+  const { rerender } = render(home([]));
+  await click('Prepare shift handover');
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(panel().getByRole('button', { name: 'Copy handover' })).toBeVisible();
+  const saved = { kind: 'PLATFORM_CHECK', id: 'private-check', label: 'private-label' };
+  rerender(home([saved]));
+  expect(panel().getByText(/Notifications changed/)).toBeVisible();
+  expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
+  await click('Refresh handover');
+  expect(reload).toHaveBeenCalledTimes(2);
+  await click('Copy handover');
+  expect(copy.mock.calls[0][0]).toContain('A saved platform check needs attention');
+  expect(copy.mock.calls[0][0]).not.toContain('private-');
+  expect(markSeen).not.toHaveBeenCalled();
+});
+
+it('includes an unmatched warning and release decision even when other work is present', () => {
+  const inbox = { events: [
+    { kind: 'ALARM', alarmId: incident.alarmId, at: now, label: 'private-new' },
+    { kind: 'APPROVAL', runId: 88, label: 'private-release' },
+  ] };
+  const note = shiftNote(feed, overview, release, now, now, inbox);
+  expect(note).toContain('Notifications and Daily overview differ');
+  expect(note).toContain('Notifications and Releases disagree');
+  expect(note).toContain('#43');
+  expect(note).not.toMatch(/private-|#55/);
+});
+
+it('recognises the same incident and decision without copying a second warning or exposing names', () => {
+  const event = { kind: 'INCIDENT', step: incident.step, incidentId: incident.id, detectedAt: incident.detectedAt,
+    alarmId: incident.alarmId, alarmState: 'ALARM', contact: incident.contact };
+  const note = events => shiftNote(feed, overview, release, now, now, { incomplete: false, events });
+  const current = note([event, { kind: 'APPROVAL', runId: 55 }]);
+  expect(current.match(/Urgent/g)).toHaveLength(1);
+  expect(current).toContain('Team update by');
+  expect(current).toContain('#55');
+  expect(current).not.toMatch(/private-|differ|disagree/);
+  for (const changes of [[], [{ ...event, contact: null }], [{ ...event, step: 'FIX_IN_PROGRESS' }]]) {
+    const stale = note(changes);
+    expect(stale).toContain('Notifications and Daily overview differ');
+    expect(stale).not.toMatch(/Team update by|private-|#55/);
+  }
+});
+
+it('flags a disappearing warning once and keeps the previous service claim out of the note', () => {
+  const note = shiftNote({ ...feed, incidents: [] }, overview, release, now, now, { incomplete: false, events: [] });
+  expect(note.match(/Urgent/g)).toHaveLength(1);
+  expect(note).toContain('Notifications and Daily overview differ');
+  expect(note).not.toContain('check for an existing record');
+});

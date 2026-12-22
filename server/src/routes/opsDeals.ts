@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { changedPrice, checkQuote, expired, priceTerms, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
@@ -14,8 +17,8 @@ import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type PricePeriod } from '../services/pricing/engine.js';
 import { DealError, fromBookPlan, fromCustom, offerProblem, offerWords, periodEnd, priceDeal, unitWord, type DealOffer, type DealPlan } from '../services/pricing/deals.js';
-import { ALREADY_WAITING, approvalSettings, askApproval, waitingFor } from '../services/ops/approvals.js';
-import { expectPlanUnchanged, planVersion } from '../services/ops/grants.js';
+import { ALREADY_WAITING, approvalSettings, askApproval, lockApprovalAccount, saveApprovalDecision, type ApprovalDecision, waitingFor } from '../services/ops/approvals.js';
+import { expectPlanUnchanged } from '../services/ops/grants.js';
 import { buyerFor, createDraft } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
 import { audit, customerTitle } from './ops.js';
@@ -278,14 +281,14 @@ const planShape = (p: any, names: Map<string, string>) => ({
 });
 
 /** Customers by the name the console shows them under: their first company, unless the account was named. */
-export const accountNames = async (ids: Array<string | null>) => {
+export const accountNames = async (ids: Array<string | null>, db: PlatformDb = platformPrisma) => {
   const list = [...new Set(ids.filter(Boolean))] as string[];
   if (!list.length) return new Map<string, string>();
   const [rows, owners] = await Promise.all([
-    platformPrisma.account.findMany({ where: { id: { in: list } }, select: { id: true, name: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
-    platformPrisma.accountMembership.findMany({ where: { accountId: { in: list }, role: 'OWNER' }, select: { accountId: true, userId: true } }),
+    db.account.findMany({ where: { id: { in: list } }, select: { id: true, name: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
+    db.accountMembership.findMany({ where: { accountId: { in: list }, role: 'OWNER' }, select: { accountId: true, userId: true } }),
   ]);
-  const users = owners.length ? await platformPrisma.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { id: true, fullName: true } }) : [];
+  const users = owners.length ? await db.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { id: true, fullName: true } }) : [];
   const fullName = new Map(users.map((u) => [u.id, u.fullName]));
   const owner = new Map(owners.map((o) => [o.accountId, fullName.get(o.userId)]));
   return new Map(rows.map((r) => [r.id, customerTitle(r.name, owner.get(r.id), r.orgs[0]?.name)]));
@@ -378,17 +381,23 @@ async function dealPlan(accountId: string, source: 'book' | 'custom', ref: strin
   return fromCustom(c);
 }
 
+async function findOffer(code: string | null | undefined) {
+  if (!code) return null;
+  return await platformPrisma.offer.findUnique({ where: { code } }) as DealOffer | null;
+}
+
 async function dealOffer(code: string | null | undefined) {
   if (!code) return null;
-  const o = await platformPrisma.offer.findUnique({ where: { code } });
+  const o = await findOffer(code);
   if (!o) throw new DealError(`There is no offer ${code}.`, 404);
-  return o as DealOffer;
+  return o;
 }
 
 // A demonstration has no customer, private plan, held discount or invoice.
 // Only server-owned price books and currently redeemable offers are eligible.
 const demoQuote = dealFields.pick({ ref: true, period: true, quantity: true, offerCode: true }).extend({
   sample: z.boolean(),
+  requestId: z.string().min(1).max(100).optional(),
   version: z.number().int().nullable(),
 }).strict();
 const demoPlans = (plans: ReturnType<typeof samplePlans>) =>
@@ -411,34 +420,76 @@ opsDealsRouter.get('/ops/demo-pricing', (_req, res) =>
   }),
 );
 
+async function calculateDemo({ sample, version, ref, period, quantity, offerCode, requestId }: z.infer<typeof demoQuote>) {
+  if (sample && (offerCode || version !== null)) throw new DealError('Sample prices cannot use live offers or a published version.', 400);
+  const book = sample ? null : await publishedBook();
+  if (!sample && (!book || version !== book.version)) throw new DealError('The price list changed. Refresh prices before quoting.', 409);
+  const plan = demoPlans(sample ? samplePlans() : book?.plans || []).find((p) => p.ref === ref);
+  if (!plan) throw new DealError('Choose a plan from this price list.', 404);
+  const [offer, gst, settings] = await Promise.all([dealOffer(offerCode), taxSetting(), approvalSettings()]);
+  const request = !sample && requestId ? await platformPrisma.demoRequest.findUnique({ where: { id: requestId }, select: { accountId: true } }) : null;
+  const buyerStateCode = request?.accountId ? (await buyerFor(request.accountId)).stateCode : null;
+  const pricing = { plan, period, quantity, gst, buyerStateCode };
+  const deal = priceDeal({ ...pricing, offer });
+  const renewal = deal.offer?.periodsLeft != null ? priceDeal(pricing).total : null;
+  return { deal, renewal, sample, version, needsApproval: overLimit(deal, settings.discountPercent) };
+}
+
 opsDealsRouter.post('/ops/demo-pricing/quote', (req, res) =>
   outsideTenant('ops: preview demo price', async () => {
     const parsed = demoQuote.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose a plan, billing period and a quantity from 1 to 100,000.' });
-    const { sample, version, ref, period, quantity, offerCode } = parsed.data;
-    if (sample && (offerCode || version !== null)) return res.status(400).json({ error: 'Sample prices cannot use live offers or a published version.' });
-    const book = sample ? null : await publishedBook();
-    if (!sample && (!book || version !== book.version)) return res.status(409).json({ error: 'The price list changed. Refresh prices before quoting.' });
-    const plan = demoPlans(sample ? samplePlans() : book?.plans || []).find((p) => p.ref === ref);
-    if (!plan) return res.status(404).json({ error: 'Choose a plan from this price list.' });
     try {
-      const [offer, gst, settings] = await Promise.all([dealOffer(offerCode), taxSetting(), approvalSettings()]);
-      const deal = priceDeal({ plan, period, quantity, offer, gst });
-      const renewal = deal.offer?.periodsLeft != null ? priceDeal({ plan, period, quantity, gst }).total : null;
-      res.json({ deal, renewal, sample, version, needsApproval: overLimit(deal, settings.discountPercent) });
+      res.json(await calculateDemo(parsed.data));
     } catch (e) {
       return fail(res, e);
     }
   }),
 );
 
-export async function quoteFor(accountId: string, body: z.infer<typeof dealFields>) {
+const saveQuote = demoQuote.omit({ requestId: true }).extend({
+  sample: z.literal(false), version: z.number().int(), previousId: z.string().uuid().nullable(),
+  validThrough: z.string().date(), reviewed: z.unknown(), reviewedRenewal: z.number().int().nullable(),
+});
+opsDealsRouter.post('/ops/demo-pricing/requests/:id', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: save demo quote', async () => {
+    const id = String(req.params.id);
+    const p = saveQuote.safeParse(req.body);
+    if (!p.success || expired(p.data.validThrough)) return res.status(400).json({ error: 'Choose a published price and a valid end date, today or later in India.' });
+    try {
+      const { version, previousId, validThrough, reviewed } = p.data;
+      const lead = await platformPrisma.demoRequest.findUnique({ where: { id }, select: { accountId: true } });
+      if (!lead) throw new DealError('No such request.', 404);
+      const { deal, renewal, needsApproval } = await calculateDemo({ ...p.data, requestId: id });
+      if (p.data.reviewedRenewal !== renewal || !isDeepStrictEqual(reviewed, deal)) throw changedPrice();
+      const quoteId = randomUUID();
+      const quote: SavedQuote = { version, deal, renewal, needsApproval, validThrough, createdAt: new Date().toISOString() };
+      const saved = await platformPrisma.$transaction(async tx => {
+        if (lead.accountId) {
+          await lockApprovalAccount(tx, lead.accountId);
+          if (await waitingFor(lead.accountId, tx)) throw new DealError(ALREADY_WAITING, 409);
+        }
+        return tx.demoRequest.updateMany({
+          where: { id, accountId: lead.accountId, quoteId: previousId, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } },
+          data: { quoteId, quote },
+        });
+      });
+      if (!saved.count) throw new DealError('The request or quote changed. Reopen the request to review it.', 409);
+      await audit(req, 'DEMO_QUOTE_SAVED', {}, { demoRequestId: id, quoteId, previousId, ...quote }, { customerLog: false });
+      res.status(201).json({ quoteId });
+    } catch (e) {
+      return fail(res, e);
+    }
+  }),
+);
+
+async function accountPricing(accountId: string, body: z.infer<typeof dealFields>) {
   const [plan, offer, gst, buyer, sub] = await Promise.all([
     dealPlan(accountId, body.source, body.ref),
-    dealOffer(body.offerCode),
+    findOffer(body.offerCode),
     taxSetting(),
     buyerFor(accountId),
-    platformPrisma.subscription.findUnique({ where: { accountId }, select: { offerId: true } }),
+    platformPrisma.subscription.findUnique({ where: { accountId }, select: { offerId: true, status: true, updatedAt: true, items: { select: { appCode: true } } } }),
   ]);
   /*
    * A customer who already holds the offer keeps it when their deal changes:
@@ -447,7 +498,21 @@ export async function quoteFor(accountId: string, body: z.infer<typeof dealField
    */
   const held = Boolean(offer && sub?.offerId === offer.id);
   const asked = offer && held ? { ...offer, pausedAt: null, endsAt: null, maxRedemptions: null, startsAt: new Date(0) } : offer;
-  return { plan, offer, held, deal: priceDeal({ plan, period: body.period as PricePeriod, quantity: body.quantity, offer: asked, gst, buyerStateCode: buyer.stateCode }) };
+  const pricing = { plan, period: body.period as PricePeriod, quantity: body.quantity, gst, buyerStateCode: buyer.stateCode };
+  const current = sub ? { updatedAt: sub.updatedAt, status: sub.status, apps: sub.items.map(i => i.appCode) } : null;
+  return { plan, offer, held, asked, pricing, current };
+}
+
+function pricedAccount({ plan, offer, held, asked, pricing }: Awaited<ReturnType<typeof accountPricing>>, now: Date) {
+  const deal = priceDeal({ ...pricing, offer: asked, now });
+  const renewal = deal.offer?.periodsLeft != null ? priceDeal(pricing).total : null;
+  return { plan, offer, held, deal, renewal };
+}
+
+export async function quoteFor(accountId: string, body: z.infer<typeof dealFields>) {
+  const input = await accountPricing(accountId, body);
+  if (body.offerCode && !input.offer) throw new DealError(`There is no offer ${body.offerCode}.`, 404);
+  return { ...pricedAccount(input, new Date()), current: input.current };
 }
 
 /** What can be sold to this customer now: published plans, custom plans for them or anyone, and offers in force. */
@@ -475,20 +540,81 @@ opsDealsRouter.get('/ops/accounts/:id/deal-options', (req, res) =>
 opsDealsRouter.post('/ops/accounts/:id/deal/quote', (req, res) =>
   outsideTenant('ops: price a deal', async () => {
     const id = String(req.params.id);
-    const p = dealFields.safeParse(req.body);
+    const p = dealFields.extend({ quoteId: z.string().uuid().optional() }).safeParse(req.body);
     if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Pick a plan, a period and how many.' });
     try {
-      const q = await quoteFor(id, p.data);
       const limit = (await approvalSettings()).discountPercent;
-      /* Whether setting it will need a second person (Approvals), so the drawer can say so before it is sent. */
-      res.json({ deal: q.deal, needsApproval: overLimit(q.deal, limit), limit });
+      const result = (deal: ReturnType<typeof priceDeal>) => ({ deal, needsApproval: overLimit(deal, limit), limit });
+      if (!p.data.quoteId) {
+        const { deal, renewal, current } = await quoteFor(id, p.data);
+        return res.json({ ...result(deal), current, renewal });
+      }
+
+      // Only this read-only comparison may show a price without the saved discount.
+      const row = await availableQuote(platformPrisma, id, p.data.quoteId);
+      const saved = row?.quote as SavedQuote | null;
+      if (!saved) throw new DealError('This quote was replaced, used or belongs to another account. Reopen the demo request.', 409);
+      const { plan, period, quantity, offer } = saved.deal;
+      if (p.data.source !== 'book' || p.data.ref !== plan.ref || p.data.period !== period ||
+          p.data.quantity !== quantity || (p.data.offerCode ?? null) !== (offer?.code ?? null)) throw changedPrice();
+      const input = await accountPricing(id, p.data);
+      const now = new Date();
+      const unavailable = input.asked ? offerProblem(input.asked, input.plan, period, now)
+        : offer ? `${offer.code} is no longer available.` : null;
+      const quoteExpired = expired(saved.validThrough);
+      if (unavailable) {
+        const deal = priceDeal(input.pricing);
+        return res.json({ ...result(deal), matches: false, unavailable, quoteExpired, renewal: null });
+      }
+      const q = pricedAccount(input, now);
+      const matches = !quoteExpired && checkQuote(saved, q.deal, q.renewal);
+      const current = await platformPrisma.subscription.findUnique({
+        where: { accountId: id }, select: { status: true, trialEndsAt: true, updatedAt: true, items: { select: { appCode: true } } },
+      });
+      res.json({ ...result(q.deal), matches, quoteExpired, current, renewal: q.renewal });
     } catch (e) {
       return fail(res, e);
     }
   }),
 );
 
+// Match the date the operator chose, even if a later change moved the account to a different period.
+const firstInvoices = (accountId: string, periodStart: string) => ({
+  accountId, periodStart, source: { not: 'ADDON' as const }, status: { not: 'VOID' as const },
+});
+
+opsDealsRouter.get('/ops/accounts/:id/deal/check', requireOperatorRole('BILLING'), (req, res) =>
+  outsideTenant('ops: check subscription and first invoice', async () => {
+    const accountId = String(req.params.id);
+    const date = day.safeParse(req.query.startsOn);
+    if (!date.success) return res.status(400).json({ error: 'Choose the start date to check.' });
+    if (!(await platformPrisma.account.findUnique({ where: { id: accountId }, select: { id: true } }))) return res.status(404).json({ error: 'No such customer' });
+    const [plan, pending, invoices] = await Promise.all([
+      platformPrisma.subscription.findUnique({
+        where: { accountId }, select: { status: true, planName: true, quantity: true, periodAmount: true,
+          billingInterval: true, currentPeriodStart: true, trialEndsAt: true, offerCode: true },
+      }),
+      waitingFor(accountId),
+      platformPrisma.billingInvoice.findMany({
+        where: firstInvoices(accountId, date.data.toISOString().slice(0, 10)),
+        select: { id: true, status: true, total: true, periodEnd: true }, orderBy: { id: 'desc' }, take: 6,
+      }),
+    ]);
+    res.set('Cache-Control', 'no-store').json({ plan, pending, invoices: invoices.slice(0, 5), more: invoices.length > 5 });
+  }),
+);
+
+function availableQuote(tx: PlatformDb, accountId: string, quoteId: string) {
+  return tx.demoRequest.findFirst({
+    where: { accountId, quoteId, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } },
+    select: { quote: true },
+  });
+}
+
 export const dealBody = dealFields.extend({
+  quoteId: z.string().uuid().optional(),
+  reviewedSubscription: z.string().datetime().nullable().optional(),
+  reviewedApproval: z.boolean().optional(),
   status: z.enum(['active', 'trialing']).default('active'),
   trialDays: z.number().int().min(1).max(365).nullable().optional(),
   startsOn: day.nullable().optional(),
@@ -496,6 +622,14 @@ export const dealBody = dealFields.extend({
   reason,
 });
 export type DealBody = z.infer<typeof dealBody>;
+
+// Older clients submit without a preview. Never accept a partial comparison from a newer client.
+const submission = dealBody.extend({
+  review: z.object({
+    accountId: z.string(), deal: z.unknown(), renewal: z.number().int().nullable(),
+    needsApproval: z.boolean(), subscriptionUpdatedAt: z.string().datetime().nullable(),
+  }).strict().optional(),
+});
 
 /** One line naming a deal, for the approvals list and the audit log. */
 export const dealSummary = (q: { deal: { plan: { name: string; unit: string }; quantity: number; period: string; offer: { code: string; words: string } | null; periodAmount: number; listAmount: number } }) =>
@@ -531,10 +665,13 @@ export const discountShare = (d: { discount: number; listAmount: number }) => (d
  * (services/ops/grants.ts). A plan changed directly since is refused, 409,
  * and nothing is written.
  */
-export async function applyDeal(id: string, v: DealBody, operatorUserId: string, opts: { basedOn?: string | null } = {}) {
+export async function applyDeal(id: string, v: DealBody, operatorUserId: string, opts: { basedOn?: string | null; reviewedPrice?: unknown; reviewedRenewal?: unknown; approval?: ApprovalDecision } = {}) {
   const q = await quoteFor(id, v);
   const { plan, offer, deal, held: sameOffer } = q;
 
+  if (opts.reviewedPrice !== undefined && !isDeepStrictEqual(opts.reviewedPrice, priceTerms(deal))) throw changedPrice();
+  if (opts.reviewedRenewal !== undefined && opts.reviewedRenewal !== q.renewal) throw changedPrice();
+  let demoRequestId: string | undefined;
   /* Today as it is in India, not in UTC: a deal set at 1 am IST starts that day. */
   const start = v.startsOn || new Date(new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) + 'T00:00:00.000Z');
   const firstDay = v.status === 'trialing' ? new Date(start.getTime() + v.trialDays! * 86_400_000) : start;
@@ -551,7 +688,23 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
 
   await platformPrisma.$transaction(
     async (tx) => {
+      if (v.quoteId || opts.basedOn !== undefined || v.draftInvoice) {
+        await lockApprovalAccount(tx, id);
+        if (!opts.approval && await waitingFor(id, tx)) throw new DealError(ALREADY_WAITING, 409);
+      }
       if (opts.basedOn !== undefined) await expectPlanUnchanged(tx, id, opts.basedOn);
+      if (v.draftInvoice && await tx.billingInvoice.findFirst({
+        where: firstInvoices(id, firstDay.toISOString().slice(0, 10)), select: { id: true },
+      })) throw new DealError('An invoice already starts on this date. Check it before setting the subscription.', 409);
+      if (v.quoteId) {
+        // Claim inside the subscription transaction. Any later failure releases the quote too.
+        const where = { accountId: id, quoteId: v.quoteId };
+        const claimed = await tx.demoRequest.updateMany({ where: { ...where, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } }, data: { quoteConvertedAt: new Date() } });
+        if (!claimed.count) throw new DealError('This quote changed or has already been used. Reopen the request.', 409);
+        const saved = await tx.demoRequest.findFirstOrThrow({ where, select: { id: true, quote: true } });
+        if (!checkQuote(saved.quote, deal, q.renewal)) throw changedPrice();
+        demoRequestId = saved.id;
+      }
       /* Seats the customer added and has not paid for yet sit on the count: a new deal would bury them. */
       const open = await tx.subscriptionChange.findFirst({ where: { accountId: id, status: 'OPEN' }, select: { added: true } });
       if (open) throw new DealError(`The customer added ${open.added} seats that are waiting to be paid. Wait for the payment, or take them back on the Subscription tab, then set the deal.`, 409);
@@ -596,6 +749,9 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
           ...(v.status === 'active' ? { trialEndsAt: null } : {}),
         },
       });
+      // A draft is produced after commit. If that step is interrupted, the
+      // decision still shows that Billing must check for an existing invoice.
+      if (opts.approval) await saveApprovalDecision(tx, id, opts.approval, { invoiceId: null, invoiceCheck: v.draftInvoice });
     },
     { maxWait: 10_000, timeout: 30_000 },
   );
@@ -614,6 +770,7 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
     }
   }
   const record = {
+    ...(v.quoteId ? { quoteId: v.quoteId, demoRequestId } : {}),
     plan: plan.name,
     units: deal.quantity,
     period: deal.period === 'YEARLY' ? 'yearly' : 'monthly',
@@ -634,26 +791,58 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
 opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
   outsideTenant('ops: set a subscription deal', async () => {
     const id = String(req.params.id);
-    const p = dealBody.safeParse(req.body);
+    const p = submission.safeParse(req.body);
     if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Check the subscription.' });
-    const v = p.data;
+    const { review, ...v } = p.data;
     if (!(await platformPrisma.account.findUnique({ where: { id }, select: { id: true } }))) return res.status(404).json({ error: 'No such customer' });
     if (v.status === 'trialing' && !v.trialDays) return res.status(400).json({ error: 'Say how many days the trial lasts.' });
     try {
       const q = await quoteFor(id, v);
       const limit = (await approvalSettings()).discountPercent;
+      const reviewedPrice = priceTerms(q.deal);
+      if (review) {
+        if (v.quoteId || review.accountId !== id || !isDeepStrictEqual(review.deal, q.deal) || review.renewal !== q.renewal) throw changedPrice();
+        if (review.needsApproval !== overLimit(q.deal, limit))
+          throw new DealError('The approval rule changed. Review this subscription again before continuing.', 409);
+      }
+      // Preserve null (no plan yet) as a version. The account lock protects concurrent first saves.
+      const basedOn = review ? review.subscriptionUpdatedAt : v.quoteId ? v.reviewedSubscription : q.current?.updatedAt.toISOString() ?? null;
+      if (!v.quoteId && (q.deal.total === 0 || v.status === 'trialing')) v.draftInvoice = false;
+      if (v.quoteId) {
+        if (v.status !== 'active' || v.startsOn || v.trialDays || v.draftInvoice || v.reviewedSubscription === undefined)
+          throw new DealError('Review the current trial before starting the subscription.', 400);
+        if (v.reviewedApproval !== overLimit(q.deal, limit))
+          throw new DealError('The approval rule changed. Review this subscription again before continuing.', 409);
+        const row = await availableQuote(platformPrisma, id, v.quoteId);
+        if (!checkQuote(row?.quote, q.deal, q.renewal)) throw changedPrice();
+        const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { updatedAt: true, status: true } });
+        if (!sub || sub.status !== 'trialing' || sub.updatedAt.toISOString() !== v.reviewedSubscription)
+          throw new DealError('The trial changed or ended. Check the account before changing its subscription.', 409);
+        if (await waitingFor(id)) throw new DealError(ALREADY_WAITING, 409);
+      }
       if (overLimit(q.deal, limit)) {
         /* One change to the plan waiting at a time per customer, so two cannot both be approved and set. */
         if (await waitingFor(id)) return res.status(409).json({ error: ALREADY_WAITING });
         const customerName = (await accountNames([id])).get(id) || 'A customer';
         /* With the plan's version now, so one changed directly before it is approved is refused then. */
-        const payload = { ...req.body, basedOn: { subscriptionUpdatedAt: await planVersion(id) } };
-        const approval = await askApproval(req, { kind: 'DEAL', accountId: id, customerName, payload, summary: dealSummary(q), discountPercent: Math.round(discountShare(q.deal)), reason: v.reason });
+        const payload = { ...v, startsOn: v.startsOn?.toISOString().slice(0, 10) ?? null, reviewedPrice, reviewedRenewal: q.renewal, basedOn: { subscriptionUpdatedAt: basedOn } };
+        const summary = v.quoteId
+          ? `End trial. ${rupees(q.deal.total)} including GST where applicable${q.renewal != null ? ', then ' + rupees(q.renewal) : ''}. ${dealSummary(q)}`.slice(0, 300)
+          : dealSummary(q);
+        const { quoteId } = v;
+        const approval = await askApproval(req, {
+          kind: 'DEAL', accountId: id, customerName, payload, summary, discountPercent: Math.round(discountShare(q.deal)), reason: v.reason,
+        }, async tx => {
+          await expectPlanUnchanged(tx, id, basedOn ?? null);
+          if (!quoteId) return;
+          const latest = await availableQuote(tx, id, quoteId);
+          if (!checkQuote(latest?.quote, q.deal, q.renewal)) throw changedPrice();
+        });
         /* The check above is a quick answer; askApproval makes it again under a lock, for two asking at once. */
         if (!approval) return res.status(409).json({ error: ALREADY_WAITING });
         return res.status(202).json({ needsApproval: true, approval, limit });
       }
-      const r = await applyDeal(id, v, req.auth!.userId);
+      const r = await applyDeal(id, v, req.auth!.userId, { reviewedPrice, reviewedRenewal: q.renewal, basedOn });
       await audit(req, 'SUBSCRIPTION_DEAL_SET', { accountId: id }, r.record);
       res.json({ deal: r.deal, invoiceId: r.invoiceId, invoiceProblem: r.invoiceProblem, subscription: r.subscription });
     } catch (e) {
@@ -671,41 +860,44 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
       status: z.enum(['active', 'trialing', 'past_due', 'paused', 'cancelled', 'renewing', 'ending', '']).optional(),
       page: z.coerce.number().int().min(0).max(10000).optional(),
       q: z.string().trim().max(120).optional(),
-    }).safeParse(req.query);
+      exportCount: z.coerce.number().int().positive().safe().optional(),
+      exportScope: z.enum(['page', 'all']).optional(),
+    }).strict().safeParse(req.query);
     if (!filter.success) return res.status(400).json({ error: 'Check the subscription filters.' });
-    const { status, q, page } = filter.data;
-    const now = new Date();
-    const upcoming = (days: number) => ({ gte: now, lte: new Date(now.getTime() + days * 86_400_000) });
-    const match = { contains: q, mode: 'insensitive' as const };
-    const accounts = q ? await platformPrisma.account.findMany({
-      where: { OR: [{ name: match }, { code: match }, { orgs: { some: { name: match } } }] }, select: { id: true },
-    }) : [];
-    const where = {
-      ...(status === 'renewing' ? { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: upcoming(30) }
-        : status === 'ending' ? { status: 'trialing', trialEndsAt: upcoming(7) } : status ? { status } : {}),
-      ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
-    };
-    const pageSize = page == null ? 500 : 50;
-    const [rows, total] = await Promise.all([
-      platformPrisma.subscription.findMany({
-        where, skip: (page ?? 0) * pageSize, take: pageSize,
-        orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
-        include: { items: { select: { appCode: true } } },
-      }),
-      platformPrisma.subscription.count({ where }),
-    ]);
-    const [codes, titles] = await Promise.all([platformPrisma.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId))]);
-    const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
-    const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
-    let monthly = 0;
-    for (const r of rows) {
-      const c = charged(r);
-      if (r.status !== 'active' || c == null) continue;
-      monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
+    const { status, q, page, exportCount, exportScope } = filter.data;
+    if (Boolean(exportCount) !== Boolean(exportScope) || (exportScope && page == null) ||
+        (exportScope === 'all' && exportCount! > 5000)) {
+      return res.status(400).json({ error: 'Check the download scope and number of subscriptions.' });
     }
-    res.json({
-      total, page: page ?? 0, pageSize,
-      subscriptions: rows.map((r) => ({
+    const read = async (db: PlatformDb) => {
+      const now = new Date();
+      const upcoming = (days: number) => ({ gte: now, lte: new Date(now.getTime() + days * 86_400_000) });
+      const match = { contains: q, mode: 'insensitive' as const };
+      const accounts = q ? await db.account.findMany({
+        where: { OR: [{ name: match }, { code: match }, { orgs: { some: { name: match } } }] }, select: { id: true },
+      }) : [];
+      const where = {
+        ...(status === 'renewing' ? { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: upcoming(30) }
+          : status === 'ending' ? { status: 'trialing', trialEndsAt: upcoming(7) } : status ? { status } : {}),
+        ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
+      };
+      const pageSize = page == null ? 500 : 50;
+      const [rows, total] = await Promise.all([
+        db.subscription.findMany({
+          where, skip: exportScope === 'all' ? 0 : (page ?? 0) * pageSize,
+          take: exportScope === 'all' ? exportCount : pageSize,
+          orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
+          include: { items: { select: { appCode: true }, orderBy: { appCode: 'asc' } } },
+        }),
+        db.subscription.count({ where }),
+      ]);
+      if (exportScope && (total !== exportCount || !rows.length)) return null;
+      const [codes, titles] = await Promise.all([db.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId), db)]);
+      const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
+      const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
+      const subscriptions = rows.map((r) => ({
+        id: r.accountId,
+        updatedAt: r.updatedAt,
         accountId: r.accountId,
         name: byId.get(r.accountId)?.name || 'A customer',
         code: byId.get(r.accountId)?.code || null,
@@ -724,10 +916,27 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         renewsAt: r.currentPeriodEnd,
         cancelAtPeriodEnd: r.cancelAtPeriodEnd,
         byHand: !r.gatewayName,
-      })),
-      monthly,
-      summary: await subscriptionSummary(now),
-    });
+      }));
+      if (exportScope) {
+        await db.operatorAuditEvent.create({ data: {
+          operatorUserId: req.auth!.userId, action: 'SUBSCRIPTION_LIST_EXPORTED',
+          detail: { status: status || 'all', scope: exportScope, rows: rows.length, searched: Boolean(q), ...(exportScope === 'page' && { page }) },
+        } });
+        return { rows: subscriptions.map(({ id, updatedAt, name, code, planName, interval, apps, amount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd }) =>
+          ({ id, updatedAt, name, code, planName, interval, apps, amount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd })) };
+      }
+      let monthly = 0;
+      for (const r of rows) {
+        const c = charged(r);
+        if (r.status !== 'active' || c == null) continue;
+        monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
+      }
+      return { total, page: page ?? 0, pageSize, subscriptions, monthly, summary: await subscriptionSummary(now) };
+    };
+    // Keep the matched accounts, prices, displayed names and audit count in one snapshot.
+    const result = exportScope ? await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' }) : await read(platformPrisma);
+    if (!result) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
+    res.json(result);
   }),
 );
 

@@ -1,8 +1,27 @@
+import { clientHelpHref, clientMatches, clientQuestions, helpWords, staffLogin } from './clientQuestions';
+
 const guide = 'Platform guides';
 const troubleshoot = 'Troubleshooting';
 
 export const knowledgeArticles = [
+  ...clientQuestions.map(question => ({
+    id: question.id, title: question.title, category: troubleshoot, area: question.team,
+    summary: (question.id.startsWith('staff-') ? 'Staff help · ' : 'Client call · ') + question.label, keywords: question.workspace, question,
+    steps: [['Check first', question.first], ['Who can help', question.contact]],
+    verify: question.verify, links: [['Find Ops shortcuts', clientHelpHref(question)]],
+    related: [question.relatedGuide || 'ops-portal', 'admin-centre'],
+  })),
   {
+    viewer: {
+      summary: 'An error reference helps the engineer find out whether the last action went through.',
+      steps: [
+        ['Look at the error message', 'A request ID is a reference for one attempt. Only engineers and owners can look it up. If no reference appears, note the app, screen, time and time zone.'],
+        ['Ask before repeating the action', 'Ask the engineer on duty to check the reference in Monitoring & fixes. Use the existing private case. Never paste the reference into article search.'],
+      ],
+      verify: 'Ask Support to confirm whether the change was saved. Wait for that answer before asking the client to try again.',
+      note: 'Please check the failed action in the existing case. Did it go through, and what can the client safely do next?',
+      links: [['Check existing incidents', '/monitoring']],
+    },
     id: 'find-a-request', category: troubleshoot, area: 'Console', title: 'Find what happened to a request',
     summary: 'Use the request ID shown with a CLOR error to identify the failed operation.',
     keywords: 'logs cloudwatch HTTP 400 401 403 404 500 error API failed screen reference',
@@ -12,7 +31,7 @@ export const knowledgeArticles = [
       ['Record the evidence', 'Attach the matching operation to an open incident. Include what you expected to happen in the issue report. The release appears when the logs identify it.'],
     ],
     verify: 'Repeat the same workflow with test data. Check the result on screen and record the reference from any new error.',
-    links: [['Find request', '/monitoring'], ['See app maps', '/explore']], related: ['outage', 'books-save'],
+    links: [['Find request', '/monitoring?focus=request'], ['See app maps', '/explore']], related: ['outage', 'books-save'],
   },
   {
     id: 'sign-in', category: troubleshoot, area: 'Access', title: 'Can’t sign in to Console',
@@ -23,10 +42,21 @@ export const knowledgeArticles = [
       ['Check the account', 'Use the CLOR or GitHub account your Console owner added. Ask the owner to check your membership if the sign-in succeeds but Console denies access.'],
       ['Complete the authenticator step', 'Use the current code for CLOR Console. If the device or authenticator is unavailable, ask a Console owner to help recover access.'],
     ],
-    verify: 'You land back on console.clor.in and can open the Overview for your role.',
+    verify: 'You land back on console.clor.in and can open Daily overview.',
     links: [['Your sign-in settings', '/sign-in']], related: ['admin-centre', 'ops-portal'],
   },
   {
+    viewer: {
+      summary: 'People may be unable to open an app or save their work. A warning alone cannot tell you who is affected.',
+      steps: [
+        ['Check the affected task', 'Ask which screen failed and when. In Platform control, choose Check health. A page can open even when a task after sign-in fails. If a check is missing, the result is unknown.'],
+        ['Find who is helping', 'Open Monitoring & fixes. Look for the matching warning and an incident, the team’s record of the problem. Check who is handling it and when the next update is due.'],
+        ['Escalate if clients are blocked', 'Ask the engineer on duty now if several clients are blocked or a service check fails. If nobody responds, contact your shift lead. For one client, keep the same Support ticket.'],
+      ],
+      verify: 'A cleared warning is only one check. Ask Support to confirm the original task works before telling the client it is fixed. An engineer or owner closes the incident.',
+      note: 'Please check the affected tasks and confirm who is handling the problem. When should Support expect the next update?',
+      links: [['Check platform health', '/control?task=health'], ['Check existing incidents', '/monitoring']],
+    },
     id: 'outage', category: troubleshoot, area: 'Platform', title: 'An app is down or responding slowly',
     summary: 'Check the app, shared API, and CloudWatch alarms before choosing a fix.',
     keywords: 'outage downtime slow latency unreachable API server EC2 database RDS alarm CloudWatch',
@@ -39,6 +69,16 @@ export const knowledgeArticles = [
     links: [['Check platform health', '/control?task=health'], ['Open cloud alerts', '/monitoring'], ['See releases', '/releases']], related: ['find-a-request', 'release-failure', 'architecture'],
   },
   {
+    viewer: {
+      summary: 'A lost reply can make a saved invoice look missing. Trying again could create two invoices.',
+      steps: [
+        ['Check for a saved invoice first', 'Ask the client to open the invoice list in the same company and period. If the invoice is there, reopen it and check the result. Do not ask them to create it again.'],
+        ['If the result is unclear', 'Ask Support to check access and whether the invoice was created or updated. An engineer can check the error reference. Leave invoice details in Books.'],
+      ],
+      verify: 'The client can find and reopen the intended invoice once. If two appear, ask Support to investigate before anyone deletes or changes either one.',
+      note: 'Please check whether the Books invoice was already saved. Confirm the result and advise on the next step before anyone retries.',
+      links: [['Open the Books map', '/explore?app=books'], ['Check existing incidents', '/monitoring']],
+    },
     id: 'books-save', category: troubleshoot, area: 'Books', title: 'A Books invoice won’t save',
     summary: 'Work out whether the issue affects a particular invoice, user, or company.',
     keywords: 'sales transaction invoice posting GST permission 403 draft document error',
@@ -48,7 +88,7 @@ export const knowledgeArticles = [
       ['Recreate safely', 'Use a test company and a sample invoice. Record the steps that produce the same error. If the screen lost its response, check whether the original invoice already exists before trying the save again.'],
     ],
     verify: 'The sample invoice saves once, appears in the invoice list, and can be reopened.',
-    links: [['Find request', '/monitoring'], ['Open the Books map', '/explore?app=books']], related: ['books', 'find-a-request'],
+    links: [['Find request', '/monitoring?focus=request'], ['Open the Books map', '/explore?app=books']], related: ['books', 'find-a-request'],
   },
   {
     id: 'missing-punch', category: troubleshoot, area: 'Attendance', title: 'An attendance punch is missing',
@@ -63,16 +103,38 @@ export const knowledgeArticles = [
     links: [['Open the Attendance map', '/explore?app=attendance']], related: ['attendance', 'people'],
   },
   {
+    viewer: {
+      summary: 'A failed test can delay an update while customers keep using their current version.',
+      steps: [
+        ['Read the latest result', 'In Releases, check which step failed and when. Staging leaves clients on the current service but can change the live database. Waiting for approval means someone still needs to decide.'],
+        ['Check for customer impact', 'If customers cannot work, contact the engineer on duty now. Otherwise, ask the engineer to check the failed step. Only an owner can approve the move to customers.'],
+      ],
+      verify: 'Ask the owner which version is live. Confirm the affected task with Support before announcing a fix. Passing tests alone cannot confirm a release.',
+      note: 'Please check the failed release step. Which version are customers using, is anyone blocked, and when can we check again?',
+      links: [['Open Releases', '/releases'], ['Check platform health', '/control?task=health']],
+    },
     id: 'release-failure', category: troubleshoot, area: 'Releases', title: 'A test, staging run, or release failed',
     summary: 'Find the first failed step and verify the same change before publishing.',
     keywords: 'deployment build CI GitHub Actions rollback smoke tests failed red staging approval',
     steps: [
       ['Identify the change', 'In Releases, compare the commit being checked with the current production revision. Open the run and record its first failed step and error summary.'],
-      ['Verify the candidate', 'After correcting the failure, run the checks for the same candidate and test the affected workflow in staging.'],
-      ['Review before publishing', 'Use the release approval step. If a live release caused an incident, compare its start time with the incident and have the owner review the available recovery options.'],
+      ['Verify the candidate', 'Check the backup for the exact release and review any database changes already applied. Repeat the checks for the same version. Use an approved test company for the affected workflow.'],
+      ['Review before publishing', 'Only an owner can approve a run. Check the live version and any open incidents with the owner before requesting another run.'],
     ],
     verify: 'The required checks pass, the expected revision is serving, and the affected workflow is healthy.',
     links: [['Open Releases', '/releases'], ['Open release guide', '/control?task=release']], related: ['outage', 'engineering-console'],
+  },
+  {
+    id: 'backup-check', category: troubleshoot, area: 'Platform', title: 'The database backup is overdue or missing',
+    summary: 'Find the last recovery time, protect recent work and tell the right person.',
+    keywords: 'backup snapshot restore recovery point failed database release rollback',
+    steps: [
+      ['Check the time', 'Open Overview and choose Database backup. The reported time shows how far recovery can go. Last checked tells you when Console asked. An overdue check can mean recent work is harder to recover, even while clients are working normally.'],
+      ['Tell the team', 'Choose Check again. If the time is still missing or overdue, tell the engineer on duty and the release owner now. Ask them to pause the release. Share the times privately. Do not restore data or ask clients to enter work again.'],
+      ['Separate the decisions', 'Staging can change the live database. A release snapshot is a copy made for that version. The general backup check cannot prove that copy exists. Rolling back the shared service leaves the database and web pages unchanged.'],
+    ],
+    verify: 'Ask the engineer to confirm the latest recovery time, the backup for this release and the result of a restore test. The owner decides whether to continue. Ask Support to verify any affected client work.',
+    links: [['Open Overview', '/overview'], ['Check Releases', '/releases']], related: ['release-failure', 'outage'],
   },
   {
     id: 'architecture', category: guide, area: 'Platform', title: 'How the CLOR platform fits together',
@@ -152,17 +214,49 @@ export const knowledgeArticles = [
     links: [['Open the Ops map', '/explore?app=ops'], ['Find operations shortcuts', '/control?task=operations']], related: ['find-a-request', 'admin-centre'],
   },
   {
+    viewer: {
+      summary: 'Check urgent work, find who is helping and pass on what the next person needs.',
+      steps: [
+        ['Start with Daily overview', 'Read the message at the top of the page. Check Notifications for changes. If a check is unavailable, ask the shift lead to confirm outstanding work.'],
+        ['Check a warning', 'In Monitoring & fixes, match the time and service to an existing incident. Tell the engineer on duty if clients cannot work. Only an engineer or owner can record progress here.'],
+        ['Before changing shifts', 'Tell the next person which task is affected, who is helping and when to check again. For a release decision, contact a Console owner.'],
+      ],
+      verify: 'The next person can find the same warning and knows who will follow up. Use your private staff channel and confirm someone received the handover.',
+      note: 'Please confirm who is following up on the current warning, which tasks are affected and when to check again.',
+      links: [['Open Daily overview', '/'], ['Open Notifications', '/notifications'], ['Check existing incidents', '/monitoring']],
+    },
     id: 'engineering-console', category: guide, area: 'Console', title: 'Operate and release from Console',
     summary: 'Know where to start for alarms, incidents, platform maps, and production releases.',
     keywords: 'operations dashboard owner engineer viewer deployment code browsers graph knowledge',
     steps: [
       ['Check health', 'Use Platform control for app and API health. Monitoring & fixes shows CloudWatch alarms and the incidents the team is tracking.'],
       ['Investigate and verify', 'Open an incident, attach relevant requests, and record the fix being tried. Use the recovery check to confirm the alarm is normal before closing.'],
-      ['Publish a change', 'Use Releases for verification, staging, and owner approval. Explore links the product screens with their implementation.'],
+      ['Prepare a change', 'Check tests in Releases before staging. Only an owner can approve a run or request a move to customers.'],
     ],
     links: [['Open Platform control', '/control'], ['Open Monitoring & fixes', '/monitoring'], ['Open Releases', '/releases']], related: ['architecture', 'release-failure'],
   },
 ];
+
+export function guideForRole(article, role) {
+  if (role !== 'ENGINEER' && role !== 'OWNER' && article.viewer) return { ...article, ...article.viewer };
+  if (role === 'OWNER' && article.id === 'release-failure') {
+    return { ...article, steps: [...article.steps, ['Before you approve', 'Check the exact run and destinations in GitHub. Confirm the database changes and recovery plan with the engineer. Approval cannot be undone here and could move customers. If the version or target changed, stop and review the new run.']] };
+  }
+  return article;
+}
+
+export function suggestedGuides(query) {
+  const calls = clientMatches(query);
+  if (calls.length) return calls.map(q => q.id);
+  const words = helpWords(query);
+  if (/\b(backups?|snapshots?|recovery point|database recovery)\b/.test(words)) return ['backup-check'];
+  if (staffLogin.test(words)) return ['sign-in'];
+  if (/\b(app|site|website|system|platform|clor|server|service)\b.*\b(down|slow|unavailable|not responding)\b|\boutage\b/.test(words)) return ['outage'];
+  if (/\b(release|staging|deployment|build)\b.*\b(failed|failure)\b|\bfailed (release|deployment|build)\b/.test(words)) return ['release-failure'];
+  if (/\brequest (id|reference)\b/.test(words)) return ['find-a-request'];
+  if (/\b(use console|start with console|new to console)\b/.test(words)) return ['engineering-console'];
+  return [];
+}
 
 export const knowledgeHref = (id) => `/knowledge${id ? `?${new URLSearchParams({ guide: id })}` : ''}`;
 

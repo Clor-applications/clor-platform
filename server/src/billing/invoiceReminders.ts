@@ -99,7 +99,7 @@ export async function dueReminders(settings: Reminders, now = new Date(), only?:
       where: {
         ...(only ? { accountId: { in: only } } : {}),
         status: 'ISSUED',
-        remindersOff: false,
+        remindersOff: false, paymentReviewId: null,
         issueDate: { gte: since },
         reminderCount: { lt: settings.cap },
         /* A day wider on each side than the furthest step: the day keys below decide exactly. */
@@ -148,7 +148,7 @@ export async function runInvoiceReminders(now = new Date(), only?: string[]): Pr
     }
     try {
       /* Reads the invoice again and refuses unless it is still issued and its reminders still on. */
-      const r = await sendInvoiceEmail(inv.id, { kind: 'REMINDER', step: inv.step, auto: true, userId: null });
+      const r = await sendInvoiceEmail(inv.id, { kind: 'REMINDER', step: inv.step, auto: true, userId: null, reminderAt: now });
       if (r.sent) out.sent += 1;
       else out.skipped += 1;
     } catch (e) {

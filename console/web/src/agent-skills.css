@@ -1,21 +1,5 @@
 .con-agent-skills { max-width: 68rem; }
 
-.con-skill-entry {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 16px;
-  margin-bottom: 24px;
-  border: 1px solid rgb(var(--border));
-  border-radius: 12px;
-  background: rgb(var(--surface));
-}
-.con-skill-entry .con-operations-icon { color: rgb(var(--brand-ink)); background: rgb(var(--brand-soft)); }
-.con-skill-entry h2 { margin: 0; font-size: 1rem; }
-.con-skill-entry p { margin: 3px 0 0; }
-.con-skill-entry a { display: inline-flex; align-items: center; gap: 5px; }
-
 .con-skill-intro {
   display: flex;
   align-items: center;
@@ -114,8 +98,4 @@
 
 @media (max-width: 745px) {
   .con-skill-grid { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 500px) {
-  .con-skill-entry { grid-template-columns: auto 1fr; }
-  .con-skill-entry a { grid-column: 2; }
 }

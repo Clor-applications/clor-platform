@@ -1,0 +1,34 @@
+.clor-invoice-paper {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+@media screen {
+  @container (max-width: 32rem) {
+    .clor-invoice-lines :is(table, tbody, tr) { display: block; }
+    .clor-invoice-lines thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+    .clor-invoice-lines td[data-label] {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      white-space: normal !important;
+      padding-inline: 0 !important;
+    }
+    .clor-invoice-lines td::before {
+      content: attr(data-label);
+      color: #4b5563;
+      flex: none;
+    }
+    .clor-invoice-lines td[data-label="Description"] {
+      display: block;
+      font-weight: 650;
+    }
+    .clor-invoice-lines td[data-label="Description"]::before { content: none; }
+  }
+}

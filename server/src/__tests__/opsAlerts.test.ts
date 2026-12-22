@@ -166,3 +166,34 @@ describe('late background jobs', () => {
     await db(() => platformPrisma.jobRun.deleteMany({ where: { worker: { startsWith: w } } }));
   });
 });
+
+it('respects a trial refusal and separates unanswered tickets from overdue staff tasks', async ({ onTestFinished }) => {
+  const { accountId, userId } = await company('quiet');
+  const agent = await staff('SUPPORT');
+  const now = Date.now(), deadline = new Date(now + HOUR), trialEndsAt = new Date(now + 30 * HOUR);
+  const cycle = 'trial:' + new Date(+trialEndsAt + 330 * 60000).toISOString().slice(0, 10);
+  await db(() => platformPrisma.subscription.update({ where: { accountId }, data: { trialEndsAt, status: 'trialing' } }));
+  await db(() => platformPrisma.renewalFollowUp.create({ data: { accountId, cycle, ownerId: agent.userId, refusedAt: new Date(now) } }));
+  const ticket = await db(() => platformPrisma.supportTicket.create({ data: { accountId, openedByUserId: userId,
+    subject: 'Private subject', assignedOperatorId: agent.userId, status: 'OPEN', priority: 'URGENT',
+    lastCustomerAt: new Date(now - 48 * HOUR), lastStaffAt: new Date(now), followUpAt: deadline, followUpAction: 'CALL' } }));
+  onTestFinished(async () => {
+    await db(() => platformPrisma.supportTicket.delete({ where: { id: ticket.id } }));
+    await db(() => platformPrisma.renewalFollowUp.delete({ where: { accountId_cycle: { accountId, cycle } } }));
+  });
+  const findings = async (at: number) => (await db(() => collectFindings(at))).filter(f => f.accountId === accountId);
+  expect(await findings(now)).toEqual([]);
+  const due = await findings(+deadline);
+  expect(due).toHaveLength(1);
+  expect(due[0]).toMatchObject({ title: expect.stringMatching(/overdue call/i), audience: 'SUPPORT', severity: 'critical',
+    link: { page: 'tickets', id: ticket.id } });
+  expect(JSON.stringify(due)).not.toContain('Private subject');
+  await db(() => platformPrisma.supportTicket.update({ where: { id: ticket.id }, data: { status: 'WAITING' } }));
+  expect(await findings(+deadline)).toEqual(due);
+  await db(() => platformPrisma.supportTicket.update({ where: { id: ticket.id }, data: { status: 'SOLVED', followUpAt: null, followUpAction: null } }));
+  expect(await findings(+deadline)).toEqual([]);
+  await db(() => platformPrisma.renewalFollowUp.update({ where: { accountId_cycle: { accountId, cycle } }, data: { refusedAt: null } }));
+  expect(await findings(+deadline)).toMatchObject([{ kind: 'trial' }]);
+  await db(() => platformPrisma.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: true } }));
+  expect(await findings(+deadline)).toEqual([]);
+}, 60000);

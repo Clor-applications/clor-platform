@@ -85,6 +85,8 @@ it('forwards the platform invoice link to the Books hostname', () => {
 });
 
 it('translates a Books launcher screen into a hash while keeping its parameters', () => {
+  expect(appAddress({ host: 'books.clor.in', code: '8591194751', search: '?app=accounting&open=customers' }))
+    .toBe('https://books.clor.in/o/8591194751/#/customers');
   expect(appAddress({ host: 'books.clor.in', code: '8591194751', search: '?open=journalEntries&invoiceId=12' }))
     .toBe('https://books.clor.in/o/8591194751/?invoiceId=12#/journalEntries');
 });

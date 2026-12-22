@@ -1,3 +1,6 @@
+import { dayText } from '@ui/utils/errorWords';
+import { trialEndLabel } from './adminHomeData';
+import { RenewalPanel } from './RenewalPanel';
 import React, { useEffect, useState } from 'react';
 
 import { emoji } from '@ui/components/ui/emoji';
@@ -7,7 +10,7 @@ import { requestOpenScreen } from '@platform/context';
 import { getEntitlement } from '@ui/api/features';
 import { Empty, LoadError, Loading, PageHead, SeatRow, appInfo } from './wsKit';
 import { inr } from './InvoiceDocument';
-import { BILLING_ROLE_MESSAGE, InvoiceDrawer, InvoiceTable, invoiceDay, useInvoices } from './InvoiceDrawer';
+import { BILLING_ROLE_MESSAGE, InvoiceDrawer, InvoiceTable, useInvoices } from './InvoiceDrawer';
 import { seatsByApp } from './overviewFigures';
 import PlanChange from './PlanChange';
 import './workspace.css';
@@ -71,17 +74,15 @@ export default function BillingPreview() {
     };
   }, [tries]);
 
-  const unpaid = (invoices || []).filter((i) => i.status === 'ISSUED');
+  const unpaid = (invoices || []).filter((i) => i.status === 'ISSUED' && !i.checkingPayment);
+  const pending = unpaid.some(i => i.paymentStarted);
   const seatApps = (overview?.seats || []).map((s) => s.app).filter((a) => appInfo(a));
   const seats = directory && seatApps.length ? seatsByApp(directory, overview?.seats, seatApps) : null;
   const runRate = overview?.runRate || null;
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
-  const planStatus = plan?.status || renewal?.status;
-  const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${invoiceDay(renewal.endsAt)}` : null;
-  const nextBill = runRate?.monthly > 0 && renewal?.renewsAt && ['month', 'year'].includes(runRate.interval)
-    ? runRate.monthly * (runRate.interval === 'year' ? 12 : 1)
-    : null;
+  const planStatus = renewal?.status || plan?.status;
+  const planWhen = renewal?.renewsAt ? `renews ${dayText(renewal.renewsAt)}` : renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dayText(renewal.endsAt)) : null;
 
   return (
     <div className="ws ws-billing-plan">
@@ -93,6 +94,12 @@ export default function BillingPreview() {
           actions={
             <PlanChange
               asButton
+              onPlanChanged={() => {
+                setPlanState('loading');
+                setOverview(null);
+                setTries(n => n + 1);
+                reloadInvoices();
+              }}
               onInvoice={(id) => {
                 reloadInvoices();
                 openInvoice(id);
@@ -110,7 +117,7 @@ export default function BillingPreview() {
               <LoadError onRetry={() => { setPlanState('loading'); setTries((n) => n + 1); }}>The plan could not be loaded.</LoadError>
             ) : (
               <>
-                <p className="ws-billing-plan-name">{plan?.name || 'Plan unavailable'}</p>
+                <p className="ws-billing-plan-name">{overview?.plan?.name || plan?.name || 'Plan unavailable'}</p>
                 {plan ? (
                   <p className="ws-billing-note">
                     {planStatus ? planWord(planStatus) : plan.inGoodStanding === false ? 'Needs attention' : 'Active'}
@@ -130,25 +137,26 @@ export default function BillingPreview() {
             <h2 className="ws-h2">Billing summary</h2>
             {billedTo ? <p className="ws-billing-note">Billed to {billedTo}</p> : null}
             <dl className="ws-billing-amounts">
-              {runRate ? (
+              {runRate?.periodAmount != null ? (
+                <div>
+                  <dt>{runRate.interval === 'year' ? 'Per year' : 'Per month'}<span className="ws-billing-note">Plan and add-ons before GST</span></dt>
+                  <dd>{inr(runRate.periodAmount)}</dd>
+                </div>
+              ) : runRate ? (
                 <div>
                   <dt>Per month<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
                   <dd>{runRate.monthly != null ? inr(runRate.monthly) : 'Not priced yet'}</dd>
                 </div>
               ) : null}
-              {nextBill != null ? (
-                <div>
-                  <dt>Estimated next bill<span className="ws-billing-note">{invoiceDay(renewal.renewsAt)}</span></dt>
-                  <dd>{inr(nextBill)}</dd>
-                </div>
-              ) : null}
               <div>
-                <dt>To pay<span className="ws-billing-note">{invoices === null ? (invoicesFailed ? 'Invoices unavailable' : 'Loading invoices…') : unpaid.length ? `${unpaid.length} unpaid` : 'Nothing unpaid'}</span></dt>
+                <dt>To pay<span className="ws-billing-note">{invoices === null ? (invoicesFailed ? 'Invoices unavailable' : 'Loading invoices…') : pending ? 'Check payment status' : unpaid.length ? `${unpaid.length} unpaid` : invoices.some(i => i.checkingPayment) ? 'Under review' : 'Nothing unpaid'}</span></dt>
                 <dd>{invoices === null ? '—' : inr(unpaid.reduce((n, i) => n + Number(i.total || 0), 0))}</dd>
               </div>
             </dl>
           </div>
         </section>
+
+        {!restricted && <RenewalPanel refresh={tries} openInvoice={openInvoice} />}
 
         {seats ? (
           <section className="ws-section" aria-labelledby="ws-seats-title">
@@ -179,7 +187,10 @@ export default function BillingPreview() {
           ) : (
             <InvoiceTable invoices={invoices.slice(0, RECENT)} onOpen={openInvoice} />
           )}
-          {unpaid.length ? (
+          {invoices?.some(i => i.checkingPayment) && (
+            <p className="ws-notice">Finance is checking a payment. Do not pay the invoice under review again. View all invoices to check its status.</p>
+          )}
+          {pending ? <p className="ws-notice">Open the invoice to check the payment before paying again.</p> : unpaid.length ? (
             <p className="ws-foot-note">
               {`${unpaid.length === 1 ? 'One invoice is' : `${unpaid.length} invoices are`} unpaid. ${payOnline ? 'Open an invoice to pay online by card, UPI or netbanking, or use the UPI QR or bank details.' : 'Card payments are unavailable. Open an invoice to see the UPI QR and bank details.'}`}
             </p>

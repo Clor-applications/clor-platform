@@ -41,11 +41,13 @@ import {
   UserCog,
   Users as UsersIcon,
 } from '@ui/components/ui/navEmoji';
+import { MyWork } from './MyWork';
 import { DemoRequestDetail, DemoRequests } from './DemoRequests';
 import { CreditWallet } from './CreditWallet';
 import { Payments } from './Payments';
 import { InvoicePage, Invoices } from './Invoices';
 import { InvoiceSettings } from './InvoiceSettings';
+import { quoteBack, quoteOrigin } from './trialQuoteRoute';
 import { Trials } from './Trials';
 import { Pricing } from './Pricing';
 import { Settings as TaxSettings } from './Settings';
@@ -70,6 +72,7 @@ import { Proformas, TdsCertificates, VendorDocuments } from './Procurement';
 import { Breaches } from './Breaches';
 import { CustomPlans } from './CustomPlans';
 import { Offers } from './Offers';
+import { RenewalWork } from './RenewalWork';
 import { Subscriptions } from './Deals';
 import { Approvals } from './Approvals';
 import { AccessRequests } from './AccessRequests';
@@ -149,7 +152,7 @@ export const RAIL = [
  * is #/health, Staff audit log is #/audit.
  */
 export const NAV = [
-  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['workflows', 'Workflows', NI.jobs], ['insights', 'Insights', NI.insights]] },
+  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['my-work', 'My work', ClipboardList], ['workflows', 'Workflows', NI.jobs], ['insights', 'Insights', NI.insights]] },
   {
     label: 'Customers',
     rail: 'customers',
@@ -158,6 +161,7 @@ export const NAV = [
       ['orgs', 'Companies', NI.orgs],
       ['users', 'Users', NI.users],
       ['subscriptions', 'Subscriptions', NI.subscriptions],
+      ['renewals', 'Renewals', NI.trials],
       ['tickets', 'Tickets', NI.tickets],
       ['savedReplies', 'Saved replies', NI.savedReplies],
     ],
@@ -240,20 +244,29 @@ export const NAV = [
  * Every screen the console has, by its menu key. `route` is the address
  * (#/page/id/tab?filters); `go(page, params, id, tab)` moves to another.
  */
+function workReturn(route, go, fallback) {
+  const { from, account, via } = route.params;
+  if (from === 'my-work') return { backLabel: 'My work', back: () => go('my-work') };
+  if (from === 'account' && account) return { backLabel: 'Customer account', back: () => go('customers', via === 'my-work' ? { from: via } : {}, account) };
+  return { back: fallback };
+}
+
 export const SCREENS = {
+  'my-work': ({ go, me, views }) => <MyWork go={go} me={me} views={views} />,
   workflows: ({ go, has, me }) => <Workflows go={go} has={has} me={me} />,
   integrations: ({ go, has }) => <Integrations go={go} has={has} />,
-  demoPricing: ({ go, route }) => <DemoPricing key={JSON.stringify(route.params)} go={go} initial={route.params} />,
+  demoPricing: ({ go, route, me }) => <DemoPricing role={me.role} key={JSON.stringify(route.params)} go={go} initial={route.params} />,
   home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
   customers: ({ route, go, me, views }) =>
     route.id ? (
-      <CustomerPage
+      <CustomerPage key={route.id}
         id={route.id}
         tab={route.tab || 'overview'}
         role={me.role}
-        back={() => go('customers', route.params)}
+        {...quoteBack(route.params, go, workReturn(route, go, () => go('customers', route.params)))}
+        work={<MyWork accountId={route.id} go={go} me={me} views={views} fromWork={route.params.from === 'my-work'} />}
         setTab={(tab) => go('customers', route.params, route.id, tab, true)}
-        openDemo={(id) => go('demos', {}, id)}
+        openDemo={(id) => go('demos', route.tab === 'subscription' ? { from: 'subscription', account: route.id } : {}, id)}
         openLink={(l) => go(l.page, {}, l.id || '')}
         openDenials={(account) => go('denials', { account })}
         openOrgs={(account) => go('orgs', { account })}
@@ -263,31 +276,41 @@ export const SCREENS = {
     ),
   demos: ({ route, go, me }) =>
     route.id ? (
-      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos', route.params)} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
+      <DemoRequestDetail key={route.id} id={route.id} role={me.role}
+        {...quoteBack(route.params, go, workReturn(route, go, () => go('demos', route.params)))}
+        quote={(params) => go('demoPricing', { ...params, ...quoteOrigin(route.params) })}
+        openAccount={(id) => go('customers', {}, id)} />
     ) : (
-      <DemoRequests initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
+      <DemoRequests role={me.role} initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
         openRequest={(id) => go('demos', route.params, id)} />
     ),
   /* `ending`: Overview's "See all" opens the trials ending within that many days, not the whole list. */
-  trials: ({ route, go, me }) => <Trials key={route.params.ending || 'all'} role={me.role} ending={route.params.ending || ''} openAccount={(id) => go('customers', {}, id)} openSubscription={(id) => go('customers', {}, id, 'subscription')} />,
+  trials: ({ route, go, me, views }) => {
+    const origin = quoteOrigin({ ...route.params, from: 'trials' });
+    return <Trials views={views} go={go} key={origin.activity || origin.ending || 'all'} role={me.role}
+      ending={origin.ending} activity={origin.activity}
+      openAccount={(id) => go('customers', origin, id)}
+      openSubscription={(id) => go('customers', origin, id, 'subscription')} />;
+  },
   links: ({ go, me }) => <ExploreLinks role={me.role} openRequest={(id) => go('demos', {}, id)} />,
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
-  subscriptions: ({ go, route, views }) => <Subscriptions views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  renewals: ({ go, me }) => <RenewalWork role={me.role} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
+  subscriptions: ({ go, route, views }) => <Subscriptions openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,
   denials: ({ route, go }) => <Denials account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('denials', {}, '', '', true)} />,
   switches: ({ go }) => <FeatureSwitches openAccount={(id) => go('customers', {}, id, 'limits')} />,
-  approvals: ({ go, views }) => <Approvals views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  approvals: ({ route, go, views }) => <Approvals key={route.id || 'list'} id={route.id} {...workReturn(route, go, () => go('approvals'))} views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
   wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
-  payments: ({ go, me, route, views }) => <Payments key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
+  payments: ({ go, me, route, views }) => <Payments openInvoice={id => go('invoices', {}, id)} key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   tax: ({ me }) => <TaxSettings role={me.role} />,
   invoices: ({ route, go, me }) =>
     route.id ? (
-      <InvoicePage key={route.id} id={route.id} role={me.role} back={() => go('invoices')} openCustomer={(id) => go('customers', {}, id)} />
+      <InvoicePage openReviews={() => go('payments', { status: 'REVIEW' })} key={route.id} id={route.id} role={me.role} {...workReturn(route, go, () => go('invoices'))} openCustomer={(id) => go('customers', {}, id)} />
     ) : (
       <Invoices key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openInvoice={(id) => go('invoices', {}, id)} />
     ),
@@ -302,16 +325,19 @@ export const SCREENS = {
   emailTemplates: ({ me }) => <EmailTemplates role={me.role} />,
   emailLog: ({ route, go, me, views }) => <EmailLog views={views} key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openCustomer={(id) => go('customers', {}, id)} />,
   textMessages: ({ me }) => <TextMessages role={me.role} />,
-  staff: ({ me, go }) => <Staff me={me} go={go} />,
+  staff: ({ me, go, views }) => <Staff me={me} go={go} onHandover={() => {
+    views.set('my-work', { entry: 'queue', view: { view: 'handover', kind: 'all', page: 0, q: '' } });
+    go('my-work');
+  }} />,
   tickets: ({ route, go, me, views }) =>
     route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
       <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
     ) : route.id && route.id !== 'new' ? (
-      <TicketPage key={route.id} id={route.id} me={me} back={() => go('tickets', route.params)} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
+      <TicketPage key={route.id} id={route.id} me={me} {...workReturn(route, go, () => go('tickets', route.params))} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
     ) : (
       <Tickets views={views} key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', route.params, id)} />
     ),
-  alerts: ({ go, me, views }) => <Alerts go={go} me={me} views={views} />,
+  alerts: ({ go, me, views, route }) => <Alerts showChecks={route.params.section === 'automations'} go={go} me={me} views={views} />,
   announcements: ({ me }) => <Announcements me={me} />,
   insights: ({ views, go }) => <Insights views={views} go={go} />,
   savedReplies: ({ me }) => <SavedReplies me={me} />,

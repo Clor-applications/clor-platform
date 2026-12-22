@@ -222,6 +222,7 @@ function Console({ onForgot }) {
   }, [me, countsTick]);
 
   /* A new page puts the keyboard and the screen reader at its top, not back in the menu (WCAG 2.4.3). */
+  const pageRef = useRef(null);
   const mainRef = useRef(null);
   const menuButton = useRef(null);
   const menu = useRef(null);
@@ -246,9 +247,13 @@ function Console({ onForgot }) {
 
   const go = useCallback((page, params = {}, id = '', tab = '', replace = false) => {
     const move = () => {
-      const hash = routeHash({ page, id, tab, params });
-      // A dashboard count or service alert opens its own results. Back from a record restores the list.
       const from = parseRoute(window.location.hash);
+      // Keep a request's list filters or customer return path across a pricing visit.
+      if (page === 'demoPricing' && from.page === 'demos' && from.id) views.set('demoOrigin', from);
+      const origin = views.get('demoOrigin');
+      const returning = page === 'demos' && id && from.page === 'demoPricing' && from.params.request === id && origin?.id === id;
+      const hash = routeHash({ page, id, tab, params: returning ? { ...origin.params, ...params } : params });
+      // A dashboard count or service alert opens its own results. Back from a record restores the list.
       if (!id && !from.id && (params.status || params.tag || from.page === 'home')) views.delete(page);
       if (menu.current?.contains(document.activeElement)) mainRef.current?.focus({ preventScroll: true });
       if (replace || hash === window.location.hash) window.history.replaceState(null, '', hash);
@@ -261,6 +266,19 @@ function Console({ onForgot }) {
     if (!hasUnsaved()) return move();
     return confirmLeave(askLeave).then((ok) => (ok ? move() : undefined));
   }, [views]);
+
+  const allowed = ([key, , , only]) => Boolean(SCREENS[key]) && (!only || me?.role === only);
+  const groups = NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length);
+  const has = (key) => groups.some((g) => g.items.some(([k]) => k === key));
+  const page = has(route.page) ? route.page : 'home';
+  const Screen = SCREENS[page];
+  const group = groups.find(g => g.items.some(([key]) => key === page));
+  // Use the permitted menu label only. A link can include private customer and request details.
+  const item = group?.items.find(([key]) => key === page);
+  const pageLabel = me && !refused && !grantState ? item?.[1] : '';
+  useEffect(() => {
+    document.title = pageLabel ? pageLabel + ' · CLOR Ops' : 'CLOR Ops';
+  }, [pageLabel]);
 
   if (refused) {
     const needsCode = refused.code === 'TWO_FACTOR_SETUP_REQUIRED';
@@ -295,20 +313,15 @@ function Console({ onForgot }) {
   /* Arrived from the Engineering Console's "Sign in with CLOR": confirm, then go back there with a pass. */
   if (grantState) return <ConsoleGrant state={grantState} me={me} onCancel={() => { setGrantState(''); try { window.history.replaceState(null, '', window.location.pathname + window.location.hash); } catch { /* no history */ } }} />;
 
-  const allowed = ([key, , , only]) => Boolean(SCREENS[key]) && (!only || me.role === only);
-  const groups = NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length);
-  const has = (key) => groups.some((g) => g.items.some(([k]) => k === key));
-  const page = has(route.page) ? route.page : 'home';
-  const Screen = SCREENS[page];
-  const group = groups.find(g => g.items.some(([key]) => key === page));
   const section = group?.rail || 'overview';
-  const pageIcon = group?.items.find(([key]) => key === page)?.[2];
+  const pageIcon = item?.[2];
   const firstOf = (rail) => groups.find((g) => g.rail === rail)?.items[0]?.[0];
   const sectionName = RAIL.find(([k]) => k === section)?.[1] || 'Ops';
   const roleName = ROLE[me.role] || me.role;
   const name = me.user?.fullName || me.user?.email || 'You';
   return (
-    <div className="ops">
+    <>
+    <div className="ops" ref={pageRef}>
       <a href="#ops-main" className="ops-skip" onClick={(event) => { event.preventDefault(); setMenuOpen(false); mainRef.current?.focus(); }}>Skip to main content</a>
       {/* Always drawn, never closable: whoever is looking knows this is the staff console and that every change is on the record. */}
       <div className="ops-staffbar" role="note" aria-label="Staff console">
@@ -369,8 +382,9 @@ function Console({ onForgot }) {
           </div>
         </main>
       </div>
-      <Toaster />
     </div>
+    <Toaster backgroundRef={pageRef} />
+    </>
   );
 }
 
@@ -416,6 +430,13 @@ function OpsScreens() {
     setRecovering(show);
   };
   const goHome = () => (window.location.href = 'https://clor.in');
+  useEffect(() => {
+    if (legalDoc) return;
+    if (recovering) document.title = 'Password recovery · CLOR Ops';
+    else if (restoring) document.title = 'CLOR Ops';
+    else if (!user) document.title = 'Sign in · CLOR Ops';
+  }, [legalDoc, recovering, restoring, user]);
+
   if (legalDoc) return <LegalPage doc={legalDoc} />;
   if (recovering) return <ForgotPassword onHome={goHome} onSignIn={() => showRecovery(false)} />;
   if (restoring) return null;

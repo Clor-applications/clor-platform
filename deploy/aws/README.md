@@ -156,7 +156,25 @@ there natively and no Mac is needed. They sign in to AWS as the role
 repository's `production` environment can take. A rollback runs in that
 environment too, so it needs the same approval.
 
-One-time setup, in GitHub, Settings, Environments:
+### Before approving Stage or Go
+
+Stage leaves customers on the current service, but **runs migrations on the live database**.
+Check the proposed version, all pending migrations, compatibility with the current
+service and the recovery plan. Console has a separate migration command. Apply
+its database changes before switching its service and publishing its web app.
+
+The general database check in Console shows the latest recovery time. For each
+API release, check the run for `Verified snapshot clor-pg-rel-<sha7> for clor-pg`.
+A retry waits for the same backup and verifies its source and status again.
+If the check fails, ask the database owner to inspect the exact snapshot before
+retrying. Confirm its creation time and the recovery plan for later writes.
+An available snapshot alone does not establish that a restore has been tested.
+
+If a later step fails, check which database changes ran and which version is
+serving. Rolling back the API leaves migrations, the web app and website in
+place. Keep any restore test separate from customer databases.
+
+### One-time setup in GitHub Settings under Environments
 
 | Where | Name | Value |
 |---|---|---|

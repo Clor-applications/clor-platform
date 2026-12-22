@@ -65,7 +65,7 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
       where: { accountId, status: { not: 'DRAFT' }, ...(before ? { OR: [{ issueDate: at }, { paidAt: at }, { voidedAt: at }, { dueDate: at }] } : {}) },
       orderBy: { issueDate: 'desc' },
       take: all,
-      select: { id: true, number: true, status: true, issueDate: true, dueDate: true, total: true, paidAt: true, paidAmount: true, voidedAt: true, voidReason: true },
+      select: { id: true, number: true, status: true, paymentReviewId: true, issueDate: true, dueDate: true, total: true, paidAt: true, paidAmount: true, voidedAt: true, voidReason: true },
     }),
     platformPrisma.paymentEvent.findMany({ where: { accountId, receivedAt: at }, orderBy: { receivedAt: 'desc' }, take, select: { id: true, status: true, amount: true, reference: true, detail: true, receivedAt: true, gateway: true } }),
     platformPrisma.supportTicket.findMany({
@@ -132,7 +132,7 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
     if (i.dueDate && i.status !== 'CANCELLED') {
       const lateFrom = new Date(i.dueDate.getTime() + 24 * 3600 * 1000);
       const paidLate = i.paidAt && i.paidAt > lateFrom;
-      if ((i.status === 'ISSUED' && lateFrom <= now) || paidLate) add({ id: `inv-late-${i.id}`, kind: 'money', at: lateFrom, what: `Invoice ${no} became overdue`, amount: i.total, tone: 'bad', link });
+      if ((i.status === 'ISSUED' && !i.paymentReviewId && lateFrom <= now) || paidLate) add({ id: `inv-late-${i.id}`, kind: 'money', at: lateFrom, what: `Invoice ${no} became overdue`, amount: i.total, tone: 'bad', link });
     }
   }
   for (const p of payments) {
@@ -165,6 +165,11 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
 
   for (const o of ops) {
     const d = (o.detail || {}) as Record<string, unknown>;
+    if (o.action === 'TICKET_CHANGED' && typeof d.ticketId === 'string' && typeof d.ticket === 'string' && typeof d.note === 'string') {
+      add({ id: 'op-' + o.id, kind: 'support', at: o.at, who: (who(o.operatorUserId) || 'Staff') + ', CLOR',
+        what: d.ticket + ' follow-up', detail: d.note, link: { page: 'tickets', id: d.ticketId } });
+      continue;
+    }
     /* Taking on an alert reads as what it was about, not its internal key. */
     const onIt = o.action === 'ALERT_ACKNOWLEDGED' && typeof d.title === 'string';
     add({ id: `op-${o.id}`, kind: 'clor', at: o.at, who: `${who(o.operatorUserId) || 'Staff'}, CLOR`, what: onIt ? `On it: ${plain(String(d.title))}` : typeof d.feature === 'string' ? `${operatorActionLabel(o.action)}: ${d.feature}` : operatorActionLabel(o.action), detail: onIt ? '' : auditSummary(o.detail) || auditDetails(o.detail) });
@@ -199,7 +204,7 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
     if (sub.status === 'active' && sub.currentPeriodEnd && sub.currentPeriodEnd > now)
       upcoming.push({ id: 'period-end', at: sub.currentPeriodEnd, what: sub.cancelAtPeriodEnd ? 'Plan ends (will not renew)' : 'Plan renews', tone: sub.cancelAtPeriodEnd ? 'bad' : undefined });
     for (const i of invoices)
-      if (i.status === 'ISSUED' && i.dueDate && i.dueDate.getTime() + 24 * 3600 * 1000 > now.getTime())
+      if (i.status === 'ISSUED' && !i.paymentReviewId && i.dueDate && i.dueDate.getTime() + 24 * 3600 * 1000 > now.getTime())
         upcoming.push({ id: `due-${i.id}`, at: i.dueDate, what: `Invoice ${i.number || ''} due`.replace('  ', ' '), link: { page: 'invoices', id: i.id } });
     upcoming.sort((a, b) => a.at.getTime() - b.at.getTime());
   }

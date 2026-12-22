@@ -19,4 +19,14 @@ export const listAudit = (filters = {}) => {
   return apiFetch(`${base()}/audit${qs ? `?${qs}` : ''}`, opts);
 };
 
-export const listAuditFacets = () => apiFetch(`${base()}/audit/facets`, opts);
+export const listAuditFacets = ({ app, branchId } = {}) => {
+  const query = new URLSearchParams();
+  if (app) query.set('app', app);
+  if (branchId) query.set('branchId', branchId);
+  return apiFetch(`${base()}/audit/facets${query.size ? '?' + query : ''}`, opts);
+};
+
+const deliveryPath = () => base() + '/activity-deliveries';
+export const activityDeliveries = branchId => apiFetch(deliveryPath() + '?branchId=' + encodeURIComponent(branchId), opts);
+export const scheduleActivity = body => apiFetch(deliveryPath(), { ...opts, method: 'POST', body });
+export const pauseActivity = (id, body) => apiFetch(deliveryPath() + '/' + encodeURIComponent(id) + '/pause', { ...opts, method: 'POST', body });

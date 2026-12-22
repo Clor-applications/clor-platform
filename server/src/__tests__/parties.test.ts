@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
+import { runInTenant } from '../utils/tenantScope.js';
+import { platformPrisma } from '../utils/platformPrisma.js';
+import { opsKit, at } from './opsTestKit.js';
 import { buildApp } from '../app.js';
 
 /**
@@ -48,6 +51,23 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('customers and vendors', () => {
+  it('checks active permitted customers without returning private fields or relying on the first page', async () => {
+    const c = await opsKit(app).company();
+    const path = '/api/orgs/' + c.orgId + '/customers';
+    const check = async () => (await request(app).get(path + '/setup-check').set(at(c)).expect(200)).body;
+    expect(await check()).toEqual({ hasCustomer: false });
+    const add = async (name: string) => (await request(app).post(path).set(at(c)).send({ name }).expect(201)).body.party;
+    await add('A hidden customer');
+    const last = await add('Z permitted customer');
+    const grant = await runInTenant(c.orgId, () => platformPrisma.userPermission.create({ data: {
+      accountId: c.accountId, orgId: c.orgId, userId: c.userId, createdByUserId: c.userId, entityType: 'CUSTOMER', entityId: 'missing',
+    } }));
+    expect(await check()).toEqual({ hasCustomer: false });
+    await runInTenant(c.orgId, () => platformPrisma.userPermission.update({ where: { id: grant.id }, data: { entityId: last.id } }));
+    expect(await check()).toEqual({ hasCustomer: true });
+    await request(app).get(path + '/setup-check').set(auth(owner)).expect(403);
+  });
+
   it('creates and lists a customer', async () => {
     const created = await request(app)
       .post(`/api/orgs/${owner.orgId}/customers`)

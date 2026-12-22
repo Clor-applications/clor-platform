@@ -156,8 +156,15 @@ describe('who may change what', () => {
     const w = await world();
     const owner = await w.as('OWNER');
     for (let i = 0; i < 5; i += 1) expect((await w.post(owner.agent, '/step-up', { code: '000000' })).status).toBe(400);
-    expect((await w.post(owner.agent, '/step-up', { code: owner.code() })).status).toBe(400);
-    w.clock.at += STEP_UP_MS + 1000;
+    const blockedAt = w.clock.at;
+    const code = owner.code(); // Getting the next code also advances the test clock.
+    const wait = await w.post(owner.agent, '/step-up', { code });
+    expect(wait.status).toBe(400);
+    expect(wait.body).toMatchObject({ code: 'CODE_WAIT', retryAfter: (blockedAt + STEP_UP_MS - w.clock.at) / 1000 });
+    w.clock.at += 60_000;
+    const remaining = await w.post(owner.agent, '/step-up', { code });
+    expect(remaining.body.retryAfter).toBe(wait.body.retryAfter - 60);
+    w.clock.at = blockedAt + STEP_UP_MS;
     expect((await w.post(owner.agent, '/step-up', { code: owner.code() })).status).toBe(200);
   });
 
@@ -169,5 +176,48 @@ describe('who may change what', () => {
     const r = await w.patch(owner.agent, `/members/${self.id}`, { active: false, reason: 'Testing the guard' });
     expect(r.status).toBe(409);
     expect((await w.store.getMember(self.id))!.active).toBe(true);
+  });
+});
+
+describe('a Console tab opened before the current sign-in or role', () => {
+  it('does not read, save or sign another member out from an older tab', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const previous = w.ids.viewer + ':VIEWER';
+    const current = await agent.get('/api/me').expect(200);
+    expect(current.headers['cache-control']).toBe('private, no-store');
+    for (const read of ['/me', '/members', '/notifications']) {
+      const blocked = await agent.get('/api' + read).set('x-console-view', previous).expect(409);
+      expect(blocked.body.code).toBe('ACCOUNT_CHANGED');
+      expect(JSON.stringify(blocked.body)).not.toContain(current.body.id);
+    }
+    for (const write of ['/releases/tests', '/step-up', '/auth/sign-out']) {
+      const blocked = await w.post(agent, write).set('x-console-view', previous).expect(409);
+      expect(blocked.body.code).toBe('ACCOUNT_CHANGED');
+      expect(blocked.headers['set-cookie']).toBeUndefined();
+    }
+    await w.patch(agent, '/members/' + w.ids.engineer, { active: false, reason: 'Old tab' })
+      .set('x-console-view', previous).expect(409);
+    expect((await w.store.getMember(w.ids.engineer))?.active).toBe(true);
+    expect(w.github.calls).toEqual([]);
+    await agent.get('/api/members').set('x-console-view', current.body.id + ':OWNER').expect(200);
+  });
+
+  it('requires a fresh page even for a promotion and never treats the page as authority', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const view = w.ids.viewer + ':VIEWER';
+    await request(w.app).get('/api/me').set('x-console-view', view).expect(401);
+    await agent.get('/api/members').set('x-console-view', view).expect(403);
+    await agent.get('/api/members').set('x-console-view', w.ids.viewer + ':OWNER').expect(409);
+    await w.store.updateMember(w.ids.viewer, { role: 'ENGINEER' });
+    const blocked = await w.post(agent, '/releases/tests').set('x-console-view', view).expect(409);
+    expect(blocked.body.code).toBe('ROLE_CHANGED');
+    expect(w.github.calls).toEqual([]);
+    await agent.get('/api/me').set('x-console-view', w.ids.viewer + ':ENGINEER').expect(200);
+    await w.store.updateMember(w.ids.viewer, { active: false });
+    expect((await agent.get('/api/me').set('x-console-view', view).expect(403)).body.code).toBe('NOT_A_MEMBER');
+    await w.post(agent, '/auth/sign-out').set('x-console-view', view).expect(200);
+    await agent.get('/api/me').expect(401);
   });
 });

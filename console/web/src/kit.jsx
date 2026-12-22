@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, Check, X } from 'lucide-react';
 
-import { api } from './api';
+import CodePrompt from './CodePrompt';
 
 /** "3 hours ago", in plain words; the exact time is the title. */
 export function ago(value) {
@@ -50,11 +50,14 @@ export const Loading = () => <p className="con-quiet" role="status">Loading…</
 /** Loads on mount and on `reload()`. Keeps the last answer on screen while it loads again. */
 export function useLoad(load, deps = []) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
+  // A slow background poll must not overwrite the result of a newer manual check.
+  const latest = useRef(0);
   const run = useCallback(() => {
+    const request = ++latest.current;
     setState((s) => ({ ...s, loading: true }));
     return load().then(
-      (data) => setState({ data, error: null, loading: false }),
-      (error) => setState((s) => ({ data: s.data, error, loading: false })),
+      (data) => { if (request === latest.current) setState({ data, error: null, loading: false }); },
+      (error) => { if (request === latest.current) setState((s) => ({ data: s.data, error, loading: false })); },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
@@ -98,42 +101,46 @@ export const useAskCode = () => useContext(GuardContext).askCode;
 
 export function GuardProvider({ children }) {
   const [waiting, setWaiting] = useState(null);
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
   const guard = useCallback(
-    (run) =>
-      run().catch((e) => {
+    (run, validUntil) => {
+      const checkedRun = () => {
+        if (validUntil && Date.now() >= validUntil) return Promise.reject(new Error('The check is too old. Refresh and review the change again.'));
+        return run();
+      };
+      return checkedRun().catch((e) => {
         /* Signed in with CLOR and about to change something on GitHub: that needs their own GitHub account connected. */
         if (e.code === 'CONNECT_GITHUB') throw Object.assign(new Error('Connect your GitHub account first (Your sign-in, in the menu). A change on GitHub is made in your own name.'), { code: e.code });
         if (e.code !== 'STEP_UP') throw e;
-        return new Promise((resolve, reject) => setWaiting({ run, resolve, reject }));
-      }),
+        return new Promise((resolve, reject) => setWaiting({ run: checkedRun, resolve, reject, validUntil }));
+      });
+    },
     [],
   );
   const askCode = useCallback(() => new Promise((resolve, reject) => setWaiting({ run: async () => {}, resolve, reject })), []);
+  // A delayed code must not resume a decision that has expired since it opened.
+  useEffect(() => {
+    if (!waiting?.validUntil) return;
+    const expire = () => {
+      if (Date.now() < waiting.validUntil) return;
+      waiting.reject(Object.assign(new Error('Review expired. Check the latest status before trying again.'), { cancelled: true }));
+      setWaiting(current => current === waiting ? null : current);
+    };
+    const timer = setTimeout(expire, Math.max(0, waiting.validUntil - Date.now()));
+    window.addEventListener('pageshow', expire);
+    document.addEventListener('visibilitychange', expire);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pageshow', expire);
+      document.removeEventListener('visibilitychange', expire);
+    };
+  }, [waiting]);
   const close = () => {
-    waiting?.reject(Object.assign(new Error('No code was entered, so nothing was changed.'), { cancelled: true }));
+    waiting?.reject(Object.assign(new Error('You cancelled the action.'), { cancelled: true }));
     setWaiting(null);
-    setCode('');
-    setError('');
   };
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await api.stepUp(code);
-      const w = waiting;
-      setWaiting(null);
-      setCode('');
-      w.run().then(w.resolve, w.reject);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+  const resume = () => {
+    setWaiting(null);
+    waiting.run().then(waiting.resolve, waiting.reject);
   };
 
   return (
@@ -141,15 +148,8 @@ export function GuardProvider({ children }) {
       {children}
       {waiting ? (
         <Dialog title="Enter your authenticator code" onClose={close}>
-          <form onSubmit={submit} className="con-form">
-            <label className="con-label" htmlFor="con-code">Six-digit code</label>
-            <input id="con-code" className="con-input con-input--code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} aria-describedby={error ? 'con-code-error' : undefined} aria-invalid={error ? 'true' : undefined} />
-            {error ? <p id="con-code-error" className="con-error" role="alert">{error}</p> : null}
-            <div className="con-dialog-foot">
-              <button type="button" className="ui-btn ui-btn-secondary" onClick={close}>Cancel</button>
-              <button type="submit" className="ui-btn con-btn-primary" disabled={busy || code.length !== 6}>Continue</button>
-            </div>
-          </form>
+          <p className="con-lede">Continue only if you requested this action. A correct code lets the action go ahead and can cover other changes for five minutes.</p>
+          <CodePrompt onAccepted={resume} onCancel={close} />
         </Dialog>
       ) : null}
     </GuardContext.Provider>
@@ -220,32 +220,32 @@ export function ConfirmDialog({ title, lede, confirm, cancel = 'Cancel', danger 
 }
 
 /** Runs one change through the code guard and reports how it went. */
-export function useAction(reload) {
+export function useAction(reload, validUntil) {
   const guard = useGuard();
   const [state, setState] = useState({ busy: '', error: '', done: '' });
   const run = useCallback(
     async (key, change, done) => {
       setState({ busy: key, error: '', done: '' });
       try {
-        await guard(change);
+        await guard(change, validUntil);
         setState({ busy: '', error: '', done: done || '' });
         await reload?.();
       } catch (e) {
-        setState({ busy: '', error: e.cancelled ? '' : e.message, done: '' });
+        setState({ busy: '', error: e.cancelled ? '' : e.message, errorCode: e.code, done: '' });
         if (e.cancelled || !reload) return;
         await reload();
       }
     },
-    [guard, reload],
+    [guard, reload, validUntil],
   );
   /* For a change made inside a ReasonDialog: the dialog shows the error itself. */
   const through = useCallback(
     async (change, done) => {
-      await guard(change);
+      await guard(change, validUntil);
       setState({ busy: '', error: '', done: done || '' });
       await reload?.();
     },
-    [guard, reload],
+    [guard, reload, validUntil],
   );
   return { ...state, run, through };
 }

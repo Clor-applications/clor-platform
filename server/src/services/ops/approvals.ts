@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-import { platformPrisma } from '../../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { sendTemplate } from '../mailer.js';
 import { audit } from '../../routes/ops.js';
 
@@ -45,10 +45,30 @@ export async function saveApprovalSettings(discountPercent: number, userId: stri
   return value;
 }
 
-export const STATUS_WORDS: Record<string, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Turned down', CANCELLED: 'Withdrawn', EXPIRED: 'Expired', FAILED: 'Approved, could not be applied' };
+export const STATUS_WORDS: Record<string, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Turned down', CANCELLED: 'Withdrawn', EXPIRED: 'Expired', FAILED: 'Change not applied' };
 
 /** The status as people should see it: a waiting request past its time is expired. */
 export const statusOf = (a: { status: string; expiresAt: Date }, now = new Date()) => (a.status === 'PENDING' && a.expiresAt <= now ? 'EXPIRED' : a.status);
+
+export type ApprovalDecision = { id: string; reviewer: string; note: string | null };
+export class DecisionUnavailable extends Error {}
+
+// Called from the same transaction as the plan write. A competing decision,
+// withdrawal or expiry rolls back every change, including offer redemption.
+export async function saveApprovalDecision(
+  tx: PlatformDb, accountId: string, decision: ApprovalDecision,
+  result: { apps: string[] } | { invoiceId: null; invoiceCheck: boolean },
+) {
+  const decidedAt = new Date();
+  const saved = await tx.opsApproval.updateMany({
+    where: {
+      id: decision.id, accountId, kind: 'apps' in result ? 'GRANT' : 'DEAL',
+      status: 'PENDING', expiresAt: { gt: decidedAt }, requestedBy: { not: decision.reviewer },
+    },
+    data: { status: 'APPROVED', decidedBy: decision.reviewer, decidedAt, decisionNote: decision.note, result },
+  });
+  if (!saved.count) throw new DecisionUnavailable();
+}
 
 const OPS_URL = () => (process.env.OPS_URL || 'https://ops.clor.in').replace(/\/$/, '');
 
@@ -68,7 +88,7 @@ async function tellApprovers(askedBy: string, a: { id: string; summary: string; 
       transactional: true,
       relatedType: 'OpsApproval',
       relatedId: a.id,
-      data: { userName: u.fullName || '', askedBy: asker?.fullName || asker?.email || 'A colleague', customer: customerName, summary: a.summary, reason: a.reason, opsUrl: `${OPS_URL()}/#/approvals` },
+      data: { userName: u.fullName || '', askedBy: asker?.fullName || asker?.email || 'A colleague', customer: customerName, summary: a.summary, reason: a.reason, opsUrl: `${OPS_URL()}/#/approvals/${encodeURIComponent(a.id)}` },
     })
       .then(() => (sent += 1))
       .catch(() => null);
@@ -90,10 +110,16 @@ export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 export const KIND_WORDS: Record<string, string> = { DEAL: 'Subscription deal', GRANT: 'Apps by hand' };
 export const ALREADY_WAITING = 'A change to this customer’s plan is already waiting in Approvals. Withdraw it there first, or wait for the decision.';
 
-/** Whether a change to this customer's plan is already waiting (a quick answer; askApproval asks again under the lock). */
-export const waitingFor = (accountId: string) => platformPrisma.opsApproval.findFirst({ where: { accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: new Date() } }, select: { id: true } });
+// Quote replacement, direct conversion and approval requests must agree on
+// which revision is still available before any of them writes.
+export async function lockApprovalAccount(tx: PlatformDb, accountId: string) {
+  await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${accountId} FOR UPDATE`;
+}
 
-export async function askApproval(req: Request, input: { kind: ApprovalKind; accountId: string | null; customerName: string; payload: unknown; summary: string; discountPercent: number | null; reason: string }) {
+/** Whether a change to this customer's plan is already waiting (a quick answer; askApproval asks again under the lock). */
+export const waitingFor = (accountId: string, tx: PlatformDb = platformPrisma, now = new Date()) => tx.opsApproval.findFirst({ where: { accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: now } }, select: { id: true } });
+
+export async function askApproval(req: Request, input: { kind: ApprovalKind; accountId: string | null; customerName: string; payload: unknown; summary: string; discountPercent: number | null; reason: string }, recheck?: (tx: PlatformDb) => Promise<void>) {
   const data = {
     kind: input.kind,
     accountId: input.accountId,
@@ -106,10 +132,9 @@ export async function askApproval(req: Request, input: { kind: ApprovalKind; acc
   };
   const a = await platformPrisma.$transaction(async (tx) => {
     if (input.accountId) {
-      await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${input.accountId} FOR UPDATE`;
-      /* Any kind: a deal and a grant both rewrite the plan, so they wait one at a time. */
-      const waiting = await tx.opsApproval.findFirst({ where: { accountId: input.accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: new Date() } }, select: { id: true } });
-      if (waiting) return null;
+      await lockApprovalAccount(tx, input.accountId);
+      if (await waitingFor(input.accountId, tx)) return null;
+      await recheck?.(tx);
     }
     return tx.opsApproval.create({ data });
   });

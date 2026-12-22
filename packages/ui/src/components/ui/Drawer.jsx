@@ -34,11 +34,13 @@ if (typeof document !== 'undefined') document.addEventListener('touchstart', () 
  * Save); `dirty` means unsaved edits — the scrim then does not close it, and
  * Escape or × asks before discarding. Focus goes back to whatever opened it.
  */
-export default function Drawer({ open, onClose, onKeyDown, title, description = '', actions = null, footer = null, dirty = false, busy = false, children, widthClass = 'ui-form-drawer' }) {
+export default function Drawer({ open, onClose, onKeyDown, title, description = '', actions = null, footer = null, dirty = false, discardPrompt, busy = false, children, widthClass = 'ui-form-drawer' }) {
   /* Slid in over 200ms and vanished in one frame; it leaves the way it came,
      toward the edge it lives on. Same machinery as Modal. */
   const [closing, setClosing] = useState(false);
   const panelRef = useRef(null);
+  const promptRef = useRef(discardPrompt);
+  useEffect(() => { promptRef.current = discardPrompt; }, [discardPrompt]);
   const dirtyRef = useRef(dirty);
   useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
   /* Owner's round 14 pick: outside Books a panel closes from a Back arrow at the top left. */
@@ -57,7 +59,7 @@ export default function Drawer({ open, onClose, onKeyDown, title, description = 
   }, []);
   const beginClose = useCallback(async () => {
     if (busyRef.current) return;
-    if (dirtyRef.current && !(await confirmDialog({ title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true }))) return;
+    if (dirtyRef.current && !(await confirmDialog(promptRef.current ?? { title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true }))) return;
     setClosing(true);
   }, []);
   /* A timer under `animationend`, for the reason spelled out in Modal: the

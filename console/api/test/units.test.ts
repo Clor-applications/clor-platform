@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { missingSettings, readConfig } from '../src/config.js';
-import { onlyReleaseRecord, sortNewestFirst } from '../src/github.js';
+import { onlyReleaseRecord, releaseComparison, sortNewestFirst } from '../src/github.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from '../src/marks.js';
 import { seal, unseal } from '../src/seal.js';
 import { codeAt, verifyCode } from '../src/totp.js';
@@ -62,6 +62,23 @@ describe('releases as GitHub reports them', () => {
     const asReturned = [t('rel-e0df646', '2026-11-15T03:01:50+05:30'), t('rel-9883173', '2026-11-14T14:24:43+05:30'), t('rel-75a7a55', '2026-11-14T16:42:35+05:30'), t('rel-0aa4225', '2026-11-15T04:49:21+05:30'), t('rel-4483a92', '2026-11-14T03:24:35+05:30')];
     expect(sortNewestFirst(asReturned).map((x) => x.name)).toEqual(['rel-0aa4225', 'rel-e0df646', 'rel-75a7a55', 'rel-9883173', 'rel-4483a92']);
     expect(asReturned[0].name).toBe('rel-e0df646');
+  });
+
+  it('lists squash and merge titles once and never treats a missing file list as a completed comparison', () => {
+    const commits = [
+      'Only a reference #999', 'Check the calendar (#656)\n\nSee also #42',
+      'Merge pull request #660 from team/console\n\nGuide the operator',
+      'Follow up (#656)', 'Title (#655) with extra text',
+    ].map(message => ({ commit: { message } }));
+    const data = { total_commits: commits.length, commits };
+    expect(releaseComparison(data)).toEqual({
+      commits: 5, filesTruncated: true, files: [],
+      pulls: [{ number: 660, title: 'Guide the operator' }, { number: 656, title: 'Follow up' }],
+    });
+    const files = [{ filename: 'CHANGELOG.md' }];
+    expect(onlyReleaseRecord(releaseComparison({ ...data, files }))).toBe(true);
+    expect(onlyReleaseRecord(releaseComparison({ ...data, files, total_commits: 101 }))).toBe(false);
+    expect(onlyReleaseRecord(releaseComparison({ ...data, files: Array(300).fill(files[0]) }))).toBe(false);
   });
 
   // protects=a merge that only records the last release (CHANGELOG.md) is not something waiting to be released; fails_when=it counts as waiting, or a real change beside it is hidden; no_claim=none beyond protects

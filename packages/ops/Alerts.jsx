@@ -4,6 +4,7 @@ import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { useQueueView } from './useQueue';
 import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
 import { Err, Loading, Pager, Tabs, when, errorWords, may, countLine, countsChanged } from './kit';
+import StaffChecks from './StaffChecks';
 import { opsAcknowledgeAlert, opsAlerts, opsSaveAlertRules } from './api';
 
 /**
@@ -13,7 +14,7 @@ import { opsAcknowledgeAlert, opsAlerts, opsSaveAlertRules } from './api';
  * as new. Each alert is for one team; owners see and act on all of them.
  */
 const TEAM = { SUPPORT: 'Support', BILLING: 'Finance', SALES: 'Sales' };
-const KIND = { worker: 'Background job', email: 'Email', webhook: 'Webhooks', readers: 'Readers', closure: 'Company deletion', invoice: 'Invoice', ticket: 'Ticket', trial: 'Trial', errors: 'Errors' };
+const KIND = { lead: 'First contact', sync: 'Attendance sync', worker: 'Background job', email: 'Email', webhook: 'Webhooks', readers: 'Readers', closure: 'Company deletion', invoice: 'Invoice', ticket: 'Ticket', trial: 'Trial', errors: 'Errors' };
 
 const RULE_FIELDS = [
   ['emailsFailingPerHour', 'Failed emails in one hour', 1, 100],
@@ -80,10 +81,11 @@ function AlertRules({ rules, onSaved }) {
   </details>;
 }
 
-export function Alerts({ go, me, views }) {
+export function Alerts({ go, me, views, showChecks }) {
   const [view, setView] = useQueueView(views, 'alerts', 'all', { tab: 'open', page: 0, q: '' });
   const { tab, q, page } = view;
   const [answer, setAnswer] = useState(null);
+  const [automations, setAutomations] = useState([]);
   const [rules, setRules] = useState(null);
   const [busy, setBusy] = useState('');
   const [actionError, setActionError] = useState('');
@@ -98,6 +100,7 @@ export function Alerts({ go, me, views }) {
           if (!live) return;
           setAnswer({ view, data });
           setRules(data.rules);
+          setAutomations(data.automations || []);
         })
         .catch(e => { if (live) setAnswer({ view, error: errorWords(e, 'load the alerts') }); });
     }, q.trim() ? 200 : 0);
@@ -128,16 +131,18 @@ export function Alerts({ go, me, views }) {
         <PageHead
           crumbs={['Platform']}
           title="Alerts"
-          description="Checked every ten minutes. An alert closes on its own when the problem clears; new ones are emailed to the team they are for."
+          description="Checked every ten minutes. Choose “I am on it” to claim an alert for your team."
           counts={d ? countLine([[d.counts.open, 'open'], [d.counts.critical, 'urgent'], [d.counts.unacknowledged, 'not acknowledged']], 'No open alerts') : null}
         />
+        {showChecks && d && !automations.length && <p className="ws-notice" role="status">Staff automation details are unavailable. Refresh Alerts or ask an Ops owner to check the rules.</p>}
+        <StaffChecks rows={automations} expanded={showChecks} fresh={Boolean(d)} canEdit={me?.role === 'SUPER_ADMIN'} reload={load} />
         <Tabs
           label="Which alerts"
           value={tab}
           onChange={tab => { setActionError(''); setView({ tab, q, page: 0 }); }}
           tabs={[
             ['open', `Open${d ? ` (${d.counts.open})` : ''}`],
-            ['new', 'Unacknowledged'],
+            ['new', 'Unclaimed'],
             ['urgent', 'Urgent'],
             ['mine', 'For my team'],
             ['closed', 'Closed'],
@@ -154,7 +159,7 @@ export function Alerts({ go, me, views }) {
           <Loading />
         ) : d && rows.length === 0 ? (
           <div className="ws-empty">
-            <p>{q || page || !['open', 'closed'].includes(tab) ? 'No matching alerts.' : tab === 'closed' ? 'Nothing closed in the last 7 days.' : 'Nothing needs CLOR staff right now.'}</p>
+            <p>{q || page || !['open', 'closed'].includes(tab) ? 'No matching alerts.' : tab === 'closed' ? 'Nothing closed in the last 7 days.' : automations.length ? 'No open alerts. Check the latest automation results above.' : 'Nothing needs CLOR staff right now.'}</p>
           </div>
         ) : d ? (
           <ul className="ws-list ws-list--ground ops-alerts-list" aria-label="Alerts">
@@ -162,7 +167,7 @@ export function Alerts({ go, me, views }) {
               <li key={a.id}>
                 <div className="ws-item ws-item--wrap" style={{ alignItems: 'flex-start' }}>
                   <span className={`ws-pill ${a.resolvedAt ? 'ws-pill--off' : a.severity === 'critical' ? 'ws-pill--danger' : 'ws-pill--warn'}`} style={{ flex: 'none', marginTop: 2 }}>
-                    {a.resolvedAt ? 'Cleared' : a.severity === 'critical' ? 'Urgent' : 'Warning'}
+                    {a.resolvedAt ? 'Closed' : a.severity === 'critical' ? 'Urgent' : 'Warning'}
                   </span>
                   <span className="ws-item-text">
                     <span className="ws-item-title">{a.title}</span>
@@ -171,7 +176,7 @@ export function Alerts({ go, me, views }) {
                       {[
                         KIND[a.kind] || a.kind,
                         `for ${TEAM[a.audience] || a.audience}`,
-                        a.resolvedAt ? `cleared ${when(a.resolvedAt)}` : `since ${ago(a.firstSeenAt)}`,
+                        a.resolvedAt ? `closed ${when(a.resolvedAt)}` : `since ${ago(a.firstSeenAt)}`,
                         a.acknowledgedBy ? `${a.acknowledgedBy.id === me?.user?.id ? 'you are' : `${a.acknowledgedBy.name} is`} on it` : null,
                       ]
                         .filter(Boolean)
@@ -179,6 +184,8 @@ export function Alerts({ go, me, views }) {
                     </span>
                   </span>
                   <span className="ws-item-actions inline-flex flex-wrap gap-2">
+                    {a.kind === 'sync' && <a className="ws-btn ws-btn--quiet ws-btn--small" target="_blank" rel="noreferrer"
+                      href="https://console.clor.in/integrations?check=backlog">Recovery guide</a>}
                     {a.link ? (
                       <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => open(a.link)}>Open page</button>
                     ) : null}
@@ -200,7 +207,11 @@ export function Alerts({ go, me, views }) {
         {rules && me?.role === 'SUPER_ADMIN' ? <AlertRules rules={rules} onSaved={saved => { setRules(saved); load(); }} /> : null}
         {d ? (
           <details className="ops-more"><summary>When alerts are raised</summary><p className="ws-card-blurb">
-            Alerts cover a background job fails or runs late; {d.rules.emailsFailingPerHour} or more emails fail in an hour, or any waits over an hour; {d.rules.webhooksFailingPerDay} or more webhooks fail in a day; a customer’s reader is offline over 30 minutes; a company deletion stops; a CLOR invoice is past due; an urgent ticket has no answer after {d.rules.urgentTicketMinutes} minutes, or any ticket waits over {d.rules.ticketWaitHours} hours; a trial ends within {d.rules.trialEndingDays} days.
+            Staff get alerts when a job fails or runs late, a reader goes offline for over 30 minutes, a company deletion stops or an invoice is overdue.
+            We also flag {d.rules.emailsFailingPerHour} failed emails in an hour, mail waiting over an hour or {d.rules.webhooksFailingPerDay} failed webhooks in a day.
+            We alert Support if an urgent ticket has no answer after {d.rules.urgentTicketMinutes} minutes or any ticket waits over {d.rules.ticketWaitHours} hours.
+            Support also gets an alert when a ticket task becomes overdue, even if the client still owes a reply.
+            Trial alerts start {d.rules.trialEndingDays} days before expiry. We skip declined follow-ups, scheduled cancellations and suspended accounts.
           </p></details>
         ) : null}
       </div>

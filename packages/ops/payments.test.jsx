@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   activate: vi.fn(),
   test: vi.fn(),
   events: vi.fn(),
+  review: vi.fn(),
   retry: vi.fn(),
   accounts: vi.fn(),
   record: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('./api', () => ({
   opsActivateProvider: (c) => api.activate(c),
   opsTestProvider: (c) => api.test(c),
   opsPaymentEvents: (p) => api.events(p),
+  opsReviewPayment: (...args) => api.review(...args),
   opsRetryPaymentEvent: (id) => api.retry(id),
   opsPaymentAccounts: (q) => api.accounts(q),
   opsRecordPayment: (b) => api.record(b),
@@ -46,6 +48,57 @@ beforeEach(() => {
 });
 
 describe('Payments', () => {
+  const reviewItem = {
+    id: 'payment1', status: 'REVIEW', gateway: 'razorpay', reference: 'pay_123', what: 'Payment needs review',
+    at: '2026-12-10T10:00:00Z', accountName: 'Example Textile', accountId: 'client',
+    invoice: { id: 'inv1', number: 'INV-01', total: 100000, held: true, subscription: 'active' },
+    review: { reason: 'Currency missing', canMatch: true, version: 1, mine: true, owner: 'Asha' },
+  };
+  it('shows payment holds to a viewer without offering a decision', async () => {
+    api.events.mockResolvedValue({ events: [reviewItem] });
+    render(<Payments role="READ_ONLY" initialStatus="REVIEW" />);
+    expect(await screen.findByText('INV-01')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Review payment' })).toBeNull();
+  });
+  it('requires the exact amount and requests a separate review before settlement', async () => {
+    api.list.mockResolvedValue({ ...list, reviewCount: 1 });
+    api.events.mockResolvedValueOnce({ events: [reviewItem] });
+    api.review.mockResolvedValue({ status: 'REVIEW', detail: 'Waiting for another operator' });
+    render(<Payments role="BILLING" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Needs Finance review (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review payment' }));
+    const panel = within(await screen.findByRole('dialog'));
+    fireEvent.change(panel.getByRole('combobox'), { target: { value: 'MATCH' } });
+    fireEvent.change(panel.getByLabelText('Provider reference'), { target: { value: 'pay_123' } });
+    fireEvent.change(panel.getByLabelText('Verified payment in rupees'), { target: { value: '999.00' } });
+    fireEvent.change(panel.getByRole('textbox', { name: /What did you verify/ }), { target: { value: 'Bank confirmed INR' } });
+    expect(panel.getByRole('button', { name: 'Send for approval' })).toBeDisabled();
+    fireEvent.change(panel.getByLabelText('Verified payment in rupees'), { target: { value: '1000' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Send for approval' }));
+    expect(api.review).toHaveBeenCalledWith('payment1', { version: 1, amount: 100000, currency: 'INR', action: 'MATCH', reference: 'pay_123', note: 'Bank confirmed INR' });
+    expect(await screen.findByText('Waiting for another operator')).toBeVisible();
+  });
+  it('shows the exact shortfall, tax and terms of a manual adjustment before approval', async () => {
+    api.events.mockResolvedValueOnce({ events: [{ ...reviewItem, gateway: 'manual', reportedAmount: '₹800.00',
+      review: { ...reviewItem.review, mine: false, proposed: 'ADJUST', note: 'Service discount approved',
+        adjustment: { tds: 5000, shortBy: 15000, paidOn: '2026-12-10T18:30:00Z' } } }] });
+    render(<Payments role="BILLING" initialStatus="REVIEW" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review payment' }));
+    const panel = within(await screen.findByRole('dialog'));
+    expect(panel.getByText('₹50')).toBeVisible();
+    expect(panel.getByText(/waive ₹150/)).toBeVisible();
+    expect(panel.getByText('Service discount approved')).toBeVisible();
+    expect(panel.getByRole('button', { name: 'Approve decision' })).toBeDisabled();
+  });
+
+  it('does not offer an operator approval of their own proposal', async () => {
+    api.events.mockResolvedValueOnce({ events: [{ ...reviewItem, review: { ...reviewItem.review, proposed: 'RELEASE' } }] });
+    render(<Payments role="BILLING" initialStatus="REVIEW" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review payment' }));
+    expect(await screen.findByText(/different billing operator/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Approve decision' })).toBeNull();
+  });
+
   it('opens weekly failures, pages by timestamp and ID and removes successful retries', async () => {
     const event = { id: 'a', at: '2026-12-10T10:00:00Z', what: 'First payment', status: 'FAILED', canRetry: true };
     api.events.mockResolvedValueOnce({ events: [event], next: event.at, nextId: event.id })

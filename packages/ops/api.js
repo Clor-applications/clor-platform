@@ -17,7 +17,7 @@ export const opsAccounts = (params) => apiFetch(`/ops/accounts${q(params)}`, o);
 export const opsAccount = (id) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}`, o);
 export const opsSuspend = (id, reason) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/suspend`, { ...o, method: 'POST', body: { reason } });
 export const opsReinstate = (id, reason) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/reinstate`, { ...o, method: 'POST', body: { reason } });
-export const opsExtendTrial = (id, days, reason) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/extend-trial`, { ...o, method: 'POST', body: { days, reason } });
+export const opsExtendTrial = (id, days, reason, { reviewedEnd, trialVersion }) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/extend-trial`, { ...o, method: 'POST', body: { days, reason, reviewedEnd, trialVersion } });
 export const opsGrantPlan = (id, body) => apiFetch(`/billing/accounts/${encodeURIComponent(id)}/subscription`, { ...o, method: 'POST', body });
 export const opsCustomerLimits = (id) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/limits`, o);
 export const opsSetCustomerLimits = (id, body) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/limits`, { ...o, method: 'POST', body });
@@ -33,10 +33,13 @@ export const opsCustomPlanSave = (id, body) => apiFetch(id ? `/ops/custom-plans/
 export const opsCustomPlanArchive = (id) => apiFetch(`/ops/custom-plans/${enc(id)}/archive`, { ...o, method: 'POST', body: {} });
 export const opsDealOptions = (id) => apiFetch(`/ops/accounts/${enc(id)}/deal-options`, o);
 export const opsDealQuote = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal/quote`, { ...o, method: 'POST', body });
+export const opsDealCheck = (id, startsOn) => apiFetch(`/ops/accounts/${enc(id)}/deal/check${q({ startsOn })}`, o);
 export const opsSetDeal = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal`, { ...o, method: 'POST', body });
+export const opsFollowUps = params => apiFetch('/ops/invoicing/follow-ups' + q(params), o);
+export const opsSaveFollowUp = (id, body) => apiFetch('/ops/invoicing/follow-ups/' + encodeURIComponent(id), { ...o, method: 'POST', body });
 export const opsSubscriptions = (params) => apiFetch(`/ops/subscriptions${q(params)}`, o);
 /* Two-person approval (server: routes/opsApprovals.ts). */
-export const opsApprovals = (status, page) => apiFetch(`/ops/approvals${q({ status, page })}`, o);
+export const opsApprovals = (status, page, id) => apiFetch(`/ops/approvals${q({ status, page, id })}`, o);
 export const opsApprovalStep = (id, step, note) => apiFetch(`/ops/approvals/${enc(id)}/${step}`, { ...o, method: 'POST', body: note ? { note } : {} });
 export const opsApprovalLimit = (discountPercent, reason) => apiFetch('/ops/approvals/settings', { ...o, method: 'PUT', body: { discountPercent, reason } });
 export const opsAudit = (params) => apiFetch(`/ops/audit${q(params)}`, o);
@@ -46,10 +49,23 @@ export const opsChangeOperator = (userId, body) => apiFetch(`/ops/operators/${en
 /* Demo requests from clor.in (server: routes/demoRequests.ts). */
 export const opsDemoPricing = () => apiFetch('/ops/demo-pricing', o);
 export const opsDemoQuote = (body) => apiFetch('/ops/demo-pricing/quote', { ...o, method: 'POST', body });
+// A lost response can follow a committed change. A conflict also invalidates
+// the review. Only read the request here, never replay a write.
+export const needsQuoteCheck = e => !e?.status || [408, 409].includes(e.status) || e.status >= 500;
+
+export const opsSaveDemoQuote = (id, body) => apiFetch(`/ops/demo-pricing/requests/${enc(id)}`, { ...o, method: 'POST', body });
+export const opsLinkDemoTrial = (id, body) => apiFetch(`/ops/demo-requests/${enc(id)}/link-trial`, { ...o, method: 'POST', body });
+export const opsDemoViews = () => apiFetch('/ops/demo-requests/views', o);
+export const opsSaveDemoViews = body => apiFetch('/ops/demo-requests/views', { ...o, method: 'PUT', body });
 export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(params)}`, o);
+export const opsExportDemos = body => apiFetch('/ops/demo-requests/export', { ...o, method: 'POST', body });
+export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
+export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
+export const opsClientSetup = id => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/setup`, o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
 export const opsSetDemoStatus = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body });
+export const opsRecordDemoCallback = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/callback`, { ...o, method: 'POST', body });
 export const opsCreateDemoAccount = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/create-account`, { ...o, method: 'POST', body });
 /* Pricing and Settings, Tax (server: routes/pricing.ts). */
 export const opsPricing = () => apiFetch('/ops/pricing', o);
@@ -72,6 +88,7 @@ export const opsProviderMode = (code, mode, confirm) => apiFetch(`${prov(code)}/
 export const opsActivateProvider = (code) => apiFetch(`${prov(code)}/activate`, { ...o, method: 'POST', body: {} });
 export const opsTestProvider = (code) => apiFetch(`${prov(code)}/test`, { ...o, method: 'POST', body: {} });
 export const opsPaymentEvents = (params) => apiFetch(`/ops/payments/events${q(params)}`, o);
+export const opsReviewPayment = (id, body) => apiFetch(`/ops/payments/events/${encodeURIComponent(id)}/review`, { ...o, method: 'POST', body });
 export const opsRetryPaymentEvent = (id) => apiFetch(`/ops/payments/events/${encodeURIComponent(id)}/retry`, { ...o, method: 'POST', body: {} });
 export const opsPaymentAccounts = (text) => apiFetch(`/ops/payments/accounts${q({ q: text })}`, o);
 export const opsRecordPayment = (body) => apiFetch('/ops/payments/manual', { ...o, method: 'POST', body });
@@ -90,18 +107,18 @@ export const opsResendSignup = (id) => apiFetch(`/ops/signups/${encodeURICompone
 /* One page per customer (server: routes/opsCustomers.ts). */
 const acct = (id) => `/ops/accounts/${encodeURIComponent(id)}`;
 export const opsChangeApps = (id, apps, reason) => apiFetch(`${acct(id)}/apps`, { ...o, method: 'POST', body: { apps, reason } });
-export const opsCancelSubscription = (id, reason) => apiFetch(`${acct(id)}/cancel`, { ...o, method: 'POST', body: { reason } });
-export const opsReopenSubscription = (id, reason) => apiFetch(`${acct(id)}/reopen`, { ...o, method: 'POST', body: { reason } });
+export const opsCancelSubscription = (id, reason, reviewedAt) => apiFetch(`${acct(id)}/cancel`, { ...o, method: 'POST', body: { reason, reviewedAt } });
+export const opsReopenSubscription = (id, reason, reviewedAt) => apiFetch(`${acct(id)}/reopen`, { ...o, method: 'POST', body: { reason, reviewedAt } });
 export const opsCustomerPayments = (id) => apiFetch(`${acct(id)}/payments`, o);
 export const opsCustomerRequests = (id) => apiFetch(`${acct(id)}/requests`, o);
 export const opsCustomerUsers = (id) => apiFetch(`${acct(id)}/users`, o);
 export const opsCustomerActivity = (id, before) => apiFetch(`${acct(id)}/activity${before ? `?before=${encodeURIComponent(before)}` : ''}`, o);
 export const opsSendResetLink = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/reset-link`, { ...o, method: 'POST', body: { reason } });
 export const opsSignOutEverywhere = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/sign-out`, { ...o, method: 'POST', body: { reason } });
-export const opsResendInvitation = (id, invitationId, reason) => apiFetch(`${acct(id)}/invitations/${encodeURIComponent(invitationId)}/resend`, { ...o, method: 'POST', body: { reason } });
+export const opsResendInvitation = (id, invitationId, reason, reviewedSendCount) => apiFetch(`${acct(id)}/invitations/${encodeURIComponent(invitationId)}/resend`, { ...o, method: 'POST', body: { reason, reviewedSendCount } });
 export const opsUnlockUser = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/unlock`, { ...o, method: 'POST', body: { reason } });
 export const opsResetAuthenticator = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/reset-authenticator`, { ...o, method: 'POST', body: { reason } });
-export const opsRetryEmails = (id, reason) => apiFetch(`${acct(id)}/emails/retry`, { ...o, method: 'POST', body: { reason } });
+export const opsRetryEmails = (id, reason, review) => apiFetch(`${acct(id)}/emails/retry`, { ...o, method: 'POST', body: { reason, review } });
 export const opsCustomerConnections = (id) => apiFetch(`${acct(id)}/connections`, o);
 /* Jobs & workers, the search box and the request-ID lookup (server: routes/opsHealth.ts). */
 export const opsHealth = () => apiFetch('/ops/health', o);
@@ -114,6 +131,7 @@ export const opsBrokenConnections = (view) => apiFetch(`/ops/connections/broken$
 export const opsSearch = (q) => apiFetch(`/ops/search?q=${encodeURIComponent(q)}`, o);
 export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encodeURIComponent(id)}`, o);
 /* Home, the audit log and staff (server: routes/ops.ts). */
+export const opsWork = params => apiFetch(`/ops/my-work${q(params)}`, o);
 export const opsHome = () => apiFetch('/ops/home', o);
 export const opsMarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'POST', body: { key, kind } });
 export const opsUnmarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'DELETE', body: { key, kind } });
@@ -142,17 +160,17 @@ export const opsSaveApp = (code, body) => apiFetch(`/ops/apps/${encodeURICompone
 /* CLOR's invoices to customers, and Invoice settings with the CLOR Books connector (server: routes/opsInvoices.ts). */
 export const opsCredits = (accountId) => apiFetch('/ops/credits/' + enc(accountId), o);
 export const opsAdjustCredits = (accountId, body) => apiFetch('/ops/credits/' + enc(accountId), { ...o, method: 'POST', body });
-export const opsIssueInvoiceWithCredits = (id, creditTotal) => apiFetch('/ops/invoices/' + enc(id) + '/issue', { ...o, method: 'POST', body: { creditTotal } });
+export const opsIssueInvoiceWithCredits = (id, creditTotal, review) => apiFetch('/ops/invoices/' + enc(id) + '/issue', { ...o, method: 'POST', body: { creditTotal, review } });
 export const opsInvoices = (params) => apiFetch(`/ops/invoices${q(params)}`, o);
 export const opsInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, o);
 export const opsInvoiceStart = (accountId) => apiFetch(`/ops/invoices/start${q({ accountId })}`, o);
 export const opsNewInvoice = (body) => apiFetch('/ops/invoices', { ...o, method: 'POST', body });
 export const opsSaveInvoice = (id, body) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body });
-export const opsDiscardInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, { ...o, method: 'DELETE' });
+export const opsDiscardInvoice = (id, reviewedAt) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}${q({ reviewedAt })}`, { ...o, method: 'DELETE' });
 /* `email` is always sent, true or false: the server emails the customer only when it is exactly true. */
-export const opsIssueInvoice = (id, email) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/issue`, { ...o, method: 'POST', body: { email: email === true } });
-export const opsSendInvoiceAgain = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/send`, { ...o, method: 'POST', body: {} });
-export const opsRemindInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/remind`, { ...o, method: 'POST', body: {} });
+export const opsIssueInvoice = (id, email, review) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/issue`, { ...o, method: 'POST', body: { email: email === true, review } });
+export const opsSendInvoiceAgain = (id, expectedEmail) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/send`, { ...o, method: 'POST', body: { expectedEmail } });
+export const opsRemindInvoice = (id, expectedEmail) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/remind`, { ...o, method: 'POST', body: { expectedEmail } });
 export const opsInvoiceSends = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/sends`, o);
 export const opsInvoiceReminders = (id, off) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/reminders`, { ...o, method: 'POST', body: { off: off === true } });
 export const opsMarkInvoicePaid = (id, body) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/mark-paid`, { ...o, method: 'POST', body });
@@ -167,18 +185,26 @@ export const opsSaveSelfServe = (body) => apiFetch('/ops/self-serve', { ...o, me
 export const opsSeatChanges = (accountId) => apiFetch(`/ops/accounts/${encodeURIComponent(accountId)}/seat-changes`, o);
 export const opsTakeBackSeats = (id, reason) => apiFetch(`/ops/seat-changes/${encodeURIComponent(id)}/cancel`, { ...o, method: 'POST', body: { reason } });
 export const opsEndAddOn = (id, reason) => apiFetch(`/ops/add-ons/${encodeURIComponent(id)}/end`, { ...o, method: 'POST', body: { reason } });
-export const opsRenewals = () => apiFetch('/ops/invoicing/renewals', o);
-export const opsRunRenewals = () => apiFetch('/ops/invoicing/renewals/run', { ...o, method: 'POST', body: {} });
+export const opsRenewals = (page = 0) => apiFetch(`/ops/invoicing/renewals${q({ page })}`, o);
+export const opsRunRenewals = (reviewed) => apiFetch('/ops/invoicing/renewals/run', { ...o, method: 'POST', body: { reviewed } });
 
 /* Customer tickets (Ops plan P1; server: routes/opsTickets.ts). */
 export const opsTickets = (params) => apiFetch(`/ops/tickets${q(params)}`, o);
 export const opsOpenTicket = (body) => apiFetch('/ops/tickets', { ...o, method: 'POST', body }).then((r) => r.ticket);
+export const opsTicketScreenshot = id => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/screenshot`, o);
 export const opsTicket = (id) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, o).then((r) => r?.ticket);
 export const opsTicketReply = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/reply`, { ...o, method: 'POST', body });
+export const opsReportTicket = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/engineering`, { ...o, method: 'POST', body });
+const ticketPlanPath = id => '/ops/tickets/' + encodeURIComponent(id) + '/follow-up';
+export const opsTicketOwners = id => apiFetch(ticketPlanPath(id), o);
+export const opsPlanTicket = (id, body) => apiFetch(ticketPlanPath(id), { ...o, method: 'PUT', body });
 export const opsTicketChange = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body }).then((r) => r?.ticket);
 
 /* Alerts (Ops plan P1; server: routes/opsHealth.ts). */
 export const opsSaveAlertRules = (body) => apiFetch('/ops/alerts/rules', { ...o, method: 'PUT', body });
+export const opsPreviewStaffCheck = body => apiFetch('/ops/alerts/checks/preview', { ...o, method: 'POST', body });
+export const opsPublishStaffCheck = body => apiFetch('/ops/alerts/checks', { ...o, method: 'PUT', body });
+export const opsRetryStaffCheck = body => apiFetch('/ops/alerts/checks/retry', { ...o, method: 'POST', body });
 export const opsAlerts = params => apiFetch(`/ops/alerts${q(params)}`, o);
 export const opsAcknowledgeAlert = (id) => apiFetch(`/ops/alerts/${encodeURIComponent(id)}/acknowledge`, { ...o, method: 'POST', body: {} });
 
@@ -213,7 +239,7 @@ export const opsSavedReplies = (ticket) => apiFetch(`/ops/saved-replies${q({ tic
 export const opsSaveSavedReply = (id, body) => apiFetch(id ? `/ops/saved-replies/${enc(id)}` : '/ops/saved-replies', { ...o, method: id ? 'PATCH' : 'POST', body });
 export const opsRemoveSavedReply = (id) => apiFetch(`/ops/saved-replies/${enc(id)}`, { ...o, method: 'DELETE' });
 /* Insights and switches (server: routes/opsInsights.ts). */
-export const opsInsights = () => apiFetch('/ops/insights', o);
+export const opsInsights = (params) => apiFetch('/ops/insights' + q(params), o);
 export const opsSwitches = () => apiFetch('/ops/switches', o);
 export const opsSetSwitch = (name, body) => apiFetch(`/ops/switches/${enc(name)}`, { ...o, method: 'PUT', body });
 /* Every support grant the signed-in operator has asked for, across accounts: the console's Access requests page. */

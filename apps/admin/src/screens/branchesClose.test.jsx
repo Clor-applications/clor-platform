@@ -27,6 +27,16 @@ beforeEach(() => {
 
 /* Redesign W-R5: Branches is a Workspace directory on the server's records. */
 describe('Branches', () => {
+  it('stops a stale branch export and refreshes the visible rows', async () => {
+    render(<SettingsBranches orgId="org1" company={{ name: 'A' }} />);
+    await screen.findByText('Branch B');
+    api.listBranches.mockResolvedValueOnce({ branches: [HO], download: { orgId: 'org1', expiresAt: new Date(Date.now() + 60000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('branches changed');
+    expect(api.listBranches).toHaveBeenLastCalledWith('org1', { download: true });
+    expect(screen.queryByText('Branch B')).toBeNull();
+  });
+
   it('searches and sorts', () => {
     expect(branchRows([HO, B2], { q: 'bengal' }).map((b) => b.id)).toEqual(['b1']);
     expect(branchRows([HO, B2], { sort: 'branchCode', dir: -1 }).map((b) => b.id)).toEqual(['b1', 'b2']);

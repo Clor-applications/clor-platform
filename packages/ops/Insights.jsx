@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import InsightRecords from './InsightRecords';
+import './insightRecords.css';
 import { useQueue, useQueueView } from './useQueue';
 import { ICON, PageHead, Panel, Stat } from '../../apps/admin/src/screens/wsKit';
 import { opsInsights } from './api';
@@ -29,39 +31,75 @@ function exportMonths(months) {
 export function Insights({ views, go }) {
   const { data: d, error, reload } = useQueue(opsInsights, 'load the insights');
   const [{ range, metric }, setView] = useQueueView(views, 'insights', 'monthly', { range: 12, metric: 'collected' });
+  const [group, setGroup] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const [message, setMessage] = useState('');
+  const live = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   if (!d) return <PageFeedback title="Insights" error={error} onRetry={reload} />;
   const months = d.months.slice(-range).reverse();
   const peak = Math.max(1, ...months.map(m => m[metric]));
   const total = months.reduce((sum, m) => sum + m[metric], 0);
   const metrics = { collected: 'Collected', signups: 'New accounts', cancellations: 'Cancelled' };
+  const refresh = () => { setMessage(''); setGroup(null); reload(); };
+  const open = (key, title, count, amount) => d.checks?.[key]
+    ? () => setGroup({ key, title, count, amount, checked: d.asOf, version: d.checks[key] }) : undefined;
+  const number = (key, title, value, count, amount) => {
+    const show = open(key, title, count, amount);
+    return show ? <button type="button" className="ws-name-link ops-insight-number" aria-label={title + ' · ' + value} onClick={show}>{value}</button> : value;
+  };
+  const trend = (key, period, value, title) => number(key + '.' + period, metrics[key] + ' · ' + title,
+    key === 'collected' ? inr(value) : value, key === 'collected' ? null : value, key === 'collected' ? value : null);
+  async function download() {
+    if (exporting) return;
+    setMessage('');
+    setExporting(true);
+    try {
+      const fresh = await opsInsights();
+      if (!live.current) return;
+      if (!fresh.checks || !d.checks || JSON.stringify(fresh.months.slice(-range).reverse()) !== JSON.stringify(months) ||
+        Object.keys(metrics).some(k => fresh.checks[k + '.last' + range] !== d.checks[k + '.last' + range])) {
+        setMessage('These figures changed. Refresh Insights before downloading.');
+        return;
+      }
+      exportMonths(months);
+    } catch {
+      if (live.current) setMessage('Could not check access and figures. Refresh Insights before trying again.');
+    } finally { if (live.current) setExporting(false); }
+  }
   return (
     <div className="ws">
       <div className="ws-inner">
         <PageHead crumbs={['Overview']} title="Insights" description="Revenue and customers, from the subscriptions and invoices CLOR holds." counts={`As of ${when(d.asOf)}`}
-          actions={<button className="ws-btn ws-btn--quiet" onClick={reload}>Refresh</button>} />
+          actions={<button className="ws-btn ws-btn--quiet" disabled={exporting} onClick={refresh}>Refresh</button>} />
         {/* At most four figures, and none at zero (DESIGN.md "Layout"; design audit step 2). */}
         {d.mrr || d.paying || d.byState.trialing || d.byState.past_due ? (
           <div className="ws-stats ops-revenue-stats">
-            {d.mrr ? <Stat icon={ICON.payments} label="Monthly recurring revenue" value={inr(d.mrr)} note={`${inr(d.arr)} annualised`} /> : null}
-            {d.paying ? <Stat icon={ICON.companies} label="Paying customers" value={d.paying} note={`${inr(d.averagePerCustomer)} per month`} /> : null}
-            {d.byState.trialing ? <Stat icon={ICON.plan} tone={d.trialsEndingSoon ? 'warn' : null} label="Trial" value={d.byState.trialing} note={d.trialsEndingSoon ? `${d.trialsEndingSoon} ending in 7 days` : 'None end this week'} /> : null}
-            {d.byState.past_due ? <Stat icon={ICON.warning} tone="warn" label="Overdue" value={d.byState.past_due} note={`${d.byState.cancelled || 0} cancelled in all`} /> : null}
+            {d.mrr ? <Stat icon={ICON.payments} onOpen={open('paying', 'Monthly recurring revenue', d.paying, d.mrr)} label="Monthly recurring revenue" value={inr(d.mrr)} note={`${inr(d.arr)} annualised`} /> : null}
+            {d.paying ? <Stat icon={ICON.companies} onOpen={open('paying', 'Paying customers', d.paying, d.mrr)} label="Paying customers" value={d.paying} note={`${inr(d.averagePerCustomer)} per month`} /> : null}
+            {d.byState.trialing ? <Stat icon={ICON.plan} tone={d.trialsEndingSoon ? 'warn' : null} onOpen={open('state.trialing', 'Trial accounts', d.byState.trialing)} label="Trial" value={d.byState.trialing} note={d.trialsEndingSoon ? `${d.trialsEndingSoon} ending in 7 days` : 'None end this week'} /> : null}
+            {d.byState.past_due ? <Stat icon={ICON.warning} tone="warn" onOpen={open('state.past_due', 'Overdue accounts', d.byState.past_due)} label="Overdue" value={d.byState.past_due} note={`${d.byState.cancelled || 0} cancelled in all`} /> : null}
           </div>
         ) : null}
 
         <Panel title="Month by month">
+          <p className="ws-card-blurb">Select a linked figure to check its records. Amounts are in Indian rupees and dates use India time.</p>
+          {message && <p role="alert">{message}</p>}
           <div className="ops-report-controls">
-            <select className="ui-select" aria-label="Report period" value={range} onChange={e => setView({ metric, range: Number(e.target.value) })}>
+            <select className="ui-select" disabled={exporting} aria-label="Report period" value={range} onChange={e => setView({ metric, range: Number(e.target.value) })}>
               {[3, 6, 12].map(n => <option key={n} value={n}>Last {n} months</option>)}
             </select>
             <select className="ui-select" aria-label="Chart measure" value={metric} onChange={e => setView({ range, metric: e.target.value })}>
               {Object.entries(metrics).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
-            <button className="ws-btn ws-btn--quiet" disabled={!months.length} onClick={() => exportMonths(months)}>Download monthly CSV</button>
+            <button className="ws-btn ws-btn--quiet" disabled={!months.length || exporting} onClick={download}>{exporting ? 'Checking figures…' : 'Download monthly CSV'}</button>
           </div>
           <div className="ops-trend">
             <div className="ops-price-actions">
-              <strong role="status">{metrics[metric]} · {metric === 'collected' ? inr(total) : total.toLocaleString('en-IN')}</strong>
+              <strong role="status">{metrics[metric]} · {trend(metric, 'last' + range, total, 'Last ' + range + ' months')}</strong>
               <span>Includes the current month to date · IST</span>
             </div>
             <div className="ops-trend-bars" aria-hidden="true">
@@ -86,9 +124,9 @@ export function Insights({ views, go }) {
                 {months.map((m) => (
                   <tr key={m.month}>
                     <td className="ops-primary">{monthWord(m.month)}</td>
-                    <Num label="New accounts">{m.signups}</Num>
-                    <Num label="Collected">{inr(m.collected)}</Num>
-                    <Num label="Cancelled">{m.cancellations}</Num>
+                    <Num label="New accounts">{trend('signups', m.month, m.signups, monthWord(m.month))}</Num>
+                    <Num label="Collected">{trend('collected', m.month, m.collected, monthWord(m.month))}</Num>
+                    <Num label="Cancelled">{trend('cancellations', m.month, m.cancellations, monthWord(m.month))}</Num>
                   </tr>
                 ))}
               </tbody>
@@ -114,9 +152,9 @@ export function Insights({ views, go }) {
                 <tbody>
                   {d.byApp.map((r) => (
                     <tr key={r.app}>
-                      <td className="ops-primary">{APP_NAMES[r.app] || r.app}</td>
-                      <Num label="Accounts">{r.customers}</Num>
-                      <Num label="Revenue">{inr(r.mrr)}</Num>
+                      <td className="ops-primary">{r.app === 'unassigned' ? 'Unassigned' : APP_NAMES[r.app] || r.app}</td>
+                      <Num label="Accounts">{number('app.' + r.app, (APP_NAMES[r.app] || r.app) + ' accounts', r.customers, r.customers, r.mrr)}</Num>
+                      <Num label="Revenue">{number('app.' + r.app, (APP_NAMES[r.app] || r.app) + ' monthly revenue', inr(r.mrr), r.customers, r.mrr)}</Num>
                     </tr>
                   ))}
                 </tbody>
@@ -143,8 +181,8 @@ export function Insights({ views, go }) {
                   {d.byPlan.map((r) => (
                     <tr key={r.plan}>
                       <td className="ops-primary">{r.plan}</td>
-                      <Num label="Paying">{r.customers}</Num>
-                      <Num label="Revenue">{inr(r.mrr)}</Num>
+                      <Num label="Paying">{number('plan.' + r.plan, r.plan + ' accounts', r.customers, r.customers, r.mrr)}</Num>
+                      <Num label="Revenue">{number('plan.' + r.plan, r.plan + ' monthly revenue', inr(r.mrr), r.customers, r.mrr)}</Num>
                     </tr>
                   ))}
                 </tbody>
@@ -158,11 +196,12 @@ export function Insights({ views, go }) {
             {Object.entries(STATE_WORD).map(([k, label]) => (
               <div key={k}>
                 <dt>{go ? <button type="button" className="ws-name-link" onClick={() => go('subscriptions', { status: k })}>{label}</button> : label}</dt>
-                <dd className="tabular-nums">{d.byState[k] || 0}</dd>
+                <dd className="tabular-nums">{number('state.' + k, label + ' accounts', d.byState[k] || 0, d.byState[k])}</dd>
               </div>
             ))}
           </dl>
         </Panel>
+        {group && <InsightRecords group={group} close={() => setGroup(null)} go={go} refresh={refresh} />}
       </div>
     </div>
   );

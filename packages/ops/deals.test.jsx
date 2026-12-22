@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   opsAccounts: vi.fn(),
   opsDealOptions: vi.fn(),
   opsDealQuote: vi.fn(),
+  opsDealCheck: vi.fn(),
+  needsQuoteCheck: vi.fn(),
   opsSetDeal: vi.fn(),
   opsSubscriptions: vi.fn(),
 }));
@@ -125,9 +127,49 @@ describe('operator console: a subscription deal', () => {
   ];
   const deal = { plan: { name: 'Meridian special' }, period: 'MONTHLY', quantity: 30, listAmount: 290000, discount: 29000, periodAmount: 261000, tax: { charged: false, amount: 0 }, total: 261000, offer: { code: 'TEN', words: '10% off for 3 months' } };
 
+  const preview = { current: null, renewal: null, needsApproval: false };
+
+  it('checks an interrupted save without repeating it and keeps the date and customer fixed', async () => {
+    api.opsDealOptions.mockResolvedValue({ plans, offers: [], current: null });
+    api.opsDealQuote.mockResolvedValue({ ...preview, deal, renewal: 290000, current: { updatedAt: 'seen', apps: ['accounting'] } });
+    api.needsQuoteCheck.mockReturnValue(true);
+    api.opsSetDeal.mockRejectedValue(new Error('offline'));
+    api.opsDealCheck.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+      plan: { status: 'active', planName: 'Meridian special', periodAmount: 261000 }, pending: { id: 'other' },
+      invoices: [{ id: 'inv1', status: 'DRAFT', total: 261000 }],
+    });
+    render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} />);
+    expect(await screen.findByText('After the offer')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-12-15' } });
+    fireEvent.change(why(), { target: { value: 'Signed order' } });
+    fireEvent.click(last('Set subscription'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check current subscription' }));
+    expect(screen.queryByRole('button', { name: 'Set subscription' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('link', { name: /Draft/ })).toHaveAttribute('href', '#/invoices/inv1');
+    expect(screen.getByRole('link', { name: /waiting request/ })).toHaveAttribute('href', '#/approvals/other');
+    expect(api.opsDealCheck).toHaveBeenLastCalledWith('acc', '2026-12-15');
+    expect(api.opsSetDeal).toHaveBeenCalledTimes(1);
+    expect(api.opsSetDeal).toHaveBeenCalledWith('acc', expect.objectContaining({ review: {
+      accountId: 'acc', deal, needsApproval: false, subscriptionUpdatedAt: 'seen', renewal: 290000,
+    } }));
+  });
+
+  it('shows the next price and skips the draft for a fully covered period', async () => {
+    api.opsDealOptions.mockResolvedValue({ plans, offers: [], current: null });
+    api.opsDealQuote.mockResolvedValue({ ...preview, deal: { ...deal, total: 0 }, renewal: 290000, needsApproval: true, limit: 20 });
+    api.opsSetDeal.mockResolvedValue({ needsApproval: true });
+    render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} onDone={vi.fn()} />);
+    expect(await screen.findByText(/No first invoice/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.change(why(), { target: { value: 'Offer approved' } });
+    fireEvent.click(last('Ask for approval'));
+    await waitFor(() => expect(api.opsSetDeal).toHaveBeenCalledWith('acc', expect.objectContaining({ draftInvoice: false })));
+  });
+
   it('keeps the existing yearly seats and rejects malformed quantities and trials', async () => {
     api.opsDealOptions.mockResolvedValue({ plans, offers: [], current: { planSource: 'custom', planRef: 'cp1', interval: 'year', quantity: 54, apps: ['people'] } });
-    api.opsDealQuote.mockResolvedValue({ deal });
+    api.opsDealQuote.mockResolvedValue({ ...preview, deal });
     render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} />);
     const quantity = await screen.findByLabelText('How many employees');
     await waitFor(() => expect(api.opsDealQuote).toHaveBeenCalledWith('acc', expect.objectContaining({ period: 'YEARLY', quantity: 54 })));
@@ -141,7 +183,7 @@ describe('operator console: a subscription deal', () => {
 
   it('starts on the plan made for them, prices it live with the offer, and sets it with a reason', async () => {
     api.opsDealOptions.mockResolvedValue({ plans, offers: [{ code: 'TEN', words: '10% off for 3 billing periods', planCodes: [], periods: [] }, { code: 'GROWTHONLY', words: '5% off', planCodes: ['books-growth'], periods: [] }], current: null });
-    api.opsDealQuote.mockResolvedValue({ deal });
+    api.opsDealQuote.mockResolvedValue({ ...preview, deal });
     api.opsSetDeal.mockResolvedValue({ invoiceId: 'inv1' });
     const onDone = vi.fn();
     const openInvoice = vi.fn();
@@ -167,7 +209,7 @@ describe('operator console: a subscription deal', () => {
   it('hides the old price and holds Set subscription while a new quote is worked out', async () => {
     api.opsDealOptions.mockResolvedValue({ plans, offers: [], current: null });
     let answer;
-    api.opsDealQuote.mockResolvedValueOnce({ deal: { ...deal, offer: null } }).mockImplementation(() => new Promise((r) => (answer = r)));
+    api.opsDealQuote.mockResolvedValueOnce({ ...preview, deal: { ...deal, offer: null } }).mockImplementation(() => new Promise((r) => (answer = r)));
     render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} onDone={() => {}} />);
     expect(await screen.findAllByText('₹2,610 a month')).not.toHaveLength(0);
     fireEvent.change(why(), { target: { value: 'Signed the order form' } });
@@ -177,14 +219,14 @@ describe('operator console: a subscription deal', () => {
     expect(screen.getByText(/Working out the price for these choices/)).toBeInTheDocument();
     expect(last('Set subscription')).toBeDisabled();
     await waitFor(() => expect(api.opsDealQuote).toHaveBeenCalledTimes(2));
-    answer({ deal: { ...deal, offer: null, total: 350000 } });
+    answer({ ...preview, deal: { ...deal, offer: null, total: 350000 } });
     expect(await screen.findByText('₹3,500 a month')).toBeInTheDocument();
     expect(last('Set subscription')).not.toBeDisabled();
   });
 
   it('says a big discount needs a second person, and sends it for approval', async () => {
     api.opsDealOptions.mockResolvedValue({ plans, offers: [{ code: 'TEN', words: '40% off', planCodes: [], periods: [] }], current: null });
-    api.opsDealQuote.mockResolvedValue({ deal, needsApproval: true, limit: 20 });
+    api.opsDealQuote.mockResolvedValue({ ...preview, deal, needsApproval: true, limit: 20 });
     api.opsSetDeal.mockResolvedValue({ needsApproval: true, approval: { id: 'ap1', status: 'PENDING' } });
     const onDone = vi.fn();
     render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} onDone={onDone} />);
@@ -228,4 +270,20 @@ describe('operator console: subscriptions', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Meridian' }));
     expect(open).toHaveBeenCalledWith('a');
   });
+});
+
+it('reviews the complete filtered subscription count and preserves the search on download', async () => {
+  const row = { id: 'a', accountId: 'a', name: 'Example', apps: [], status: 'active', amount: 10000 };
+  api.opsSubscriptions.mockResolvedValue({ subscriptions: [row], page: 0, total: 51, pageSize: 50 });
+  render(<Subscriptions initialStatus="renewing" />);
+  fireEvent.change(screen.getByLabelText('Search subscriptions'), { target: { value: ' Example ' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+  const dialog = screen.getByRole('dialog', { name: 'Export subscriptions?' });
+  expect(dialog).toHaveTextContent('Renews in 30 days');
+  expect(dialog).toHaveTextContent('Example');
+  fireEvent.click(within(dialog).getByLabelText(/All matching/));
+  api.opsSubscriptions.mockRejectedValueOnce({ status: 409 });
+  fireEvent.click(within(dialog).getByText('Download CSV'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/list changed/i);
+  expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', page: 0, q: 'Example', exportScope: 'all', exportCount: 51 });
 });

@@ -50,7 +50,11 @@ export default function HomeKpis({ directory, bills, pending, seesPlan, go }) {
         {coverage.active > 0 && <CoverageRing percent={coverage.pct} />}
       </Metric>
     </>}
-    {seesPlan && bills && <Metric title="Invoice balance" icon="invoice" tone="plum" value={rupees(bills.due)} detail={bills.unpaid ? `${bills.unpaid} unpaid · ${bills.overdue} overdue` : 'No outstanding CLOR invoices'} action="Invoices" open={go('invoices') || go('billing')} />}
+    {seesPlan && bills && <Metric title="Invoice balance" icon="invoice" tone="plum" value={rupees(bills.due)} detail={[
+      bills.unpaid && `${bills.unpaid} unpaid · ${bills.overdue} overdue`,
+      bills.underReview && `${bills.underReview} under review`,
+      bills.paymentStarted && 'Check payment first',
+    ].filter(Boolean).join(' · ') || 'No outstanding CLOR invoices'} action="Invoices" open={go('invoices') || go('billing')} />}
     {!seesPlan && pending != null && <Metric title="Pending invitations" icon="contacts" tone="plum" value={pending} detail="Invitations waiting for a reply" action="Invitations" open={go('invitations')} />}
   </div>;
 }

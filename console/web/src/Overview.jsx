@@ -4,8 +4,10 @@ import ColumnGrip from '@ui/components/list/ColumnGrip';
 import ListViews from '@ui/components/list/ListViews';
 import { RecordPreview } from '@ui/components/list/RecordPreview';
 import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
+import { checkMeaning, nextCheck } from './operatorStatus';
 import { api } from './api';
-import { exact, PageHead, Pill, When, useLoad } from './kit';
+import { useStatusCheck } from './useStatusCheck';
+import { exact, PageHead, Pill, When } from './kit';
 import './overview.css';
 
 const groups = [['all', 'All checks'], ['bad', 'Failing'], ['warn', 'Needs review'], ['none', 'Unavailable'], ['ok', 'Healthy']];
@@ -18,7 +20,7 @@ const compare = {
 };
 
 export default function Overview() {
-  const { data, error, loading, reload } = useLoad(api.overview);
+  const { data, error, expired, loading, reload } = useStatusCheck(api.overview);
   const [view, setView] = useState({ status: 'all', order: 'priority' });
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
@@ -36,8 +38,8 @@ export default function Overview() {
           <RefreshCw size={16} aria-hidden="true" /> {loading ? 'Checking…' : 'Check again'}
         </button>
       </PageHead>
-      {error ? <ListMessage error title="Couldn’t refresh platform status" onAction={loading ? undefined : reload}>{error.message}</ListMessage>
-        : !data ? <ListSkeleton label="Checking platform status…" />
+      {error ? <ListMessage error title={expired ? "Check the latest status" : "Couldn’t refresh platform status"} onAction={loading ? undefined : reload}>{error.message}</ListMessage>
+        : loading || !data ? <ListSkeleton label="Checking platform status…" />
         : !rows.length ? <ListMessage empty title="No checks reported">Check again when the services are connected.</ListMessage>
         : <>
           <div className="con-check-tools">
@@ -74,7 +76,7 @@ export default function Overview() {
             </div>}
           <RecordPreview title="Check details" rows={visible} selected={selected} onSelect={setSelected}
             describe={row => ({ name: row.name, fields: [
-              ['Status', row.state], ['Details', row.fact], ['Since', row.since ? exact(row.since) : null],
+              ['Status', row.state], ['What this checks', checkMeaning(row.key)], ['Next step', nextCheck(row)], ['Details', row.fact], [row.key === 'backup' ? 'Reported time' : 'Since', row.since ? exact(row.since) : null],
               ['Last checked', row.checkedAt ? exact(row.checkedAt) : 'Never checked'],
             ] })} />
         </>}

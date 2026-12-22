@@ -44,7 +44,7 @@ describe('Overview', () => {
   });
 
   it('shows the four numbers, the services, what needs action and what staff did, each opening its place', async () => {
-    api.opsHome.mockResolvedValue({ newDemos: 3, demosToday: 1, trialsEnding: 1, failedPayments: 0, failedEmails: 2, suspended: 0, overdue: 1 });
+    api.opsHome.mockResolvedValue({ newDemos: 3, followUpsDue: 2, demosToday: 1, trialsEnding: 1, failedPayments: 0, failedEmails: 2, suspended: 0, overdue: 1 });
     const go = vi.fn();
     render(<Home go={go} has={(k) => k !== 'trials' && k !== 'payments'} />);
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
@@ -66,6 +66,8 @@ describe('Overview', () => {
     expect(go).toHaveBeenCalledWith('customers', { status: 'trialing' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo requests' }));
     expect(go).toHaveBeenCalledWith('demos', { status: 'NEW' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Demo callbacks' }));
+    expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
     fireEvent.click(screen.getByRole('button', { name: /Paying/ }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
   });
@@ -74,7 +76,7 @@ describe('Overview', () => {
     api.opsHome.mockResolvedValue({ ...quiet, followUpsDue: 2 });
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Demo requests' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Demo callbacks' }));
     expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
   });
 
@@ -171,7 +173,7 @@ describe('Overview', () => {
       work: {
         tickets: { total: 1, items: [{ id: 't1', code: 'T-9', subject: 'Payroll will not run', priority: 'URGENT', assigned: false, createdAt: new Date().toISOString(), customer: 'Kaveri Foods' }] },
         quiet: { total: 7, items: [{ accountId: 'a1', customer: 'Neev Textiles', lastActiveAt: '2026-10-20T05:00:00Z', monthly: 1800000 }, { accountId: 'a2', customer: 'Asha Traders', lastActiveAt: null, monthly: null }] },
-        stalled: { total: 1, items: [{ accountId: 'a3', customer: 'Vels Stores', signedUpAt: '2026-11-10T05:00:00Z', trialEndsAt: '2026-12-10T05:00:00Z', lastActiveAt: null }] },
+        stalled: { total: 6, items: [{ accountId: 'a3', customer: 'Vels Stores', trialDeclined: true, signedUpAt: '2026-11-10T05:00:00Z', trialEndsAt: '2026-12-10T05:00:00Z', lastActiveAt: null }] },
       },
     });
     const go = vi.fn();
@@ -184,9 +186,11 @@ describe('Overview', () => {
     fireEvent.click(quietList.getByRole('button', { name: 'Neev Textiles' }));
     expect(go).toHaveBeenCalledWith('customers', {}, 'a1');
     fireEvent.click(screen.getByRole('button', { name: 'See all 7: Paying customers gone quiet' }));
-    expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
+    expect(go).toHaveBeenCalledWith('customers', { status: 'quiet' });
+    fireEvent.click(screen.getByRole('button', { name: 'See all 6: Trials nobody came back to' }));
+    expect(go).toHaveBeenCalledWith('trials', { activity: 'stalled' });
     const stalledList = within(screen.getByRole('list', { name: 'Trials nobody came back to' }));
-    expect(stalledList.getByText(/never signed in/)).toBeInTheDocument();
+    expect(stalledList.getByText(/never signed in.*Follow-ups stopped/)).toBeInTheDocument();
     fireEvent.click(stalledList.getByRole('button', { name: 'Vels Stores' }));
     expect(go).toHaveBeenCalledWith('customers', {}, 'a3');
     expect(screen.getByRole('heading', { name: /2 have waited over a day/ })).toBeInTheDocument();

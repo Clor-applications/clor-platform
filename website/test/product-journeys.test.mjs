@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { readPublicPricing } from '../src/publicPricing.js';
 
 const app = process.env.VITE_APP_URL || 'https://app.clor.in';
 const cards = ['books', 'people', 'attendance', 'payroll'];
@@ -119,4 +120,28 @@ test('available products have illustrated walkthroughs, planned products stay se
   for (const slug of planned) {
     assert.ok(!(await page(`products/${slug}`)).includes('aria-label="Example workflow"'));
   }
+});
+
+test('demo visitors can also start their own trial without submitting a request', async () => {
+  const html = await page('demo');
+  assert.deepEqual(links(html, 'Start a free trial'), [`${app}/start`]);
+  assert.match(html, /Set up your own company/);
+  const pricing = await page('pricing');
+  assert.doesNotMatch(pricing, /New accounts include a 30-day free trial by default/);
+  if (!pricing.includes('class="plan-price"')) {
+    assert.deepEqual(links(pricing, 'Start a free trial'), [`${app}/start`]);
+    assert.ok(links(pricing, 'Request a demo').includes('/demo'));
+  }
+});
+
+test('a withdrawn price list clears old prices while a missing route or invalid response needs a retry', async () => {
+  const plan = { name: 'Books', code: 'books', apps: ['accounting'], monthly: { basePrice: 30000, extraUnitPrice: 0 } };
+  const body = { gst: { note: 'Before tax' }, plans: [plan] };
+  assert.deepEqual(await readPublicPricing(Response.json(body)), body);
+  assert.equal(await readPublicPricing(Response.json({ code: 'NO_PRICE_BOOK' }, { status: 404 })), null);
+  await assert.rejects(readPublicPricing(Response.json({}, { status: 404 })));
+  await assert.rejects(readPublicPricing(Response.json({ code: 'NO_PRICE_BOOK' }, { status: 502 })));
+  await assert.rejects(readPublicPricing(Response.json({ plans: [plan] })));
+  await assert.rejects(readPublicPricing(Response.json({ ...body, plans: [{ ...plan, monthly: {} }] })));
+  await assert.rejects(readPublicPricing(new Response('<html>offline</html>')));
 });

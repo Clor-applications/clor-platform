@@ -33,8 +33,8 @@ vi.mock('./api', () => ({
   opsInvoicing: () => api.settings(),
   opsSaveInvoicing: vi.fn(),
   opsSaveSelfServe: vi.fn(),
-  opsRenewals: () => api.renewals(),
-  opsRunRenewals: () => api.runRenewals(),
+  opsRenewals: page => api.renewals(page),
+  opsRunRenewals: reviewed => api.runRenewals(reviewed),
   opsBooksChoices: () => Promise.resolve({ accounts: [] }),
   opsSaveBooksLink: vi.fn(),
   opsTestBooks: vi.fn(),
@@ -112,8 +112,8 @@ describe('switching the active payment gateway', () => {
 describe('issuing the renewal invoices due now', () => {
   const settings = { prefix: 'CLOR', dueDays: 15, financialYear: '26-27', nextNumber: 'CLOR/26-27/0001', nextNumberValue: 1, gst: { registered: false }, manualPayments: true, renewals: { on: true, daysBefore: 7 }, books: { enabled: false, autoSend: false } };
   const due = [
-    { accountId: 'a1', name: 'Kaveri Traders', planName: 'People', interval: 'month', renewsOn: '2026-11-25', invoice: null, dueNow: true },
-    { accountId: 'a2', name: 'Godavari Foods', planName: 'Books', interval: 'year', renewsOn: '2026-11-26', invoice: null, dueNow: true },
+    { accountId: 'a1', version: 'v1', total: 120000, name: 'Kaveri Traders', planName: 'People', interval: 'month', renewsOn: '2026-11-25', invoice: null, dueNow: true },
+    { accountId: 'a2', version: 'v2', total: 20000, name: 'Godavari Foods', planName: 'Books', interval: 'year', renewsOn: '2026-11-26', invoice: null, dueNow: true },
     { accountId: 'a3', name: 'Later Ltd', planName: 'Books', interval: 'month', renewsOn: '2026-12-15', invoice: null, dueNow: false },
   ];
 
@@ -123,14 +123,54 @@ describe('issuing the renewal invoices due now', () => {
     api.confirm.mockResolvedValue(true);
     api.runRenewals.mockResolvedValue({ issued: 2, failed: [] });
     render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Issue the 2 due now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Issue 2 selected invoices' }));
     await waitFor(() => expect(api.confirm).toHaveBeenCalled());
     const asked = api.confirm.mock.calls[0][0];
-    expect(asked.title).toBe('Issue 2 renewal invoices?');
+    expect(asked.title).toBe('Issue 2 renewal invoices for ₹1,400?');
     expect(asked.message).toMatch(/2 invoices are issued now/);
     expect(asked.message).toMatch(/Kaveri Traders and Godavari Foods/);
     expect(asked.message).not.toMatch(/Later Ltd/);
     await waitFor(() => expect(api.runRenewals).toHaveBeenCalled());
+  });
+
+  it('limits a run to this page, then reloads changed amounts for fresh confirmation', async () => {
+    api.settings.mockResolvedValue(settings);
+    api.renewals.mockResolvedValueOnce({ upcoming: [due[0]], more: true })
+      .mockResolvedValueOnce({ upcoming: [due[1]] })
+      .mockResolvedValueOnce({ upcoming: [{ ...due[1], version: 'v3', total: 34000 }] });
+    api.confirm.mockResolvedValue(true);
+    api.runRenewals.mockRejectedValue({ status: 409 });
+    render(<InvoiceSettings role="BILLING" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText(/Page 2 · Issue now/)).toBeVisible();
+    expect(screen.queryByText('Kaveri Traders')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Issue 1 selected invoice' }));
+    expect(await screen.findByText(/Renewals changed/)).toBeVisible();
+    expect(await screen.findByText('₹340 · Due now')).toBeVisible();
+    expect(api.confirm.mock.calls[0][0].title).toBe('Issue 1 renewal invoice for ₹200?');
+    expect(api.runRenewals).toHaveBeenCalledExactlyOnceWith([{ accountId: 'a2', version: 'v2', renewsOn: '2026-11-26', total: 20000 }]);
+    expect(api.renewals.mock.calls).toEqual([[0], [1], [1]]);
+  });
+
+  it('allows Billing to exclude a due customer from this manual run', async () => {
+    api.settings.mockResolvedValue(settings);
+    api.renewals.mockResolvedValue({ upcoming: due });
+    api.confirm.mockResolvedValue(true);
+    api.runRenewals.mockResolvedValue({ issued: 1, failed: [] });
+    render(<InvoiceSettings role="BILLING" />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Issue now for Kaveri/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Issue 1 selected invoice' }));
+    await waitFor(() => expect(api.runRenewals).toHaveBeenCalledExactlyOnceWith([{ accountId: 'a2', version: 'v2', renewsOn: '2026-11-26', total: 20000 }]));
+    expect(api.confirm.mock.calls[0][0].message).not.toContain('Kaveri');
+    expect(await screen.findByText('Kaveri Traders')).toBeVisible();
+  });
+
+  it('leaves covered periods out of the manual invoice run', async () => {
+    api.settings.mockResolvedValue(settings);
+    api.renewals.mockResolvedValue({ upcoming: [{ ...due[0], dueNow: false, covered: true }] });
+    render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
+    expect(await screen.findByText('Covered by offer · No invoice')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Nothing due now' })).toBeDisabled();
   });
 
   it('saying no issues nothing', async () => {
@@ -138,7 +178,7 @@ describe('issuing the renewal invoices due now', () => {
     api.renewals.mockResolvedValue({ upcoming: due });
     api.confirm.mockResolvedValue(false);
     render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Issue the 2 due now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Issue 2 selected invoices' }));
     await waitFor(() => expect(api.confirm).toHaveBeenCalled());
     expect(api.runRenewals).not.toHaveBeenCalled();
   });
@@ -204,14 +244,18 @@ describe('marking an invoice paid', () => {
     fireEvent.change(await screen.findByLabelText('UTR or bank reference'), { target: { value: 'UTR123456789012' } });
     fireEvent.change(screen.getByLabelText('Amount received, ₹'), { target: { value: '1000' } });
     expect(screen.getByText(/this is ₹180 short/)).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark paid' }));
+    const ask = within(screen.getByRole('dialog')).getByRole('button', { name: 'Request approval' });
+    fireEvent.click(ask);
+    expect(api.confirm).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Why did CLOR agree/), { target: { value: 'Approved service credit' } });
+    fireEvent.click(ask);
     await waitFor(() => expect(api.confirm).toHaveBeenCalled());
     const asked = api.confirm.mock.calls[0][0];
-    expect(asked.title).toBe('Mark CLOR/26-27/0001 paid, ₹180 short?');
+    expect(asked.title).toBe('Request approval for a ₹180 shortfall?');
     expect(asked.message).toMatch(/₹1,000 from Kaveri Traders/);
     expect(asked.message).toMatch(/3 months more/);
-    expect(asked.message).toMatch(/still marked paid in full/);
-    expect(asked.confirmLabel).toBe('Mark paid anyway');
+    expect(asked.message).toMatch(/another billing operator/);
+    expect(asked.confirmLabel).toBe('Send for approval');
     expect(asked.tone).toBe('danger');
     expect(api.paid).not.toHaveBeenCalled();
   });
@@ -232,6 +276,32 @@ describe('marking an invoice paid', () => {
   it('TDS kept back is not a shortfall', () => {
     expect(markPaidWords(inv, 108000, 10000).short).toBe(0);
     expect(markPaidWords(inv, 100000, 10000).message).toMatch(/₹80 short/);
+  });
+
+  it.each([
+    [{ status: 'PAID', paymentReference: 'UTR123456', paidAmount: 118000, paidAt: '2026-03-31T18:30:00Z' }, /tax and date match/],
+    [{ status: 'PAID', paymentReference: 'UTR123456', paidAmount: 117000, paidAt: '2026-03-31T18:30:00Z' }, /payment details differ/],
+    [{ checkingPayment: true }, /Ask Finance to compare the request/],
+    [{ status: 'VOID' }, /trace the transfer/],
+  ])('checks a lost payment confirmation without posting it again (%j)', async (changed, word) => {
+    api.one.mockResolvedValueOnce(inv).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(inv).mockResolvedValueOnce({ ...inv, ...changed });
+    api.confirm.mockResolvedValue(true);
+    api.paid.mockRejectedValue({ status: 503 });
+    render(<InvoicePage id="i1" role="BILLING" back={() => {}} openCustomer={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark paid' }));
+    fireEvent.change(await screen.findByLabelText('UTR or bank reference'), { target: { value: 'utr123456' } });
+    fireEvent.change(screen.getByLabelText('Money arrived on'), { target: { value: '2026-04-01' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark paid' }));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const button = await screen.findByRole('button', { name: 'Check payment status' });
+      expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull();
+      expect(screen.queryByText(/utr123456/i)).toBeNull();
+      fireEvent.click(button);
+    }
+    expect(await screen.findByText(word)).toBeTruthy();
+    expect(api.paid).toHaveBeenCalledTimes(1);
+    expect(api.one).toHaveBeenCalledTimes(4);
+    expect(screen.queryByRole('button', { name: 'Mark paid' })).toBeNull();
   });
 
   it('a missing UTR is shown on the field, with no confirm', async () => {

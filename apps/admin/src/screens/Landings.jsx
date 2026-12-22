@@ -81,13 +81,13 @@ const ACCESS_ACTIONS = new Set(['ACCOUNT_ROLE_CHANGE', 'INVITATION_SENT', 'INVIT
 export function AccessHome({ navItems = [], openScreen }) {
   const may = new Set(navItems.map((n) => n.key));
   const dir = useLoad(() => memberDirectory());
-  const inv = useLoad(() => listInvitations());
+  const inv = useLoad(() => listInvitations({ view: 'summary' }));
   const audit = useLoad(() => accountAudit({ limit: 20 }));
   const members = dir?.members || [];
   const active = members.filter((m) => m.status === 'ACTIVE');
   const privileged = active.filter((m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || m.companies.some((c) => c.isAdmin));
   const noApp = active.filter((m) => m.companies.every((c) => !c.apps.length));
-  const pending = (inv?.invitations || []).filter((i) => i.status === 'PENDING').length;
+  const pending = inv?.pendingCount ?? inv?.invitations?.filter(i => i.status === 'PENDING').length ?? '—';
   const changes = (audit?.events || []).filter((e) => ACCESS_ACTIONS.has(e.action)).slice(0, 6);
 
   return (

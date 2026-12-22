@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
-import type { Incident, IncidentEvent, IncidentStep, RequestEvidence } from './incidents.js';
+import { ticketsMatch } from './incidents.js';
+import type { Incident, IncidentContact, IncidentEvent, IncidentStep, RequestEvidence, SupportEvidence } from './incidents.js';
 
 export type Role = 'OWNER' | 'ENGINEER' | 'VIEWER';
 export const ROLES: Role[] = ['VIEWER', 'ENGINEER', 'OWNER'];
@@ -9,6 +10,7 @@ export const atLeast = (have: Role, need: Role) => ROLES.indexOf(have) >= ROLES.
 
 /** A person. They sign in with GitHub, with their CLOR staff login, or both. */
 export interface Member {
+  revision: number;
   id: string;
   name: string;
   role: Role;
@@ -45,6 +47,10 @@ export interface AuditEvent {
 }
 
 export interface AuditFilter {
+  from?: Date;
+  until?: Date;
+  beforeId?: string;
+  target?: string;
   action?: string;
   memberId?: string;
   limit: number;
@@ -52,6 +58,16 @@ export interface AuditFilter {
 
 export type NewMember = Pick<Member, 'name' | 'role' | 'githubUserId' | 'githubLogin' | 'clorUserId' | 'clorEmail' | 'addedBy'> & Partial<Pick<Member, 'email' | 'setupCodeHash' | 'setupExpiresAt'>>;
 export type MemberPatch = Partial<Pick<Member, 'name' | 'role' | 'active' | 'githubUserId' | 'githubLogin' | 'clorUserId' | 'clorEmail' | 'email' | 'passwordHash' | 'setupCodeHash' | 'setupExpiresAt'>>;
+
+type AccessPatch = Pick<Member, 'role' | 'active'> & {
+  resetAuthenticator: boolean;
+  setup?: { hash: string; expiresAt: Date };
+};
+type AuditInput = Omit<AuditEvent, 'id' | 'at'>;
+
+export class MemberExistsError extends Error {
+  constructor() { super('That sign-in already belongs to a member.'); }
+}
 
 /** Everything the Console keeps for itself. Two implementations: Postgres, and memory for tests and local preview. */
 export interface Store {
@@ -63,8 +79,9 @@ export interface Store {
   /** A member added by this address who has not signed in with CLOR yet. */
   findWaitingByClorEmail(email: string): Promise<Member | null>;
   listMembers(): Promise<Member[]>;
-  createMember(m: NewMember): Promise<Member>;
+  createMember(m: NewMember, event?: AuditInput): Promise<Member>;
   updateMember(id: string, patch: MemberPatch): Promise<Member>;
+  changeAccess(id: string, revision: number, patch: AccessPatch, event: AuditInput): Promise<Member | null>;
   setTotp(id: string, t: { secretEnc: string | null; enabledAt: Date | null; lastStep: number | null }): Promise<void>;
   setTotpLastStep(id: string, step: number): Promise<void>;
   addAudit(e: Omit<AuditEvent, 'id' | 'at'>): Promise<AuditEvent>;
@@ -72,8 +89,9 @@ export interface Store {
   listIncidents(): Promise<Incident[]>;
   getIncident(id: string): Promise<Incident | null>;
   openIncident(incident: Incident): Promise<boolean>;
+  confirmContact(id: string, reviewedEvents: number, event: IncidentContact): Promise<boolean>;
   advanceIncident(id: string, from: IncidentStep, event: IncidentEvent): Promise<boolean>;
-  attachRequest(id: string, event: RequestEvidence): Promise<boolean>;
+  attachRequest(id: string, event: RequestEvidence | SupportEvidence): Promise<boolean>;
 }
 
 const same = (a: string | null, b: string) => (a || '').toLowerCase() === b.toLowerCase();
@@ -107,14 +125,16 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
     async listMembers() {
       return [...members.values()].map((m) => ({ ...m })).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     },
-    async createMember(m) {
+    async createMember(m, event) {
       for (const other of members.values()) {
-        if (m.githubUserId && other.githubUserId === m.githubUserId) throw new Error('That GitHub account already belongs to a member.');
-        if (m.clorUserId && other.clorUserId === m.clorUserId) throw new Error('That CLOR login already belongs to a member.');
-        if (m.email && same(other.email, m.email)) throw new Error('That email address already belongs to a member.');
+        if ((m.githubUserId && other.githubUserId === m.githubUserId) ||
+          (m.clorUserId && other.clorUserId === m.clorUserId) ||
+          (m.email && same(other.email, m.email)) ||
+          (m.clorEmail && !m.clorUserId && same(other.clorEmail, m.clorEmail))) throw new MemberExistsError();
       }
-      const row: Member = { email: null, setupCodeHash: null, setupExpiresAt: null, ...m, passwordHash: null, id: randomUUID(), active: true, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null, createdAt: new Date(now()) };
+      const row: Member = { revision: 1, email: null, setupCodeHash: null, setupExpiresAt: null, ...m, passwordHash: null, id: randomUUID(), active: true, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null, createdAt: new Date(now()) };
       members.set(row.id, row);
+      if (event) audit.push({ ...event, id: String(audit.length + 1), at: new Date(now()) });
       return { ...row };
     },
     async updateMember(id, patch) {
@@ -127,11 +147,23 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
         if (patch.email && same(other.email, patch.email)) throw new Error('That email address already belongs to a member.');
       }
       Object.assign(m, patch);
+      m.revision++;
+      return { ...m };
+    },
+    async changeAccess(id, revision, patch, event) {
+      const m = members.get(id);
+      if (!m || m.revision !== revision) return null;
+      m.role = patch.role;
+      m.active = patch.active;
+      if (patch.setup) Object.assign(m, { passwordHash: null, setupCodeHash: patch.setup.hash, setupExpiresAt: patch.setup.expiresAt });
+      if (patch.resetAuthenticator) Object.assign(m, { totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null });
+      m.revision++;
+      audit.push({ ...event, id: String(audit.length + 1), at: new Date(now()) });
       return { ...m };
     },
     async setTotp(id, t) {
       const m = members.get(id);
-      if (m) Object.assign(m, { totpSecretEnc: t.secretEnc, totpEnabledAt: t.enabledAt, totpLastStep: t.lastStep });
+      if (m) Object.assign(m, { revision: m.revision + 1, totpSecretEnc: t.secretEnc, totpEnabledAt: t.enabledAt, totpLastStep: t.lastStep });
     },
     async setTotpLastStep(id, step) {
       const m = members.get(id);
@@ -143,10 +175,13 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
       return row;
     },
     async listAudit(f) {
+      const before = f.beforeId && audit.find(e => e.id === f.beforeId);
+      if (f.beforeId && !before) return [];
       return audit
-        .filter((e) => (!f.action || e.action === f.action) && (!f.memberId || e.memberId === f.memberId))
-        .slice()
-        .reverse()
+        .filter(e => (!f.from || e.at >= f.from) && (!f.until || e.at < f.until) &&
+          (!before || +e.at < +before.at || (+e.at === +before.at && BigInt(e.id) < BigInt(before.id))))
+        .filter((e) => (!f.target || e.target === f.target) && (!f.action || e.action === f.action) && (!f.memberId || e.memberId === f.memberId))
+        .sort((a, b) => +b.at - +a.at || Number(b.id) - Number(a.id))
         .slice(0, f.limit);
     },
     async listIncidents() {
@@ -163,16 +198,25 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
       incidents.set(incident.id, incident);
       return true;
     },
+    async confirmContact(id, reviewedEvents, event) {
+      const current = incidents.get(id);
+      if (!current || current.step === 'VERIFIED' || current.events.length !== reviewedEvents) return false;
+      incidents.set(id, { ...current, events: [...current.events, event] });
+      return true;
+    },
     async advanceIncident(id, from, event) {
       const current = incidents.get(id);
       if (!current || current.step !== from) return false;
+      if (event.step === 'VERIFIED' && (!ticketsMatch(current, event.reviewedTickets)
+        || (event.reviewedTickets?.length && !event.note?.trim()))) return false;
       incidents.set(id, { ...current, step: event.step, events: [...current.events, event] });
       return true;
     },
     async attachRequest(id, event) {
       const current = incidents.get(id);
       if (!current || current.step === 'VERIFIED' || current.events.some((row) => 'kind' in row
-        && row.requestId === event.requestId && row.request.at === event.request.at)) return false;
+        && (event.kind === 'SUPPORT' ? row.kind === 'SUPPORT' && row.code === event.code
+          : row.kind === 'REQUEST' && row.requestId === event.requestId && row.request.at === event.request.at))) return false;
       incidents.set(id, { ...current, events: [...current.events, event] });
       return true;
     },
@@ -199,6 +243,7 @@ const toIncident = (row: IncidentRow): Incident => ({
 
 const toMember = (r: Record<string, unknown>): Member => ({
   id: String(r.id),
+  revision: Number(r.access_revision),
   name: String(r.name),
   role: r.role as Role,
   active: Boolean(r.active),
@@ -254,23 +299,50 @@ export function pgStore(pool: Pool): Store {
     async listMembers() {
       return (await q('SELECT * FROM console_member ORDER BY created_at')).rows.map(toMember);
     },
-    async createMember(m) {
-      const r = await q(
-        `INSERT INTO console_member (id, name, role, github_user_id, github_login, clor_user_id, clor_email, added_by, email, setup_code_hash, setup_expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-        [randomUUID(), m.name, m.role, m.githubUserId, m.githubLogin, m.clorUserId, m.clorEmail, m.addedBy, m.email ?? null, m.setupCodeHash ?? null, m.setupExpiresAt ?? null],
-      ).catch(taken);
-      return toMember(r!.rows[0]);
+    async createMember(m, event) {
+      const values: unknown[] = [randomUUID(), m.name, m.role, m.githubUserId, m.githubLogin, m.clorUserId, m.clorEmail,
+        m.addedBy, m.email ?? null, m.setupCodeHash ?? null, m.setupExpiresAt ?? null];
+      // Invitations must not claim a CLOR address already bound to a staff login.
+      // The unique indexes also settle competing inserts after the lookup.
+      const insert = `INSERT INTO console_member (id, name, role, github_user_id, github_login, clor_user_id, clor_email, added_by, email, setup_code_hash, setup_expires_at)
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+        WHERE $6::text IS NOT NULL OR $7::text IS NULL OR NOT EXISTS (SELECT 1 FROM console_member WHERE lower(clor_email) = lower($7))
+        ON CONFLICT DO NOTHING RETURNING *`;
+      if (event) values.push(event.memberId, event.actor, event.action, event.target, event.reason, JSON.stringify(event.detail), event.ip);
+      const row = await one(event ? `WITH added AS (${insert}), logged AS (
+        INSERT INTO console_audit_event (member_id, actor, action, target, reason, detail, ip)
+        SELECT $12, $13, $14, $15, $16, $17, $18 FROM added
+      ) SELECT * FROM added` : insert, values);
+      if (!row) throw new MemberExistsError();
+      return row;
     },
     async updateMember(id, patch) {
       const keys = Object.keys(patch) as Array<keyof MemberPatch>;
       if (!keys.length) return (await this.getMember(id))!;
       const sets = keys.map((k, i) => `${COLUMN[k]} = $${i + 2}`);
-      const r = await q(`UPDATE console_member SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, [id, ...keys.map((k) => patch[k])]).catch(taken);
+      const r = await q(`UPDATE console_member SET access_revision = access_revision + 1, ${sets.join(', ')} WHERE id = $1 RETURNING *`, [id, ...keys.map((k) => patch[k])]).catch(taken);
       if (!r!.rows[0]) throw new Error('No such member.');
       return toMember(r!.rows[0]);
     },
+    async changeAccess(id, revision, patch, event) {
+      // The review, access change and audit entry succeed or fail together.
+      const sets = ['role = $3', 'active = $4', 'access_revision = access_revision + 1'];
+      const values: unknown[] = [id, revision, patch.role, patch.active, event.memberId, event.actor, event.action, event.target, event.reason, JSON.stringify(event.detail), event.ip];
+      if (patch.setup) {
+        sets.push('password_hash = NULL', 'setup_code_hash = $12', 'setup_expires_at = $13');
+        values.push(patch.setup.hash, patch.setup.expiresAt);
+      }
+      if (patch.resetAuthenticator) sets.push('totp_secret_enc = NULL', 'totp_enabled_at = NULL', 'totp_last_step = NULL');
+      return one(`WITH changed AS (
+        UPDATE console_member SET ${sets.join(', ')}
+        WHERE id = $1 AND access_revision = $2 RETURNING *
+      ), logged AS (
+        INSERT INTO console_audit_event (member_id, actor, action, target, reason, detail, ip)
+        SELECT $5, $6, $7, $8, $9, $10, $11 FROM changed
+      ) SELECT * FROM changed`, values);
+    },
     async setTotp(id, t) {
-      await q('UPDATE console_member SET totp_secret_enc = $2, totp_enabled_at = $3, totp_last_step = $4 WHERE id = $1', [id, t.secretEnc, t.enabledAt, t.lastStep]);
+      await q('UPDATE console_member SET access_revision = access_revision + 1, totp_secret_enc = $2, totp_enabled_at = $3, totp_last_step = $4 WHERE id = $1', [id, t.secretEnc, t.enabledAt, t.lastStep]);
     },
     async setTotpLastStep(id, step) {
       await q('UPDATE console_member SET totp_last_step = $2 WHERE id = $1', [id, step]);
@@ -285,6 +357,11 @@ export function pgStore(pool: Pool): Store {
     async listAudit(f) {
       const where: string[] = [];
       const values: unknown[] = [];
+      if (f.from) where.push(`at >= $${values.push(f.from)}`);
+      if (f.until) where.push(`at < $${values.push(f.until)}`);
+      // Resolve the boundary in Postgres to keep sub-millisecond ordering.
+      if (f.beforeId) where.push(`(at, id) < (SELECT at, id FROM console_audit_event WHERE id = $${values.push(f.beforeId)})`);
+      if (f.target) where.push(`target = $${values.push(f.target)}`);
       if (f.action) where.push(`action = $${values.push(f.action)}`);
       if (f.memberId) where.push(`member_id = $${values.push(f.memberId)}`);
       values.push(f.limit);
@@ -304,13 +381,23 @@ export function pgStore(pool: Pool): Store {
         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, [id, alarmId, new Date(detectedAt), owner, step, JSON.stringify(events)]);
       return result.rowCount === 1;
     },
+    async confirmContact(id, reviewedEvents, event) {
+      const result = await q(`UPDATE console_incident SET events = events || jsonb_build_array($3::jsonb)
+        WHERE id = $1 AND step <> 'VERIFIED' AND jsonb_array_length(events) = $2`,
+        [id, reviewedEvents, JSON.stringify(event)]);
+      return result.rowCount === 1;
+    },
     async advanceIncident(id, from, event) {
       const result = await q(`UPDATE console_incident SET step = $3, events = events || jsonb_build_array($4::jsonb)
-        WHERE id = $1 AND step = $2`, [id, from, event.step, JSON.stringify(event)]);
+        WHERE id = $1 AND step = $2
+        AND ($3 <> 'VERIFIED' OR (
+          jsonb_path_query_array(events, '$[*] ? (@.kind == "SUPPORT").code') = $5::jsonb
+          AND ($5::jsonb = '[]'::jsonb OR $6::boolean)))`,
+        [id, from, event.step, JSON.stringify(event), JSON.stringify(event.reviewedTickets ?? []), Boolean(event.note?.trim())]);
       return result.rowCount === 1;
     },
     async attachRequest(id, event) {
-      const duplicate = [{ kind: event.kind, requestId: event.requestId, request: { at: event.request.at } }];
+      const duplicate = event.kind === 'SUPPORT' ? [{ kind: event.kind, code: event.code }] : [{ kind: event.kind, requestId: event.requestId, request: { at: event.request.at } }];
       const result = await q(`UPDATE console_incident SET events = events || jsonb_build_array($2::jsonb)
         WHERE id = $1 AND step <> 'VERIFIED' AND NOT (events @> $3::jsonb)`, [id, JSON.stringify(event), JSON.stringify(duplicate)]);
       return result.rowCount === 1;

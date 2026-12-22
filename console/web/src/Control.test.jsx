@@ -15,7 +15,7 @@ const readiness = {
   ],
 };
 
-const release = { next: 'TESTS', head: { short: 'abcdef1' }, serving: 'rel-1234567' };
+const release = { next: 'TESTS', head: { short: 'abcdef1', sha: 'abcdef1' + '2'.repeat(33) }, serving: 'rel-1234567' };
 
 beforeEach(() => {
   vi.spyOn(api, 'control').mockResolvedValue(readiness);
@@ -68,6 +68,46 @@ describe('platform control page', () => {
     expect(screen.queryByRole('link', { name: /Console access/ })).toBeNull();
   });
 
+  it('offers a staff handover without changing a customer or requesting a release', async () => {
+    await act(async () => { show('VIEWER', 'operations'); });
+    const choose = screen.getByLabelText('What does the client need?');
+    fireEvent.change(choose, { target: { value: 'Price or approval' } });
+    expect(screen.getByRole('link', { name: /Open Demo requests/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+    fireEvent.click(screen.getByText('Prepare a note for Billing'));
+    expect(screen.getByText(/Please compare the saved quote/)).toBeVisible();
+    fireEvent.change(choose, { target: { value: 'Free trial' } });
+    expect(screen.queryByText(/Please compare the saved quote/)).toBeNull();
+    expect(screen.getByRole('link', { name: /Open Trials/ })).toHaveAttribute('href', 'https://ops.clor.in/#/trials');
+    fireEvent.change(choose, { target: { value: 'Company setup' } });
+    expect(screen.getByText(/ask Billing to check the plan/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Open Demo requests/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+    fireEvent.click(screen.getByText('Prepare a note for Sales'));
+    expect(screen.getByText(/No change to access or billing/)).toBeVisible();
+    expect(screen.getByText(/off for this company/)).toBeVisible();
+    fireEvent.change(choose, { target: { value: 'Blocked setup step' } });
+    expect(screen.getByText(/missing notice does not mean/)).toBeVisible();
+    expect(screen.getByText(/reload assignments/)).toBeVisible();
+    expect(screen.queryByText(/No change to access or billing/)).toBeNull();
+    expect(screen.getByRole('link', { name: /Open Support tickets/ })).toHaveAttribute('href', 'https://ops.clor.in/#/tickets');
+    expect(api.stage).not.toHaveBeenCalled();
+  });
+
+  it('accepts only a known question and drops the old handover on navigation', async () => {
+    window.history.replaceState({}, '', '/control?task=operations&question=client-payment');
+    const view = () => <GuardProvider><Control me={{ role: 'VIEWER' }} go={vi.fn()} /></GuardProvider>;
+    const page = render(view());
+    expect(await screen.findByLabelText('What does the client need?')).toHaveValue('Payment problem');
+    expect(screen.getByText(/Please hold off on paying again/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Open Payments in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/payments');
+    window.history.replaceState({}, '', '/control?task=operations&question=private999');
+    page.rerender(view());
+    expect(screen.getByLabelText('What does the client need?')).toHaveValue('');
+    expect(screen.queryByText(/Please hold off on paying again/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /Open Payments in Ops/ })).toBeNull();
+    expect(screen.queryByText(/private999/)).toBeNull();
+    expect(api.stage).not.toHaveBeenCalled();
+  });
+
   it('keeps release actions read-only for viewers', async () => {
     show('VIEWER', 'release');
     expect(await screen.findByText(/Full tests must pass/)).toBeTruthy();
@@ -85,6 +125,8 @@ describe('platform control page', () => {
     expect(prepare.disabled).toBe(false);
     fireEvent.click(prepare);
     expect(await screen.findByText(/staging workflow has started/)).toBeTruthy();
+    expect(api.runTests).toHaveBeenCalledWith(release.head.sha);
+    expect(api.stage).toHaveBeenCalledWith(release.head.sha);
     expect(api.runTests).toHaveBeenCalledTimes(1);
     expect(api.stage).toHaveBeenCalledTimes(1);
   });

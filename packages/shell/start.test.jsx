@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ options: vi.fn(), start: vi.fn(), pending: vi.fn(), confirm: vi.fn() }));
 vi.mock('@platform/auth', () => ({
-  signupOptions: (a) => api.options(a),
+  signupOptions: (...args) => api.options(...args),
   signupStart: (b) => api.start(b),
   signupPending: (t) => api.pending(t),
   signupConfirm: (b) => api.confirm(b),
@@ -68,6 +68,50 @@ describe('Start a free trial', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send it again' }));
     await waitFor(() => expect(api.start).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('button', { name: 'Sent again' })).toBeDisabled();
+  });
+
+  it('keeps a pricing offer with its product and only passes the product to guided demos', async () => {
+    window.history.replaceState(null, '', '/start?app=books&plan=books-plus');
+    api.start.mockResolvedValue({ linkHours: 12 });
+    render(<Start />);
+    await screen.findByText(/14 days free/);
+    expect(api.options).toHaveBeenCalledWith('accounting', 'books-plus');
+    expect(screen.getByRole('link', { name: 'Request a guided demo' })).toHaveAttribute('href', 'https://clor.in/demo?app=books');
+    fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'test@example.com' } });
+    api.options.mockResolvedValue({ ...OFFER, trialDays: 21 });
+    await pickOption(screen.getByLabelText('Product to try first'), 'People');
+    await screen.findByText(/21 days free/);
+    expect(api.options).toHaveBeenLastCalledWith('people', undefined);
+    expect(screen.getByRole('link', { name: 'Request a guided demo' })).toHaveAttribute('href', 'https://clor.in/demo?app=people');
+    fireEvent.click(screen.getByRole('button', { name: /Send me the link/ }));
+    await screen.findByText(/12 hours/);
+    expect(api.start).toHaveBeenCalledWith(expect.objectContaining({ email: 'test@example.com', app: 'people', plan: undefined }));
+  });
+
+  it('offers a retry for temporary failures without losing the private link and updates the end date as products change', async () => {
+    window.history.replaceState(null, '', '/start?t=retry-0123456789abcdef');
+    api.pending.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+      ...OFFER, app: 'people', email: 'test@example.com', daysBySelection: { people: 21, 'payroll,people': 7, 'accounting,payroll,people': 0 },
+    });
+    render(<Start />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await screen.findByText(/trial runs 21 days/);
+    expect(window.location.search).toBe('');
+    expect(api.pending).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Payroll' }));
+    expect(screen.getByText(/trial runs 7 days/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Books' }));
+    expect(screen.getByRole('button', { name: /Open Admin Centre/ })).toBeDisabled();
+    expect(screen.getByText(/This selection has no free trial/)).toBeInTheDocument();
+  });
+
+  it('never substitutes a generic offer for a product that is unavailable', async () => {
+    window.history.replaceState(null, '', '/start?app=books');
+    api.options.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ...OFFER, apps: OFFER.apps.slice(1) });
+    render(<Start />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /Send me the link/ })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Request a guided demo' })).toHaveAttribute('href', 'https://clor.in/demo?app=books');
   });
 
   it('shows the server’s refusal for an email that already signs in, and offers sign in', async () => {

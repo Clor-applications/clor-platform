@@ -1,3 +1,6 @@
+import { istDate } from '../utils/istDate.js';
+import { invoiceBalances } from './invoiceBalance.js';
+import { requestAdjustment } from './paymentReview.js';
 import { Prisma } from '../generated/platform/index.js';
 import QRCode from 'qrcode';
 import { unitWord } from '../services/pricing/deals.js';
@@ -8,7 +11,7 @@ import { deriveStateCodeFromInput, gstinStateCode, isValidGstinChecksum, isValid
 import { gstOn } from '../services/pricing/engine.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { APP_CATALOG } from '../constants/appCatalog.js';
-import { recordInvoicePayment, recordInvoicePaymentTransaction } from './events.js';
+import { receiptNumber, recordInvoicePayment, recordInvoicePaymentTransaction } from './events.js';
 import { spendSubscriptionCredits } from './subscriptionCredits.js';
 import { syncAccountEntitlement } from '../services/subscriptions.js';
 import { cancelUnsentInvoiceMail } from './invoiceMailCancel.js';
@@ -69,9 +72,19 @@ export function cleanBuyer(input: any, fallbackName: string): { buyer: Buyer; pr
 
 /** What the customer is billed: lines, GST by CLOR's standing and the buyer's state, and the total. */
 export async function totalsFor(lines: Line[], buyerStateCode: string | null) {
+  return invoiceTotals(lines, buyerStateCode, await taxSetting());
+}
+
+export function invoiceTotals(lines: Line[], buyerStateCode: string | null, gst: Awaited<ReturnType<typeof taxSetting>>) {
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
-  const tax = gstOn(subtotal, await taxSetting(), buyerStateCode);
+  const tax = gstOn(subtotal, gst, buyerStateCode);
   return { subtotal, tax, taxTotal: tax.amount, total: subtotal + tax.amount };
+}
+
+export function buyerLocation(branch?: { state: string | null; gstin: string | null } | null) {
+  const gstin = branch?.gstin && isValidGstinFormat(branch.gstin) ? branch.gstin.toUpperCase() : null;
+  const state = branch?.state || null;
+  return { state, gstin, stateCode: gstin ? gstinStateCode(gstin) : state ? deriveStateCodeFromInput(state) || null : null };
 }
 
 /** The customer as CLOR knows them: the account's name, its first company's head office and the owner's email. */
@@ -84,13 +97,9 @@ export async function buyerFor(accountId: string): Promise<Buyer> {
     const branch = org ? await platformPrisma.branch.findFirst({ where: { orgId: org.id, isActive: true }, orderBy: { createdAt: 'asc' }, select: { addressLine1: true, addressLine2: true, city: true, state: true, gstin: true } }) : null;
     const owner = await platformPrisma.accountMembership.findFirst({ where: { accountId, role: 'OWNER' }, orderBy: { createdAt: 'asc' }, select: { userId: true } });
     const user = owner ? await platformPrisma.user.findUnique({ where: { id: owner.userId }, select: { email: true } }) : null;
-    const gstin = branch?.gstin && isValidGstinFormat(branch.gstin) ? branch.gstin.toUpperCase() : null;
-    const state = branch?.state || null;
     return {
       name: org?.name || account.name,
-      gstin,
-      stateCode: gstin ? gstinStateCode(gstin) : state ? deriveStateCodeFromInput(state) || null : null,
-      state,
+      ...buyerLocation(branch),
       address: [branch?.addressLine1, branch?.addressLine2, branch?.city].filter(Boolean).join(', ') || null,
       email: user?.email || null,
     };
@@ -170,9 +179,11 @@ export async function createDraft(input: DraftInput, userId: string | null, orig
   );
 }
 
-export async function updateDraft(id: string, input: DraftInput) {
+export async function updateDraft(id: string, input: DraftInput, reviewedAt?: string) {
   const inv = await getInvoice(id);
   if (inv.status !== 'DRAFT') throw new PaymentsError('Only a draft can be changed. An issued invoice is cancelled and raised again.', 409);
+  if (reviewedAt !== undefined && reviewedAt !== inv.updatedAt.toISOString())
+    throw new PaymentsError('The draft changed. Keep your edits for comparison and reopen the invoice.', 409);
   const { lines, problems } = cleanLines(input.lines ?? inv.lines);
   const { buyer, problems: bp } = cleanBuyer(input.buyer ?? inv.buyer, (inv.buyer as any)?.name || '');
   const period = cleanPeriod({ periodStart: input.periodStart !== undefined ? input.periodStart : inv.periodStart, periodEnd: input.periodEnd !== undefined ? input.periodEnd : inv.periodEnd, months: input.months ?? inv.months }, problems);
@@ -181,16 +192,19 @@ export async function updateDraft(id: string, input: DraftInput) {
   const t = await totalsFor(lines, buyer.stateCode);
   const r = await outsideTenant('billing: change an invoice draft', () =>
     platformPrisma.billingInvoice.updateMany({
-      where: { id, status: 'DRAFT' },
+      where: { id, status: 'DRAFT', updatedAt: inv.updatedAt },
       data: { lines: lines as any, buyer: buyer as any, subtotal: t.subtotal, tax: t.tax as any, taxTotal: t.taxTotal, total: t.total, note: input.note !== undefined ? str(input.note, 600) : inv.note, ...period },
     }),
   );
-  if (!r.count) throw new PaymentsError('This invoice was issued a moment ago. Open it again.', 409);
+  if (!r.count) throw new PaymentsError('The invoice changed while you were editing. Reopen it before making changes.', 409);
   return getInvoice(id);
 }
 
-export async function deleteDraft(id: string) {
-  const r = await outsideTenant('billing: discard an invoice draft', () => platformPrisma.billingInvoice.deleteMany({ where: { id, status: 'DRAFT' } }));
+export async function deleteDraft(id: string, reviewedAt?: string) {
+  const r = await outsideTenant('billing: discard an invoice draft', () =>
+    platformPrisma.billingInvoice.deleteMany({ where: { id, status: 'DRAFT', updatedAt: reviewedAt } }),
+  );
+  if (!r.count && reviewedAt) throw new PaymentsError('The draft changed or is no longer available. Check Invoices before discarding anything.', 409);
   if (!r.count) throw new PaymentsError('Only a draft can be discarded. Cancel an issued invoice instead.', 409);
 }
 
@@ -207,12 +221,14 @@ export async function payToFor(total: number, number: string) {
 }
 
 /** Issue a draft: the next number of this financial year's series, today's date, and everything on it frozen. */
-export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number } = {}) {
+export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number; review?: { updatedAt: string; total: number }; renewal?: { version: Date; draftVersion: Date; total?: number } } = {}) {
   const inv = await getInvoice(id);
   if (inv.status !== 'DRAFT') throw new PaymentsError('This invoice is already issued.', 409);
   if (inv.total <= 0) throw new PaymentsError('An invoice for ₹0 cannot be issued. Put a price on the lines.', 400);
   const buyer = inv.buyer as Buyer;
   const t = await totalsFor(inv.lines as Line[], buyer.stateCode);
+  if (opts.review && (opts.review.updatedAt !== inv.updatedAt.toISOString() || opts.review.total !== inv.total || opts.review.total !== t.total))
+    throw new PaymentsError('The invoice or tax amount changed. Check the latest draft before issuing it.', 409);
   const useCredits = opts.creditTotal !== undefined;
   if (useCredits && opts.creditTotal !== t.total) throw new PaymentsError('The invoice total changed. Open the draft again to approve the current amount.', 409);
   const gst = await taxSetting();
@@ -225,17 +241,35 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
   const po = await purchaseOrderOn(inv.accountId, inv.periodStart || now.toISOString().slice(0, 10));
   return outsideTenant('billing: issue an invoice', () =>
     platformPrisma.$transaction(async (tx) => {
+      // A draft may predate the owner's decision. Serialize the final issue
+      // with renewal changes before allocating a number or taking any credit.
+      if (inv.source === 'RENEWAL') {
+        await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId" = ${inv.accountId} FOR UPDATE`;
+        const sub = await tx.subscription.findUnique({ where: { accountId: inv.accountId },
+          select: { currentPeriodEnd: true, cancelAtPeriodEnd: true, status: true, updatedAt: true } });
+        if (opts.renewal) {
+          const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Account" WHERE id = ${inv.accountId} AND "suspendedAt" IS NULL FOR SHARE`;
+          if (!active.length || +opts.renewal.draftVersion !== +inv.updatedAt || sub?.updatedAt.getTime() !== opts.renewal.version.getTime()
+              || (opts.renewal.total !== undefined && t.total !== opts.renewal.total)) {
+            throw new PaymentsError('The renewal changed. Review the draft before billing.', 409, [], 'RENEWAL_CHANGED');
+          }
+        }
+        if (sub?.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd || istDate(sub.currentPeriodEnd) !== inv.renewalFor) {
+          throw new PaymentsError('The renewal is off or the period changed. Check the current plan before billing.', 409, [], 'RENEWAL_CHANGED');
+        }
+      }
       await tx.platformSetting.upsert({ where: { key: INVOICING_KEY }, create: { key: INVOICING_KEY, value: {} }, update: {} });
       await tx.$queryRaw`SELECT key FROM "PlatformSetting" WHERE key = ${INVOICING_KEY} FOR UPDATE`;
       const row = await tx.platformSetting.findUnique({ where: { key: INVOICING_KEY } });
       const cur = readInvoicing(row?.value);
+      if (opts.renewal && !cur.renewals.on) throw new PaymentsError('Automatic renewals are off.', 409, [], 'RENEWAL_CHANGED');
       const n = (cur.counters[fy] || 0) + 1;
       const number = formatNumber(cur.prefix, fy, n);
       if (useCredits && !userId) throw new PaymentsError('A billing operator must apply credits.', 403);
       if (useCredits && userId) await spendSubscriptionCredits(tx, { ...inv, total: t.total }, userId);
       const payTo = useCredits ? null : await payToFor(t.total, number);
       const done = await tx.billingInvoice.updateMany({
-        where: { id, status: 'DRAFT', ...(useCredits ? { updatedAt: inv.updatedAt } : {}) },
+        where: { id, status: 'DRAFT', updatedAt: inv.updatedAt },
         data: {
           status: 'ISSUED',
           number,
@@ -269,10 +303,11 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
 /** Mark paid: the UTR of a UPI or bank payment. Recorded as a payment, and the subscription moves on by the invoice's months. */
 export async function markInvoicePaid(
   id: string,
-  input: { reference: string; paidOn: Date; amount?: number | null; tdsDeducted?: number | null; acceptShort?: boolean },
+  input: { reference: string; paidOn: Date; amount?: number | null; tdsDeducted?: number | null; acceptShort?: boolean; note?: string },
   userId: string,
 ) {
   const inv = await getInvoice(id);
+  if (inv.paymentReviewId) throw new PaymentsError('Resolve the payment review in Payments first.', 409);
   if (inv.status === 'PAID') throw new PaymentsError('This invoice is already paid.', 409);
   if (inv.status !== 'ISSUED') throw new PaymentsError('Only an issued invoice can be marked paid.', 409);
   /* Round 67 "tdsonours": a company that deducted tax at source pays the total less the TDS; the invoice is still paid in full. */
@@ -282,17 +317,22 @@ export async function markInvoicePaid(
   /*
    * A short payment still closes the invoice in full, and nothing asks the customer for the rest. That is a
    * decision (CLOR agreed to take less), so it has to be asked for in so many words: a request that does not
-   * say acceptShort is refused, and the shortfall goes on the operator log with the payment.
+   * say acceptShort is refused. A second billing operator checks the agreement before settlement.
    */
   const shortBy = Math.max(0, inv.total - tds - amount);
   if (shortBy > 0 && !input.acceptShort) {
     throw new PaymentsError(`This is ₹${(shortBy / 100).toFixed(2)} short of the invoice. Mark it paid only if CLOR agreed to take less, and say so.`, 409);
   }
+  if (amount + tds > inv.total) throw new PaymentsError('This exceeds the invoice. Check the bank payment with Finance before recording it.', 409);
+  if (shortBy) {
+    if (!input.note || input.note.trim().length < 8) throw new PaymentsError('Explain why CLOR agreed to accept less.', 400);
+    const pending = await requestAdjustment(inv, userId, { amount, tds, reference: input.reference, paidOn: input.paidOn, note: input.note.trim() });
+    return { ...pending, invoice: await getInvoice(id), shortBy, paidUntil: null };
+  }
   /* The claim on the invoice comes first, in one transaction with the payment and the subscription (events.ts). */
   const r = await outsideTenant('billing: mark an invoice paid', () =>
-    recordInvoicePayment({ invoiceId: id, number: inv.number, accountId: inv.accountId, amount, reference: input.reference, paidOn: input.paidOn, months: inv.months, periodStart: inv.periodStart, userId }),
+    recordInvoicePayment({ invoiceId: id, number: inv.number, accountId: inv.accountId, amount, tdsDeducted: tds, reference: input.reference, paidOn: input.paidOn, months: inv.months, periodStart: inv.periodStart, userId }),
   );
-  if (tds) await outsideTenant('billing: TDS on a payment', () => platformPrisma.billingInvoice.update({ where: { id }, data: { tdsDeducted: tds } }));
   return { invoice: await getInvoice(id), paidUntil: r.paidUntil, detail: r.detail, shortBy };
 }
 
@@ -301,9 +341,10 @@ export async function voidInvoice(id: string, reason: string, userId: string) {
   const inv = await getInvoice(id);
   if (inv.status === 'DRAFT') throw new PaymentsError('A draft is discarded, not cancelled.', 409);
   if (inv.status === 'PAID') throw new PaymentsError('A paid invoice cannot be cancelled. Refund the customer and raise a credit note in Books.', 409);
+  if (inv.paymentReviewId) throw new PaymentsError('Resolve the payment review in Payments first.', 409);
   if (inv.status === 'VOID') throw new PaymentsError('This invoice is already cancelled.', 409);
   await outsideTenant('billing: cancel an invoice', () =>
-    platformPrisma.billingInvoice.updateMany({ where: { id, status: 'ISSUED' }, data: { status: 'VOID', voidedAt: new Date(), voidReason: reason.slice(0, 300), voidedByUserId: userId } }),
+    platformPrisma.billingInvoice.updateMany({ where: { id, status: 'ISSUED', paymentReviewId: null }, data: { status: 'VOID', voidedAt: new Date(), voidReason: reason.slice(0, 300), voidedByUserId: userId } }),
   );
   const after = await getInvoice(id);
   /* Cancelled: an email asking for its money that had not gone yet does not go. */
@@ -322,8 +363,8 @@ export async function collectedInvoiceRows(from: Date, before?: Date) {
   // Prisma stores paidAt as a UTC timestamp without a time zone. Comparing it to
   // a timestamptz would shift the boundary by the PostgreSQL session offset.
   const end = before ? Prisma.sql`AND invoice."paidAt" < ${before.toISOString()}::timestamp` : Prisma.empty;
-  return platformPrisma.$queryRaw<{ paidAt: Date; paidAmount: number | null; total: number }[]>`
-    SELECT invoice."paidAt", invoice."paidAmount", invoice.total
+  return platformPrisma.$queryRaw<{ id: string; accountId: string; number: string | null; paidAt: Date; paidAmount: number | null; total: number }[]>`
+    SELECT invoice.id, invoice."accountId", invoice.number, invoice."paidAt", invoice."paidAmount", invoice.total
     FROM "BillingInvoice" invoice
     WHERE invoice."paidAt" >= ${from.toISOString()}::timestamp ${end} AND invoice."voidedAt" IS NULL
       AND NOT EXISTS (SELECT 1 FROM "BillingCreditEntry" credit WHERE credit."invoiceId" = invoice.id)
@@ -333,24 +374,32 @@ export async function collectedInvoiceRows(from: Date, before?: Date) {
 export const isOverdue = (inv: { status: string; dueDate: Date | null }, now = new Date()) => inv.status === 'ISSUED' && Boolean(inv.dueDate && inv.dueDate < now);
 
 const PAGE = 50;
-export async function listInvoices(q: { status?: string; accountId?: string; before?: string }) {
+export async function listInvoices(q: { status?: string; accountId?: string; before?: string; beforeId?: string }) {
   return outsideTenant('billing: invoices', async () => {
     const where: any = {};
-    if (q.status === 'OVERDUE') Object.assign(where, { status: 'ISSUED', dueDate: { lt: new Date() } });
+    if (q.status === 'REVIEW') Object.assign(where, { status: 'ISSUED', paymentReviewId: { not: null } });
+    else if (q.status === 'UNPAID') Object.assign(where, { status: 'ISSUED', paymentReviewId: null });
+    else if (q.status === 'OVERDUE') Object.assign(where, { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date() } });
     else if (q.status && (INVOICE_STATUSES as readonly string[]).includes(q.status)) where.status = q.status;
     if (q.accountId) where.accountId = q.accountId;
-    if (q.before && !Number.isNaN(Date.parse(q.before))) where.createdAt = { lt: new Date(q.before) };
-    const rows = await platformPrisma.billingInvoice.findMany({ where, orderBy: { createdAt: 'desc' }, take: PAGE + 1 });
+    if (q.before && !Number.isNaN(Date.parse(q.before))) {
+      const before = new Date(q.before);
+      where.OR = [{ createdAt: { lt: before } }];
+      if (typeof q.beforeId === 'string' && q.beforeId) where.OR.push({ createdAt: before, id: { lt: q.beforeId } });
+    }
+    const rows = await platformPrisma.billingInvoice.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: PAGE + 1 });
     const names = await platformPrisma.account.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId))] } }, select: { id: true, name: true, code: true } });
     const nameOf = new Map(names.map((a) => [a.id, a]));
-    const counts = await platformPrisma.billingInvoice.groupBy({ by: ['status'], _count: { _all: true }, _sum: { total: true } });
-    const overdue = await platformPrisma.billingInvoice.aggregate({ where: { status: 'ISSUED', dueDate: { lt: new Date() } }, _count: { _all: true }, _sum: { total: true } });
+    const counts = await platformPrisma.billingInvoice.groupBy({ by: ['status'], where: q.accountId ? { accountId: q.accountId } : {}, _count: { _all: true }, _sum: { total: true } });
+    const [balance] = await invoiceBalances(q.accountId ? [q.accountId] : undefined);
+    const { count = 0, amount = 0, overdue = 0, overdueAmount = 0, underReview = 0, paymentStarted = 0 } = balance || {};
     return {
+      balance: { count, amount, overdue, underReview, paymentStarted },
       invoices: rows.slice(0, PAGE).map((r) => ({ ...summary(r), account: nameOf.get(r.accountId) || null })),
       hasMore: rows.length > PAGE,
       totals: {
         ...Object.fromEntries(counts.map((c) => [c.status, { count: c._count._all, amount: c._sum.total || 0 }])),
-        OVERDUE: { count: overdue._count._all, amount: overdue._sum.total || 0 },
+        OVERDUE: { count: overdue, amount: overdueAmount },
       },
     };
   });
@@ -361,7 +410,9 @@ export const summary = (r: any) => ({
   number: r.number,
   accountId: r.accountId,
   status: r.status,
-  overdue: isOverdue(r),
+  overdue: !r.paymentReviewId && isOverdue(r),
+  checkingPayment: Boolean(r.paymentReviewId),
+  paymentStarted: r.status === 'ISSUED' && Boolean(r.payLinkId) && !r.paymentReviewId,
   issueDate: r.issueDate,
   dueDate: r.dueDate,
   /* The taxable value, the GST on it and the period billed: the customer's list shows them per row. */
@@ -381,27 +432,73 @@ export const summary = (r: any) => ({
 
 /* ------------------------------------------------- the customer's own view */
 
+// A credit settles an invoice without a bank transfer. Look up the actual ledger
+// entries in one account-scoped read, never infer a credit from a typed reference.
+type InvoiceKey = { id: string; status: string };
+async function invoiceCredits(accountId: string, rows: InvoiceKey[]) {
+  const ids = rows.filter(r => r.status === 'PAID').map(r => r.id);
+  if (!ids.length) return new Map<string, number>();
+  const entries = await outsideTenant('billing: subscription credits applied to invoices', () =>
+    platformPrisma.billingCreditEntry.findMany({
+      where: { accountId, kind: 'INVOICE', invoiceId: { in: ids } },
+      select: { invoiceId: true, amount: true },
+    }));
+  return new Map(entries.map(entry => [entry.invoiceId, -entry.amount]));
+}
+
+export async function invoiceSettlement(inv: InvoiceKey & { accountId: string; number: string | null; paymentEventId: string | null }) {
+  const credits = await invoiceCredits(inv.accountId, [inv]);
+  return {
+    creditApplied: credits.get(inv.id) ?? 0,
+    receipt: inv.status === 'PAID' && inv.paymentEventId ? receiptNumber(inv.number) : null,
+  };
+}
+
 /** A customer sees its own issued, paid and cancelled invoices; never a draft. */
-export async function invoicesForAccount(accountId: string) {
-  const rows = await outsideTenant('billing: an account’s own invoices', () =>
-    platformPrisma.billingInvoice.findMany({ where: { accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } }, orderBy: { issueDate: 'desc' }, take: 100 }),
-  );
-  return rows.map(summary);
+export async function invoicesForAccount(accountId: string, after?: string) {
+  return outsideTenant('billing: an account’s own invoices', async () => {
+    const where = { accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } };
+    const limit = 100;
+    // The cursor must itself be a document this customer may read.
+    const anchor = after && await platformPrisma.billingInvoice.findFirst({ where: { ...where, id: after }, select: { issueDate: true } });
+    if (after && !anchor) return null;
+    const rows = await platformPrisma.billingInvoice.findMany({
+      where: {
+        ...where,
+        ...(anchor && { OR: [
+          { issueDate: anchor.issueDate, id: { lt: after } },
+          ...(anchor.issueDate ? [{ issueDate: { lt: anchor.issueDate } }, { issueDate: null }] : []),
+        ] }),
+      },
+      orderBy: [{ issueDate: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+      take: limit + 1,
+    });
+    const page = rows.slice(0, limit);
+    const credits = await invoiceCredits(accountId, page);
+    return {
+      invoices: page.map(r => ({ ...summary(r), paidAmount: r.paidAmount, creditApplied: credits.get(r.id) ?? 0 })),
+      next: rows.length > limit ? page[limit - 1].id : null,
+    };
+  });
 }
 
 export async function invoiceForAccount(accountId: string, id: string) {
   const inv = await outsideTenant('billing: an account’s own invoice', () => platformPrisma.billingInvoice.findFirst({ where: { id, accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } } }));
   if (!inv) throw new PaymentsError('No such invoice.', 404);
-  return customerView(inv);
+  const settlement = await invoiceSettlement(inv);
+  return customerView(inv, settlement);
 }
 
 /** What the customer may read: no staff ids, no Books connector detail. A paid or cancelled invoice drops the way to pay. */
-export function customerView(inv: any) {
+function customerView(inv: any, settlement: Awaited<ReturnType<typeof invoiceSettlement>>) {
   return {
     id: inv.id,
     number: inv.number,
     status: inv.status,
-    overdue: isOverdue(inv),
+    overdue: !inv.paymentReviewId && isOverdue(inv),
+    checkingPayment: Boolean(inv.paymentReviewId),
+    paymentStarted: inv.status === 'ISSUED' && Boolean(inv.payLinkId) && !inv.paymentReviewId,
+    ...settlement,
     issueDate: inv.issueDate,
     dueDate: inv.dueDate,
     periodStart: inv.periodStart,
@@ -414,10 +511,10 @@ export function customerView(inv: any) {
     buyer: inv.buyer,
     seller: inv.seller,
     note: inv.note,
-    payTo: inv.status === 'ISSUED' ? inv.payTo : null,
+    payTo: inv.status === 'ISSUED' && !inv.paymentReviewId ? inv.payTo : null,
     paidAt: inv.paidAt,
     paidAmount: inv.paidAmount,
-    paymentReference: inv.paymentReference,
+    paymentReference: settlement.creditApplied ? null : inv.paymentReference,
     voidedAt: inv.voidedAt,
     poNumber: inv.poNumber ?? null,
     poDate: inv.poDate ?? null,

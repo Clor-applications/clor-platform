@@ -3,6 +3,7 @@ import { Send } from "@ui/components/ui/lineIcons";
 
 import Modal from "@ui/components/ui/Modal";
 import { confirmDialog, notify } from "@ui/components/ui/notify";
+import { closeTicketPrompt, useTicketSend } from "@ui/components/ui/useTicketSend";
 import { openTicket } from "@platform/admin/account";
 import { appFromHost } from "../platform/appHosts";
 
@@ -35,11 +36,12 @@ export default function AskSupport({ onClose }) {
   const [urgent, setUrgent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const delivery = useTicketSend();
   const ready = ticketReady(subject, body);
   const dirty = Boolean(subject || body || urgent);
   const cancel = async () => {
     if (busy) return;
-    if (!dirty || await confirmDialog({ title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true })) onClose();
+    if (!dirty || await confirmDialog(delivery.retry ? closeTicketPrompt : { title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true })) onClose();
   };
 
   const send = async (e) => {
@@ -48,16 +50,16 @@ export default function AskSupport({ onClose }) {
     setBusy(true);
     setError("");
     try {
-      await openTicket({
+      const ticket = await delivery.send({
         subject: subject.trim(),
         body: body.trim(),
         category: "QUESTION",
         app: ticketAppHere(),
         requestId: null,
         urgent,
-      });
+      }, openTicket);
       notify.success(
-        "Sent to CLOR support. The answer comes by email; follow it in Admin center → Support.",
+        "Ticket " + (ticket.code || "saved") + ". Follow the conversation in Admin Centre → Support.",
       );
       onClose();
     } catch (err) {
@@ -73,6 +75,7 @@ export default function AskSupport({ onClose }) {
       onClose={onClose}
       maxWidthClass="max-w-lg"
       dirty={dirty}
+      discardPrompt={delivery.retry ? closeTicketPrompt : undefined}
       busy={busy}
       footer={
         <div className="flex justify-end gap-2">
@@ -90,12 +93,12 @@ export default function AskSupport({ onClose }) {
             disabled={!ready || busy}
           >
             <Send size={16} aria-hidden="true" />{" "}
-            {busy ? "Sending…" : "Send to CLOR support"}
+            {busy ? "Sending…" : delivery.retry ? "Retry same ticket" : "Send to CLOR support"}
           </button>
         </div>
       }
     >
-      <form id="ask-support" className="grid gap-4" onSubmit={send}>
+      <form id="ask-support" aria-label="Ticket details" tabIndex={delivery.retry ? 0 : undefined} className="grid gap-4" onSubmit={send}>
         <p className="ui-caption">
           CLOR support answers by email, usually within one working day.
         </p>
@@ -108,6 +111,7 @@ export default function AskSupport({ onClose }) {
           <span>Subject</span>
           <input
             className="ui-input"
+            disabled={busy || Boolean(delivery.retry)}
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             maxLength={160}
@@ -120,6 +124,7 @@ export default function AskSupport({ onClose }) {
           <textarea
             className="ui-input"
             rows={5}
+            disabled={busy || Boolean(delivery.retry)}
             value={body}
             onChange={(e) => setBody(e.target.value)}
             maxLength={8000}
@@ -131,6 +136,7 @@ export default function AskSupport({ onClose }) {
           <input
             type="checkbox"
             className="ui-checkbox"
+            disabled={busy || Boolean(delivery.retry)}
             checked={urgent}
             onChange={(e) => setUrgent(e.target.checked)}
           />

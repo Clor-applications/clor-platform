@@ -53,6 +53,14 @@ export const RolePermissionManager = ({ params } = {}) => {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [loadedRole, setLoadedRole] = useState('');
+  const [listAttempt, retryList] = React.useReducer(n => n + 1, 0);
+  const [grantAttempt, retryGrants] = React.useReducer(n => n + 1, 0);
+  const selectedRole = roles.find(r => String(r.id) === roleId);
+  const ready = Boolean(selectedRole && loadedRole === roleId);
+  const busy = saving || applying;
+  const editable = ready && mayEdit && !busy;
   const [error, setError] = useState('');
   const [savedAt, setSavedAt] = useState(0);
 
@@ -65,11 +73,13 @@ export const RolePermissionManager = ({ params } = {}) => {
       try {
         const [cat, roleRes] = await Promise.all([getPermissionCatalog(), listRoles(platformOrgId())]);
         if (cancelled) return;
-        const list = Array.isArray(roleRes?.roles) ? roleRes.roles : [];
+        if (!Array.isArray(roleRes?.roles)) throw new Error('The role list is unavailable.');
+        const list = roleRes.roles;
         if (!Array.isArray(cat?.modules) || !Array.isArray(cat?.presets)) throw new Error('The permission catalogue is unavailable.');
         setCatalog(cat);
         setRoles(list);
-        setRoleId((prev) => prev || (list.some((r) => String(r.id) === askedRole) ? askedRole : String(list[0]?.id || '')));
+        // A stale link must never select an unrelated role for editing.
+        setRoleId(askedRole ? (list.some(r => String(r.id) === askedRole) ? askedRole : '') : String(list[0]?.id || ''));
       } catch (e) {
         if (!cancelled) setError(errorWords(e, 'load the roles'));
       } finally {
@@ -79,7 +89,7 @@ export const RolePermissionManager = ({ params } = {}) => {
     return () => {
       cancelled = true;
     };
-  }, [askedRole]);
+  }, [askedRole, listAttempt]);
 
   // Load the selected role's grants.
   useEffect(() => {
@@ -90,10 +100,14 @@ export const RolePermissionManager = ({ params } = {}) => {
       try {
         const res = await getRolePermissions(roleId);
         if (cancelled) return;
-        const set = new Set(res?.permissions || []);
+        if (String(res?.role?.id) !== roleId || !Array.isArray(res?.permissions)) {
+          throw new Error('Could not confirm the permissions for this role.');
+        }
+        const set = new Set(res.permissions);
         setGranted(set);
         setBaseline(new Set(set));
-        setLevels(res?.levels || {});
+        setLevels(res.levels || {});
+        setLoadedRole(roleId);
       } catch (e) {
         if (!cancelled) setError(errorWords(e, 'load this role’s permissions'));
       }
@@ -101,7 +115,7 @@ export const RolePermissionManager = ({ params } = {}) => {
     return () => {
       cancelled = true;
     };
-  }, [roleId]);
+  }, [roleId, grantAttempt]);
 
   // The flag lives on the role row, which the list already carries.
   const roleOwnDocs = Boolean(roles.find((r) => String(r.id) === String(roleId))?.ownDocumentsOnly);
@@ -110,17 +124,17 @@ export const RolePermissionManager = ({ params } = {}) => {
     setOwnDocsBaseline(roleOwnDocs);
   }, [roleId, roleOwnDocs]);
 
-  const dirty = useMemo(() => {
-    if (ownDocs !== ownDocsBaseline) return true;
+  const grantsChanged = useMemo(() => {
     if (granted.size !== baseline.size) return true;
     for (const k of granted) if (!baseline.has(k)) return true;
     return false;
-  }, [granted, baseline, ownDocs, ownDocsBaseline]);
+  }, [granted, baseline]);
+  const dirty = ready && (grantsChanged || ownDocs !== ownDocsBaseline);
   /* Leaving the page with unsaved ticks asks first, as the role switch below does. */
   useUnsavedChanges(dirty);
 
   const toggle = (k) => {
-    if (!mayEdit) return;
+    if (!editable) return;
     setGranted((prev) => {
       const next = new Set(prev);
       if (next.has(k)) next.delete(k);
@@ -130,7 +144,7 @@ export const RolePermissionManager = ({ params } = {}) => {
   };
 
   const setMany = (keys, on) => {
-    if (!mayEdit) return;
+    if (!editable) return;
     setGranted((prev) => {
       const next = new Set(prev);
       for (const k of keys) {
@@ -142,71 +156,86 @@ export const RolePermissionManager = ({ params } = {}) => {
   };
 
   const save = async () => {
-    if (!mayEdit || !dirty || saving) return;
+    if (!editable || !dirty) return;
+    let grantsSaved = false;
     setSaving(true);
+    setSavedAt(0);
     setError('');
     try {
       // Only grants the catalogue still knows; a retired key would be refused.
       const known = catalogKeys(catalog.modules);
       const keep = Array.from(granted).filter((k) => known.has(k));
       const keptLevels = Object.fromEntries(Object.entries(levels).filter(([k]) => granted.has(k)));
-      await setRolePermissions(roleId, keep, keptLevels);
+      if (grantsChanged) {
+        await setRolePermissions(roleId, keep, keptLevels);
+        setBaseline(new Set(keep));
+        setGranted(new Set(keep));
+        setLevels(keptLevels);
+        grantsSaved = true;
+      }
       if (ownDocs !== ownDocsBaseline) {
         await updateRole(platformOrgId(), roleId, { ownDocumentsOnly: ownDocs });
         setRoles((prev) => prev.map((r) => (String(r.id) === String(roleId) ? { ...r, ownDocumentsOnly: ownDocs } : r)));
         setOwnDocsBaseline(ownDocs);
       }
-      setBaseline(new Set(keep));
-      setGranted(new Set(keep));
       setSavedAt(Date.now());
       notify.success(`Saved the permissions of ${roles.find((r) => String(r.id) === String(roleId))?.name || 'the role'}.`);
       /* How the role now stands against its template is the server's to say. */
-      listRoles(platformOrgId()).then((r) => Array.isArray(r?.roles) && setRoles(r.roles)).catch(() => {});
-      // The editor may have just changed their own role.
-      permissions?.reload?.();
+      listRoles(platformOrgId()).then(({ roles: list }) => {
+        const saved = list?.find(role => String(role.id) === roleId);
+        if (saved) setRoles(current => current.map(role => String(role.id) === roleId ? { ...role, template: saved.template } : role));
+      }).catch(() => {});
     } catch (e) {
-      setError(errorWords(e, 'save the permissions'));
+      setError(grantsSaved
+        ? 'Permissions saved. We could not confirm “Own documents only”. Check the setting and save again.'
+        : errorWords(e, 'save the permissions'));
     } finally {
       setSaving(false);
+      permissions?.reload?.();
     }
   };
 
   const applyPreset = async (preset) => {
-    if (!mayEdit || !preset) return;
+    if (!editable || !preset) return;
+    setApplying(true);
+    setSavedAt(0);
     setError('');
     try {
       const res = await expandPreset(roleId, preset);
-      setGranted(new Set(res?.permissions || []));
+      if (!Array.isArray(res?.permissions)) throw new Error('This template is unavailable.');
+      setGranted(new Set(res.permissions));
       // A template is the whole shape of a role, including whether its holders
       // see only their own documents.
       const meta = catalog.presets.find((p) => p.key === preset);
       if (meta) setOwnDocs(Boolean(meta.ownDocumentsOnly));
     } catch (e) {
       setError(errorWords(e, 'apply the template'));
+    } finally {
+      setApplying(false);
     }
   };
 
-  const selectedRole = roles.find((r) => String(r.id) === String(roleId)) || null;
   const total = catalog.modules.reduce((n, m) => n + moduleKeys(m).length, 0);
   const revert = () => {
+    setError('');
     setGranted(new Set(baseline));
     setOwnDocs(ownDocsBaseline);
   };
 
   return (
-    <div className="ws">
+    <div className="ws ws-permission-editor">
       <div className="ws-inner">
         <PageHead
           crumbs={['Users & access', 'Permissions']}
           title="Permissions"
-          meta={dirty ? 'Unsaved changes' : savedAt ? 'Saved' : null}
+          meta={applying ? 'Loading template…' : dirty ? 'Unsaved changes' : savedAt ? 'Saved' : null}
           actions={
             roles.length ? (
               <>
-                <button type="button" className="ws-btn ws-btn--quiet" onClick={revert} disabled={!dirty || saving}>
+                <button type="button" className="ws-btn ws-btn--quiet" onClick={revert} disabled={!dirty || busy}>
                   <RotateCcw size={16} aria-hidden="true" /> Revert
                 </button>
-                <button type="button" className="ws-btn ws-btn--primary" onClick={save} disabled={!mayEdit || !dirty || saving}>
+                <button type="button" className="ws-btn ws-btn--primary" onClick={save} disabled={!editable || !dirty}>
                   {saving ? <Spinner /> : <Save size={16} aria-hidden="true" />} {saving ? 'Saving…' : 'Save changes'}
                 </button>
               </>
@@ -223,93 +252,112 @@ export const RolePermissionManager = ({ params } = {}) => {
 
         {loading ? (
           <Loading shape="card" rows={3} label="Loading roles and permissions…" />
+        ) : !roles.length && error ? (
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={retryList}>Retry loading roles</button>
         ) : !roles.length ? (
           <Empty icon={EMPTY_ICON} compact action={{ label: 'Open Roles', onClick: () => requestOpenScreen('roles') }}>No roles yet. Permissions are set on a role.</Empty>
         ) : (
-          <div className="ws-layout">
-            <div className="grid gap-4 min-w-0">
-              {/* Filter chips (aria-pressed): they narrow one matrix, they are not tabs with panels. */}
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Permissions for">
-                {[{ id: 'all', label: 'All apps' }, ...offeredApps].map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    aria-pressed={forApp === a.id}
-                    onClick={() => setForApp(a.id)}
-                    className={`ws-btn ws-btn--small ${forApp === a.id ? 'ws-btn--quiet' : ''}`}
-                    style={forApp === a.id ? { borderColor: 'rgb(var(--ws-accent))', color: 'rgb(var(--ws-accent))' } : { background: 'none' }}
-                  >
-                    {a.label}
-                  </button>
+          <>
+            <div className="grid gap-1">
+              <label className="text-sm font-semibold" htmlFor="rpm-role">{mayEdit ? 'Editing role' : 'Viewing role'}</label>
+              <select id="rpm-role" className="ui-select w-full" value={roleId} disabled={busy} onChange={async (e) => {
+                const next = e.target.value;
+                /* Switching role dropped the unsaved ticks without a word (audit, 21 Nov 2026). */
+                if (dirty && !(await confirmDialog({ title: `Discard the changes to ${selectedRole?.name || 'this role'}?`, message: 'The ticks you changed have not been saved. Save them first to keep them.', confirmLabel: 'Discard and switch', cancelLabel: 'Keep editing', stayFirst: true }))) return;
+                setLoadedRole('');
+                setError('');
+                setSavedAt(0);
+                setRoleId(next);
+              }}>
+                {!roleId && <option value="" disabled>Choose a role</option>}
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                    {r.roleType && r.roleType !== 'CUSTOM' && r.name.toLowerCase() !== r.roleType.toLowerCase() ? ` — ${r.roleType.toLowerCase()}` : ''}
+                  </option>
                 ))}
-              </div>
-
-              <PermissionMatrix
-                key={`${roleId}:${forApp}`}
-                /* Time & Leave shows under People or Attendance, whichever the company has (TIME-LEAVE-DECISIONS M1). */
-                modules={visibleModules(catalog.modules, offeredApps.map((a) => a.id), forApp)}
-                granted={granted}
-                readOnly={!mayEdit}
-                onToggle={toggle}
-                onSetMany={setMany}
-              />
-
-              <p className="ws-card-blurb">
-                Which records a person sees comes from their branches, set in Members.
-              </p>
+              </select>
+              {selectedRole?.description ? <p className="ui-caption">{selectedRole.description}</p> : null}
             </div>
+            {!roleId ? (
+              <p role="status" className="ws-notice">That role is no longer available. Choose another role to see its permissions.</p>
+            ) : !ready ? (
+              error ? <button type="button" className="ws-btn ws-btn--quiet" onClick={retryGrants}>Retry loading permissions</button>
+                : <Loading shape="card" rows={3} label="Loading this role’s permissions…" />
+            ) : (
+              <div className="ws-layout">
+                <div className="grid gap-4 min-w-0">
+                  <p className="ws-card-blurb">
+                    {mayEdit ? 'Saving changes affects everyone with this role. App filters only change what you see.' : 'You can review these permissions. Ask an administrator to change them.'}
+                  </p>
+                  {/* Filter chips (aria-pressed): they narrow one matrix, they are not tabs with panels. */}
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Permissions for">
+                    {[{ id: 'all', label: 'All apps' }, ...offeredApps].map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        aria-pressed={forApp === a.id}
+                        onClick={() => setForApp(a.id)}
+                        className={`ws-btn ws-btn--small ${forApp === a.id ? 'ws-btn--quiet' : ''}`}
+                        style={forApp === a.id ? { borderColor: 'rgb(var(--ws-accent))', color: 'rgb(var(--ws-accent))' } : { background: 'none' }}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
 
-            <aside className="ws-side">
-              <Panel title="Role">
-                <div className="grid gap-1">
-                  <label className="text-sm font-semibold" htmlFor="rpm-role">Editing</label>
-                  <select id="rpm-role" className="ui-select w-full" value={roleId} disabled={saving} onChange={async (e) => {
-                    const next = e.target.value;
-                    /* Switching role dropped the unsaved ticks without a word (audit, 21 Nov 2026). */
-                    if (dirty && !(await confirmDialog({ title: `Discard the changes to ${selectedRole?.name || 'this role'}?`, message: 'The ticks you changed have not been saved. Save them first to keep them.', confirmLabel: 'Discard and switch', cancelLabel: 'Keep editing', stayFirst: true }))) return;
-                    setRoleId(next);
-                  }}>
-                    {roles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                        {r.roleType && r.roleType !== 'CUSTOM' ? ` — ${r.roleType.toLowerCase()}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedRole?.description ? <p className="ui-caption">{selectedRole.description}</p> : null}
+                  <PermissionMatrix
+                    key={`${roleId}:${forApp}`}
+                    /* Time & Leave shows under People or Attendance, whichever the company has (TIME-LEAVE-DECISIONS M1). */
+                    modules={visibleModules(catalog.modules, offeredApps.map((a) => a.id), forApp)}
+                    granted={granted}
+                    readOnly={!editable}
+                    onToggle={toggle}
+                    onSetMany={setMany}
+                  />
+
+                  <p className="ws-card-blurb">
+                    To change which branches someone can access, open Members.
+                  </p>
                 </div>
-                {mayEdit && !dirty ? <TemplateDrift template={selectedRole?.template} modules={catalog.modules} onMatch={() => applyPreset(selectedRole.template.key)} /> : null}
-                <Meter coverage label="Granted" used={granted.size} limit={total || null} />
-                <label className="flex items-start gap-2 text-sm" htmlFor="rpm-own-docs">
-                  <input id="rpm-own-docs" type="checkbox" className="mt-0.5" checked={ownDocs} disabled={!mayEdit} onChange={(e) => { if (mayEdit) setOwnDocs(e.target.checked); }} />
-                  <span>
-                    Own documents only
-                    <span className="block ui-caption">Only documents they created.</span>
-                  </span>
-                </label>
-              </Panel>
-              {mayEdit && catalog.presets.length ? (
-                <Panel title="Start from a template">
-                  <select
-                    id="rpm-preset"
-                    aria-label="Template"
-                    className="ui-select w-full"
-                    defaultValue=""
-                    onChange={(e) => {
-                      applyPreset(e.target.value);
-                      e.target.value = '';
-                    }}
-                  >
-                    <option value="">Choose a template…</option>
-                    {catalog.presets.map((p) => (
-                      <option key={p.key} value={p.key}>{p.label}</option>
-                    ))}
-                  </select>
-                  <p className="ws-card-blurb">Applies on Save changes.</p>
-                </Panel>
-              ) : null}
-            </aside>
-          </div>
+
+                <aside className="ws-side">
+                  <Panel title="Access limits">
+                    {mayEdit && !dirty && !busy ? <TemplateDrift template={selectedRole?.template} modules={catalog.modules} onMatch={() => applyPreset(selectedRole.template.key)} /> : null}
+                    <Meter coverage label="Granted" used={granted.size} limit={total || null} />
+                    <label className="flex items-start gap-2 text-sm" htmlFor="rpm-own-docs">
+                      <input id="rpm-own-docs" type="checkbox" className="mt-0.5" checked={ownDocs} disabled={!editable} onChange={(e) => { if (editable) setOwnDocs(e.target.checked); }} />
+                      <span>
+                        Own documents only
+                        <span className="block ui-caption">Only documents they created.</span>
+                      </span>
+                    </label>
+                  </Panel>
+                  {mayEdit && catalog.presets.length ? (
+                    <Panel title="Start from a template">
+                      <select
+                        id="rpm-preset"
+                        disabled={busy}
+                        aria-label="Template"
+                        className="ui-select w-full"
+                        defaultValue=""
+                        onChange={(e) => {
+                          applyPreset(e.target.value);
+                          e.target.value = '';
+                        }}
+                      >
+                        <option value="">Choose a template…</option>
+                        {catalog.presets.map((p) => (
+                          <option key={p.key} value={p.key}>{p.label}</option>
+                        ))}
+                      </select>
+                      <p className="ws-card-blurb">Applies on Save changes.</p>
+                    </Panel>
+                  ) : null}
+                </aside>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

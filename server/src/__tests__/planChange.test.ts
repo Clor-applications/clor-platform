@@ -67,13 +67,33 @@ describe('changing the plan from Workspace', () => {
     await request(app).post('/api/billing/plan-change').set(at(boss)).send({ kind: 'WHATEVER' }).expect(400);
   });
 
+  it('protects the reviewed period and opens one ticket for simultaneous stop requests', async () => {
+    const plan = await sub(boss.accountId);
+    const post = (action: string, reviewedAt: Date) => request(app).post('/api/billing/' + action).set(at(boss)).send({ reviewedAt });
+    const tally = () => outsideTenant('test: stop notices', () => platformPrisma.supportTicket.count({
+      where: { accountId: boss.accountId, subject: 'Plan stopped: will not renew' },
+    }));
+    const before = await tally();
+    await post('cancel', new Date(+plan.updatedAt - 1)).expect(409);
+    const responses = await Promise.all([post('cancel', plan.updatedAt), post('cancel', plan.updatedAt)]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await tally()).toBe(before + 1);
+    const changed = await sub(boss.accountId);
+    await post('resume', plan.updatedAt).expect(409);
+    await request(app).post('/api/billing/resume').set(at(member)).send({ reviewedAt: changed.updatedAt }).expect(403);
+    await post('resume', changed.updatedAt).expect(200);
+    await post('cancel', plan.updatedAt).expect(409);
+    expect((await sub(boss.accountId)).cancelAtPeriodEnd).toBe(false);
+    expect(await tally()).toBe(before + 1);
+  });
+
   it('the owner stops renewal; the plan runs to the end of the period; they can turn it back on', async () => {
     const r = await request(app).post('/api/billing/cancel').set(at(boss)).send({ reason: 'Moving to paper' }).expect(200);
     expect(r.body.cancelAtPeriodEnd).toBe(true);
     const after = await sub(boss.accountId);
     expect(after).toMatchObject({ status: 'active', cancelAtPeriodEnd: true });
     await request(app).post('/api/billing/cancel').set(at(boss)).send({}).expect(409);
-    const told = await outsideTenant('test: sales told', () => platformPrisma.supportTicket.findFirst({ where: { accountId: boss.accountId, subject: 'Plan stopped: will not renew' }, include: { messages: true } }));
+    const told = await outsideTenant('test: sales told', () => platformPrisma.supportTicket.findFirst({ where: { accountId: boss.accountId, subject: 'Plan stopped: will not renew', messages: { some: { body: { contains: 'Moving to paper' } } } }, include: { messages: true } }));
     expect(told?.messages[0].body).toContain('Moving to paper');
     await request(app).post('/api/billing/resume').set(at(boss)).send({}).expect(200);
     expect((await sub(boss.accountId)).cancelAtPeriodEnd).toBe(false);

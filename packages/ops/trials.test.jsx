@@ -5,18 +5,19 @@ const api = vi.hoisted(() => ({ accounts: vi.fn(), signups: vi.fn(), extend: vi.
 vi.mock('./api', () => ({
   opsAccounts: (p) => api.accounts(p),
   opsSignups: (p) => api.signups(p),
-  opsExtendTrial: (id, days, reason) => api.extend(id, days, reason),
+  opsExtendTrial: (...args) => api.extend(...args),
   /* Trials no longer imports this; the mock stays so a test can prove nothing is granted. */
   opsGrantPlan: (id, body) => api.grant(id, body),
   opsResendSignup: (id) => api.resend(id),
 }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
 
+import { quoteBack, quoteOrigin } from './trialQuoteRoute';
 import { Trials } from './Trials';
 import { daysLeft } from './trialDays';
 
 const DAY = 86_400_000;
-const rao = { id: 'a1', name: 'Rao Textiles', code: '4831920657', owner: { name: 'Asha Rao', email: 'asha@rao.in' }, apps: ['accounting', 'people', 'attendance'], plan: 'trialing', trialEndsAt: new Date(Date.now() + 3 * DAY).toISOString(), lastActiveAt: null, companies: 1, users: 1 };
+const rao = { id: 'a1', name: 'Rao Textiles', code: '4831920657', owner: { name: 'Asha Rao', email: 'asha@rao.in' }, apps: ['accounting', 'people', 'attendance'], plan: 'trialing', trialVersion: '2026-12-01T12:00:00.000Z', trialEndsAt: new Date(Date.now() + 3 * DAY).toISOString(), lastActiveAt: null, companies: 1, users: 1 };
 const signups = {
   total: 2,
   page: 0,
@@ -39,8 +40,8 @@ describe('Trials in the operator console', () => {
   it('counts the days left in plain words', () => {
     expect(daysLeft(new Date(Date.now() + 3 * DAY).toISOString())).toBe('3 days left');
     expect(daysLeft(new Date(Date.now() + 0.5 * DAY).toISOString())).toBe('1 day left');
-    expect(daysLeft(new Date(Date.now() - 0.2 * DAY).toISOString())).toBe('ends today');
-    expect(daysLeft(new Date(Date.now() - 1.5 * DAY).toISOString())).toBe('ended yesterday');
+    expect(daysLeft(new Date(Date.now() - 0.2 * DAY).toISOString())).toBe('ended less than a day ago');
+    expect(daysLeft(new Date(Date.now() - 1.5 * DAY).toISOString())).toBe('ended 1 day ago');
     expect(daysLeft(new Date(Date.now() - 2.5 * DAY).toISOString())).toBe('ended 2 days ago');
   });
 
@@ -81,6 +82,38 @@ describe('Trials in the operator console', () => {
     expect(api.signups).toHaveBeenCalledTimes(1);
   });
 
+  it('searches and pages sign-ups independently and restores the view after opening a customer', async () => {
+    const views = new Map();
+    api.signups.mockImplementation(async ({ page, q }) => ({
+      ...signups, total: q ? 1 : 26, counts: { EXPIRED: q ? 1 : 26 },
+      signups: [{ ...signups.signups[0], status: 'EXPIRED', email: q || `page${page}@example.com` }],
+    }));
+    const { unmount } = render(<Trials views={views} role="SALES" />);
+    fireEvent.change(await screen.findByLabelText('Sign-up status'), { target: { value: 'EXPIRED' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await screen.findByText('page1@example.com');
+    expect(screen.queryByRole('button', { name: 'Send link again' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search sign-ups'), { target: { value: 'rao@example.com' } });
+    expect(screen.queryByText('page1@example.com')).not.toBeInTheDocument();
+    await screen.findByText('rao@example.com');
+    expect(api.signups).toHaveBeenLastCalledWith({ status: 'EXPIRED', page: 0, q: 'rao@example.com' });
+    expect(api.accounts).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<Trials views={views} role="SALES" />);
+    expect(screen.getByLabelText('Search sign-ups')).toHaveValue('rao@example.com');
+    expect(screen.getByLabelText('Sign-up status')).toHaveValue('EXPIRED');
+  });
+
+  it('keeps trials usable while sign-ups need a retry', async () => {
+    api.signups.mockRejectedValueOnce(new Error('Temporary failure'));
+    render(<Trials role="SUPPORT" />);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Rao Textiles' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('new@one.in');
+    expect(api.accounts).toHaveBeenCalledTimes(1);
+  });
+
   it('has no pager when every trial fits on one page', async () => {
     render(<Trials role="SUPPORT" openAccount={() => {}} />);
     await screen.findAllByRole('button', { name: 'Rao Textiles' });
@@ -106,7 +139,7 @@ describe('Trials in the operator console', () => {
     expect(extend).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Asked for a week more' } });
     fireEvent.click(extend);
-    await waitFor(() => expect(api.extend).toHaveBeenCalledWith('a1', 14, 'Asked for a week more'));
+    await waitFor(() => expect(api.extend).toHaveBeenCalledWith('a1', 14, 'Asked for a week more', { reviewedEnd: rao.trialEndsAt, trialVersion: rao.trialVersion }));
   });
 
   it('sends Billing to the account’s Subscription tab for a paid plan, and grants nothing from the list', async () => {
@@ -121,4 +154,100 @@ describe('Trials in the operator console', () => {
     expect(screen.queryByRole('button', { name: 'Convert' })).not.toBeInTheDocument();
     expect(api.grant).not.toHaveBeenCalled();
   });
+});
+
+it('preserves a trial search and quote status independently of sign-ups and opens only the linked lead', async () => {
+  const views = new Map(), go = vi.fn();
+  const trialQuote = { requestId: 'lead', validThrough: '2027-02-28', state: 'expired' };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  const first = render(<Trials views={views} go={go} role="BILLING" ending="7" />);
+  fireEvent.change(screen.getByLabelText('Search trial accounts'), { target: { value: 'Rao' } });
+  fireEvent.change(screen.getByLabelText('Trial quote status'), { target: { value: 'expired' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Compare quote' }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'trials', ending: '7' }, 'lead');
+  expect(api.accounts).toHaveBeenLastCalledWith({ q: 'Rao', status: 'trialing', sort: 'trialEnd', page: 0, endingWithin: 7, trialQuote: 'expired' });
+  expect(screen.queryByText('Set up paid plan')).toBeNull();
+  expect(api.signups).toHaveBeenCalledTimes(1);
+  first.unmount();
+  api.accounts.mockResolvedValueOnce({ total: 0, accounts: [] });
+  render(<Trials views={views} go={go} role="BILLING" ending="7" />);
+  expect(screen.getByLabelText('Search trial accounts')).toHaveValue('Rao');
+  expect(screen.getByLabelText('Trial quote status')).toHaveValue('expired');
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear trial filters' }));
+  await screen.findByRole('button', { name: 'Compare quote' });
+  expect(api.accounts).toHaveBeenLastCalledWith({ status: 'trialing', sort: 'trialEnd', page: 0, endingWithin: 7, trialQuote: 'all' });
+});
+
+it('shows Sales pending decisions without granting account controls and hides quote actions for Support', async () => {
+  const trialQuote = { requestId: 'lead', state: 'pending', validThrough: '2099-01-01' };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  const view = render(<Trials role="SALES" go={vi.fn()} />);
+  await screen.findByRole('button', { name: 'View quote' });
+  expect(screen.queryByRole('button', { name: 'Extend trial' })).toBeNull();
+  view.rerender(<Trials role="SUPPORT" go={vi.fn()} />);
+  await screen.findByText('3 days left');
+  expect(screen.queryByLabelText('Trial quote status')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'View quote' })).toBeNull();
+  expect(api.accounts.mock.lastCall[0]).not.toHaveProperty('trialQuote');
+});
+
+it.each([
+  [{ status: 409 }, /This trial changed/],
+  [{ status: 409, code: 'FOLLOW_UP_CONFLICT' }, /Ask Billing to check both records/],
+  [{ network: true }, /could not confirm the change/],
+  [null, /could not confirm the change/],
+])('requires a fresh review after an uncertain or conflicting save %j', async (failure, message) => {
+  if (failure) api.extend.mockRejectedValue(failure);
+  else api.extend.mockResolvedValue({});
+  render(<Trials role="BILLING" openAccount={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend trial' }));
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Requested more time' } });
+  const submit = screen.getAllByRole('button', { name: 'Extend trial' }).pop();
+  fireEvent.click(submit);
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Why')).toBeNull();
+  expect(screen.getByText(/You requested 14 extra days/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest trial' }));
+  await waitFor(() => expect(api.accounts).toHaveBeenCalledTimes(2));
+  expect(api.extend).toHaveBeenCalledTimes(1);
+});
+
+it('requires a current review even if a previous release only supplied an end date', async () => {
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialVersion: undefined }] });
+  render(<Trials role="BILLING" openAccount={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend trial' }));
+  expect(screen.queryByLabelText('Why')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Refresh trial details' })).toBeEnabled();
+  expect(api.extend).not.toHaveBeenCalled();
+});
+
+it('keeps stalled trials and quote searches together when returning from pricing', async () => {
+  const views = new Map(), go = vi.fn();
+  const trialQuote = { requestId: 'demo', validThrough: '2027-02-28', state: 'expired' };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote, trialDeclined: true }] });
+  const props = { views, go, role: 'SALES', activity: 'stalled' };
+  const first = render(<Trials {...props} />);
+  expect(screen.getByRole('checkbox', { name: 'Stalled trials only' })).toBeChecked();
+  fireEvent.change(screen.getByLabelText('Search trial accounts'), { target: { value: 'Rao' } });
+  fireEvent.change(screen.getByLabelText('Trial quote status'), { target: { value: 'expired' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Compare quote' }));
+  expect(screen.getByText(/Follow-ups stopped/)).toBeVisible();
+  expect(api.accounts).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Rao', status: 'stalled', trialQuote: 'expired', page: 0 }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'trials', activity: 'stalled' }, 'demo');
+  quoteBack(quoteOrigin(go.mock.calls[0][1]), go).back();
+  expect(go).toHaveBeenLastCalledWith('trials', { activity: 'stalled' });
+  first.unmount();
+  render(<Trials {...props} />);
+  expect(screen.getByLabelText('Search trial accounts')).toHaveValue('Rao');
+  expect(screen.getByLabelText('Trial quote status')).toHaveValue('expired');
+  fireEvent.click(screen.getByLabelText('Stalled trials only'));
+  await waitFor(() => expect(api.accounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'trialing', q: 'Rao', trialQuote: 'expired' })));
+});
+
+it('shows a suspended trial without actions that change the plan', async () => {
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, suspended: true }] });
+  render(<Trials role="BILLING" activity="stalled" />);
+  expect(await screen.findByText('Account suspended')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Extend trial' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Set up paid plan' })).not.toBeInTheDocument();
 });

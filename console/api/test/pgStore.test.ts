@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { pgStore, type Store } from '../src/store.js';
 
 /*
  * The Postgres store against a real server. Runs when
  * CONSOLE_TEST_POSTGRES_URL names one (CI: the job's PostgreSQL on 5434);
- * it makes its own database, applies the migration, and drops it after.
+ * each test makes its own database, applies the migration, and drops it after.
  */
 const server = process.env.CONSOLE_TEST_POSTGRES_URL;
 const name = `clor_console_test_${process.pid}`;
@@ -18,7 +18,7 @@ describe.skipIf(!server)('the Postgres store', () => {
   let pool: pg.Pool;
   let store: Store;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     admin = new pg.Client({ connectionString: server });
     await admin.connect();
     await admin.query(`CREATE DATABASE ${name}`);
@@ -27,12 +27,57 @@ describe.skipIf(!server)('the Postgres store', () => {
     pool = new pg.Pool({ connectionString: url.toString(), max: 2 });
     await pool.query(readFileSync(new URL('../migrations/001_init.sql', import.meta.url), 'utf8'));
     await pool.query(readFileSync(new URL('../migrations/002_incidents.sql', import.meta.url), 'utf8'));
+    await pool.query(readFileSync(new URL('../migrations/003_member_review.sql', import.meta.url), 'utf8'));
     store = pgStore(pool);
   });
-  afterAll(async () => {
+  afterEach(async () => {
     await pool?.end();
     await admin?.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin?.end();
+  });
+
+  it('commits each new member and its history together, including simultaneous invitations', async () => {
+    const member = { name: 'Shift', role: 'VIEWER' as const, githubUserId: null, githubLogin: null, clorUserId: null, clorEmail: null, addedBy: 'owner' };
+    const event = { action: 'MEMBER_ADDED', memberId: 'owner', actor: 'Team lead', target: member.name, detail: {}, reason: 'New shift', ip: null };
+    for (const identity of [{ email: 'a@example.org' }, { clorEmail: 'b@example.org' }, { githubUserId: '8525', githubLogin: 'shift' }]) {
+      const add = () => store.createMember({ ...member, ...identity }, event);
+      const results = await Promise.allSettled([add(), add()]);
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      expect(results.find(r => r.status === 'rejected')?.reason.message).toMatch(/already belongs/);
+    }
+    const waiting = (await store.findWaitingByClorEmail('b@example.org'))!;
+    await store.updateMember(waiting.id, { clorUserId: 'b' });
+    await expect(store.createMember({ ...member, clorEmail: 'B@example.org' }, event)).rejects.toThrow(/already belongs/);
+    await pool.query("ALTER TABLE console_audit_event ADD CONSTRAINT reject_test_action CHECK (action <> 'FAIL_TEST')");
+    await expect(store.createMember({ ...member, email: 'third@example.org' }, { ...event, action: 'FAIL_TEST' })).rejects.toThrow(/reject_test_action/);
+    expect(await store.findByEmail('third@example.org')).toBeNull();
+    expect(await store.listMembers()).toHaveLength(3);
+    expect(await store.listAudit({ limit: 10 })).toHaveLength(3);
+  });
+
+  it('saves only one reviewed access change and its audit entry under contention', async () => {
+    const m = await store.createMember({ name: 'On duty', role: 'VIEWER', githubUserId: null, githubLogin: null, clorUserId: null, clorEmail: 'shift@example.org', addedBy: null });
+    const event = { action: 'MEMBER_CHANGED', memberId: 'owner', actor: 'Team lead', target: m.name, detail: {}, reason: 'Change shift', ip: null };
+    const results = await Promise.all([true, false].map(active => store.changeAccess(m.id, m.revision, {
+      role: active ? 'ENGINEER' : 'VIEWER', active, resetAuthenticator: false,
+    }, event)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await store.listAudit({ target: m.name, limit: 5 })).toHaveLength(1);
+    const winner = (await store.getMember(m.id))!;
+    expect(winner.revision).toBe(m.revision + 1);
+    expect(winner.role).toBe(winner.active ? 'ENGINEER' : 'VIEWER');
+    const setup = { hash: 'test-marker', expiresAt: new Date(Date.now() + 60000) };
+    await store.setTotp(m.id, { secretEnc: 'test-only', enabledAt: new Date(), lastStep: 1 });
+    const reset = { active: winner.active, role: winner.role, setup, resetAuthenticator: true };
+    expect(await store.changeAccess(m.id, winner.revision, reset, event)).toBeNull();
+    const current = (await store.getMember(m.id))!;
+    const saved = await store.changeAccess(m.id, current.revision, reset, event);
+    expect(saved).toMatchObject({ setupCodeHash: setup.hash, setupExpiresAt: setup.expiresAt, totpSecretEnc: null, totpEnabledAt: null, totpLastStep: null });
+    expect(await store.listAudit({ target: m.name, limit: 5 })).toHaveLength(2);
+    // A failed audit insert must leave the account untouched.
+    await pool.query("ALTER TABLE console_audit_event ADD CONSTRAINT reject_test_action CHECK (action <> 'FAIL_TEST')");
+    await expect(store.changeAccess(m.id, saved!.revision, { ...reset, active: !saved!.active }, { ...event, action: 'FAIL_TEST' })).rejects.toThrow(/reject_test_action/);
+    expect(await store.getMember(m.id)).toEqual(saved);
   });
 
   // protects=a member is found by either sign-in, GitHub's numeric id is kept exactly (beyond 32 bits), and each sign-in belongs to one member only; fails_when=an id is rounded, a lookup misses, or a second member takes the same GitHub account or CLOR login; no_claim=none beyond protects
@@ -65,7 +110,23 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(all.map((e) => e.action)).toEqual(['ROLLED_BACK', 'RELEASE_STAGED']);
     expect(all[1].detail).toEqual({ sha: 'c5fbc8e' });
     expect((await store.listAudit({ action: 'ROLLED_BACK', limit: 10 })).map((e) => e.reason)).toEqual(['Errors']);
+    expect((await store.listAudit({ target: 'c5fbc8e', limit: 10 })).map(e => e.action)).toEqual(['RELEASE_STAGED']);
     expect(await store.listAudit({ memberId: 'm-42', limit: 10 })).toEqual([]);
+    expect(await store.listAudit({ beforeId: all[0].id, limit: 10 })).toEqual([all[1]]);
+    expect(await store.listAudit({ until: new Date(0), limit: 10 })).toEqual([]);
+    expect(await store.listAudit({ from: new Date(0), limit: 10 })).toEqual(all);
+  });
+
+  it('keeps only one contact for the same reviewed incident history', async () => {
+    const at = Date.now();
+    const id = 'contact-fixture';
+    await store.openIncident({ id, alarmId: 'clor-db-memory-low', detectedAt: at, owner: 'opener',
+      step: 'OPEN', events: [{ step: 'OPEN', at, actor: 'opener' }] });
+    const confirm = (memberId: string) => store.confirmContact(id, 1, {
+      kind: 'CONTACT', actor: memberId, memberId, at, nextAt: at + 900_000,
+    });
+    expect((await Promise.all([confirm('one'), confirm('two')])).sort()).toEqual([false, true]);
+    expect((await store.getIncident(id))?.events).toHaveLength(2);
   });
 
   it('attaches request evidence once without overwriting an incident step', async () => {
@@ -82,5 +143,34 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(current?.step).toBe('INVESTIGATING');
     expect(current?.events).toHaveLength(3);
     expect(current?.events).toContainEqual(event);
+    const report = { kind: 'SUPPORT' as const, code: 'T-777', app: 'people', reportedAt: at, at, actor: 'operator', symptom: 'LOAD', requestId: null };
+    const linked = await Promise.all([store.attachRequest('incident-one', report), store.attachRequest('incident-one', report)]);
+    expect(linked.sort()).toEqual([false, true]);
+    expect(await store.advanceIncident('incident-one', 'INVESTIGATING', { step: 'FIX_IN_PROGRESS', at, actor: 'operator' })).toBe(true);
+    const verified = { step: 'VERIFIED' as const, at, actor: 'operator' };
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', verified)).toBe(false);
+    const previous = { ...verified, note: 'Checked with test data', reviewedTickets: ['T-777'] };
+    await store.attachRequest('incident-one', { ...report, code: 'T-778' });
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', previous)).toBe(false);
+    const reviewedTickets = ['T-777', 'T-778'];
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...verified, reviewedTickets })).toBe(false);
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...previous, reviewedTickets })).toBe(true);
+    expect((await store.getIncident('incident-one'))?.events.at(-1)).toMatchObject({ reviewedTickets });
+  });
+
+  it('commits either the last report or closure, never an unchecked report on a closed incident', async () => {
+    const at = Date.now();
+    const id = 'incident-race';
+    await store.openIncident({ id, alarmId: 'clor-server-busy', detectedAt: at, owner: 'first',
+      step: 'FIX_IN_PROGRESS', events: [{ step: 'FIX_IN_PROGRESS', at, actor: 'first', note: 'Testing' }] });
+    const report = { kind: 'SUPPORT' as const, code: 'T-902', app: 'people', reportedAt: at, at, actor: 'first', symptom: 'LOAD', requestId: null };
+    const [closed, attached] = await Promise.all([
+      store.advanceIncident(id, 'FIX_IN_PROGRESS', { step: 'VERIFIED', at, actor: 'second', note: 'Service checked', reviewedTickets: [] }),
+      store.attachRequest(id, report),
+    ]);
+    expect(Number(closed) + Number(attached)).toBe(1);
+    const saved = await store.getIncident(id);
+    expect(saved?.step).toBe(closed ? 'VERIFIED' : 'FIX_IN_PROGRESS');
+    expect(saved?.events.some(row => 'kind' in row && row.kind === 'SUPPORT')).toBe(attached);
   });
 });

@@ -107,7 +107,8 @@ export class CashfreeGateway implements PaymentGateway {
     const base = cashfreeBase(this.keys.mode);
     const r = await call(this.fetcher, `${base}/links/${encodeURIComponent(linkId)}`, { method: 'GET', headers: this.headers() });
     if (r.status < 200 || r.status >= 300) throw new PayLinkError('Cashfree did not answer about this payment. Try again in a minute.');
-    const paid = r.body?.link_status === 'PAID';
+    if (r.body?.link_id !== linkId) throw new PayLinkError('The payment page could not be verified. Do not pay again.');
+    const paid = r.body.link_status === 'PAID';
     let paymentId: string | null = null;
     if (paid) {
       const o = await call(this.fetcher, `${base}/links/${encodeURIComponent(linkId)}/orders`, { method: 'GET', headers: this.headers() });
@@ -115,7 +116,10 @@ export class CashfreeGateway implements PaymentGateway {
       const done = orders.find((x: any) => x?.order_status === 'PAID');
       paymentId = done?.order_id ? String(done.order_id) : null;
     }
-    return { paid, amountPaid: rupeesToPaise(r.body?.link_amount_paid), paymentId };
+    const unpaid = /^0(?:\.0+)?$/.test(String(r.body.link_amount_paid)) && r.body.link_currency === 'INR';
+    const unpaidPage = !unpaid ? undefined : r.body.link_status === 'ACTIVE' ? 'open'
+      : ['CANCELLED', 'EXPIRED'].includes(r.body.link_status) ? 'closed' : undefined;
+    return { paid, unpaidPage, currency: r.body?.link_currency ?? null, amountPaid: rupeesToPaise(r.body?.link_amount_paid), paymentId };
   }
 
   async cancelSubscription(subscriptionId: string): Promise<void> {
@@ -150,10 +154,17 @@ export function normalizeCashfree(body: any): NormalizedEvent {
   if (body.type === 'PAYMENT_LINK_EVENT') {
     /* A payment link paid: the same event id as the check when the customer comes back, so it is applied once. */
     ev.accountId = data.link_notes?.accountId || accountId;
-    ev.amount = rupeesToPaise(data.link_amount_paid ?? order.order_amount);
-    ev.reference = order.order_id || order.transaction_id ? String(order.order_id || order.transaction_id) : ev.reference;
+    ev.amount = rupeesToPaise(data.link_amount_paid ?? payment.payment_amount);
+    ev.reference = order.order_id || order.transaction_id ? String(order.order_id || order.transaction_id) : payment.cf_payment_id != null ? String(payment.cf_payment_id) : null;
     ev.eventId = `PAYMENT_LINK_EVENT:${data.link_id || ''}:${data.link_status || ''}`;
-    if (data.link_status === 'PAID' && data.link_id) ev.invoice = { invoiceId: data.link_notes?.invoiceId || null, linkId: String(data.link_id), amountPaid: ev.amount };
+    if (data.link_status === 'PAID') ev.invoice = {
+      invoiceId: data.link_notes?.invoiceId || null, linkId: String(data.link_id || ''), amountPaid: ev.amount,
+      currency: data.link_currency ?? payment.payment_currency ?? order.order_currency ?? null,
+      conflict: Boolean((order.order_tags?.accountId && data.link_notes?.accountId && order.order_tags.accountId !== data.link_notes.accountId)
+        || (payment.payment_amount != null && rupeesToPaise(payment.payment_amount) !== ev.amount)
+        || (payment.payment_status && payment.payment_status !== 'SUCCESS') || (order.order_status && order.order_status !== 'PAID')
+        || new Set([payment.payment_currency, order.order_currency, data.link_currency].filter(Boolean)).size > 1),
+    };
     return ev;
   }
   if (body.type === 'PAYMENT_SUCCESS_WEBHOOK' && accountId) ev.subscription = { status: 'active' };

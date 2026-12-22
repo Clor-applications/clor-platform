@@ -270,7 +270,7 @@ function workGroups(d, go, has, now) {
         id: t.accountId,
         pill: [daysLeft(t.trialEndsAt, now).replace(/^./, (c) => c.toUpperCase()), 'warn'],
         title: t.customer || 'A customer',
-        sub: `Trial ends ${day(t.trialEndsAt)}`,
+        sub: `Trial ends ${day(t.trialEndsAt)}${t.trialDeclined ? ' · Follow-ups stopped' : ''}`,
         open: () => go('customers', {}, t.accountId, 'subscription'),
       })),
     },
@@ -354,7 +354,7 @@ function workGroups(d, go, has, now) {
       /* A paying customer nobody has signed in to for two weeks: the money shown is what leaves if they do. */
       k: 'quiet',
       title: 'Paying customers gone quiet',
-      more: total('quiet') > items('quiet').length ? { label: `See all ${total('quiet')}`, open: () => go('customers', { status: 'active' }) } : null,
+      more: total('quiet') > items('quiet').length ? { label: `See all ${total('quiet')}`, open: () => go('customers', { status: 'quiet' }) } : null,
       rows: items('quiet').map((q) => ({
         id: q.accountId,
         pill: ['Quiet', 'warn'],
@@ -369,12 +369,12 @@ function workGroups(d, go, has, now) {
       /* A trial opened a week or more ago that nobody came back to after the first day. */
       k: 'stalled',
       title: 'Trials nobody came back to',
-      more: total('stalled') > items('stalled').length ? { label: `See all ${total('stalled')}`, open: () => (has('trials') ? go('trials') : go('customers', { status: 'trialing' })) } : null,
+      more: total('stalled') > items('stalled').length ? { label: `See all ${total('stalled')}`, open: () => (has('trials') ? go('trials', { activity: 'stalled' }) : go('customers', { status: 'stalled' })) } : null,
       rows: items('stalled').map((t) => ({
         id: t.accountId,
         pill: ['Stalled', 'warn'],
         title: t.customer || 'A customer',
-        sub: `Signed up ${day(t.signedUpAt)} · ${t.lastActiveAt ? 'not seen since that day' : 'never signed in'}`,
+        sub: `Signed up ${day(t.signedUpAt)} · ${t.lastActiveAt ? 'not seen since that day' : 'never signed in'}${t.trialDeclined ? ' · Follow-ups stopped' : ''}`,
         end: `Trial ends ${day(t.trialEndsAt)}`,
         open: () => go('customers', {}, t.accountId),
       })),
@@ -393,21 +393,27 @@ function countRows(d, go, has) {
     d.ticketsOpen && !listed('tickets')
       ? { k: 'tickets', tag: 'Support', tone: 'warn', label: 'Tickets', title: n(d.ticketsOpen, 'ticket needs an answer', 'tickets need an answer'), note: `${n(d.ticketsOpen, 'customer waits', 'customers wait')} for an answer`, open: () => go('tickets', { status: 'OPEN' }) }
       : null,
-    d.newDemos || d.followUpsDue
+    d.newDemos
       ? {
           k: 'demos',
           tag: 'Sales',
           tone: 'warn',
           label: 'Demo requests',
-          title: d.newDemos ? n(d.newDemos, 'new demo request', 'new demo requests') : n(d.followUpsDue, 'follow-up due', 'follow-ups due'),
-          note: [
-            d.newDemos ? `${n(d.newDemos, 'new request waits', 'new requests wait')} for a call` : null,
-            d.followUpsDue ? n(d.followUpsDue, 'follow-up due today', 'follow-ups due today') : null,
-            d.demosToday ? `${d.demosToday} came in today` : null,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-          open: () => go('demos', d.newDemos ? { status: 'NEW' } : { view: 'due' }),
+          title: n(d.newDemos, 'new demo request', 'new demo requests'),
+          note: [`${n(d.newDemos, 'new request waits', 'new requests wait')} for a call`, d.demosToday ? `${d.demosToday} came in today` : null]
+            .filter(Boolean).join(' · '),
+          open: () => go('demos', { status: 'NEW' }),
+        }
+      : null,
+    d.followUpsDue
+      ? {
+          k: 'demo-calls',
+          tag: 'Sales',
+          tone: 'warn',
+          label: 'Demo callbacks',
+          title: n(d.followUpsDue, 'follow-up due', 'follow-ups due'),
+          note: 'Includes overdue calls and linked accounts. Check the latest contact first.',
+          open: () => go('demos', { view: 'due' }),
         }
       : null,
     d.trialsEnding && !listed('trials')

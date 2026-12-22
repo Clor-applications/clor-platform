@@ -11,13 +11,17 @@ vi.mock('./api', () => ({
 }));
 /* Each screen has its own tests; here they only say which one is open. */
 vi.mock('./Home', () => ({ Home: ({ go }) => <div><h1>Home screen</h1><button type="button" onClick={() => go('emailLog', { status: 'FAILED' })}>Failed emails</button></div> }));
-vi.mock('./Customers', () => ({ Customers: ({ initialStatus }) => <h1>Customers screen {initialStatus}</h1>, CustomerPage: ({ id, tab }) => <h1>Customer {id} {tab}</h1> }));
+vi.mock('./Customers', () => ({ Customers: ({ initialStatus }) => <h1>Customers screen {initialStatus}</h1>, CustomerPage: ({ id, tab, back, backLabel }) => <><h1>Customer {id} {tab}</h1><button onClick={back}>Return to {backLabel}</button></> }));
 vi.mock('./Staff', () => ({ Staff: () => <h1>Staff screen</h1> }));
 vi.mock('./Email', () => ({ EmailAddresses: () => <h1>Addresses screen</h1>, EmailTemplates: () => <h1>Templates screen</h1>, EmailLog: ({ initialStatus }) => <h1>Log screen {initialStatus}</h1> }));
 vi.mock('./AppCatalogue', () => ({ AppCatalogue: () => <h1>Catalogue screen</h1> }));
 vi.mock('./AuditLog', () => ({ AuditLog: () => <h1>Audit screen</h1> }));
 vi.mock('./AccessRequests', () => ({ AccessRequests: () => <h1>Access requests screen</h1> }));
-vi.mock('./DemoRequests', () => ({ DemoRequests: () => <h1>Demo screen</h1>, DemoRequestDetail: () => <h1>Demo detail</h1> }));
+vi.mock('./DemoRequests', () => ({ DemoRequests: () => <h1>Demo screen</h1>, DemoRequestDetail: ({ id, quote, back }) => <><h1>Demo detail</h1>
+  <button type="button" onClick={() => quote({ request: id })}>Check price</button>
+  <button type="button" onClick={back}>Back to my list</button></> }));
+vi.mock('./DemoPricing', () => ({ DemoPricing: ({ initial, go }) =>
+  <button type="button" onClick={() => go('demos', {}, initial.request)}>Return to demo</button> }));
 vi.mock('./Explore', () => ({ ExploreLinks: () => <h1>Links screen</h1>, SampleCompany: () => <h1>Sample screen</h1> }));
 vi.mock('./Trials', () => ({ Trials: ({ openSubscription }) => <div><h1>Trials screen</h1><button type="button" onClick={() => openSubscription('a9')}>Paid plan stand-in</button></div> }));
 vi.mock('./Pricing', () => ({ Pricing: () => <h1>Pricing screen</h1> }));
@@ -64,6 +68,7 @@ describe('the operator console', () => {
     session.value = { user: null, restoring: false };
     render(<OpsConsole />);
     expect(screen.getByText('Sign in form')).toBeInTheDocument();
+    expect(document.title).toBe('Sign in · CLOR Ops');
   });
 
   it('opens staff password recovery from sign-in and keeps it open on reload', () => {
@@ -165,7 +170,7 @@ describe('the operator console', () => {
     expect(screen.getByRole('main')).toHaveFocus();
     expect([...nav.querySelectorAll('.ops-group-label')].map((n) => n.textContent)).toEqual(['Customers', 'Sales', 'Platform', 'Messages', 'Trust', 'Billing', 'Product']);
     expect([...nav.querySelectorAll('.ops-nav-label')].map((b) => b.textContent.trim())).toEqual([
-      'Overview', 'Workflows', 'Insights', 'Accounts', 'Companies', 'Users', 'Subscriptions', 'Tickets', 'Saved replies', 'Trials', 'Demo requests', 'Demo pricing', 'Explore links', 'Platform checks', 'Background jobs', 'Plugins and integrations', 'Broken connections', 'Access refused', 'Feature switches', 'Alerts', 'Status page', 'Announcements', 'Email addresses', 'Email templates', 'Email log', 'Text messages', 'Staff audit log', 'Access requests', 'Approvals', 'Data breaches', 'Pricing', 'Custom plans', 'Offers', 'Invoices', 'Proformas', 'TDS certificates', 'Vendor documents', 'Payments', 'Subscription credits', 'Tax', 'Invoice settings', 'App catalogue', 'Sample company', 'Forms on clor.in',
+      'Overview', 'My work', 'Workflows', 'Insights', 'Accounts', 'Companies', 'Users', 'Subscriptions', 'Renewals', 'Tickets', 'Saved replies', 'Trials', 'Demo requests', 'Demo pricing', 'Explore links', 'Platform checks', 'Background jobs', 'Plugins and integrations', 'Broken connections', 'Access refused', 'Feature switches', 'Alerts', 'Status page', 'Announcements', 'Email addresses', 'Email templates', 'Email log', 'Text messages', 'Staff audit log', 'Access requests', 'Approvals', 'Data breaches', 'Pricing', 'Custom plans', 'Offers', 'Invoices', 'Proformas', 'TDS certificates', 'Vendor documents', 'Payments', 'Subscription credits', 'Tax', 'Invoice settings', 'App catalogue', 'Sample company', 'Forms on clor.in',
     ]);
     expect(screen.queryByRole('button', { name: /Staff and roles/ })).toBeNull();
     /* There is no Gateways entry: the gateways are the Providers tab of Payments. */
@@ -202,14 +207,17 @@ describe('the operator console', () => {
     window.history.replaceState(null, '', '/ops#/customers/a1/users');
     render(<OpsConsole />);
     expect(await screen.findByRole('heading', { name: 'Customer a1 users' })).toBeInTheDocument();
+    expect(document.title).toBe('Accounts · CLOR Ops');
     expect(screen.getByRole('button', { name: 'R · Ravi · Owner' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Staff and roles/ }));
     expect(screen.getByRole('heading', { name: 'Staff screen' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/staff');
+    expect(document.title).toBe('Staff and roles · CLOR Ops');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Overview$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Failed emails' }));
     expect(screen.getByRole('heading', { name: 'Log screen FAILED' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/emailLog?status=FAILED');
+    expect(document.title).toBe('Email log · CLOR Ops');
   });
 
   it('sends anybody but the owner from Staff and roles back Home', async () => {
@@ -217,6 +225,7 @@ describe('the operator console', () => {
     window.history.replaceState(null, '', '/ops#/staff');
     render(<OpsConsole />);
     expect(await screen.findByRole('heading', { name: 'Home screen' })).toBeInTheDocument();
+    expect(document.title).toBe('Overview · CLOR Ops');
   });
 
   it('opens an account on its Subscription tab from Trials, and an account from a payment', async () => {
@@ -225,10 +234,28 @@ describe('the operator console', () => {
     render(<OpsConsole />);
     fireEvent.click(await screen.findByRole('button', { name: 'Paid plan stand-in' }));
     expect(screen.getByRole('heading', { name: 'Customer a9 subscription' })).toBeInTheDocument();
-    expect(window.location.hash).toBe('#/customers/a9/subscription');
+    expect(window.location.hash).toBe('#/customers/a9/subscription?from=trials');
+    fireEvent.click(screen.getByRole('button', { name: 'Return to Trials' }));
+    expect(window.location.hash).toBe('#/trials');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Payments/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Payer stand-in' }));
     expect(screen.getByRole('heading', { name: 'Customer a7 overview' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['from=my-work', '#/my-work'],
+    ['from=account&account=a1&via=my-work', '#/customers/a1?from=my-work'],
+    ['view=scheduled&source=Website', '#/demos?view=scheduled&source=Website'],
+  ])('returns to the original work context after checking prices for %s', async (filters, expected) => {
+    api.opsMe.mockResolvedValue({ user: { id: 'u1', fullName: 'Ravi' }, role: 'SALES' });
+    window.history.replaceState(null, '', '/ops#/demos/d1?' + filters);
+    render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check price' }));
+    expect(window.location.hash).toBe('#/demoPricing?request=d1');
+    fireEvent.click(screen.getByRole('button', { name: 'Return to demo' }));
+    expect(window.location.hash).toBe('#/demos/d1?' + filters);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to my list' }));
+    expect(window.location.hash).toBe(expected);
   });
 
   it('reads and writes addresses', () => {

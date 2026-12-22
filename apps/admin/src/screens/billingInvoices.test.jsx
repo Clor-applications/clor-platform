@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 /* The customer's side of roadmap item 8: CLOR's invoices in Workspace, Billing, and how to pay one. */
@@ -20,6 +21,54 @@ const invoice = {
 };
 
 describe('invoices in Workspace, Billing', () => {
+  it('includes older invoices and explains a hold separately from the amount due', async () => {
+    fetches.call.mockImplementation(async path => path === '/billing/invoices'
+      ? { invoices: [{ ...invoice, status: 'PAID' }], next: 'i1' }
+      : { invoices: [{ ...invoice, id: 'old', number: 'Old' }, { ...invoice, id: 'held', number: 'Held', checkingPayment: true }] });
+    render(<BillingPreview />);
+    expect(await screen.findByText(/One invoice is unpaid/)).toBeVisible();
+    expect(fetches.call).toHaveBeenCalledWith('/billing/invoices?after=i1');
+    expect(screen.getByText(/Do not pay the invoice under review again/)).toBeVisible();
+  });
+
+  it('never reports nothing unpaid when an older page fails or repeats', async () => {
+    fetches.call.mockResolvedValue({ invoices: [{ ...invoice, status: 'PAID' }], next: 'i1' });
+    render(<BillingPreview />);
+    expect(await screen.findByText(/Invoices could not be loaded/)).toBeVisible();
+    expect(screen.queryByText('Nothing unpaid')).toBeNull();
+  });
+
+  it('removes every payment prompt while Finance is reviewing an invoice', async () => {
+    const held = { ...invoice, checkingPayment: true, payOnline: true };
+    fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [held] } : held);
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText(/Please do not pay again/)).toBeVisible();
+    expect(drawer.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+    expect(drawer.queryByAltText(/UPI QR/)).toBeNull();
+    expect(screen.queryByText(/One invoice is unpaid/)).toBeNull();
+  });
+  it('shows one printable receipt with the provider reference after matching', async () => {
+    const paid = { ...invoice, status: 'PAID', paidAt: invoice.issueDate, paidAmount: invoice.total, receipt: 'RCPT-0007', paymentReference: 'pay_123' };
+    fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [paid] } : paid);
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findAllByText(/Payment receipt · RCPT-0007/)).toHaveLength(1);
+    expect(drawer.getByText(/reference pay_123/)).toBeVisible();
+  });
+
+  it('explains the remaining difference and uses the Indian bank date on the receipt', async () => {
+    const paid = { ...invoice, status: 'PAID', paidAt: '2026-11-09T18:30:00.000Z', paidAmount: 227500, tdsDeducted: 5000, receipt: 'RCPT-0007' };
+    fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [paid] } : paid);
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText(/Paid ₹2,275\.00 on 10 Nov 2026, with ₹50\.00 TDS deducted/)).toBeVisible();
+    expect(drawer.getByText(/CLOR accepted ₹150\.00 less\. Nothing more is due/)).toBeVisible();
+  });
+
   it('lists the account’s invoices and opens one with its UPI QR and bank account', async () => {
     fetches.call.mockImplementation(async (path) => (path === '/billing/invoices' ? { invoices: [{ ...invoice }] } : invoice));
     render(<BillingPreview />);
@@ -70,6 +119,74 @@ describe('invoices in Workspace, Billing', () => {
     expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
+  it('holds payment options after a failed return check until a fresh check and explicit confirmation', async () => {
+    window.history.replaceState(null, '', '/?paid=i1#/billing');
+    fetches.call.mockReset();
+    let offline = true;
+    const started = { ...invoice, payOnline: true, paymentStarted: true };
+    fetches.call.mockImplementation(async path => {
+      if (path.endsWith('/pay/check')) {
+        if (offline) throw new Error();
+        return { paid: false, status: 'ISSUED', canResume: true };
+      }
+      return path === '/billing/invoices' ? { invoices: [started], payOnline: true } : started;
+    });
+    render(<StrictMode><BillingPreview /></StrictMode>);
+    expect(await screen.findByText('Payment status unavailable.')).toBeVisible();
+    expect(window.location.search).toBe('');
+    expect(fetches.call.mock.calls.filter(([p]) => p.endsWith('/pay/check'))).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+    expect(screen.queryByAltText(/UPI QR/)).toBeNull();
+    expect(screen.queryByText(/pay online by card/)).toBeNull();
+    offline = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Check payment status' }));
+    const confirm = await screen.findByRole('button', { name: 'I checked and did not pay' });
+    expect(screen.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+    fireEvent.click(confirm);
+    expect(screen.getByRole('button', { name: /Pay .* online/ })).toBeVisible();
+    expect(fetches.call.mock.calls.some(([p]) => p.endsWith('/pay'))).toBe(false);
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getByRole('button', { name: invoice.number }));
+    expect(await screen.findByText('Payment not confirmed.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+  });
+
+  it('does not claim a charge failed after a lost response or send a second payment to check it', async () => {
+    fetches.call.mockReset();
+    let settled = false;
+    fetches.call.mockImplementation(async path => {
+      if (path.endsWith('/pay')) throw new Error();
+      if (path.endsWith('/pay/check')) { settled = true; return { paid: true }; }
+      const row = settled ? { ...invoice, status: 'PAID', receipt: 'RCPT-7', paidAmount: invoice.total } : { ...invoice, payOnline: true };
+      return path === '/billing/invoices' ? { invoices: [row] } : row;
+    });
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    fireEvent.click(await screen.findByRole('button', { name: /Pay .* online/ }));
+    expect(await screen.findByText('Payment status unavailable.')).toBeVisible();
+    expect(screen.queryByText(/Nothing was charged/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByText(/Payment receipt · RCPT-7/)).toBeVisible();
+    expect(fetches.call.mock.calls.filter(([p]) => p.endsWith('/pay'))).toHaveLength(1);
+  });
+
+  it('keeps a closed invoice closed if its reply arrives after a different invoice', async () => {
+    let complete;
+    const second = { ...invoice, id: 'i2', number: 'OTHER' };
+    fetches.call.mockImplementation(async path => {
+      if (path === '/billing/invoices') return { invoices: [invoice, second] };
+      if (path.endsWith('/i1')) return new Promise(resolve => { complete = resolve; });
+      return second;
+    });
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getByRole('button', { name: 'OTHER' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Invoice OTHER' });
+    await act(async () => complete(invoice));
+    expect(dialog).toHaveAccessibleName('Invoice OTHER');
+  });
+
   it('the link in an invoice email opens that invoice once, and leaves the address clean', async () => {
     window.history.replaceState(null, '', '/?invoice=i1#/billing');
     fetches.call.mockReset();
@@ -91,6 +208,19 @@ describe('invoices in Workspace, Billing', () => {
 });
 
 describe('the Invoices page’s figures (WS-10)', () => {
+  it('counts money received separately from credits, withheld tax and waivers at midnight in India', async () => {
+    const { invoiceFigures } = await import('./Invoices');
+    const paidAt = '2026-03-31T18:30:00.000Z';
+    const row = { status: 'PAID', paidAt, issueDate: paidAt, total: 198000, taxTotal: 3000 };
+    const figures = invoiceFigures([
+      { ...row, paidAmount: 149000, tdsDeducted: 1000 },
+      { ...row, paidAmount: 198000, creditApplied: 198000 },
+      { ...row, paidAt: '2026-03-31T18:29:59.999Z' },
+      { ...row, paidAt: '2027-03-31T18:30:00.000Z' },
+    ], new Date(paidAt));
+    expect(figures).toMatchObject({ paidThisFy: 149000, paidCount: 2, credits: 198000, withheld: 1000, waived: 48000, gstThisFy: 12000 });
+  });
+
   it('says the period billed, and the year’s GST as input credit from the list alone', async () => {
     const { invoicePeriod } = await import('./InvoiceDrawer');
     const { invoiceFigures } = await import('./Invoices');

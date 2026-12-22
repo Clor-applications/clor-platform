@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 /**
@@ -320,7 +320,7 @@ describe('Workspace recipes', () => {
     const told = await bells(f, 'workspace.outside_access_ending');
     expect(told.map((t) => t.userId)).toEqual([f.userId]);
     expect(told[0].title).toBe('Farah Firm’s access ends in 5 days');
-    expect(JSON.parse(told[0].linkJson!)).toEqual({ app: 'admin', screen: 'outsideAccess' });
+    expect(JSON.parse(told[0].linkJson!)).toEqual({ app: 'admin', screen: 'outsideAccess', params: { grant: grant.id } });
     expect((await run(f, morning(12)))['workspace.outsideAccessEnding']).toBe(0);
     /* Extended, and coming up again: said again. Ended by hand: nothing. */
     await runInTenant(f.orgId, () => platformPrisma.outsideAccess.update({ where: { id: grant.id }, data: { expiresAt: new Date(morning(13).getTime() + 6 * DAY) } }));
@@ -450,5 +450,118 @@ describe('Workspace lockout reminders', () => {
     expect((await run(f, relativeDay(2)))[key]).toBe(1);
     expect((await run(f, relativeDay(32)))[key]).toBe(0);
     expect(await bells(f, kind)).toHaveLength(2);
+  }, 60_000);
+});
+
+describe('Workspace reminder review', () => {
+  const invite = 'workspace.invitationWaiting';
+  const outside = 'workspace.outsideAccessEnding';
+  const path = (c: Ctx, key: string, action: string) => '/api/orgs/' + c.orgId + '/automations/' + key + '/' + action;
+  const post = (c: Ctx, key: string, action: string, body: object) => request(app).post(path(c, key, action)).set(at(c)).send(body);
+  const history = (c: Ctx, key: string) => request(app).get(path(c, key, 'activity')).set(at(c));
+  const scope = (c: Ctx) => ({ orgId: c.orgId, accountId: c.accountId });
+  const createInvitation = (c: Ctx, orgId = c.orgId) => platformPrisma.accountInvitation.create({ data: {
+    accountId: c.accountId, email: 'waiting.' + rnd() + '@example.com', invitedByUserId: c.userId, grants: JSON.stringify([{ orgId }]),
+    expiresAt: new Date(Date.now() + 3 * DAY), lastSentAt: before(new Date(), 4), tokenHash: 'review-' + rnd() + rnd(),
+  } });
+
+  it('previews without posting, checks permissions, and skips a queued invitation accepted before delivery', async () => {
+    const c = await company(), viewer = await withRole(c, 'Viewer', 'Reader');
+    const row = await createInvitation(c);
+    await createInvitation(c, 'another-company');
+    await post(viewer, invite, 'preview', { n: 3 }).expect(403);
+    await history(viewer, invite).expect(403);
+    await post(c, invite, 'preview', { n: 3, orgId: 'another-company' }).expect(400);
+    await post(c, invite, 'preview', { n: 3, to: ['OWNER'] }).expect(400);
+    expect((await post(c, invite, 'preview', { n: 5 }).expect(200)).body.total).toBe(0);
+    const preview = (await post(c, invite, 'preview', { n: 3 }).expect(200)).body;
+    expect(preview).toMatchObject({ version: 0, total: 1, sample: [{ recipient: 'Asha Owner' }] });
+    expect(preview.sample[0].title).toContain(row.email);
+    expect(await bells(c, 'workspace.invitation_waiting')).toHaveLength(0);
+    await put(c, 'workspace', { [invite]: { version: 0, on: true, n: 3 } }).expect(200);
+    await put(c, 'workspace', { [invite]: { version: 0, n: 7 } }).expect(409);
+    const { planReminders, deliverReminder } = await import('../services/workspace/reminderReview.js');
+    const plan = await runInTenant(c.orgId, () => planReminders(scope(c), invite, new Date()));
+    await platformPrisma.accountInvitation.update({ where: { id: row.id }, data: { status: 'ACCEPTED', acceptedAt: new Date() } });
+    const result = await runInTenant(c.orgId, () => deliverReminder(scope(c), invite, plan.version, plan.ready[0], new Date()));
+    expect(result).toMatchObject({ status: 'SKIPPED', reason: 'The invitation was accepted.' });
+    expect((await history(c, invite).expect(200)).body).toMatchObject({ versions: [{ version: 1, on: true, n: 3 }],
+      actions: [{ status: 'SKIPPED', subject: row.email, retryable: false, reason: 'The invitation was accepted.' }] });
+    expect(await bells(c, 'workspace.invitation_waiting')).toHaveLength(0);
+  }, 60_000);
+
+  it('excludes muted deliveries and caps failures without exposing provider details', async () => {
+    const c = await company();
+    await createInvitation(c);
+    await put(c, 'workspace', { [invite]: { on: true } }).expect(200);
+    const mute = await runInTenant(c.orgId, () => platformPrisma.notificationMute.create({ data: {
+      ...scope(c), userId: c.userId, kind: 'workspace.invitation_waiting',
+    } }));
+    expect((await post(c, invite, 'preview', { n: 3 }).expect(200)).body).toMatchObject({ total: 0, skips: { muted: 1 } });
+    await runInTenant(c.orgId, () => platformPrisma.notificationMute.delete({ where: { id: mute.id } }));
+    const notices = await import('../services/notifications.js');
+    const failure = vi.spyOn(notices, 'sendNotice').mockRejectedValue(new Error('private connection details'));
+    try {
+      const { runReminders } = await import('../services/workspace/reminderReview.js');
+      for (let i = 0; i < 4; i++) await runInTenant(c.orgId, () => runReminders(scope(c), invite, new Date()));
+      expect(failure).toHaveBeenCalledTimes(3);
+      const activity = (await history(c, invite).expect(200)).body;
+      expect(activity.actions).toMatchObject([{ attempts: 3, status: 'FAILED', retryable: false }]);
+      expect(JSON.stringify(activity)).not.toContain('private connection');
+      expect((await post(c, invite, 'preview', { n: 3 }).expect(200)).body).toMatchObject({ total: 0, skips: { exhausted: 1 } });
+      expect(await bells(c, 'workspace.invitation_waiting')).toHaveLength(0);
+    } finally { failure.mockRestore(); }
+  }, 60_000);
+
+  it('stops a paused rule and rejects a stale retry without turning it back on', async () => {
+    const c = await company();
+    const row = await createInvitation(c);
+    await put(c, 'workspace', { [invite]: { on: true } }).expect(200);
+    const { planReminders, deliverReminder } = await import('../services/workspace/reminderReview.js');
+    const plan = await runInTenant(c.orgId, () => planReminders(scope(c), invite, new Date()));
+    const failed = await runInTenant(c.orgId, () => platformPrisma.workspaceReminder.create({ data: {
+      ...scope(c), rule: invite, version: 1, recipientId: c.userId, subjectId: row.id, dedupeKey: plan.ready[0].dedupeKey,
+      status: 'FAILED', attempts: 1, reason: 'Temporary failure',
+    } }));
+    await put(c, 'workspace', { [invite]: { version: 1, on: false } }).expect(200);
+    await post(c, invite, 'retry', { id: failed.id, attempts: 1 }).expect(409);
+    expect(await runInTenant(c.orgId, () => deliverReminder(scope(c), invite, plan.version, plan.ready[0], new Date())))
+      .toMatchObject({ status: 'SKIPPED', reason: 'The rule was paused.' });
+    expect((await history(c, invite).expect(200)).body.versions).toMatchObject([{ version: 2, on: false }, { version: 1, on: true }]);
+    expect(await bells(c, 'workspace.invitation_waiting')).toHaveLength(0);
+  }, 60_000);
+
+  it('retries one failed delivery once across competing requests and excludes a changed access end date', async () => {
+    const c = await company(), other = await company(), reader = await withRole(c, 'Viewer', 'Nila');
+    const grant = await runInTenant(c.orgId, () => platformPrisma.outsideAccess.create({ data: { ...scope(c), userId: reader.userId,
+      homeAccountId: 'another-account', expiresAt: new Date(Date.now() + 4 * DAY) } }));
+    const to = ['OWNER', 'PERSON:' + reader.userId];
+    await post(c, outside, 'preview', { n: 7, to: ['PERSON:' + other.userId] }).expect(400);
+    expect((await post(c, outside, 'preview', { n: 7, to }).expect(200)).body.total).toBe(2);
+    await put(c, 'workspace', { [outside]: { on: true, n: 7, to } }).expect(200);
+    const { planReminders, deliverReminder } = await import('../services/workspace/reminderReview.js');
+    const plan = await runInTenant(c.orgId, () => planReminders(scope(c), outside, new Date()));
+    const a = plan.ready.find(t => t.recipientId === c.userId)!;
+    expect(await runInTenant(c.orgId, () => deliverReminder(scope(c), outside, plan.version, a, new Date()))).toMatchObject({ status: 'SENT' });
+    const failed = await runInTenant(c.orgId, () => platformPrisma.workspaceReminder.create({ data: {
+      ...scope(c), rule: outside, version: 1, recipientId: reader.userId, subjectId: grant.id, dedupeKey: a.dedupeKey,
+      status: 'FAILED', attempts: 1, reason: 'Temporary failure',
+    } }));
+    const retry = (user: Ctx) => post(user, outside, 'retry', { id: failed.id, attempts: 1 });
+    await retry(other).expect(404);
+    await retry(reader).expect(403);
+    const requests = await Promise.all([retry(c), retry(c)]);
+    expect(requests.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await runInTenant(c.orgId, () => peoplePrisma.automationRun.count({ where: { orgId: c.orgId, key: outside } }))).toBe(0);
+    expect((await bells(c, 'workspace.outside_access_ending')).map(r => r.userId).sort()).toEqual([c.userId, reader.userId].sort());
+    expect((await history(c, outside).expect(200)).body.actions).toMatchObject([{ manual: true, attempts: 2, status: 'SENT' }, { manual: false, attempts: 1 }]);
+    expect((await post(c, outside, 'preview', { n: 7, to }).expect(200)).body).toMatchObject({ total: 0, skips: { notified: 2 } });
+    const extend = (days: number) => runInTenant(c.orgId, () => platformPrisma.outsideAccess.update({ where: { id: grant.id },
+      data: { expiresAt: new Date(Date.now() + days * DAY) } }));
+    await extend(6);
+    const changed = await runInTenant(c.orgId, () => planReminders(scope(c), outside, new Date()));
+    await extend(20);
+    expect(await runInTenant(c.orgId, () => deliverReminder(scope(c), outside, changed.version, changed.ready[0], new Date()))).toMatchObject({ status: 'SKIPPED' });
+    expect(await bells(c, 'workspace.outside_access_ending')).toHaveLength(2);
   }, 60_000);
 });

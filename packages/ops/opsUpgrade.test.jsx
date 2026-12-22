@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from './api';
 import { DemoPricing } from './DemoPricing';
@@ -91,4 +91,46 @@ it('cannot open an old customer while searching for another, and distinguishes a
   expect(go).not.toHaveBeenCalled();
   expect(await screen.findByRole('alert')).toHaveTextContent('Search is unavailable');
   expect(screen.queryByText(/Nothing matches/)).toBeNull();
+});
+
+it('keeps day-long outages separate from offline readers and marks limited results', async () => {
+  const go = vi.fn();
+  const check = vi.spyOn(api, 'opsBrokenConnections').mockImplementation(async view => view
+    ? { items: [{}], total: 4 } : { items: [{}, {}], truncated: true });
+  const payments = vi.spyOn(api, 'opsPayments');
+  render(<Integrations go={go} has={path => path === 'connections'} />);
+  expect(await screen.findByText('2 shown · Partial list')).toBeVisible();
+  expect(screen.getByText('4 offline')).toBeVisible();
+  expect(screen.getByText(/30 minutes/)).toBeVisible();
+  expect(payments).not.toHaveBeenCalled();
+  expect(check).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Open Attendance readers' }));
+  expect(go).toHaveBeenCalledWith('connections', { view: 'readers-offline' });
+});
+
+it('explains restricted service access without requesting protected data', () => {
+  const check = vi.spyOn(api, 'opsBrokenConnections');
+  render(<Integrations go={vi.fn()} has={() => false} />);
+  expect(screen.getByText(/Your role cannot check/)).toBeVisible();
+  expect(screen.queryByText('Refresh status')).toBeNull();
+  expect(check).not.toHaveBeenCalled();
+});
+
+it('expires each result independently and retries only the chosen service', async () => {
+  vi.useFakeTimers();
+  try {
+    const read = vi.spyOn(api, 'opsBrokenConnections').mockResolvedValue({ items: [], total: 0 });
+    await act(async () => { render(<Integrations go={vi.fn()} has={path => path === 'connections'} />); });
+    expect(screen.getByText('None reported offline')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(screen.queryByText('None reported offline')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+    const buttons = screen.getAllByRole('button', { name: 'Try again' });
+    expect(buttons).toHaveLength(2);
+    await act(async () => { fireEvent.click(buttons[1]); });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenLastCalledWith('readers-offline');
+    expect(screen.getByText('None reported offline')).toBeVisible();
+    expect(screen.getByText(/out of date/)).toBeVisible();
+  } finally { vi.useRealTimers(); }
 });

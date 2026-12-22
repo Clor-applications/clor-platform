@@ -127,6 +127,34 @@ describe('system health', () => {
     await request(app).get('/api/ops/accounts/nope/connections').set(ro.h).expect(404);
   }, 60_000);
 
+  it('treats a stale zero as unknown even when a connector keeps calling in', async () => {
+    const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+    const ro = await staff('READ_ONLY');
+    const c = await company('report');
+    const past = new Date(Date.now() - 31 * 60000);
+    const create = (name: string, pendingLines: number | null, queueReportedAt: Date | null, isActive = true) =>
+      db(() => peoplePrisma.siteAgent.create({ data: {
+        name, accountId: c.accountId, orgId: c.orgId, createdByUserId: c.userId, isActive,
+        tokenHash: randomUUID(), tokenPrefix: 'test', lastSeenAt: new Date(), createdAt: past,
+        pendingLines, queueReportedAt, lastSummary: 'sensitive data',
+      } }));
+    const old = await create('Old', 0, past);
+    const absent = await create('Absent', null, null);
+    await create('Current', 0, new Date());
+    await create('Disabled', 5, past, false);
+    const broken = async () => (await request(app).get('/api/ops/connections/broken').set(ro.h).expect(200))
+      .body.items.filter((i: any) => i.accountId === c.accountId);
+    const issues = await broken();
+    expect(issues.map((i: any) => i.name).sort()).toEqual(['Absent', 'Old']);
+    expect(issues.every((i: any) => i.state === 'unknown' && i.queue.pending === null)).toBe(true);
+    expect(JSON.stringify(issues)).not.toContain('sensitive data');
+    const list = (await request(app).get('/api/ops/accounts/' + c.accountId + '/connections').set(ro.h).expect(200)).body.items;
+    expect(list.find((i: any) => i.id === old.id)).toMatchObject({ state: 'unknown', queue: { pending: null, staleCount: 0 } });
+    expect(list.find((i: any) => i.id === absent.id)).toMatchObject({ state: 'unknown', queue: { pending: null, staleCount: null } });
+    await db(() => peoplePrisma.siteAgent.updateMany({ where: { accountId: c.accountId, isActive: true }, data: { pendingLines: 0, queueReportedAt: new Date() } }));
+    expect(await broken()).toEqual([]);
+  }, 60_000);
+
   it('lists every customer’s connection that is not working, longest broken first, and leaves out what is switched off', async () => {
     const { peoplePrisma } = await import('../utils/peoplePrisma.js');
     const ro = await staff('READ_ONLY');
@@ -151,7 +179,7 @@ describe('system health', () => {
     const mine = d.items.filter((i: any) => i.name.startsWith(tag));
     expect(mine.map((i: any) => [i.name, i.state])).toEqual([[`${tag} gate`, 'offline'], [`${tag} HR (keka)`, 'error'], [`${tag} dock`, 'error']]);
     expect(mine[0]).toMatchObject({ kind: 'Attendance reader', accountId: c.accountId, id: silent.id, error: null });
-    expect(mine[2]).toMatchObject({ id: failing.id, error: 'Wrong password' });
+    expect(mine[2]).toMatchObject({ id: failing.id, error: 'Access refused' });
     expect(mine.every((i: any) => i.customer)).toBe(true);
     expect(d.kinds['Attendance reader']).toBeGreaterThanOrEqual(2);
     expect(d.customers).toBeGreaterThanOrEqual(1);
@@ -222,11 +250,44 @@ describe('support actions', () => {
     await request(app).post(`/api/ops/accounts/${sup.accountId}/users/${sup.userId}/reset-authenticator`).set(boss.h).send(why).expect(409);
   }, 60_000);
 
+  it('rejects stale and replaced batches even if the total stays the same', async () => {
+    const sup = await staff('SUPPORT');
+    const ro = await staff('READ_ONLY');
+    const c = await company('review');
+    const base = `/api/ops/accounts/${c.accountId}`;
+    const failed = () => db(() => platformPrisma.emailOutbox.create({ data: {
+      accountId: c.accountId, orgId: c.orgId, toEmail: c.email, templateKey: 'auth.password_reset',
+      subject: 'Test message', bodyText: 'Test text', status: 'FAILED', attempts: 1,
+    } }));
+    const first = await failed();
+    const read = async () => (await request(app).get(base + '/connections').set(sup.h).expect(200)).body;
+    const { emailReview: review } = await read();
+    expect(Object.keys(review).sort()).toEqual(['checkedAt', 'version']);
+    const reason = 'Customer asked us to retry';
+    const retry = (body: object) => request(app).post(base + '/emails/retry').set(sup.h).send({ reason, ...body });
+    await request(app).post(base + '/emails/retry').set(ro.h).send({ reason, review }).expect(403);
+    await retry({}).expect(409);
+    const { failedEmailReview, REVIEW_MS } = await import('../services/ops/emailReview.js');
+    const expired = await db(() => failedEmailReview(c.accountId, Date.now(), Date.now() - REVIEW_MS));
+    await retry({ review: expired.review }).expect(409);
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: first.id }, data: { status: 'SENT' } }));
+    const replacement = await failed();
+    expect((await read()).emailsFailedThisWeek).toBe(1);
+    const refused = await retry({ review }).expect(409);
+    expect(refused.body.code).toBe('EMAIL_REVIEW_CHANGED');
+    expect(await db(() => platformPrisma.emailOutbox.findUnique({ where: { id: replacement.id } }))).toMatchObject({ status: 'FAILED', attempts: 1, claimedAt: null });
+  }, 60_000);
+
   it('sends a customer’s failed emails again, counting what went', async () => {
     const sup = await staff('SUPPORT');
     const c = await company('mail');
     await db(() => platformPrisma.emailOutbox.create({ data: { accountId: c.accountId, orgId: c.orgId, toEmail: c.email, templateKey: 'auth.password_reset', subject: 'x', bodyText: 'x', status: 'FAILED', attempts: 1, lastError: 'smtp down' } as any }));
-    const r = (await request(app).post(`/api/ops/accounts/${c.accountId}/emails/retry`).set(sup.h).send({ reason: 'Their mail server was down' }).expect(200)).body;
+    const base = `/api/ops/accounts/${c.accountId}`;
+    const review = (await request(app).get(base + '/connections').set(sup.h).expect(200)).body.emailReview;
+    const why = { reason: 'Their mail server was down', review };
+    const r = (await request(app).post(base + '/emails/retry').set(sup.h).send(why).expect(200)).body;
+    expect(r).toMatchObject({ skipped: 0, unknown: 0 });
+    await request(app).post(base + '/emails/retry').set(sup.h).send(why).expect(409);
     expect(r.tried).toBe(1);
     expect(r.sent + r.stillFailing).toBe(1);
     expect((await lastAudit(sup.userId, 'EMAILS_RETRIED'))?.detail).toMatchObject({ tried: 1 });

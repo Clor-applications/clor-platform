@@ -9,8 +9,8 @@ vi.mock('@platform/admin/account', () => ({
   revokeInvitation: (...a) => api.revokeInvitation(...a),
 }));
 
-const roles = { listRoles: vi.fn() };
-vi.mock('@platform/admin/admin', () => ({ listRoles: (...a) => roles.listRoles(...a) }));
+const roles = { listRoles: vi.fn(), listBranches: vi.fn() };
+vi.mock('@platform/admin/admin', () => ({ listRoles: (...a) => roles.listRoles(...a), listBranches: (...a) => roles.listBranches(...a) }));
 
 const ask = vi.hoisted(() => ({ confirmDialog: vi.fn(async () => true) }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: (...a) => ask.confirmDialog(...a), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -27,11 +27,37 @@ beforeEach(() => {
   api.createInvitation.mockResolvedValue({ invitation: { id: 'i1' }, seatWarning: null });
   ask.confirmDialog.mockReset().mockResolvedValue(true);
   roles.listRoles.mockReset();
+  roles.listBranches.mockReset();
   roles.listRoles.mockResolvedValue({ roles: [{ id: 'r1', name: 'Accountant' }, { id: 'r2', name: 'Store keeper' }] });
 });
 
 /* W-3: the inviter reads what the person will get before sending (the spec's access preview). */
 describe('Workspace → Invitations', () => {
+  it('retries a failed branch check and previews only active branches for the open company', async () => {
+    roles.listBranches.mockRejectedValueOnce(Error()).mockResolvedValue({ branches: [
+      { id: 'main', branchName: 'Head office' }, { id: 'east', branchName: 'East office' }, { id: 'closed', branchName: 'Retired', isActive: false },
+    ] });
+    api.createInvitation.mockResolvedValue({ alreadyPending: true });
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'meera@example.test' } });
+    fireEvent.click(screen.getByLabelText('Anand Exports'));
+    fireEvent.click(screen.getByLabelText('Choose specific branches'));
+    const submit = screen.getByRole('button', { name: /Send invitation/ });
+    expect(submit).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    const east = await screen.findByLabelText('East office');
+    expect(screen.queryByLabelText('Retired')).toBeNull();
+    expect(submit).toBeDisabled();
+    fireEvent.click(east);
+    expect(screen.getByText(/Branches in Anand Traders: East office/)).toBeVisible();
+    fireEvent.click(submit);
+    expect(await screen.findByText(/already pending/)).toBeVisible();
+    expect(api.createInvitation).toHaveBeenCalledWith({
+      email: 'meera@example.test', accountRole: 'MEMBER', grants: [{ orgId: 'c1', branchIds: ['east'] }, { orgId: 'c2' }],
+    });
+  });
+
   it('says in plain words what the person will get', () => {
     expect(accessPreview({ role: 'MEMBER', companyNames: ['Anand Traders'] })).toBe('Joins as member in Anand Traders. App access comes from roles.');
   });
@@ -68,7 +94,7 @@ describe('Workspace → Invitations', () => {
   it('offers resend and withdraw only while an invitation is open', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
-        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25', companies: [{ orgId: 'c2', name: 'Anand Exports' }] },
+        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25', companies: [{ orgId: 'c2', name: 'Anand Exports' }] },
         { id: 'b', email: 'done@x.in', accountRole: 'MEMBER', status: 'ACCEPTED', acceptedAt: '2026-10-25', lastSentAt: '2026-10-24' },
       ],
     });
@@ -85,20 +111,24 @@ describe('Workspace → Invitations', () => {
   it('lists who has not joined yet and sends again to all of them', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
-        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' },
-        { id: 'b', email: 'late@x.in', accountRole: 'MEMBER', status: 'EXPIRED', lastSentAt: '2026-10-01' },
+        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25' },
+        { id: 'b', email: 'late@x.in', accountRole: 'MEMBER', status: 'EXPIRED', sendCount: 2, lastSentAt: '2026-10-01' },
         { id: 'c', email: 'done@x.in', accountRole: 'MEMBER', status: 'ACCEPTED', acceptedAt: '2026-10-25', lastSentAt: '2026-10-24' },
       ],
     });
-    api.resendInvitation.mockResolvedValue({});
+    api.resendInvitation.mockImplementation((id, count) => Promise.resolve({ invitation: { id, sendCount: count + 1, delivery: 'sent' } }));
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     expect(screen.getByText(/Invited 25 Oct 2026/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Not joined yet/ }));
     expect(screen.queryByText('done@x.in')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Send again to all 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 2 recipients' }));
+    expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'open', page: 1 }));
+    expect(api.resendInvitation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send 2 new links' }));
     await waitFor(() => expect(api.resendInvitation).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('Sent again to 2 people.')).toBeInTheDocument();
+    expect(api.resendInvitation.mock.calls).toEqual([['a', 1], ['b', 2]]);
+    expect(await screen.findByText(/2 sent to the email service/)).toBeInTheDocument();
   });
 
   it('opens the pending list from Home and can show the full invitation history', async () => {
@@ -110,7 +140,7 @@ describe('Workspace → Invitations', () => {
     expect(await screen.findByText('open@example.test')).toBeInTheDocument();
     expect(screen.queryByText('expired@example.test')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show all invitations' }));
-    expect(screen.getByText('expired@example.test')).toBeInTheDocument();
+    expect(await screen.findByText('expired@example.test')).toBeInTheDocument();
   });
 
   it('opened from search on one address: shows that invitation alone until "Show all"', async () => {
@@ -122,28 +152,29 @@ describe('Workspace → Invitations', () => {
     expect(await screen.findByText('Showing meera@x.in only.', { exact: false })).toBeInTheDocument();
     expect(screen.queryByText('kiran@x.in')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(screen.getByText('kiran@x.in')).toBeInTheDocument();
+    expect(await screen.findByText('kiran@x.in')).toBeInTheDocument();
   });
 
   /* Audit 21 Nov 2026: Withdraw went through on one click. */
   it('asks before withdrawing, and leaves the invitation alone on No', async () => {
-    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
+    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
     ask.confirmDialog.mockResolvedValueOnce(false);
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));
-    await waitFor(() => expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the invitation to open@x.in?', message: 'Their link stops working; you can invite them again.', tone: 'danger' })));
+    await waitFor(() => expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the invitation to open@x.in?', message: 'Their link stops working. You can invite them again.', tone: 'danger' })));
     expect(api.revokeInvitation).not.toHaveBeenCalled();
   });
 
   it('holds a row while its resend is out', async () => {
-    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
+    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
     api.resendInvitation.mockImplementation(() => new Promise(() => {}));
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     fireEvent.click(screen.getByRole('button', { name: /^Resend$/ }));
-    expect(await screen.findByRole('button', { name: /Sending…/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Withdraw/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
+    expect(await screen.findByText('Sending 1 of 1…')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
   });
 
   it('a failed load offers a retry instead of "No invitations yet"', async () => {
@@ -162,5 +193,215 @@ describe('Workspace → Invitations', () => {
     const send = screen.getByRole('button', { name: /Send invitation/ });
     expect(send).toBeDisabled();
     expect(send).toHaveAccessibleDescription('Enter their email address to send the invitation.');
+  });
+});
+
+it('retains the branch through a role retry and blocks an administrator role with a branch restriction', async () => {
+  roles.listBranches.mockResolvedValue({ branches: [{ id: 'east', branchName: 'East office' }] });
+  roles.listRoles.mockRejectedValueOnce(Error()).mockResolvedValue({ roles: [
+    { id: 'a', roleType: 'ADMIN', name: 'Administrator' },
+    { id: 'hr', name: 'HR User', permissions: [{ allowed: true, permission: { module: 'PEOPLE' } }] },
+  ] });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'hr@example.test' } });
+  fireEvent.click(screen.getByLabelText('Choose specific branches'));
+  fireEvent.click(await screen.findByLabelText('East office'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry roles' }));
+  const role = await screen.findByLabelText('Role in Anand Traders');
+  fireEvent.change(role, { target: { value: 'a' } });
+  const submit = screen.getByRole('button', { name: /Send invitation/ });
+  expect(submit).toBeDisabled();
+  expect(screen.getByText(/Company administrators can use every branch/)).toBeVisible();
+  fireEvent.change(role, { target: { value: 'hr' } });
+  expect(screen.getByText(/cover employees across the company/)).toBeVisible();
+  expect(screen.getByLabelText('East office')).toBeChecked();
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.createInvitation).toHaveBeenCalledWith({
+    email: 'hr@example.test', accountRole: 'MEMBER', grants: [{ orgId: tenant.id, branchIds: ['east'], roleIds: ['hr'] }],
+  }));
+});
+
+const waiting = ['first', 'second', 'third'].map((id, i) => ({
+  id, email: id + '@example.test', status: 'PENDING', accountRole: 'MEMBER', sendCount: i + 1,
+  companies: [{ orgId: tenant.id, name: tenant.name }], delivery: 'waiting',
+}));
+
+it('never includes hidden recipients from an address search or expands a missing match', async () => {
+  api.listInvitations.mockResolvedValue({ invitations: waiting });
+  api.resendInvitation.mockResolvedValue({ invitation: { id: 'second', sendCount: 3, delivery: 'waiting' } });
+  const view = render(<Invitations tenant={tenant} companies={companies} params={{ email: waiting[1].email }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend' }));
+  expect(screen.queryByText(/first@example/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Review 3/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
+  expect(await screen.findByText(/second@example.test · Delivery pending/)).toBeInTheDocument();
+  expect(api.resendInvitation.mock.calls).toEqual([['second', 2]]);
+  view.unmount();
+  render(<Invitations tenant={tenant} companies={companies} params={{ email: 'elsewhere@example.test' }} />);
+  expect(await screen.findByText(/No matching invitations/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Review|Resend/ })).toBeNull();
+});
+
+it('respects exclusions and stops the batch on a lost reply, keeping the list locked if refresh fails', async () => {
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting }).mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ invitations: waiting });
+  api.resendInvitation.mockRejectedValue({ network: true });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 3 recipients' }));
+  fireEvent.click(screen.getByLabelText('Send to first@example.test'));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 2 new links' }));
+  expect(await screen.findByText(/second@example.test · Result unknown/)).toBeVisible();
+  expect(screen.getByText(/1 skipped/)).toBeVisible();
+  expect(api.resendInvitation.mock.calls).toEqual([['second', 2]]);
+  expect(await screen.findByText(/list may be out of date/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Review 3 recipients' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Review 3 recipients' })).toBeEnabled());
+  expect(api.resendInvitation).toHaveBeenCalledTimes(1);
+});
+
+it('stops after the current person when asked and keeps a changed invitation out of the success count', async () => {
+  let reject;
+  api.listInvitations.mockResolvedValue({ invitations: waiting });
+  api.resendInvitation.mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 3 recipients' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 3 new links' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stop after this email' }));
+  reject({ status: 409 });
+  expect(await screen.findByText(/0 sent to the email service. 2 skipped/)).toBeVisible();
+  expect(screen.getByText(/first@example.test · The invitation or access changed/)).toBeVisible();
+  expect(api.resendInvitation).toHaveBeenCalledTimes(1);
+});
+
+it('stops a recipient batch if the company or account changes before the current email returns', async () => {
+  let finish;
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting }).mockResolvedValue({ invitations: [] });
+  api.resendInvitation.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const view = render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 3 recipients' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 3 new links' }));
+  view.rerender(<Invitations tenant={{ id: 'other', accountId: 'B' }} />);
+  finish({ invitation: { id: 'first', sendCount: 2, delivery: 'sent' } });
+  await screen.findByText('No invitations yet.');
+  expect(api.resendInvitation.mock.calls).toEqual([['first', 1]]);
+  expect(screen.queryByText(/first@example/)).toBeNull();
+});
+
+it('keeps a queued invitation out of the delivered count', async () => {
+  api.listInvitations.mockResolvedValue({ invitations: waiting.slice(0, 1) });
+  api.resendInvitation.mockResolvedValue({ invitation: { id: 'first', sendCount: 2, delivery: 'waiting' } });
+  render(<Invitations tenant={tenant} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
+  expect(await screen.findByText(/0 sent to the email service/)).toBeVisible();
+  expect(screen.getByText(/first@example.test · Delivery pending/)).toBeVisible();
+});
+
+it('limits a review to its page and starts a fresh search on page one', async () => {
+  const counts = { PENDING: 29, EXPIRED: 1, ACCEPTED: 0, REVOKED: 0 };
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting.slice(0, 2), counts, page: 1, total: 30 })
+    .mockResolvedValueOnce({ invitations: waiting.slice(2), counts, page: 2, total: 30 })
+    .mockResolvedValueOnce({ invitations: waiting.slice(1, 2), total: 1, page: 1 })
+    .mockResolvedValue({ invitations: waiting });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 2 recipients on this page' }));
+  expect(screen.getByRole('button', { name: 'Send 2 new links' })).toBeEnabled();
+  expect(screen.queryByText(/third@example/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+  expect(await screen.findByText(waiting[2].email)).toBeVisible();
+  expect(screen.getByText('Page 2 of 2')).toHaveFocus();
+  expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 25 }));
+  fireEvent.change(screen.getByLabelText('Search invitations by email'), { target: { value: '  SeConD ' } });
+  expect(screen.getByRole('button', { name: 'Resend' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  expect(await screen.findByText(waiting[1].email)).toBeVisible();
+  expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: 'second' }));
+  expect(screen.queryByText(waiting[2].email)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(await screen.findByText(waiting[0].email)).toBeVisible();
+  expect(api.resendInvitation).not.toHaveBeenCalled();
+});
+
+it('removes addresses and actions after a refused refresh', async () => {
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting }).mockRejectedValueOnce({ status: 403 });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh invitations' }));
+  expect(await screen.findByText(/Couldn’t load invitations/)).toBeVisible();
+  expect(screen.queryByText(waiting[0].email)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Resend|Review|Invite people|Import invitations/ })).toBeNull();
+  expect(screen.queryByLabelText('Search invitations by email')).toBeNull();
+});
+
+describe('Changing an invitation', () => {
+  const current = {
+    ...waiting[0], lastSentAt: '2026-12-22T09:00:00Z',
+    grants: [{ orgId: tenant.id, roleIds: ['r1'], branchIds: ['east'], roleScope: 'branches' }],
+  };
+  async function start(record = current, error = { status: 409, code: 'INVITATION_REVIEW_REQUIRED' }) {
+    api.listInvitations.mockResolvedValueOnce({ invitations: [] }).mockResolvedValue({ invitations: [record], total: 1 });
+    api.createInvitation.mockRejectedValueOnce(error);
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: current.email } });
+    fireEvent.change(screen.getByLabelText('Account role'), { target: { value: 'ADMIN' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send invitation/ }));
+  }
+
+  it('compares the existing role and branch limit before replacing just the reviewed link', async () => {
+    roles.listBranches.mockResolvedValue({ branches: [{ id: 'east', branchName: 'East office' }] });
+    await start();
+    const replace = await screen.findByRole('button', { name: 'Replace invitation' });
+    expect(screen.getByText('Review the existing invitation')).toHaveFocus();
+    expect(screen.getByText(/Accountant · Role limited to selected branches/)).toBeVisible();
+    expect(await screen.findByText('East office')).toBeVisible();
+    expect(screen.getByText(/Joins as administrator/)).toBeVisible();
+    expect(screen.getByText(/Replacing cancels the previous link/)).toBeVisible();
+    expect(api.createInvitation).toHaveBeenCalledTimes(1);
+    expect(api.listInvitations).toHaveBeenLastCalledWith({ email: current.email, view: 'open', page: 1, pageSize: 1 });
+    fireEvent.click(replace);
+    await waitFor(() => expect(screen.queryByText('Proposed access')).toBeNull());
+    expect(api.createInvitation).toHaveBeenLastCalledWith({
+      email: current.email, accountRole: 'ADMIN', grants: [{ orgId: tenant.id }], replace: { id: current.id, sendCount: 1 },
+    });
+  });
+
+  it('keeps the draft and requires a new review after an intervening change', async () => {
+    await start({ ...current, status: 'EXPIRED' });
+    const replace = await screen.findByRole('button', { name: 'Replace invitation' });
+    expect(screen.getByText('Link expired.')).toBeVisible();
+    api.createInvitation.mockRejectedValueOnce({ status: 409, code: 'INVITATION_CHANGED' });
+    fireEvent.click(replace);
+    expect(await screen.findByText(/changed during review/)).toBeVisible();
+    expect(screen.queryByText('Replace invitation')).toBeNull();
+    fireEvent.click(screen.getByText('Back to edit'));
+    expect(screen.getByLabelText('Email address')).toHaveValue(current.email);
+    expect(screen.getByLabelText('Account role')).toHaveValue('ADMIN');
+    expect(api.createInvitation).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks a lost reply without another email and clears old details on access loss', async () => {
+    await start({ ...current, status: 'ACCEPTED' }, { status: 502 });
+    const check = await screen.findByRole('button', { name: 'Check latest invitation' });
+    api.listInvitations.mockRejectedValueOnce(Error());
+    fireEvent.click(check);
+    expect(await screen.findByText(/Could not check the latest/)).toBeVisible();
+    fireEvent.click(check);
+    expect(await screen.findByText(/They have joined/)).toBeVisible();
+    expect(api.listInvitations).toHaveBeenLastCalledWith({ email: current.email, view: 'all', page: 1, pageSize: 1 });
+    api.listInvitations.mockRejectedValueOnce({ status: 403 });
+    fireEvent.click(check);
+    expect(await screen.findByText(/no longer have access/)).toBeVisible();
+    expect(screen.queryByText(/They have joined/)).toBeNull();
+    expect(api.createInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a lookup that returned another person', async () => {
+    await start(waiting[1]);
+    expect(await screen.findByText(/Could not check the latest/)).toBeVisible();
+    expect(screen.queryByText('Replace invitation')).toBeNull();
+    expect(screen.queryByText(waiting[1].email)).toBeNull();
+    expect(api.createInvitation).toHaveBeenCalledTimes(1);
   });
 });

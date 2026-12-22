@@ -1,4 +1,5 @@
-import { appState, todayLines, renewalNotice, areaOf, dateWords } from './adminHomeData';
+import { indiaTime } from './outsideAccessModel';
+import { appState, todayLines, renewalNotice, areaOf, dateWords, trialEndLabel } from './adminHomeData';
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
@@ -11,7 +12,9 @@ import { AppMark, ICON, LoadError, Meter, colourIcon, productIcon, seatState } f
 import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
-import { getPolicy } from '@platform/admin/security';
+import { setupFollowUp } from './setupFollowUp';
+import { useSetupWork } from './useSetupWork';
+import { appChecks, appReader, setupDetails } from './setupChecks';
 import { SetupChecklist, setupSteps } from './SetupGuide';
 import { CallMe } from './CallMe';
 import './workspace.css';
@@ -67,7 +70,12 @@ const getWaiting = () => apiFetch(`/orgs/${encodeURIComponent(orgId())}/workspac
 
 const DAY = 86400000;
 const WEEK = 7 * DAY;
-export default function AdminHome({ user, tenant, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
+export default function AdminHome(props) {
+  const { tenant, user } = props;
+  return <CompanyHome key={JSON.stringify([tenant?.id, tenant?.branchId, user?.id])} {...props} />;
+}
+
+function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(null);
   const [members, setMembers] = useState(null);
@@ -76,11 +84,15 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [waiting, setWaiting] = useState(null);
   const [tickets, setTickets] = useState(null);
   const [outside, setOutside] = useState(null);
-  const [invites, setInvites] = useState(null);
+  const [inviteSummary, setInviteSummary] = useState(null);
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
+  const [appResults, setAppResults] = useState({});
   /* The queue can show one subject at a time. */
-  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [checklist, setChecklist] = useState(null);
+  const setupRequested = Boolean(params?.setup);
+  const setupMatches = setupRequested && params.setup === tenant?.code && !tenant?.archivedAt;
+  const checklistView = checklist || (setupMatches ? 'all' : null);
   const [area, setArea] = useState(null);
   /* Who this is could not be read: the queue says so, with a retry, instead of "Nothing needs your action". */
   const [meFailed, setMeFailed] = useState(false);
@@ -113,6 +125,9 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       setMe(undefined);
       setMeFailed(false);
       setChecks({});
+      setToday({});
+      setTickets(null);
+      setAppResults({});
       return getAccountMe();
     }).then((r) => {
         if (!live) return;
@@ -124,20 +139,18 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         }
         if (role === 'OWNER' || role === 'ADMIN') {
           read('member counts', listAccountMembers, (result) => setMembers(result?.members || []));
-          read('invitations', listInvitations, (result) => {
-            const next = result?.invitations || [];
-            setInvites(next);
-            setPending(next.filter((item) => item.status === 'PENDING').length);
+          read('invitations', () => listInvitations({ view: 'summary' }), (result) => {
+            const count = result?.pendingCount ?? result?.invitations?.filter(item => item.status === 'PENDING').length;
+            if (!Number.isSafeInteger(count) || count < 0) throw new Error('Could not check invitations.');
+            setInviteSummary(result);
+            setPending(count);
           });
           const org = tenant?.id;
-          read('setup checks', () => Promise.all([
-            org ? apiFetch(`/orgs/${encodeURIComponent(org)}/company-profile`, { skipWarehouseHeader: true }) : null,
-            getPolicy(),
-          ]), ([profile, policy]) => setSetupFacts({ profile: profile?.company || null, policy: policy?.policy || null }));
+          read('setup checks', () => setupDetails(org), setSetupFacts);
           read('member access', memberDirectory, (result) => setDirectory(result?.members || []));
           read('outside access', listOutsideAccess, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
         }
-        read('support tickets', listTickets, (result) => setTickets(result?.tickets || []));
+        read('support tickets', () => listTickets({ view: 'waiting' }), setTickets);
         if (Array.isArray(r?.apps) && r.apps.length) read('waiting work', getWaiting, (result) => setWaiting(result || null));
         /*
          * Today in each app this person can open here: the app's own overview, read as that app's
@@ -146,11 +159,14 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
          */
         const org = tenant?.id;
         const on = new Set(subsKey.split(',').filter(Boolean));
-        TODAY_SOURCES.filter((x) => org && on.has(x.app) && (r?.apps || []).includes(x.app)).forEach((x) => {
-          Promise.resolve()
-            .then(() => apiFetch(`/orgs/${encodeURIComponent(org)}/${x.path}`, { skipWarehouseHeader: true }))
-            .then((d) => live && d && setToday((t) => ({ ...t, [x.app]: d })))
-            .catch(() => {});
+        const readApp = appReader(org);
+        if (org && (role === 'OWNER' || role === 'ADMIN')) {
+          appChecks([...on], r.apps, readApp).then(results => { if (live) setAppResults(results); });
+        }
+        TODAY_SOURCES.filter(x => org && on.has(x.app) && r?.apps?.includes(x.app)).forEach(x => {
+          readApp(x.path).then(data => {
+            if (live && data) setToday(current => ({ ...current, [x.app]: data }));
+          }).catch(() => {});
         });
       })
       /* No answer hides what depends on it; nothing is guessed. */
@@ -162,12 +178,17 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     return () => {
       live = false;
     };
-  }, [tenant?.id, subsKey, attempt]);
+  }, [tenant?.id, tenant?.branchId, subsKey, attempt]);
 
   const loading = me === undefined;
   const role = me?.role || null;
   const myApps = Array.isArray(me?.apps) ? me.apps : null;
   const isAdmin = role === 'OWNER' || role === 'ADMIN';
+  const assignments = useSetupWork(isAdmin ? tenant?.id : null);
+  const showChecklist = view => {
+    assignments.reload();
+    setChecklist(view);
+  };
   const seesPlan = role === 'OWNER' || role === 'BILLING_ADMIN';
   const may = new Set(navItems.map((n) => n.key));
   /* `params` opens the page already filtered to what the line is about, so nobody searches twice. */
@@ -184,6 +205,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const runRate = overview ? overview.runRate : undefined;
   const renewal = overview?.renewal || null;
   const bills = renewal?.invoices || null;
+  const checkPayment = seesPlan && Boolean(bills?.underReview || bills?.paymentStarted);
   const security = directory ? securityOf(directory) : null;
   const privilegedNo2fa = security?.privilegedNo2fa || 0;
   /*
@@ -239,14 +261,14 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       const who = r.from?.name || r.person?.name || r.person?.email || 'An accountant';
       return {
         key: `outside-${r.id}`,
-        tag: days === 0 ? 'Expires today' : `Expires in ${plural(days, 'day')}`,
+        tag: days <= 1 ? 'Within 24 hours' : `Expires in ${plural(days, 'day')}`,
         pill: 'warn',
         tone: 'warn',
         action: 'Review access',
         icon: ICON.person,
-        title: `${who}’s access ends ${dateWords(r.expiresAt)}`,
+        title: `${who}’s access ends ${indiaTime(r.expiresAt)}`,
         sub: 'Renew it or let it lapse.',
-        go: go('outsideAccess'),
+        go: go('outsideAccess', { grant: r.id }),
       };
     });
   const noGstin = isAdmin && overview ? (overview.companies || []).filter((c) => !c.gstin && !c.archived) : [];
@@ -254,23 +276,54 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const localSync = health?.alerts?.find((alert) => alert.orgId === tenant?.id);
   /* Needs your attention: only what is true and actionable, the most urgent first. */
   const attention = [
-    planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: planSentence(plan.status), go: go('billing') || go('account') } : null,
-    seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Invoices to see how to pay.</>, go: go('invoices') || go('billing') } : null,
+    planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: checkPayment ? 'Check the plan and payment status before paying again.' : planSentence(plan.status), go: go('billing') || go('account') } : null,
+    checkPayment ? {
+      key: 'unpaid-review', action: 'View invoices', icon: ICON.plan, tone: 'warn',
+      title: bills.underReview ? `Finance is checking ${plural(bills.underReview, 'payment')}` : 'Check payment status',
+      sub: bills.underReview ? 'Do not pay an invoice under review again. Open Invoices for updates.' : 'A payment link was created. Check the invoice before paying again.',
+      go: go('invoices') || go('billing'),
+    } : null,
+    seesPlan && bills?.overdue && !bills.paymentStarted ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Invoices to see how to pay.</>, go: go('invoices') || go('billing') } : null,
     renewalLine ? { key: 'renewal', tag: 'Plan', action: 'Choose plan', icon: ICON.plan, ...renewalLine, go: go('billing') || go('account') } : null,
     ...seatLines,
     ...endingLines,
     ...waitingLines,
     health?.status === 'attention' ? { key: 'sync', tag: 'Sync', icon: ICON.data, tone: 'warn', title: `${plural(health.issues, 'sync problem')}`, sub: localSync?.title || health.alerts?.[0]?.title || health.sources.filter((x) => x.issues).map((x) => x.label).join(', '), action: 'Review integrations', go: localSync ? go('integrations') : null } : null,
     privilegedNo2fa ? { key: '2fa', tag: 'Security', action: 'Review members', icon: ICON.warning, tone: 'warn', title: `${privilegedNo2fa} administrator${privilegedNo2fa === 1 ? '' : 's'} without an authenticator`, sub: 'They can change who has access; ask them to switch it on.', go: go('members', { risk: 'no2fa' }) } : null,
-    seesPlan && bills?.unpaid && !bills.overdue ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('invoices') || go('billing') } : null,
+    seesPlan && bills?.unpaid && !bills.overdue && !bills.paymentStarted ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('invoices') || go('billing') } : null,
     pending ? { key: 'inv', tag: 'Invited', action: 'View invitations', icon: ICON.invite, tone: null, title: `${pending} pending invitation${pending === 1 ? '' : 's'}`, sub: 'Waiting for people to accept.', go: go('invitations') } : null,
     notAssigned.length ? { key: 'na', tag: 'Access', icon: ICON.person, tone: null, title: `You can’t open ${notAssigned.map((s) => s.app.name).join(', ')} yet`, sub: 'An administrator gives access with a role.', go: null } : null,
     noGstin.length ? { key: 'gstin', tag: 'Missing', pill: 'danger', action: 'Add GSTIN', icon: ICON.company, tone: null, title: noGstin.length === 1 ? `${noGstin[0].name} has no GSTIN` : `${noGstin.length} companies have no GSTIN`, sub: noGstin.length === 1 ? 'Invoices from this company cannot be e-invoiced until it is added.' : `${noGstin.map((c) => c.name).join(', ')}: invoices cannot be e-invoiced until each is added.`, go: go('companies') } : null,
   ].filter(Boolean);
-  const repliedTo = (tickets || []).filter((t) => t.status === 'WAITING');
+  const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
+    ? setupSteps({ tenantId: tenant?.id, overview, ...setupFacts, directory: { members: directory }, pendingHere: inviteSummary?.pendingHere, invitations: inviteSummary?.invitations, subscriptions: tenant?.subscriptions, checks: appResults })
+    : null;
+  const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
+  const { next, follow, replies, mine } = setupFollowUp(steps, assignments.data, key => may.has(key), openApp);
+  const nextStep = assignments.data ? next : null;
+  if (follow.length) {
+    const count = follow.filter(step => mine.includes(step)).length;
+    attention.push({
+      key: 'setup', tag: 'Setup', action: 'Review steps', icon: ICON.company, tone: 'brand',
+      title: follow.length === 1 ? 'One setup step needs follow-up' : `${follow.length} setup steps need follow-up`,
+      sub: [count ? `${count} assigned to you` : null, replies.size ? `${replies.size} with a reply from CLOR` : null,
+        follow.length === 1 ? follow[0].title : null].filter(Boolean).join(' · ') || 'Check the saved problems and who will follow up.',
+      go: () => showChecklist('follow'),
+    });
+  }
+  const waitingTickets = tickets?.tickets || [];
+  const repliedTo = waitingTickets.filter(t => t.status === 'WAITING' && !replies.has(t.id));
+  // For longer queues the full count includes setup, even if a linked step is on another page.
+  const includesSetup = tickets?.total > waitingTickets.length;
+  const replyCount = includesSetup ? tickets.total : repliedTo.length;
   /* CLOR answered and waits on the customer: after the urgent items, before the routine ones. */
   const firstCalm = attention.findIndex((a) => a.tone !== 'danger' && a.tone !== 'warn');
-  if (repliedTo.length) attention.splice(firstCalm < 0 ? attention.length : firstCalm, 0, { key: 'tickets', tag: 'Support', action: 'Reply', icon: ICON.chat, tone: 'brand', title: repliedTo.length === 1 ? `CLOR replied to ${repliedTo[0].code}` : `CLOR replied to ${repliedTo.length} tickets`, sub: repliedTo.length === 1 ? repliedTo[0].subject : 'They are waiting for your answer.', go: go('support') });
+  if (replyCount) attention.splice(firstCalm < 0 ? attention.length : firstCalm, 0, {
+    key: 'tickets', tag: 'Support', action: 'Reply', icon: ICON.chat, tone: 'brand',
+    title: replyCount === 1 ? `CLOR replied to ${repliedTo[0].code}` : `CLOR replied to ${replyCount} tickets`,
+    sub: replyCount === 1 ? repliedTo[0].subject : includesSetup && replies.size ? 'Includes replies about setup.' : 'They are waiting for your answer.',
+    go: go('support', replyCount === 1 ? { ticket: repliedTo[0].id } : { waiting: true }),
+  });
   const urgent = attention.filter((a) => a.tone === 'danger' || a.tone === 'warn').length;
 
   const name = firstName(user);
@@ -283,22 +336,15 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const facts = [(sameAsPerson ? tenant?.name : account) || null].filter(Boolean);
 
 
-  /* Setup, from the same steps as the rail's Setup guide: owners and administrators only. */
-  const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
-    ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy })
-    : null;
-  const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
-
   const actionChecks = Object.entries(checks);
   const settled = !loading && actionChecks.every(([, status]) => status !== 'loading');
+  const queueReady = settled && !meFailed && !assignments.loading && !assignments.error;
   const failedChecks = actionChecks.filter(([, status]) => status === 'failed').map(([label]) => label);
   const retry = () => {
     if (meFailed) setAttempt((n) => n + 1);
     else failedChecks.forEach((label) => sources.current.get(label)?.());
   };
 
-  /* The setup card opens the first unfinished step. */
-  const nextStep = steps ? steps.find((x) => !x.done) : null;
   const priority = { danger: 0, warn: 1 };
   const actions = attention
     .map((a) => ({ ...a, area: areaOf(a.key) }))
@@ -337,7 +383,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         <header className="wsg-head">
           <div>
             <h1 id="wsh-hello" className="wsg-title">Home</h1>
-            {settled && !meFailed && !failedChecks.length ? (
+            {queueReady && !failedChecks.length ? (
               <CountLine label="Home summary" className="wsh-count" items={[
                 { key: 'actions', label: workCount === 1 ? 'thing to do' : 'things to do', value: workCount },
                 { key: 'urgent', label: 'urgent', value: urgent, tone: 'neg' },
@@ -366,7 +412,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             </div>
             {(steps || (isAdmin && checks.invitations === 'ready')) && (
               <div className="wsh-welcome-metrics">
-                {steps && <button type="button" className="wsh-welcome-metric" aria-haspopup="dialog" onClick={() => setChecklistOpen(true)}>
+                {steps && <button type="button" className="wsh-welcome-metric" aria-haspopup="dialog" onClick={() => showChecklist('all')}>
                   <span>Company setup</span><strong>{stepsDone} of {steps.length} steps <ChevronRight size={14} aria-hidden="true" /></strong>
                 </button>}
                 {isAdmin && checks.invitations === 'ready' && (invite ? (
@@ -380,8 +426,16 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </section>
         </div>
 
-        {steps && checklistOpen && <SetupChecklist steps={steps} open onClose={() => setChecklistOpen(false)}
-          goTo={openScreen} canOpen={key => may.has(key)} />}
+        {setupRequested && !loading && !meFailed && (!setupMatches || !isAdmin) && (
+          <p role="status" className="ws-notice">{!setupMatches
+            ? 'This setup link does not match an active company here. Check the company code with the account owner.'
+            : 'Ask the account owner or an account administrator to open Company setup. Your access stays the same.'}</p>
+        )}
+        {steps && checklistView && <SetupChecklist assignments={assignments} initialView={checklistView} orgId={tenant?.id} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open onClose={() => {
+          setChecklist(null);
+          if (setupRequested) updateParams?.({ setup: null });
+        }}
+          goTo={openScreen} companyName={tenant?.name} canOpen={key => may.has(key)} />}
 
         <div className="wsh-workboard">
           <div className="wsh-dashboard-main">
@@ -443,8 +497,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                     </li>
                   ))}
                 </ul>
-              ) : settled && !meFailed && !failedChecks.length ? (
-                <p className="wsg-calm">{nextStep ? 'No other items need your attention.' : 'Nothing needs your action right now.'}</p>
+              ) : queueReady && !failedChecks.length ? (
+                <p className="wsg-calm">{nextStep || mine.length ? 'No other items need your attention.' : 'Nothing needs your action right now.'}</p>
               ) : null}
               {settled && (meFailed || failedChecks.length > 0) ? (
                 <LoadError onRetry={retry}>
@@ -458,7 +512,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </div>
           {showReports ? <div className="wsh-dashboard-aside">
             {showSignIns && <SignIns key={tenant?.id} />}
-            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
+            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length}
+              assignments={assignments} mine={mine.length} showMine={() => showChecklist('mine')} nextStep={nextStep?.title} onContinue={nextStep?.app ? () => openApp(nextStep.app, nextStep.screen) : nextStep && go(nextStep.screen, nextStep.params)} />}
             {showMembers && <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
             {companySnapshot.length ? (
               <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot wsh-panel">
@@ -557,8 +612,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                       emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
                       note={[
                         plan.name,
-                        renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${dateWords(renewal.endsAt)}` : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
-                        seesPlan && bills ? (bills.unpaid ? `${rupees(bills.due)} to pay` : 'nothing to pay') : null,
+                        renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dateWords(renewal.endsAt)) : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
+                        seesPlan && bills ? (bills.paymentStarted ? 'check payment status' : bills.unpaid ? `${rupees(bills.due)} to pay` : bills.underReview ? 'payment under review' : 'nothing to pay') : null,
                       ].filter(Boolean).join(' · ')}
                       link={{ label: 'Manage billing', go: go('billing') || go('account') }}
                     />

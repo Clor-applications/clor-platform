@@ -14,7 +14,7 @@ export const OWNER_SETUP_CODE = 'OWNER-SETUP-CODE-TEST-1';
 const LOGIN: Record<Role, string> = { OWNER: 'suresh-3333', ENGINEER: 'dev-engineer', VIEWER: 'dev-viewer' };
 
 /** A Console with a memory store, canned GitHub and cloud, and a clock the test moves. */
-export async function world(opts: { clor?: boolean; github?: boolean; password?: boolean; ownerClor?: string; publicFetch?: typeof fetch } = {}) {
+export async function world(opts: { noAlarms?: boolean; clor?: boolean; github?: boolean; password?: boolean; ownerClor?: string; publicFetch?: typeof fetch } = {}) {
   /* Starts at the real time: the test browser keeps cookies by the real clock, so a fixed past date would have it drop the session cookie as expired. */
   const clock = { at: Date.now() };
   const now = () => clock.at;
@@ -23,6 +23,7 @@ export async function world(opts: { clor?: boolean; github?: boolean; password?:
   const store = memoryStore(now);
   const github = opts.github === false ? offGitHub() : fakeGitHub();
   const cloud = fakeCloud();
+  if (opts.noAlarms) delete cloud.alarms;
   const engineer = await store.createMember({ name: 'dev-engineer', role: 'ENGINEER', githubUserId: '1002', githubLogin: 'dev-engineer', clorUserId: null, clorEmail: null, addedBy: null });
   const viewer = await store.createMember({ name: 'dev-viewer', role: 'VIEWER', githubUserId: '1003', githubLogin: 'dev-viewer', clorUserId: null, clorEmail: null, addedBy: null });
   const app = createApp({ config, store, github, cloud, now, publicFetch: opts.publicFetch ?? (async () => new Response(null, { status: 200 })) });

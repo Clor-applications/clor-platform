@@ -30,8 +30,8 @@ describe('changing the plan', () => {
   it('the owner stops renewing, with a reason, and can keep the plan after', async () => {
     let stopped = false;
     fetches.call.mockImplementation(async (path) => {
-      if (path === '/billing/cancel') stopped = true;
-      if (path === '/billing/resume') stopped = false;
+      if (path === '/billing/cancel') { stopped = true; return { cancelAtPeriodEnd: true }; }
+      if (path === '/billing/resume') { stopped = false; return { cancelAtPeriodEnd: false }; }
       return attendance({ subscription: { status: 'active', currentPeriodEnd: '2026-12-10T00:00:00Z', cancelAtPeriodEnd: stopped } });
     });
     render(<PlanChange />);
@@ -39,10 +39,36 @@ describe('changing the plan', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Too costly' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Stop renewing' }));
-    expect(await screen.findByText(/will not renew; it stops on 10 Dec 2026/)).toBeTruthy();
+    expect(await screen.findByText(/Renewal is off.*10 Dec 2026/)).toBeTruthy();
     expect(fetches.call.mock.calls.find(([p]) => p === '/billing/cancel')[1].body).toEqual({ reason: 'Too costly' });
     fireEvent.click(screen.getByRole('button', { name: 'Keep the plan' }));
+    expect(stopped).toBe(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn renewal back on' }));
     expect(await screen.findByRole('button', { name: 'Stop renewing' })).toBeTruthy();
+  });
+
+  it.each([true, false])('reads the latest status without repeating an interrupted renewal change (off = %s)', async off => {
+    const changed = vi.fn();
+    let saved = false;
+    const reviewedAt = '2026-10-09T00:00:00.000Z';
+    fetches.call.mockClear().mockImplementation(async (path, options) => {
+      if (options?.method === 'POST') { saved = true; throw new Error('lost response'); }
+      if (path !== '/billing/subscription') return null;
+      return attendance({ subscription: { status: 'active', updatedAt: reviewedAt, currentPeriodEnd: '2030-12-10T19:30:00Z', cancelAtPeriodEnd: saved ? off : !off } });
+    });
+    render(<PlanChange asButton onPlanChanged={changed} />);
+    fireEvent.click(await screen.findByText('Change plan'));
+    fireEvent.click(await screen.findByText(off ? 'Stop renewing' : 'Keep the plan'));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = off ? 'Stop renewing' : 'Turn renewal back on';
+    fireEvent.click(within(dialog).getByRole('button', { name: confirm }));
+    const read = await within(dialog).findByRole('button', { name: 'Check renewal status' });
+    expect(within(dialog).queryByRole('button', { name: confirm })).toBeNull();
+    fireEvent.click(read);
+    expect(await screen.findByText(off ? /Renewal is off.*11 Dec 2030/ : /Renewal is on/)).toBeVisible();
+    expect(changed).toHaveBeenCalledTimes(1);
+    const writes = fetches.call.mock.calls.filter(([, o]) => o?.method === 'POST');
+    expect(writes).toEqual([[off ? '/billing/cancel' : '/billing/resume', { method: 'POST', body: { ...(off ? { reason: '' } : {}), reviewedAt } }]]);
   });
 
   it('shows nothing to someone who may neither ask nor stop, and no move to People when People is on', async () => {

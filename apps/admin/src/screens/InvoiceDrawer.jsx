@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { invoiceHistory } from '../invoiceHistory';
 import { notify } from '@ui/components/ui/notify';
+import { requestOpenScreen } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { printElement } from '@ui/utils/printElement';
 import { WsDrawer } from './wsKit';
@@ -26,134 +28,191 @@ export function useInvoices() {
   const [open, setOpen] = useState(null);
   const [paying, setPaying] = useState(false);
 
-  const openInvoice = useCallback((id) => {
-    setOpen({ loading: true });
-    apiFetch(`/billing/invoices/${encodeURIComponent(id)}`)
-      .then((inv) => setOpen({ inv }))
-      .catch((e) => setOpen({ error: e?.status === 403 ? BILLING_ROLE_MESSAGE : errorWords(e, 'open this invoice') }));
-  }, []);
-
-  /* A ref, not the effect's own flag: Try again reads the list from outside the effect. */
   const live = useRef(true);
-  const listInvoices = useCallback(
-    () =>
-      apiFetch('/billing/invoices')
-        .then((r) => {
-          if (!live.current) return;
-          setInvoices(r?.invoices || []);
-          setPayOnline(Boolean(r?.payOnline));
-        })
-        .catch((error) => live.current && setFailure(error?.status === 403 ? 'restricted' : 'unavailable')),
-    [],
-  );
+  const detailRequest = useRef(0);
+  const listRequest = useRef(0);
+  const listInvoices = useCallback(async () => {
+    const request = ++listRequest.current;
+    try {
+      const r = await invoiceHistory(() => live.current && request === listRequest.current);
+      if (!r || !live.current || request !== listRequest.current) return;
+      setFailure(null);
+      setInvoices(r.invoices);
+      setPayOnline(Boolean(r.payOnline));
+    } catch (error) {
+      if (!live.current || request !== listRequest.current) return;
+      setFailure(error?.status === 403 ? 'restricted' : 'unavailable');
+      setInvoices(null);
+      setPayOnline(false);
+    }
+  }, []);
   const reload = () => {
     setFailure(null);
     listInvoices();
   };
 
+  // A late response must never replace a different invoice or reopen a closed drawer.
+  const close = () => {
+    detailRequest.current++;
+    setOpen(null);
+    setPaying(false);
+  };
+  const loadInvoice = useCallback(async (id, check = false) => {
+    const request = ++detailRequest.current;
+    const current = () => live.current && request === detailRequest.current;
+    const path = '/billing/invoices/' + encodeURIComponent(id);
+    setOpen({ loading: true, check });
+    setPaying(false);
+    let result;
+    if (check) {
+      try {
+        result = await apiFetch(path + '/pay/check', { method: 'POST', body: {} });
+      } catch (error) {
+        if (error?.status === 403 || error?.status === 404) {
+          if (current()) setOpen({ error: error.status === 403 ? BILLING_ROLE_MESSAGE : 'This invoice is unavailable.' });
+          return;
+        }
+      } finally {
+        if (live.current) listInvoices();
+      }
+    }
+    if (!current()) return;
+    try {
+      const inv = await apiFetch(path);
+      if (!current()) return;
+      if (inv?.id !== id) throw new Error();
+      const pending = inv.status === 'ISSUED' && !inv.checkingPayment && (check || inv.paymentStarted);
+      setOpen({ inv, pending, canResume: pending && result?.canResume === true && result.paid === false,
+        unavailable: pending && check && !result });
+      if (check && inv.status === 'PAID') notify.success('Paid. Thank you. The invoice is marked paid.');
+    } catch (error) {
+      if (current()) setOpen({ error: error?.status === 403 ? BILLING_ROLE_MESSAGE : errorWords(error, 'open this invoice'),
+        retry: [403, 404].includes(error?.status) ? null : { id, check } });
+    }
+  }, [listInvoices]);
+  const openInvoice = useCallback(id => loadInvoice(id), [loadInvoice]);
+
   useEffect(() => {
     live.current = true;
+    // Defer reading and consuming the one-use link until the mount is confirmed.
     let cancelled = false;
-    /* Back from the payment page: ask whether the invoice is paid, then show it. */
-    const back = new URLSearchParams(window.location.search).get('paid');
-    if (back) {
+    Promise.resolve().then(() => {
+      if (cancelled) return;
       const url = new URL(window.location.href);
-      url.searchParams.delete('paid');
-      window.history.replaceState(null, '', url.toString());
-      apiFetch(`/billing/invoices/${encodeURIComponent(back)}/pay/check`, { method: 'POST', body: {} })
-        .then((r) => {
-          if (cancelled) return;
-          if (r?.paid) notify.success('Paid. Thank you. The invoice is marked paid.');
-          else notify.info('If you paid, it can take a minute to show here. Nothing is charged twice.');
-        })
-        .catch(() => null)
-        .finally(() => {
-          if (cancelled) return;
-          listInvoices();
-          openInvoice(back);
-        });
-    } else {
-      /* From the link in an invoice email: open that invoice, and take the name out of the address so a reload does not open it again. */
-      const asked = new URLSearchParams(window.location.search).get('invoice');
-      if (asked) {
-        const url = new URL(window.location.href);
+      const back = url.searchParams.get('paid');
+      const asked = url.searchParams.get('invoice');
+      if (back || asked) {
+        url.searchParams.delete('paid');
         url.searchParams.delete('invoice');
-        window.history.replaceState(null, '', url.toString());
+        window.history.replaceState(window.history.state, '', url.toString());
+        loadInvoice(back || asked, Boolean(back));
       }
-      listInvoices().finally(() => {
-        if (asked && !cancelled) openInvoice(asked);
-      });
-    }
+      if (!back) listInvoices();
+    });
     return () => {
       cancelled = true;
       live.current = false;
     };
-  }, [openInvoice, listInvoices]);
+  }, [loadInvoice, listInvoices]);
 
-  /* The gateway's page for this invoice; it sends the customer back here with ?paid=<id>. */
   const payNow = async (inv) => {
+    if (paying || inv !== open?.inv || !inv.payOnline || inv.status !== 'ISSUED' || inv.checkingPayment || open.pending) return;
+    const request = ++detailRequest.current;
     setPaying(true);
     try {
       const here = new URL(window.location.href);
       here.searchParams.set('paid', inv.id);
       const r = await apiFetch(`/billing/invoices/${encodeURIComponent(inv.id)}/pay`, { method: 'POST', body: { returnTo: here.toString() } });
+      if (!live.current || request !== detailRequest.current) return;
+      if (!r?.url) throw new Error();
       window.location.assign(r.url);
-    } catch (e) {
-      notify.error(`${errorWords(e, 'open the payment page')} Nothing was charged.`);
+    } catch (error) {
+      if (!live.current || request !== detailRequest.current) return;
       setPaying(false);
+      if (error?.status === 403) {
+        setOpen({ error: 'You cannot start this payment. Ask the account owner to check the invoice.' });
+      } else {
+        setOpen({ inv, pending: true, unavailable: true });
+      }
+      listInvoices();
     }
   };
 
-  return { invoices, failed: Boolean(failure), restricted: failure === 'restricted', reload, payOnline, open, openInvoice, close: () => setOpen(null), payNow, paying };
+  const resume = () => setOpen(previous => previous?.canResume ? { inv: previous.inv } : previous);
+  return { invoices, failed: Boolean(failure), restricted: failure === 'restricted', reload, payOnline,
+    open, openInvoice, loadInvoice, close, payNow, paying, resume };
 }
 
 /** One invoice as the document, with Print or save as PDF and, when CLOR takes payments online, Pay. */
 export function InvoiceDrawer({ viewer }) {
   const paper = useRef(null);
-  const { open, close, payNow, paying } = viewer;
+  const { open, close, payNow, paying, resume, loadInvoice } = viewer;
   if (!open) return null;
+  const { inv, pending, canResume, retry } = open;
+  const showPay = inv?.payOnline && inv.status === 'ISSUED' && !inv.checkingPayment && !pending;
+  const help = () => {
+    close();
+    requestOpenScreen('support', { payment: { invoiceId: inv.id } });
+  };
   return (
     <WsDrawer
       open
       onClose={close}
       widthClass="w-[min(56rem,96vw)]"
       title={open.inv?.number ? `Invoice ${open.inv.number}` : 'Invoice'}
-      actions={
-        <>
+      footer={
+        <div className="ws flex flex-wrap justify-end gap-2">
           <button type="button" className="ws-btn ws-btn--quiet" onClick={close}>
             Close
           </button>
           {open.inv ? (
-            <button type="button" className={open.inv.payOnline ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} onClick={() => paper.current?.firstElementChild && printElement({ element: paper.current.firstElementChild, title: `CLOR invoice ${open.inv.number}` })}>
+            <button type="button" className={showPay ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} onClick={() => paper.current?.firstElementChild && printElement({ element: paper.current.firstElementChild, title: `CLOR invoice ${open.inv.number}` })}>
               Print or save as PDF
             </button>
           ) : null}
-          {open.inv?.payOnline ? (
+          {showPay ? (
             <Button plain className="ws-btn ws-btn--primary" loading={paying} onClick={() => payNow(open.inv)}>
               {`Pay ${inr(open.inv.total)} online`}
             </Button>
           ) : null}
-        </>
+        </div>
       }
     >
-      {open.inv ? (
+      {inv ? <>
+        {(pending || inv.checkingPayment || inv.status === 'PAID') && <div className="ws grid gap-2 mb-3">
+          {pending && <div role="status" className="ws-notice">
+            <strong>{open.unavailable ? 'Payment status unavailable.' : canResume ? 'No payment recorded on this page yet.' : 'Payment not confirmed.'}</strong>
+            <p>Do not pay again if money left your account or the transaction is pending. Check your bank or UPI app first.</p>
+            <p>Checking the status does not start a payment.</p>
+          </div>}
+          <div className="flex flex-wrap gap-2">
+            {(pending || inv.checkingPayment) && <button type="button" className="ws-btn ws-btn--primary" onClick={() => loadInvoice(inv.id, true)}>Check payment status</button>}
+            <button type="button" className="ws-btn ws-btn--quiet" onClick={help}>Ask about this payment</button>
+            {canResume && inv.payOnline && <button type="button" className="ws-btn ws-btn--quiet" onClick={resume}>I checked and did not pay</button>}
+          </div>
+        </div>}
         <div ref={paper} className="ws-invoice-document">
-          <InvoiceDocument invoice={open.inv} />
+          <InvoiceDocument invoice={pending || inv.paymentStarted ? { ...inv, payTo: null } : inv} />
         </div>
-      ) : open.error ? <p role="alert">{open.error}</p> : <p className="ws-card-blurb">Opening…</p>}
+      </> : open.error ? <>
+        <p role="alert">{open.error}{retry?.check && ' Do not pay again until you confirm the result.'}</p>
+        {retry && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => loadInvoice(retry.id, retry.check)}>Try again</button>}
+      </> : <p role="status" className="ws-card-blurb">{open.check ? 'Checking payment status…' : 'Opening…'}</p>}
     </WsDrawer>
   );
 }
 
-export const invoiceDay = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+export const invoiceDay = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
-/** The status as a pill in the hand-off's words: due on a day, overdue, cancelled. A paid invoice is the expected state: no pill (DESIGN.md "Status tags"). */
+/** Paid is ordinary text. Reserve coloured tags for exceptions. */
 export function InvoicePill({ inv }) {
-  if (inv.status === 'PAID') return <span className="sr-only">Paid</span>;
+  if (inv.checkingPayment) return <span className="ws-pill ws-pill--warn">Payment under review</span>;
+  if (inv.paymentStarted) return <span className="ws-pill ws-pill--warn">Check payment</span>;
+  if (inv.status === 'PAID') return <span>{inv.creditApplied ? 'Paid with credits' : 'Paid'}</span>;
   if (inv.status === 'VOID') return <span className="ws-pill ws-pill--neutral">Cancelled</span>;
   if (inv.status === 'ISSUED' && inv.overdue) return <span className="ws-pill ws-pill--danger">Overdue</span>;
   if (inv.status === 'ISSUED') {
-    const due = inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
+    const due = inv.dueDate ? new Date(inv.dueDate).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) : null;
     return <span className="ws-pill ws-pill--warn">{due ? `Due ${due}` : 'Unpaid'}</span>;
   }
   return <span className="ws-pill ws-pill--neutral">{inv.status}</span>;

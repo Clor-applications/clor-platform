@@ -23,7 +23,7 @@ export const GRANT_AUDIENCE = 'clor-console';
 
 const part = (s: string) => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
 
-export function verifyGrant(token: string, publicKeyPem: string, state: string, now: number): Grant | null {
+function signedPayload(token: string, publicKeyPem: string) {
   try {
     const [h, p, sig, extra] = token.split('.');
     if (!h || !p || !sig || extra !== undefined) return null;
@@ -32,15 +32,29 @@ export function verifyGrant(token: string, publicKeyPem: string, state: string, 
     if (header.alg !== 'ES256') return null;
     const ok = verify('sha256', Buffer.from(`${h}.${p}`), { key: createPublicKey(publicKeyPem), dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url'));
     if (!ok) return null;
-    const c = part(p);
-    const seconds = Math.floor(now / 1000);
-    if (c.iss !== GRANT_ISSUER || c.aud !== GRANT_AUDIENCE) return null;
-    if (typeof c.exp !== 'number' || c.exp < seconds || c.exp > seconds + 120) return null;
-    if (typeof c.iat !== 'number' || c.iat > seconds + 30) return null;
-    if (!state || c.state !== state) return null;
-    if (typeof c.sub !== 'string' || !c.sub || typeof c.email !== 'string' || !c.email.includes('@') || typeof c.jti !== 'string' || !c.jti) return null;
-    return { clorUserId: c.sub, email: c.email.toLowerCase(), name: typeof c.name === 'string' && c.name ? c.name : c.email, jti: c.jti };
+    return part(p);
   } catch {
     return null;
   }
+}
+
+export function supportPayload(token: string, publicKeyPem: string, now: number): unknown {
+  const c = signedPayload(token, publicKeyPem);
+  const seconds = Math.floor(now / 1000);
+  if (c?.iss !== GRANT_ISSUER || c.aud !== 'clor-console-support'
+    || !Number.isSafeInteger(c.iat) || !Number.isSafeInteger(c.exp)
+    || c.iat > seconds + 30 || c.exp <= seconds || c.exp <= c.iat || c.exp - c.iat > 600) return null;
+  return c;
+}
+
+export function verifyGrant(token: string, publicKeyPem: string, state: string, now: number): Grant | null {
+  const c = signedPayload(token, publicKeyPem);
+  if (!c) return null;
+  const seconds = Math.floor(now / 1000);
+  if (c.iss !== GRANT_ISSUER || c.aud !== GRANT_AUDIENCE) return null;
+  if (typeof c.exp !== 'number' || c.exp < seconds || c.exp > seconds + 120) return null;
+  if (typeof c.iat !== 'number' || c.iat > seconds + 30) return null;
+  if (!state || c.state !== state) return null;
+  if (typeof c.sub !== 'string' || !c.sub || typeof c.email !== 'string' || !c.email.includes('@') || typeof c.jti !== 'string' || !c.jti) return null;
+  return { clorUserId: c.sub, email: c.email.toLowerCase(), name: typeof c.name === 'string' && c.name ? c.name : c.email, jti: c.jti };
 }

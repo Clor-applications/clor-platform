@@ -492,12 +492,15 @@ export default function PeopleOverview({ openScreen, navItems }) {
   );
 
   const inboxCount = canOpenInbox && waiting > 0 ? waiting : 0;
-  const showPersonal = canSee('myDays', 'ATTENDANCE::My Attendance::VIEW') || canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW');
+  // A new owner has no personal leave or attendance until the first employee file exists.
+  // Headcount alone excludes future joiners. Keep their personal shortcuts and scoped staff views.
+  const emptyCompany = perms?.isAdmin && data.headcount === 0 && data.byStatus && Object.values(data.byStatus).every(count => count === 0);
+  const showPersonal = !emptyCompany && (canSee('myDays', 'ATTENDANCE::My Attendance::VIEW') || canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW'));
   const destinations = [
-    canOpenInbox && { key: 'approvals', icon: Inbox, label: 'Inbox', accessibleName: inboxCount ? `Inbox, ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
+    canOpenInbox && { key: 'approvals', icon: Inbox, label: 'Inbox', accessibleName: inboxCount ? `Inbox ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
     canSee('leaveRequests', 'ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveRequests', icon: CalendarCheck, label: 'Leave requests' },
-    canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW') && { key: 'myLeave', icon: Plane, label: 'My leave' },
-    canSee('myRequests', 'ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', icon: ClipboardList, label: 'My requests' },
+    !emptyCompany && canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW') && { key: 'myLeave', icon: Plane, label: 'My leave' },
+    !emptyCompany && canSee('myRequests', 'ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', icon: ClipboardList, label: 'My requests' },
   ].filter(Boolean);
   const personal = showPersonal && (
     <section key="personal" className="people-home-personal" aria-labelledby="people-home-personal-title">
@@ -542,7 +545,7 @@ export default function PeopleOverview({ openScreen, navItems }) {
                 event.preventDefault();
                 go(key)();
               }}>
-                <Icon aria-hidden="true" size={17} />{label}{key === 'approvals' && inboxCount > 0 && <span className="people-inbox-number">{inboxCount}</span>}
+                <Icon aria-hidden="true" size={17} />{label} {key === 'approvals' && inboxCount > 0 && <span className="people-inbox-number">{inboxCount}</span>}
               </a>
             ))}
           </nav>

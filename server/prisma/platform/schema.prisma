@@ -62,6 +62,23 @@ model Account {
   entitlement AccountEntitlement?
 }
 
+/// Internal onboarding decisions. Completion always comes from the actual setup checks.
+model CompanySetupWork {
+  id          String   @id @default(cuid())
+  accountId   String
+  orgId       String
+  step        String
+  ownerId     String?
+  issue       String?
+  ticketId    String?
+  version     Int      @default(1)
+  updatedBy   String
+  updatedAt   DateTime @updatedAt
+  org         Org      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, step])
+}
+
 model Org {
   id         String  @id @default(cuid())
   accountId  String
@@ -105,6 +122,7 @@ model Org {
   account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
   createdBy User    @relation("OrgCreatedBy", fields: [createdByUserId], references: [id])
 
+  setupWork CompanySetupWork[]
   branches Branch[]
   roles    Role[]
   members  UserOrgMembership[]
@@ -693,9 +711,40 @@ model EmailSetting {
   @@index([accountId, orgId])
 }
 
+/// Reminder choices belong to the paying account, like its subscription.
+/// Delivery hours use India time, with an exclusive end.
+model BillingReminderPreference {
+  accountId    String   @id
+  trials       Boolean  @default(true)
+  renewals     Boolean  @default(true)
+  fromHour     Int      @default(9)
+  untilHour    Int      @default(19)
+  version      Int      @default(1)
+  updatedBy    String
+  updatedAt    DateTime @updatedAt
+}
+
+/// Only human decisions are stored. A change of paid period or trial end
+/// automatically retires the previous task without reusing its decision.
+model RenewalFollowUp {
+  accountId    String
+  cycle        String
+  ownerId      String
+  version      Int       @default(1)
+  contactAt    DateTime?
+  nextAt       DateTime?
+  refusedAt    DateTime?
+  note         String?
+  updatedAt    DateTime  @updatedAt
+
+  @@id([accountId, cycle])
+  @@index([accountId, contactAt])
+}
+
 /// Every message the product tries to send, with its outcome. Doubles as the
 /// retry queue and the "did the customer actually receive it" answer.
 model EmailOutbox {
+  reminderKey String? @unique
   id        String  @id @default(cuid())
   accountId String?
   orgId     String?
@@ -1069,6 +1118,27 @@ model CredentialEvent {
   @@index([orgId, createdAt])
 }
 
+/// One in-app reminder per company, event and recipient. Keep the identity
+/// and outcome here. Rebuild messages from current records at delivery.
+model WorkspaceReminder {
+  id          String   @id @default(cuid())
+  accountId   String
+  orgId       String
+  rule        String
+  version     Int
+  subjectId   String
+  dedupeKey   String
+  recipientId String
+  status      String
+  reason      String
+  attempts    Int      @default(0)
+  retriedBy   String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, recipientId, dedupeKey])
+  @@index([orgId, rule, updatedAt])
+}
+
 /// Something a person should know, shown in the bell every app shares:
 /// an approval waiting, a reader gone quiet, a bank change to review, a
 /// person provisioned by the directory. One row per person; read state is
@@ -1218,7 +1288,7 @@ model PaymentEvent {
 
   /// What became of it: APPLIED (changed a subscription), RECORDED (kept,
   /// nothing to change), FAILED (could not be applied; Retry), REJECTED (the
-  /// signature did not match).
+  /// signature did not match), PROCESSING (checking), REVIEW (Finance decision).
   status           String    @default("RECORDED")
   /// The plain sentence the Payments log shows with it: why it failed or was rejected, or what it changed.
   detail           String?
@@ -1231,6 +1301,12 @@ model PaymentEvent {
   attempts         Int       @default(0)
   processedAt      DateTime?
   recordedByUserId String?
+
+  /// Finance matching uses the verified link, never an untrusted customer label.
+  matchedInvoiceId String?
+  review           Json?
+  reviewVersion    Int       @default(0)
+  settlementKey    String?   @unique
 
   @@unique([gateway, eventId])
   @@index([accountId])
@@ -1377,6 +1453,18 @@ model PlatformOperator {
   updatedAt       DateTime @default(now()) @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  demoViews OperatorDemoViews[]
+}
+
+/// Personal settings only. Lead rows are always read again under the current role.
+model OperatorDemoViews {
+  userId    String
+  role      String
+  revision  Int      @default(1)
+  settings  Json
+  operator  PlatformOperator @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, role])
 }
 
 /// Everything an operator did, append-only (trigger operator_audit_append_only).
@@ -1402,6 +1490,11 @@ model OperatorAuditEvent {
 /// public form; read and changed only by CLOR operators (routes/demoRequests.ts,
 /// behind requireOperator).
 model DemoRequest {
+  /// Latest published terms reviewed by Sales. Conversion claims this revision once.
+  quoteId               String?   @unique
+  quote                 Json?
+  quoteConvertedAt      DateTime?
+  trialLinkedAt         DateTime?
   id                    String    @id @default(cuid())
   name                  String
   company               String
@@ -1431,6 +1524,9 @@ model DemoRequest {
   assignedToUserId      String?
   /// When to call them next. Shown as due in Demo requests and on the console's Home.
   followUpAt            DateTime?
+  /// Internal appointment in UTC, independent of the day to call back.
+  demoAt                DateTime?
+  demoMinutes           Int?
   /// Where the visitor came from: utm_source, else the referring site, else "direct".
   source                String?
   /// The first landing's utm_source, utm_medium, utm_campaign, referrer and page, as the website saw them.
@@ -1443,6 +1539,7 @@ model DemoRequest {
   @@index([status, createdAt])
   @@index([assignedToUserId, followUpAt])
   @@index([followUpAt])
+  @@index([assignedToUserId, demoAt])
   @@index([createdAt])
   @@index([email, createdAt])
 }
@@ -1718,6 +1815,8 @@ model BillingInvoice {
   paidAt           DateTime?
   paidAmount       Int?
   paymentReference String?
+  /// A verified payment notice needs a finance decision. Pause collection.
+  paymentReviewId  String?
   paymentEventId   String?
   voidedAt         DateTime?
   voidReason       String?
@@ -1876,6 +1975,8 @@ model SupportTicket {
   accountId          String
   orgId              String?
   openedByUserId     String
+  /// Verified account invoice for a payment question. Subjects are editable.
+  billingInvoiceId   String?
   subject            String
   /// QUESTION | PROBLEM | BILLING | DATA | OTHER
   category           String           @default("QUESTION")
@@ -1887,17 +1988,37 @@ model SupportTicket {
   status             String           @default("OPEN")
   /// The error code the customer saw, if they had one.
   requestId          String?
+  /// Opt-in to share a limited, signed report with Engineering. No customer access.
+  engineeringConsentAt DateTime?
+  handoverAt           DateTime?
+  /// PENDING, FAILED or PASSED. Only a customer can confirm a requested check.
+  checkState           String?
+  checkRequestedAt     DateTime?
+  checkedAt            DateTime?
   assignedOperatorId String?
+  /// One internal next step for the current ticket owner. Never included in customer messages.
+  followUpAction     String?
+  followUpAt         DateTime?
   lastCustomerAt     DateTime?
   lastStaffAt        DateTime?
   solvedAt           DateTime?
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
   messages           SupportMessage[]
+  screenshot         SupportScreenshot?
 
   @@index([accountId, status])
+  @@index([accountId, billingInvoiceId, status])
   @@index([status, updatedAt])
   @@index([openedByUserId])
+}
+
+/// Kept off ordinary ticket queries. Only the private screenshot routes read the image.
+model SupportScreenshot {
+  ticketId   String        @id
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  image      Bytes
+  createdAt  DateTime      @default(now())
 }
 
 /// One message on a ticket. An internal note is staff only and never shown to the customer.
@@ -1911,6 +2032,11 @@ model SupportMessage {
   body         String
   createdAt    DateTime      @default(now())
 
+  /// One send per author. Older clients and automated messages leave these empty.
+  submissionId   String?
+  submissionHash String?
+
+  @@unique([authorUserId, submissionId])
   @@index([ticketId, createdAt])
 }
 
@@ -2539,4 +2665,25 @@ model AnaPeopleMonth {
   builtAt      DateTime @default(now())
 
   @@unique([orgId, month])
+}
+
+/// A recurring link to a completed period. No report contents are stored.
+model ActivityDelivery {
+  id          String    @id @default(cuid())
+  accountId   String
+  orgId       String
+  branchId    String
+  creatorId   String
+  recipientId String
+  cadence     String
+  filters     Json
+  enabled     Boolean   @default(true)
+  nextAt      DateTime
+  lastAt      DateTime?
+  outcome     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([orgId, branchId, creatorId, recipientId, cadence])
+  @@index([enabled, nextAt])
 }

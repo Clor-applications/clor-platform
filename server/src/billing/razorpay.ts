@@ -103,10 +103,15 @@ export class RazorpayGateway implements PaymentGateway {
   async paymentLinkStatus(linkId: string): Promise<PayLinkStatus> {
     const r = await call(this.fetcher, `${RAZORPAY_BASE}/payment_links/${encodeURIComponent(linkId)}`, { method: 'GET', headers: this.headers() });
     if (r.status < 200 || r.status >= 300) throw new PayLinkError('Razorpay did not answer about this payment. Try again in a minute.');
-    const paid = r.body?.status === 'paid';
+    if (r.body?.id !== linkId) throw new PayLinkError('The payment page could not be verified. Do not pay again.');
+    const paid = r.body.status === 'paid';
     const payments = Array.isArray(r.body?.payments) ? r.body.payments : [];
-    const ok = payments.find((p: any) => p?.status === 'captured') || payments[0];
-    return { paid, amountPaid: Number.isInteger(r.body?.amount_paid) ? r.body.amount_paid : null, paymentId: ok?.payment_id ? String(ok.payment_id) : null };
+    const ok = payments.find((p: any) => p?.status === 'captured');
+    const unpaid = r.body.amount_paid === 0 && r.body.currency === 'INR'
+      && (r.body.payments == null || (Array.isArray(r.body.payments) && payments.length === 0));
+    const unpaidPage = !unpaid ? undefined : r.body.status === 'created' ? 'open'
+      : ['cancelled', 'expired'].includes(r.body.status) ? 'closed' : undefined;
+    return { paid, unpaidPage, currency: r.body?.currency ?? null, amountPaid: Number.isInteger(r.body?.amount_paid) ? r.body.amount_paid : null, paymentId: ok?.payment_id ? String(ok.payment_id) : null };
   }
 
   async cancelPaymentLink(linkId: string): Promise<void> {
@@ -144,10 +149,18 @@ export function normalizeRazorpay(body: any, eventIdHeader?: string): Normalized
   if (body.event === 'payment_link.paid') {
     /* One id for this link however CLOR hears it was paid (this webhook, or the check when the customer comes back), so it is applied once. */
     const link = body.payload?.payment_link?.entity || {};
+    ev.reference = payment.id || null;
     ev.eventId = `payment_link.paid:${link.id || reference || ''}`;
     ev.accountId = link.notes?.accountId || accountId;
     ev.amount = Number.isInteger(link.amount_paid) ? link.amount_paid : ev.amount;
-    if (link.id) ev.invoice = { invoiceId: link.notes?.invoiceId || null, linkId: String(link.id), amountPaid: ev.amount ?? null };
+    ev.invoice = {
+      invoiceId: link.notes?.invoiceId || null, linkId: String(link.id || ''), amountPaid: ev.amount ?? null,
+      currency: link.currency ?? payment.currency ?? null,
+      conflict: Boolean((link.notes?.accountId && accountId && link.notes.accountId !== accountId)
+        || (link.currency && payment.currency && link.currency !== payment.currency)
+        || (payment.amount != null && payment.amount !== ev.amount)
+        || (link.status && link.status !== 'paid') || (payment.status && payment.status !== 'captured')),
+    };
     return ev;
   }
   if (/^subscription\./.test(body.event) && SUBSCRIPTION_STATUS[sub.status]) {

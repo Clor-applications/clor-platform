@@ -1,0 +1,390 @@
+const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|finance review|invoice (?:is |still )?(?:under review|unpaid)|unpaid invoice|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt|receipt total|tax withheld|invoice waiver)\b/;
+const renewalOfferWords = /\b(after (?:the |my )?(?:offer|discount)|(?:offer|discount) (?:ends?|expires?)|covered by (?:the )?offer|offer covers|fully covered|free month|zero bill|100 off|100 percent off|0 bill)\b/;
+const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
+
+// Only fixed wording and Ops destinations. Never put the operator's search
+// text, case history or client details into a link or a copied handover.
+export const clientQuestions = [
+  {
+    urgent: true, title: 'A client sees another company’s records',
+    match: /\b((?:wrong|another|different|other) (?:companys?|companies)|another business|(?:other|different|another) clients? (?:records|invoices?|tickets?|data|payments?)|someone elses|data leak|wrong client|wrong account)\b/,
+    id: 'client-privacy', label: 'Wrong company', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please stop using that screen. Leave the records closed and avoid taking screenshots. Which app were you using, and when did this happen?',
+    first: 'Ask the client to stop using that screen. Do not open more records or ask for screenshots. Note the app and time.',
+    contact: 'Alert the security lead and Support immediately through the private incident channel. Do not wait for more reports.',
+    verify: 'Wait for the security lead to confirm access is safe. Support should check the correct company with the client before they resume.',
+    note: 'Urgent. A client may have seen another company’s information. Please involve the security lead immediately and confirm who is handling this.',
+  },
+  {
+    title: 'A CLOR payment looks missing or duplicated',
+    match: paymentWords,
+    id: 'client-payment', label: 'Payment problem', team: 'Billing', workspace: 'Payments', destination: 'payments',
+    path: '/monitoring',
+    caller: 'Please hold off on paying again. Was this for your CLOR plan or a transaction you recorded in Books? Please keep your bank details and codes private.',
+    first: 'Ask the client to pause. Do not ask them to pay again. Check whether this was for a CLOR plan or a sale in Books. Never ask for a card number, bank statement or sign-in code.',
+    contact: 'For a plan, ask Billing to check Ops → Payments → Payments log. Clear filters and compare the invoice and receipt with the payment provider’s record. If Mark paid lost its confirmation, Billing can select Check payment status. This only reads the invoice. A missing entry alone does not mean payment failed. Do not enter the transfer again. For a Books sale, contact Support.',
+    verify: 'Ask Support to keep updates in the same ticket. If the client already sent a question, have them check the conversation before sending another. Agree who will follow up and when. Billing must confirm each charge and the balance. The amount paid excludes subscription credits, tax withheld by the client (TDS) and any difference CLOR agreed to waive. Do not promise a refund.',
+    note: 'Please check the original CLOR payment and any repeat charge against the invoice and provider record. Confirm the balance and who will update the client. No payment or refund is requested.',
+  },
+  {
+    title: 'A payment in Books looks wrong',
+    match: booksWords,
+    id: 'client-books-payment', label: 'Payment in Books', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please leave the original entry as it is. Was it a sale, a purchase or a bank entry? We need to check whether it was already recorded.',
+    first: 'Ask the client to pause. Do not repeat the payment or enter a second receipt. Check whether the issue is a sale, a purchase or a bank entry.',
+    contact: 'Ask Support to check the original record in the right company with the client. Keep bank statements, card details and sign-in codes out of the handover.',
+    verify: 'Have Support confirm the payment appears once against the correct record and the balance agrees. Leave any correction to the authorised person for that company.',
+    note: 'Please check the original Books entry and any matching payment before advising a retry. Confirm the balance and who will update the client. No change to the CLOR plan is requested.',
+  },
+  {
+    title: 'A branch or invitation import stopped',
+    match: /\b(import(?:ing|s)?|upload(?:ing|ed)?|csv|xlsx|spreadsheet|recheck unfinished rows|download corrections|correct row|skipped rows)\b/,
+    id: 'client-import', label: 'Import branches or invitations', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Are you adding branches or inviting people in Admin Centre? Please leave the panel open. Which step or row number stopped? Keep the file and email addresses private.',
+    first: 'For these two imports, open Branches or Invitations in Admin Centre. If you edited a row, choose Check correction. Use Download corrections before leaving to keep edits. Use Recheck unfinished rows if a reply went missing. Check the directory before repeating anything.',
+    contact: 'After a reload, choose the same file and columns and select Review rows. This browser may remember completed positions for seven days. Use Needs correction to fix a row. Skipped can mean it already exists. If the company, role or sign-in changed, ask the administrator to review access.',
+    verify: 'Confirm the company and every ready row, including rows hidden by a filter. Only the authorised person should continue. Creating branches gives them access. Sending invitations emails each ready person. Compare the directory with the result before closing.',
+    note: 'Please check the company, import step, row counts and whether the directory already changed. Confirm the remaining rows with the administrator before any retry. No spreadsheet or personal data is attached.',
+  },
+  {
+    title: 'A Tally import may have run twice',
+    match: /\btally(?:prime)?\b.*\b(import|export|sync|duplicate|duplicated|twice|vouchers?|retry)\b|\b(import|export|sync|duplicate|duplicated|vouchers?)\b.*\btally(?:prime)?\b/,
+    id: 'client-tally', label: 'Tally import or repeat voucher', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please pause before importing again. Did the file come from CLOR or from Tally? Did the totals change? Please keep the file and financial details private.',
+    first: 'A voucher is a transaction record. A repeated import could count the same transaction twice. Ask the authorised accountant to compare the company, date range and number of records before and after the import.',
+    contact: 'If records are missing, repeated or unclear, ask Support and the accountant to check the original result. Tell them which app received the file and when. Do not ask the client to retry, delete entries or restore a backup.',
+    verify: 'Keep the case open until the accountant confirms that each expected transaction appears once and balances agree. Testing a repeat import belongs in a disposable test company.',
+    note: 'Please check the original Tally transfer with the authorised accountant. Confirm the direction, time, counts and whether balances agree. Do not repeat or reverse the transfer.',
+  },
+  {
+    title: 'A subscription download has missing rows',
+    match: /\b(subscriptions?|renewals?|plans?)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(subscriptions?|renewals?|plans?)\b/,
+    id: 'staff-export', label: 'Download subscriptions', team: 'Billing', workspace: 'Subscriptions', destination: 'subscriptions',
+    caller: 'Which status and search did you use? Did you select the page on screen or every matching row? Please keep customer names and prices private.',
+    first: 'In Ops → Subscriptions, check the tab, search and result count. Choose Export CSV to review the spreadsheet. With several pages, This page only is selected first. All matching rows includes up to 5,000. Narrow the search for larger lists.',
+    contact: 'If the list changed, choose Refresh results and review the new count before downloading. If access is refused, ask your team lead to check your Ops access. Never borrow a sign-in.',
+    verify: 'Compare the file with the chosen count, excluding the heading. Prices are before GST. Check whether the next date is an end date. The download is recorded and does not change a subscription.',
+    note: 'Please confirm the selected subscription tab, page, expected count and access. Check for recent changes before another export. No customer file or search text is attached.',
+  },
+  {
+    title: 'A user directory download looks incomplete',
+    match: /\b(users?|directory)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(users?|directory)\b/,
+    id: 'staff-users-export', label: 'Download the user directory', team: 'Support', workspace: 'Users', destination: 'users',
+    caller: 'Which sign-in and status filters were selected? How many users were listed? Please keep names, email addresses and the file private.',
+    first: 'With separate Ops access, open Users. Review the search and filters before choosing Export CSV. It includes all matching pages up to 5,000 people. Narrow the filters if there are more.',
+    contact: 'The file contains personal details and sign-in information. If the list changes, choose Refresh results. Ask your team lead about refused access. Report unexpected access privately to the security lead.',
+    verify: 'Check the row count against the number of people. One person can belong to several companies. Downloading does not invite anyone or change access.',
+    note: 'Please verify the directory filters, count and operator permissions before another download. No personal data or file is attached.',
+  },
+  {
+    title: 'A demo request download has missing rows',
+    match: /\b(demos?|leads?)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(demos?|leads?)\b/,
+    id: 'staff-demo-export', label: 'Download demo requests', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
+    caller: 'Which filters were selected, and how many requests were shown? Please keep the contact list private.',
+    first: 'Ask an authorised Sales colleague to open Ops → Demo requests. Check the owner, dates in India time and visible columns. Export CSV covers all matching pages up to 5,000 requests. Narrow the filters for larger lists.',
+    contact: 'Hidden columns and private notes stay out of the file. If the list changed, choose Refresh results and review the count. Ask a team lead if the export is unavailable.',
+    verify: 'Compare the number of requests with the file, excluding the heading. Keep contact details private. Downloading a file does not contact anyone.',
+    note: 'Please check the demo view, visible columns, date range and result count. Confirm permission before downloading again. No contact list is attached.',
+  },
+  {
+    title: 'A setup step is stuck or the assignment notice is missing',
+    match: /\b(set ?up (?:step|problem|assignment|notice|ticket|help|request|follow up)|(?:stuck|blocked) (?:in |on )?(?:company )?set ?up|(?:company set ?up|onboarding|checklist) (?:is )?(?:stuck|blocked)|my open steps|assign(?:ed|ing)? (?:a |the )?set ?up step)\b/,
+    id: 'client-setup-step', label: 'Blocked setup step', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please open Company setup on Home in Admin Centre. Which step needs help? Can you see a person responsible or a ticket number? You can keep the details private.',
+    first: 'Ask the account administrator to check the company and open Follow-up. For an assignment, check All steps and the name beside Responsible. A missing notice does not mean the assignment failed. Ask the person directly to check My open steps.',
+    contact: 'Save problem keeps it inside the company. To ask CLOR, use Manage → Review support request and check what will be shared. If the response was lost, reload assignments and check Support for a linked ticket before sending again.',
+    verify: 'Ask Support to find the existing ticket in Ops. If CLOR replied, read it and retry the original step. Clear the problem only after it works. Clearing it leaves the ticket open if it was open.',
+    note: 'Please check the existing setup ticket and latest reply in Ops. Confirm who is following up and when. Ask the administrator to verify the original step before closing the case. No change to access is requested.',
+  },
+  {
+    title: 'A client cannot open company setup',
+    match: /\b(company set ?up|set up (?:a |my |the )?company|set ?up (?:link|instructions|checklist)|onboarding|workspace set ?up)\b/,
+    id: 'client-setup', label: 'Company setup', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
+    caller: 'Are you signed in to the company you want to set up? In Admin Centre, open Home and look for Company setup. Which step can you see?',
+    first: 'The link opens a checklist. It gives no extra access. Ask the account owner or administrator to sign in and check the company code on their own screen. Never ask for a password or sign-in code.',
+    contact: 'If the link is missing or the code differs, ask Sales to check the existing demo request and prepare fresh instructions. If the trial ended, ask Billing to check the plan. Keep the existing account.',
+    verify: 'Ask the owner to open Admin Centre → Home → Company setup. Check the company and apps. An app on the plan may be off for this company. Ask the administrator to check Apps before requesting a plan change. For a blocked step, check Follow-up and the existing support ticket.',
+    note: 'Please confirm the company and current apps with the owner. Check the existing request and prepare setup instructions if available. Ask Billing about an expired plan. No change to access or billing is requested.',
+  },
+  {
+    title: 'A client needs a demo or a call back',
+    match: /\b(demo|demos|walkthrough|call ?back|reschedule|appointment)\b/,
+    id: 'client-demo', label: 'Book a demo', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
+    caller: 'Which app is this about? Are you waiting for a call, or do you have a demo booked? What day, time and time zone did you agree on?',
+    first: 'A callback is a day to get in touch, shown in India time. A demo is a guided tour booked for a specific time. A demo request alone does not create a trial.',
+    contact: 'Ask Sales to check the existing request, the person responsible and the latest call result, even if the trial has started. Console cannot book or place calls.',
+    verify: 'Wait for Sales to confirm who will call and when. If nobody answered, Sales can set a new date in Record call result. If saving was interrupted, check What the team did before saving again. The booking stays separate.',
+    note: 'Please check Demo requests for the latest call result and any booked demo. Confirm who will contact the client and when. Keep the existing trial and booking unchanged unless the client asks.',
+  },
+  {
+    title: 'A customer has gone quiet or a trial has stalled',
+    match: /\b(quiet (?:account|customer)s?|(?:customer|customers) gone quiet|stalled trials?|trials? (?:has |have )?stalled|trials nobody came back to)\b/,
+    id: 'client-inactivity', label: 'Quiet accounts and stalled trials', team: 'Sales', workspace: 'Accounts', destination: 'customers',
+    caller: 'Are you having trouble signing in or getting started? We can check the existing account together.',
+    first: 'In Ops, open Accounts and choose Quiet accounts or Stalled trials under Status. Quiet means an active plan with no sign-in in the last 14 days. A stalled trial is still open, started 7 to 30 days ago and had no sign-in after the first day.',
+    contact: 'A gap in sign-ins does not explain why someone stopped. Ask Sales to check the owner and the latest contact choice in Renewals. If follow-ups are stopped, leave them off. Only respond to a specific help request.',
+    verify: 'A Console Viewer can pass the question to Sales. If sign-in fails, ask Support to help with the existing account. Leave dates, prices and access unchanged.',
+    note: 'Please check the last sign-in and the current contact choice before taking any action. No plan change or call is requested.',
+  },
+  {
+    title: 'A free trial is ending or will not open',
+    match: /\b(trial|trials|try for free|try it free|free access|extra free days|more free days|extend (?:my |our |the )?free period)\b/,
+    id: 'client-trial', label: 'Free trial', team: 'Sales', workspace: 'Trials', destination: 'trials',
+    caller: 'Which app are you trying, and when did it last open? Please keep your current account while we check the trial dates.',
+    first: 'A trial gives temporary access. Ask the owner to open Admin Centre → Billing → Plan & seats and read the trial end date and time. IST means India time. Keep the same account.',
+    contact: 'Ask Sales to check the app and date in Ops. If an extension was interrupted, check the latest date before anyone adds days again. Only authorised Sales or Billing staff can extend a trial. An extension is free.',
+    verify: 'Ask the owner to refresh Plan & seats and open the app in the right company. If the dates disagree or access still fails, ask Support to check. Agree who will call back and when.',
+    note: 'Please check the existing trial, included apps, end time in India and any extension already recorded. Keep the agreed callback and reminder choices. No subscription change is requested.',
+  },
+  {
+    title: 'A client is missing the invoice email',
+    match: /\b(invoice email|invoice delivery|email history|did not (?:get|receive) (?:the |my )?(?:clor )?invoice|invoice (?:not received|not emailed|did not arrive)|check invoice status|issue invoice)\b/,
+    id: 'client-invoice-email', label: 'Invoice email', team: 'Billing', workspace: 'Invoices', destination: 'invoices',
+    caller: 'Which company and billing period is this for? Can you see the invoice under Billing in Admin Centre? I’ll check with Billing before anyone sends another copy.',
+    first: 'A draft is private to staff. Issuing gives the invoice a number and makes it visible to the client. Email is a separate step. A missing email alone cannot tell us whether an invoice was issued or paid.',
+    contact: 'Ask Billing to open Invoices in Ops. After a lost confirmation, choose Check invoice status. This only reads the record. Compare the number, buyer, amount and period. Check Email history and confirm the current recipient privately.',
+    verify: 'If history is unavailable, try the history check again. A queued or failed message may retry. Ask Billing to check the email log before sending a copy. If the address is wrong, stop and alert Support. Never issue a replacement just to send an email.',
+    note: 'Please check the invoice status, current recipient and email history. Confirm any scheduled retry and who will call back. No replacement invoice, email or payment is requested.',
+  },
+  {
+    title: 'A new subscription stopped before confirmation',
+    match: /\b(new subscription|first (?:invoice|bill)|subscription (?:interrupted|confirmation|did not save)|lost subscription confirmation)\b/,
+    id: 'client-first-invoice', label: 'First invoice', team: 'Billing', workspace: 'Customers', destination: 'customers',
+    caller: 'Which company and plan did you choose? What start date and price did you agree to? I’ll ask Billing to check before we try again.',
+    first: 'A plan can start before its first invoice appears. A draft is for staff to check. The client sees it only after Billing issues it. A free trial or a fully covered first period may have no invoice.',
+    contact: 'Ask Billing to open Customers in Ops and check the company’s Subscription tab. If the confirmation is missing and the panel is still open, choose Check current subscription. This only reads the records. Compare the plan, dates and amount. A waiting approval may be for another change.',
+    verify: 'Ask Billing to check Invoices and the staff audit log if the result is unclear. Do not repeat the change or request payment. Confirm what the client can open in Admin Centre under Billing and agree who will call back.',
+    note: 'Please compare the current plan, requested start date, approved price and any pending request. Check for an existing draft or issued invoice and confirm what the client should see. No new subscription, invoice or payment is requested.',
+  },
+  {
+    title: 'The price changed or a quote needs approval',
+    match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval)\b/,
+    id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
+    caller: 'Which apps did you ask for? Was the quote for users, employees or companies? How many, and was the price monthly or yearly? Billing will check the amount and any discount.',
+    first: 'A quote is a proposed price. It does not start a paid plan or take payment. An employee count can differ from the number of people who sign in. If the screen stopped responding, do not repeat the action or promise a discount.',
+    contact: 'Ask Billing to check the company’s demo request in Ops. If the error is still open, use Check saved quote after saving a price or Check subscription status after starting a plan or asking for approval. Both checks only read the record. Look for Latest request for this quote. A different plan change may also be waiting.',
+    verify: 'Wait for Billing to confirm the price with tax, offer end date, next price and whether the trial changed. A pending discount needs a separate reviewer in Ops. If the request was turned down, withdrawn, expired or not applied, ask Billing to review the decision before anyone tries again.',
+    note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
+  },
+  {
+    title: 'A client wants one billing callback',
+    match: /\b((?:billing|support|one time|single|one|ticket) call ?back|(?:one|single) call|call me back|plan one callback|overdue (?:support )?call|missed support call ?back)\b/,
+    id: 'client-callback', label: 'One billing callback', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Is this just one call? Which day, time and time zone work for you? Please wait for Support to confirm the time in your ticket.',
+    first: 'Check the company and look for an existing ticket. If follow-ups have stopped, the owner can open Admin Centre → Billing → Plan & seats → Ask about a callback. Use the same ticket for updates. Leave Renewals closed for one call.',
+    contact: 'Ask Support to open the billing ticket in Ops → Tickets. Choose Plan one callback or check the existing follow-up. Pick the person who will call and enter the agreed time in India. Review and save. Only Support can plan the call.',
+    verify: 'Check the owner and time in My work. If the save is unclear, choose Check latest ticket before trying again. When confirming the call, leave Keep the next step with Support checked and use Send reply. The client sees “With CLOR”. An overdue call alert means Support should check the ticket before calling. Marking it solved removes the call.',
+    note: 'Please check the existing billing ticket and agree one call with the client. Confirm the time in the ticket. Keep regular follow-ups stopped and leave reminder settings unchanged.',
+  },
+  {
+    title: 'A client wants to pause reminders or resume a follow-up',
+    match: /\b((?:trial|renewal|billing|payment|invoice|trial ending|renewal payment) reminders?|reminder emails?|reminder settings|check saved (?:choices|follow up)|(?:stop|pause|resume|restart|reopen|declined|decline|no more) (?:a |my |the )?(?:(?:trial|renewal) )?(?:follow ?ups?|callbacks?|calls?|reminders?)|follow ?ups? (?:have )?(?:stopped|declined)|customer asked to resume)\b/,
+    id: 'client-followup', label: 'Calls and reminder emails', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
+    caller: 'Do you want fewer emails, a pause in calls about this trial or bill, or a callback on a particular day? We can keep your current plan.',
+    first: 'For reminder emails, the account owner can open Admin Centre → Billing → Plan & seats → Change reminder settings. The hours use India time and apply to every company on the account. Check saved choices reads the latest settings after an interrupted save.',
+    contact: 'If calls have stopped, the owner can choose Ask about a callback and review their tickets before sending a request. For one call, ask Support to choose Plan one callback on the billing ticket. For regular follow-ups, ask Sales or Billing to check Ops → Renewals → Declined even after a trial extension. Reopen only when the client asks to restart regular contact. For a separate demo booking, ask Sales to check Demo requests too. Console cannot change contact choices.',
+    verify: 'If a save was interrupted, choose Check saved follow-up before calling. Confirm the current period, owner and agreed date in My work. Reopening may restart reminder emails under the saved settings. Turning off reminders does not cancel a plan or an invoice.',
+    note: 'Please check the current trial or renewal in Ops, including Declined. For a single call, use the support ticket. Confirm the client asked to restart regular contact before reopening. Check the agreed date and who will follow up. Leave the subscription and email settings unchanged.',
+  },
+  {
+    title: 'A client wants to stop or restart renewal',
+    match: /\b(cancel(?:ling|led)? (?:my |our |the |this |a )?(?:plan|subscription|trial|renewal)|stop (?:my |the |our )?(?:renewal|renewing|subscription|plan|after the trial)|renewal (?:is )?(?:off|back on)|turn (?:auto )?renewal (?:off|back on|on)|turn off (?:auto )?renewal|keep (?:my |the )?plan|resume renewal|dont renew|do not renew|reopen (?:the )?subscription|end (?:my |the )?subscription)\b/,
+    id: 'client-stop', label: 'Stop or restart renewal', team: 'Billing', workspace: 'Customers', destination: 'customers',
+    caller: 'Do you want to stop the next renewal, keep the plan, or end access immediately for every company? You can leave the screen open while we check. I’ll check with Billing before anyone changes access.',
+    first: 'For the end of the period, the account owner can open Admin Centre → Billing → Plan & seats → Change plan → Stop renewing. Check the date in India time. If the reply was lost, choose Check renewal status. If renewal is already off, leave it off unless the owner wants to keep the plan.',
+    contact: 'Only Billing can handle immediate cancellation in Ops → Customers → Subscription. Cancel subscription now stops access for every company immediately. Never use it just to stop renewal. A Console Viewer can explain and hand over the request.',
+    verify: 'To restart before the end, the owner can choose Keep the plan and review Turn renewal back on. A cancelled or ended plan needs Billing. Check the latest status, dates and any existing invoice separately. Turning off reminders does not stop renewal.',
+    note: 'Please check the current subscription, trial or period end and existing invoices. Confirm whether the owner wants to stop the next renewal, resume or end access immediately. This note does not authorise a change.',
+  },
+  {
+    title: 'A client asks about the next bill or renewal',
+    match: /\b(renew|renewing|renewal|renewals|next bill|next invoice|plan name|subscription|cancel my plan)\b/,
+    id: 'client-renewal', label: 'Next bill', team: 'Billing', workspace: 'Subscriptions', destination: 'subscriptions',
+    caller: 'Does Billing show an estimate for your next bill or an invoice that is due? We can check the date and amount with Billing.',
+    first: 'Ask the owner to open Billing in Admin Centre. Check whether they mean the estimated next bill or an amount already due. An estimate is not a payment request. On Plan & seats, “After the offer” shows a later estimate with current add-ons and GST. Check whether the price is monthly or yearly. If the offer covers the whole period and the next estimate is ₹0, do not request payment for that period.',
+    contact: 'If access stopped during a free month, ask Billing to check the access date and renewal history. Compare any paid add-ons with the actual invoice. If a payment may already have gone through, ask the client to pause.',
+    verify: 'Wait for Billing to confirm the amount, date and any payment already received. Ask the owner to check the plan and balance in Admin Centre.',
+    note: 'Please check the access date, discount, paid add-ons, next estimate and any issued invoice. Confirm what is due, when and whether a payment is already recorded.',
+  },
+  {
+    title: 'An accountant needs access to a client’s company',
+    match: /\b(refresh access|grant access again|accountants?|auditors?|outside access|external firm|ca firm|chartered accountant|ca access)\b/,
+    id: 'client-accountant', label: 'Accountant access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Which company and app do you need? Please keep your password and codes private. Your company administrator decides what the accountant can open.',
+    first: 'Ask the administrator to open Admin Centre → Users & access → Outside access → Accountants. Check the company, branch and end time in India. For a new accountant, use Add accountant with their own verified CLOR email. No invitation email goes out.',
+    contact: 'After an interrupted change, ask the client to choose Refresh access and compare the requested action with the current entry. Check again reads the record without changing access. For Paused, check the date before using Resume. For Expired, a new date restores access immediately. For Ended, an administrator must check the old roles and grant access again. If unsure, leave it closed and ask Support.',
+    verify: 'Use Review role to check what they may do in Members. Ask the accountant to sign in themselves and confirm the intended app works in the right company. If it fails, keep one ticket and agree when Support will call back.',
+    note: 'Please check accountant access with the client administrator. Confirm the company, branch, permitted apps, role and end time in India. Leave access unchanged and confirm who will follow up.',
+  },
+  {
+    title: 'An access reminder is missing or paused',
+    match: /\b((?:invitation|invite|outside access|accountant|access) (?:rule|reminders?|automation)|reminders? (?:for |about )?(?:an? )?(?:invitation|invite|outside access|accountant|access)|unanswered invitations?|outside access ending|reminder rule|check latest notice|retry this notice|notice retry|retry a notice|refresh notices)\b/,
+    id: 'client-reminder', label: 'Access reminders', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Were you expecting a reminder inside CLOR or an invitation email? Which company and reminder were you checking? Please keep the invitation link private.',
+    first: 'Open Admin Centre → Automations for that company. For Unanswered invitations, CLOR reminds the sender or owner inside the app. For Outside access ending, it warns selected people. Neither rule sends an invitation or changes access.',
+    contact: 'Ask someone who can edit the company profile to check the rule and Activity. Posted means it appeared in CLOR. For Skipped, read the reason. If a save stopped responding, choose Check saved rule. After an interrupted retry, choose Check latest notice. This only checks the record.',
+    verify: 'For Failed, check the time and recipient. Choose Show all notices and review a retry only if offered. If the entry is missing or the limit was reached, ask Support. For a close deadline, check access directly. To resume reminders, use Review settings, preview and publish.',
+    note: 'Please check the reminder with a company profile editor. Confirm the intended recipient, current version and latest notice status. Check why it was skipped or failed before retrying. Keep links and private details out of this note.',
+  },
+  {
+    title: 'A staff alert for sales or attendance is missing',
+    match: /\b(staff automations?|ops automations?|staff checks?|first contact due|lead alerts?|attendance alerts?|delayed attendance rule|automation rules?|automation failed)\b/,
+    id: 'client-automation', label: 'Staff alert rules', team: 'Support', workspace: 'Staff automations', destination: 'alerts?section=automations',
+    caller: 'Is this about a callback or a missing attendance record? When did you expect it? I’ll ask the team to check the original record.',
+    first: 'Every ten minutes, enabled rules look for unanswered enquiries or delayed attendance and update staff alerts. They never call clients or resend attendance. A missing alert does not prove the work is done.',
+    contact: 'In Ops, open Alerts → Staff automations. Check the team, waiting time and latest result. Only an Ops owner can change or retry a rule. Pausing closes its alerts immediately. Ask Sales to check callbacks or Support to check attendance manually.',
+    verify: 'Check the next result and confirm the original work with the team. For another failure, contact the engineer on duty. If pay is at risk, tell Support immediately.',
+    note: 'Please check Staff automations in Ops and confirm the rule, team and last result. Check the original work manually. Ask an Ops owner about a failed check and tell Engineering if it fails again.',
+  },
+  {
+    title: 'An invitation changed or the reply was lost',
+    match: /\b(replace (?:an? |the )?(?:invite|invitation)|change (?:the )?(?:invite|invitation) (?:access|role|branch)|(?:invitation|invite) (?:changed|replacement|result unknown|wrong role)|check latest invitation)\b/,
+    id: 'client-invite-change', label: 'Replace an invitation', team: 'Support', workspace: 'Customers', destination: 'customers',
+    caller: 'Did you want to change access, or did the page stop after you sent the invitation? Please keep links and sign-in codes private.',
+    first: 'Ask the company administrator to choose Check latest invitation if the result is unclear. This sends no email. If the page closed, open Admin Centre → Members → Invited and look up the address. If the person already joined, check Members instead.',
+    contact: 'For a change, ask the administrator to compare the old and proposed role, company and branches. Back to edit keeps the original link. Replace invitation cancels it and requests a new email with a 7-day link. Only the client should decide who gets access.',
+    verify: 'If someone else changed the invitation, stop and check the latest request with the owner. Confirm the person joined the right company with the intended access. If anything looks wrong, contact Support before sending again.',
+    note: 'Please confirm the latest invitation time and status with the owner. Check the intended company, role and branches before replacing a link. Keep links and sign-in codes private.',
+  },
+  {
+    title: 'An invitation is missing or the link expired',
+    match: /\b(invite|invites|invited|invitation|invitations|joining link|join link|link to join)\b/,
+    id: 'client-invitation', label: 'Invitation link', team: 'Support', workspace: 'Customers', destination: 'customers',
+    caller: 'Please keep the link and sign-in code private. Which company are you joining? Does the newest email say the link has expired, or is the email missing?',
+    first: 'Ask the account owner or administrator to open Admin Centre → Members → Invited. Search by email and check the latest request time. If they joined, check sign-in or access instead. For a withdrawn invitation, ask the administrator to review access.',
+    contact: 'If delivery is pending, wait. Sent means the email service took the message. Ask the person to check spam. If you see “Email stopped”, ask the owner to check the address and open a Support ticket in Admin Centre. Support can search waiting and expired links under Customers → Accounts → Users in Ops. Console cannot send links.',
+    verify: 'Only replace a missing or expired link after checking the address. A new link lasts 7 days and cancels the old one. If the result is unclear, refresh first. Confirm the person joined the right company and branch.',
+    note: 'Please check the invitation status and last email request with the account administrator. Verify the intended role and branch. Check for an existing replacement before resending. Keep links and codes private.',
+  },
+  {
+    title: 'A company role changed or did not save',
+    match: /\b(company roles?|change role|save role|role change|role review|review role|branch roles?|lost permissions?|new permissions?|wrong role|staff roles?|member roles?)\b/,
+    id: 'client-role', label: 'Company role change', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Which task did you expect to do, in which company and branch? Please leave the role as it is while we check. Keep sign-in codes private.',
+    first: 'A role is a set of tasks someone may do. Ask the client administrator to open Admin Centre → Members, choose the person and check the company. Change role → Review role shows what they gain and lose. A review changes nothing.',
+    contact: 'Only the client should save. Saving replaces all direct company roles. Branch roles and roles from a group can still give access. Never suggest administrator access as a quick fix. If the change was unexpected, alert Support.',
+    verify: 'If saving was interrupted, choose Check latest role. If the form closed, reopen Members. Confirm the saved role, then ask the person to check the intended task. For a mismatch, keep the same ticket and agree on a follow-up time.',
+    note: 'Please check the saved company role with the client administrator, including branch and group permissions. Confirm the intended task and who will follow up. No permission change is requested.',
+  },
+  {
+    title: 'A client cannot open an app or branch',
+    match: /\b(client|customer|employee|member|user|branch)\b.*\b(access|permission|permissions|denied|disabled)\b|\b(missing|no access to|cannot open|cant open)\b.*\b(branch|company|app)\b/,
+    id: 'client-access', label: 'Missing access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Can you sign in? Which app or branch is missing? If you see records that belong to someone else, please stop there and leave them closed.',
+    first: 'Ask whether the client can sign in and which company, app or branch is missing. If they see someone else’s records, stop and alert the security lead immediately.',
+    contact: 'Ask their company administrator to check the invitation, role and branch in Admin Centre. Support can check the subscription. Do not ask for sign-in codes or grant wider access.',
+    verify: 'Ask the client to sign in again and confirm only the intended company, app and branch are available.',
+    note: 'Please check the invitation, role, branch and subscribed apps with the company administrator. Confirm the smallest access needed and how the client can verify it.',
+  },
+  {
+    title: 'A client can’t sign in',
+    match: /\b(log ?in|sign ?in|locked out|password|otp|verification code)\b/,
+    id: 'client-login', label: 'Client sign-in', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please keep your password and sign-in codes private. Which app are you opening, and when were you last able to sign in?',
+    first: 'Ask which app, when it last worked and whether a colleague can still sign in. Never ask for a password or a sign-in code.',
+    contact: 'Ask Support to check one account. If several clients are affected, tell the engineer on duty immediately.',
+    verify: 'Ask the client to sign in themselves and confirm the right company opens.',
+    note: 'Please check the existing sign-in issue and confirm whether other clients are affected. Confirm who will follow up. No change to access is requested.',
+  },
+  {
+    title: 'An invoice or record won’t save',
+    match: /\b(duplicate record|record missing|missing invoice|invoice missing|not saved|save failed|error saving)\b|\b(invoice|record|document|wont|cannot|cant|didnt|failed to|unable to)\b.*\bsav(e|ing)\b/,
+    id: 'client-save', label: 'Save failed', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    path: '/monitoring', relatedGuide: 'books-save',
+    caller: 'Please wait before saving again. Which screen were you on and what happened after you pressed Save? We need to check whether it went through.',
+    first: 'Ask Support to search for the record first. A missing reply can still mean the save worked. Repeating it could create a duplicate.',
+    contact: 'For repeated failures, send the app, time and error reference to the engineer on duty. Leave client records in Support.',
+    verify: 'Have Support confirm that exactly one correct record appears in the right company.',
+    note: 'Please check whether the original record was saved before advising a retry. Confirm the correct company and check for duplicates.',
+  },
+  {
+    title: 'Attendance punches are missing',
+    match: /\b(punch|punches|clock in|clock out|attendance|biometric|reader|time clock)\b/,
+    id: 'client-attendance', label: 'Missing attendance', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    path: '/integrations', relatedGuide: 'missing-punch',
+    caller: 'Which branch is affected, and when did the last record arrive? Please leave the device connected while we check for records waiting to come through.',
+    first: 'Ask which branch is affected and when records last arrived. Leave the device connected. Avoid a reset or a second import.',
+    contact: 'Ask Support to check the branch in Ops → Broken connections and check for waiting records. Report several affected companies to the engineer on duty.',
+    verify: 'Ask the branch to confirm the missing time appears once on the correct day before using it for payroll.',
+    note: 'Please check the branch connection, last successful transfer and any waiting punches. Confirm the original time appears once before payroll.',
+  },
+  {
+    title: 'A scheduled activity report is missing',
+    match: /\b(scheduled (?:activity )?(?:reports?|links?)|activity (?:reports?|links?|notifications?)|company activity|report recipients?|schedule (?:a |the )?report|report (?:link|notification|missing|late|didnt arrive|hasnt arrived)|missing (?:monthly |weekly |daily )?report)\b/,
+    id: 'client-report', label: 'Missing activity report', team: 'Support', workspace: 'Background jobs', destination: 'health',
+    caller: 'In Admin Centre, open Security → Audit log → This company. Choose the branch and open Scheduled activity links. What status and dates do you see? You can keep the report private.',
+    first: 'Check the branch and the due date. Checks start from 9 am India time. The link appears in Notifications under Review company activity. No email is sent.',
+    contact: 'Ask the client to refresh schedules and check each person separately. A branch administrator can use Add another recipient and review new or replaced schedules together. Only the recipient can turn on muted notifications. The person who set up a paused schedule can restart it. Ask an administrator about access changes. For a delay of 30 minutes or more, ask Support to check Background jobs and tell the engineer on duty.',
+    verify: 'Use Open report for the dates shown. Check the branch and dates. Ask each recipient to confirm their own link. Never forward someone else’s link. Opening a report leaves the schedule unchanged.',
+    note: 'Please check Scheduled activity reports in Ops under Background jobs. Record the time and number of delayed checks. If checks are late, alert the engineer on duty. Confirm the next link with the recipient.',
+  },
+  {
+    title: 'Support asked the client to check a fix',
+    match: /\b(client check failed|check the original task|with support again|check your answer|still not working|retry same result|check requested|checks requested|ticket reopened|it works now|support check|reply needed during check|failed checks?)\b/,
+    id: 'client-check', label: 'Check a fix', team: 'Support', workspace: 'Tickets', destination: 'tickets',
+    caller: 'In Admin Centre → Support, open the original ticket. Did the task still fail, or did the page stop before it confirmed your answer? Please keep the ticket open.',
+    first: 'If confirmation is missing, choose Retry same result on that page. It checks the original answer and cannot answer a later request. If the page was closed, read the latest conversation first. Never repeat a payment or create another record to test a fix.',
+    contact: 'Ask Support to find the ticket number in Ops → Tickets → All statuses. In Checks requested, reply to any question first. In Failed checks, keep the ticket open and tell the engineer on duty which step failed. Console cannot read replies or answer for the client.',
+    verify: 'Still not working keeps the case with Support. Wait for safe steps after the next fix. It works now solves only this ticket. Silence is not confirmation. If the ticket reopened, check the latest message with Support.',
+    note: 'Please check this ticket in Ops. Confirm who needs to reply, whether the client could check the task safely and when you will follow up. Please share the status only.',
+  },
+  {
+    title: 'A client is waiting for a ticket update',
+    match: /^(?:with clor|waiting for you)$|\b(tickets?|i reviewed the conversation|check owner|work disappeared|retry same reply|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
+    id: 'client-ticket', label: 'Existing ticket', team: 'Support', workspace: 'Tickets', destination: 'tickets',
+    caller: 'Please open Admin Centre → Support. Can you see a number starting with T and the status next to it? You can keep the message private.',
+    first: 'If the client lost confirmation and the form is still open, use Retry same ticket or Retry same reply. Otherwise, check the history first. Check the account and choose All in Support. Search by the full ticket number or subject. Members see tickets they opened. Owners and administrators can check the account’s tickets.',
+    contact: 'If the ticket changed, choose Refresh ticket. Read the new messages and check your draft. Choosing “I reviewed the conversation” lets you continue without sending anything. With CLOR means Support has the next step. Waiting for you means the client should reply on the same ticket. If a ticket disappears from Unassigned, ask Support to use Check owner in Ops → My work. This checks who took it without assigning it again. If the owner is unclear, search Tickets across all statuses before contacting the client. Console cannot open customer messages.',
+    verify: 'For Solved, check that the fix worked. If it failed, reply on the same ticket. For Closed, open a new ticket only if help is still needed and mention the old number. If the ticket is missing, ask Support to check access before starting over.',
+    note: 'Please check the existing ticket in Ops across all statuses. Confirm the account, who needs to reply and when to expect an update. Check for a recent answer before opening another case.',
+  },
+].map(question => ({ path: '/control', ...question }));
+
+export const clientHelpHref = question => `/control?task=operations&question=${question.id}`;
+
+export const helpWords = query => query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export const staffLogin = /\b(console|staff)\b.*\b(log ?in|sign ?in|locked out|password|otp)\b|\b(log ?in|sign ?in|locked out|password|otp)\b.*\b(console|staff)\b/;
+
+// A label from the question picker and its article title must lead to the same answer.
+export const isQuestionName = (question, words) =>
+  helpWords(question.label) === words || helpWords(question.title) === words;
+
+export function clientMatches(query) {
+  const words = helpWords(query);
+  const named = clientQuestions.find(question => isQuestionName(question, words));
+  if (named) return [named];
+  // The label “Renewal payment reminders” alone does not report a charge.
+  const payment = paymentWords.test(words.replace(/\bpayment reminders?\b/g, 'reminders'));
+  const booksPayment = payment && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
+  const matches = clientQuestions.filter(q => {
+    if (q.id === 'client-renewal' && renewalOfferWords.test(words)) return true;
+    if (!q.match.test(words)) return false;
+    if (q.id === 'client-import' && !/\b(branch(?:es)?|invitations?|invites?|admin centre|recheck unfinished rows|download corrections|correct row|skipped rows)\b/.test(words)) return false;
+    if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
+    if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
+    if (q.id === 'client-callback' && /\b(demo|attendance|invitation|access)\b/.test(words)) return false;
+    if (q.id === 'client-invoice-email' && booksWords.test(words) && !/\b(clor plan|subscription|renewal)\b/.test(words)) return false;
+    if (q.id === 'client-books-payment') return booksPayment;
+    if (q.id === 'client-payment' && (!payment || booksPayment || /\bbank reconciliation\b/.test(words))) return false;
+    return true;
+  });
+  // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
+  const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
+    || matches.find(q => q.id === 'client-tally')
+    || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'client-callback')
+    || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
+    || matches.find(q => q.id === 'client-stop')
+    || matches.find(q => q.id === 'client-invoice-email' && !booksWords.test(words))
+    || matches.find(q => q.id === 'client-first-invoice')
+    || matches.find(q => q.id === 'client-check')
+    || matches.find(q => q.id === 'client-setup-step')
+    || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
+    || matches.find(q => q.id === 'client-invite-change')
+    || matches.find(q => q.id === 'client-accountant')
+    || matches.find(q => q.id === 'client-role')
+    || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
+    || (renewalOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))
+    || matches.find(q => q.id === 'client-inactivity');
+  return priority ? [priority] : matches;
+}

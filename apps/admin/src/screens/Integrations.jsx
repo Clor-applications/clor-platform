@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowRight, ChevronDown } from '@ui/components/ui/lineIcons';
+import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
+import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
 import { emoji } from '@ui/components/ui/emoji';
 import { errorWords } from '@ui/utils/errorWords';
 
@@ -28,12 +30,26 @@ const AVAILABLE = [
 ];
 
 function State({ status }) {
-  if (status === 'ok') return <span>Working</span>;
+  if (status === 'ok') return <span>No issues reported</span>;
   const { label, tone } = STATUS[status] || { label: 'Status unknown', tone: 'off' };
   return <span className="ws-state" data-tone={tone}>{label}</span>;
 }
 
-function ConnectionDetails({ label, parts }) {
+function nextCheck(kind, part) {
+  if (part.note === 'Access refused') return 'Ask your administrator to check access in the connected service. Keep passwords and keys private.';
+  if (kind === 'readers') {
+    if (part.reader?.batch?.rejected || part.reader?.previousRejection) return 'Compare the rejected lines with the reader log. Check the clock and date format before correcting missing punches. Keep the original log.';
+    if (part.status === 'attention') return 'Check power and internet at the reader. Keep it on and refresh after the next scheduled read. Contact support if the time does not advance.';
+    if (part.reader?.batch) return 'Check the attendance register before payroll. A saved punch may still need a person or a shift assigned.';
+  }
+  if (kind === 'connectors') return 'Keep the office computer online and the connector running. Never clear the queue.';
+  if (kind === 'webhooks') return 'CLOR sends updates to your other app. Check its delivery history before retrying. A second delivery could repeat an action.';
+  if (kind === 'scim') return 'Your directory sends staff changes to CLOR. Compare the affected person in both lists before making another change.';
+  if (kind === 'sso' && part.status === 'attention') return 'Ask your sign-in administrator to check the provider. Keep a working administrator session open.';
+  return null;
+}
+
+function ConnectionDetails({ label, kind, parts }) {
   const attention = parts.filter((part) => part.status === 'attention').length;
   const title = attention
     ? `Connection details · ${attention} ${attention === 1 ? 'needs' : 'need'} attention`
@@ -52,6 +68,8 @@ function ConnectionDetails({ label, parts }) {
               <State status={part.status} />
             </div>
             {part.note ? <p className="ws-cell-sub">{part.note}</p> : null}
+            <SyncReceipt reader={part.reader} queue={part.queue} delivery={part.delivery} />
+            {nextCheck(kind, part) && <p className="ws-cell-sub">{nextCheck(kind, part)}</p>}
             {part.lastSeenAt ? <p className="ws-cell-sub">Last activity <time dateTime={part.lastSeenAt}>{ago(part.lastSeenAt)}</time></p> : null}
           </li>
         ))}
@@ -86,7 +104,7 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
                 <td role="rowheader" data-int-column="name">
                   <h3>{label}</h3>
                   {about ? <p className="ws-cell-sub">{about}</p> : null}
-                  {parts?.length ? <ConnectionDetails label={label} parts={parts} /> : null}
+                  {parts?.length ? <ConnectionDetails kind={key} label={label} parts={parts} /> : null}
                 </td>
                 {configured ? (
                   <td role="cell" data-int-column="status">
@@ -120,27 +138,21 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
   );
 }
 
-export default function Integrations({ openApp, openScreen }) {
-  const [query, setQuery] = useState('');
-  const [result, setResult] = useState(null);
-  const [attempt, setAttempt] = useState(0);
+async function checkCompany(companyId) {
+  const { integrations } = await apiFetch(`/orgs/${encodeURIComponent(companyId)}/workspace/integrations`, { skipWarehouseHeader: true });
+  if (!Array.isArray(integrations)) throw new Error('Could not load connections for this company.');
+  return integrations;
+}
+
+export default function Integrations(props) {
   const companyId = orgId();
-  const current = result?.companyId === companyId && result.attempt === attempt ? result : null;
+  return <CompanyIntegrations key={companyId} {...props} companyId={companyId} />;
+}
 
-  useEffect(() => {
-    let live = true;
-    apiFetch(`/orgs/${encodeURIComponent(companyId)}/workspace/integrations`, { skipWarehouseHeader: true })
-      .then(({ integrations }) => {
-        if (!Array.isArray(integrations)) throw new Error('Could not load connections for this company.');
-        if (live) setResult({ companyId, attempt, rows: integrations });
-      })
-      .catch((error) => {
-        if (live) setResult({ companyId, attempt, error: errorWords(error, 'load the integrations') });
-      });
-    return () => { live = false; };
-  }, [companyId, attempt]);
-
-  const rows = current?.rows || [];
+function CompanyIntegrations({ companyId, openApp, openScreen }) {
+  const [query, setQuery] = useState('');
+  const { data, loading, error, refresh } = useConnectionCheck(checkCompany, companyId);
+  const rows = data || [];
   const attention = rows.filter((row) => row.status === 'attention').length;
   const inactive = rows.filter((row) => row.status === 'off').length;
   const counts = [
@@ -155,7 +167,7 @@ export default function Integrations({ openApp, openScreen }) {
     .map((option) => ({ ...option, manage: { app: option.time ? timeApp : option.app, screen: option.screen } }));
 
   const needle = query.trim().toLocaleLowerCase();
-  const matches = row => [row.label, row.about].some(text => text?.toLocaleLowerCase().includes(needle));
+  const matches = row => [row.label, row.about, ...(row.parts || []).map(part => part.name)].some(text => text?.toLocaleLowerCase().includes(needle));
   const listed = rows.filter(matches);
   const options = available.filter(matches);
 
@@ -167,13 +179,14 @@ export default function Integrations({ openApp, openScreen }) {
           icon={PAGE_ICON}
           title="Integrations"
           description="See which systems this company has connected and where to manage them."
-          counts={counts}
+          actions={<button type="button" className="ws-btn ws-btn--quiet" disabled={loading} onClick={refresh}>Refresh status</button>}
+          counts={data ? counts : null}
         />
 
-        {!current ? <Loading shape="rows" label="Loading integrations…" /> : null}
-        {current?.error ? <LoadError onRetry={() => setAttempt((value) => value + 1)}>{current.error}</LoadError> : null}
+        {loading ? <Loading shape="rows" label="Loading integrations…" /> : null}
+        {error ? <LoadError onRetry={refresh}>{errorWords(error, 'load the integrations')}</LoadError> : null}
 
-        {current?.rows ? (
+        {data ? (
           <>
             <label className="ws-search ws-integration-search">
               <span className="sr-only">Search integrations</span>

@@ -1,16 +1,85 @@
 import { describe, expect, it } from 'vitest';
 
+import { readConfig } from '../src/config.js';
+import { readOpenProposals, realGitHub } from '../src/github.js';
 import { sampleRun } from '../src/fakes.js';
 import { world } from './helpers.js';
 
+const reviewed = ({ headSha, base, baseSha }: { headSha: string; base: string; baseSha: string }) => ({ headSha, base, baseSha });
 const HEAD7 = 'c5fbc8e';
 
 describe('releases', () => {
+  it('checks the full reviewed version even when the next version has the same short name and passed tests', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const { head } = (await agent.get('/api/releases').expect(200)).body;
+    w.github.state.head = HEAD7 + 'f'.repeat(33);
+    w.github.state.ci = [sampleRun({ headSha: w.github.state.head })];
+    await w.post(agent, '/releases/stage', { sha: head.sha }).expect(409);
+    await w.post(agent, '/releases/stage').expect(409);
+    await w.post(agent, '/releases/tests', { sha: head.sha }).expect(409);
+    expect(w.github.calls).toEqual([]);
+    expect((await agent.get('/api/releases')).body.head.sha).toBe(w.github.state.head);
+  });
+
+  it('requires the reviewed live and prepared versions before moving customers', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    w.cloud.state.service.revisions.unshift({ name: 'prepared', createdAt: new Date(w.clock.at).toISOString(), image: 'api:prepared', tags: ['rel-' + HEAD7] });
+    const { head, serving, staged } = (await agent.get('/api/releases').expect(200)).body;
+    const reviewed = { reason: 'Weekly changes', sha: head.sha, serving, staged: staged.revision };
+    await w.post(agent, '/releases/go', { reason: reviewed.reason }).expect(409);
+    await w.post(agent, '/releases/go', { ...reviewed, sha: 'a'.repeat(40) }).expect(409);
+    w.cloud.state.service.revisions[0].name = 'other';
+    await w.post(agent, '/releases/go', reviewed).expect(409);
+    w.cloud.state.service.revisions[0].name = staged.revision;
+    w.cloud.state.service.serving[0].revision = 'changed';
+    await w.post(agent, '/releases/go', reviewed).expect(409);
+    w.cloud.state.service.serving = [{ revision: serving, percent: 50 }, { revision: 'changed', percent: 50 }];
+    await w.post(agent, '/releases/go', reviewed).expect(409);
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('stops rollback when the starting version or active work changes during review', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const { serving } = (await agent.get('/api/releases').expect(200)).body;
+    const body = { revision: 'clor-api-00127-622', reason: 'Errors after release', serving };
+    await w.post(agent, '/releases/rollback', { ...body, serving: undefined }).expect(409);
+    w.cloud.state.service.serving[0].revision = 'changed';
+    await w.post(agent, '/releases/rollback', body).expect(409);
+    w.cloud.state.service.serving[0].revision = serving;
+    w.github.state.release.unshift(sampleRun({ workflow: 'release.yml', status: 'waiting', conclusion: null }));
+    await w.post(agent, '/releases/rollback', body).expect(409);
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('starts tests for the reviewed main version only while a result is needed', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    w.github.state.ci = [];
+    const { head } = (await agent.get('/api/releases').expect(200)).body;
+    await w.post(agent, '/releases/tests', { sha: 'a'.repeat(40) }).expect(409);
+    await w.post(agent, '/releases/tests', { sha: head.sha }).expect(202);
+    w.github.state.ci = [sampleRun({ status: 'in_progress', conclusion: null })];
+    await w.post(agent, '/releases/tests', { sha: head.sha }).expect(409);
+    expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['ci.yml', {}] }]);
+  });
+
+  it('requires a fresh result even just after a good read', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const { head } = (await agent.get('/api/releases').expect(200)).body;
+    w.github.state.down = true;
+    await w.post(agent, '/releases/stage', { sha: head.sha }).expect(503);
+    expect(w.github.calls).toEqual([]);
+  });
+
   // protects=Stage starts the release workflow for the commit that was tested, in stage mode; fails_when=another mode, another commit or no dispatch; no_claim=the workflow itself is not run here, GitHub is canned
   it('stages the tested commit and logs it once', async () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(202);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(202);
     expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['release.yml', { mode: 'stage', sha: w.github.state.head }] }]);
     const log = w.store.audit.filter((e) => e.action.startsWith('RELEASE'));
     expect(log).toHaveLength(1);
@@ -25,7 +94,7 @@ describe('releases', () => {
       w.github.state.ci = ci;
       w.clock.at += 60_000;
       await w.post(eng.agent, '/step-up', { code: eng.code() });
-      expect((await w.post(eng.agent, '/releases/stage')).status).toBe(409);
+      expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(409);
     }
     expect(w.github.calls).toEqual([]);
   });
@@ -34,12 +103,12 @@ describe('releases', () => {
   it('will not release a commit that is not staged, and releases one that is', async () => {
     const w = await world();
     const owner = await w.as('OWNER');
-    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release' })).status).toBe(409);
+    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release', sha: w.github.state.head, serving: 'clor-api-00131-abc', staged: 'clor-api-00132-new' })).status).toBe(409);
     w.cloud.state.service.revisions.unshift({ name: 'clor-api-00132-new', createdAt: new Date(w.clock.at).toISOString(), image: `api:${HEAD7}`, tags: [`rel-${HEAD7}`] });
     w.clock.at += 60_000;
     await w.post(owner.agent, '/step-up', { code: owner.code() });
     expect((await owner.agent.get('/api/releases')).body.next).toBe('RELEASE');
-    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release' })).status).toBe(202);
+    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release', sha: w.github.state.head, serving: 'clor-api-00131-abc', staged: 'clor-api-00132-new' })).status).toBe(202);
     expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['release.yml', { mode: 'go', sha: w.github.state.head }] }]);
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'RELEASE_STARTED', reason: 'Weekly release' });
   });
@@ -49,7 +118,7 @@ describe('releases', () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
     w.github.state.release.unshift(sampleRun({ id: 8001, workflow: 'release.yml', status: 'in_progress', conclusion: null }));
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(409);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(409);
     expect(w.github.calls).toEqual([]);
   });
 
@@ -62,19 +131,35 @@ describe('releases', () => {
     expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622' })).status).toBe(400);
     expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622; rm -rf /', reason: 'Errors after release' })).status).toBe(400);
     expect(w.github.calls).toEqual([]);
-    expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622', reason: 'Errors after release' })).status).toBe(202);
+    expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622', serving: 'clor-api-00131-abc', reason: 'Errors after release' })).status).toBe(202);
     expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['rollback.yml', { revision: 'clor-api-00127-622', reason: 'Errors after release' }] }]);
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'ROLLED_BACK', target: 'clor-api-00127-622', detail: { from: 'clor-api-00131-abc' } });
+  });
+
+  it('keeps a waiting run linked from Notifications even after twelve newer completed runs', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const waiting = sampleRun({ id: 7777, status: 'waiting', conclusion: null, createdAt: '2020-01-01T00:00:00Z' });
+    w.github.state.release = [...Array.from({ length: 12 }, (_, i) => sampleRun({ id: 1000 + i })), waiting];
+    const events = (await agent.get('/api/notifications').expect(200)).body.events;
+    expect(events).toContainEqual(expect.objectContaining({ kind: 'APPROVAL', runId: 7777, href: '/releases?run=7777' }));
+    const result = (await agent.get('/api/releases').expect(200)).body;
+    expect(result.next).toBe('BUSY');
+    expect(result.runs).toContainEqual(expect.objectContaining({ id: 7777, status: 'waiting' }));
+    expect(w.github.calls).toEqual([]);
   });
 
   // protects=the owner approves only what GitHub says is waiting for them, on a release run; fails_when=an approval is sent for another run or with nothing pending; no_claim=GitHub's own reviewer rule is canned
   it('approves a waiting release run and nothing else', async () => {
     const w = await world();
     const owner = await w.as('OWNER');
+    w.github.state.release[0].status = 'waiting';
     expect((await w.post(owner.agent, '/releases/runs/8000/approve')).status).toBe(409);
     expect((await w.post(owner.agent, '/releases/runs/4242/approve')).status).toBe(404);
     w.github.state.pending[8000] = [{ environmentId: 55, environment: 'production', canApprove: true }];
-    expect((await w.post(owner.agent, '/releases/runs/8000/approve')).status).toBe(200);
+    expect((await w.post(owner.agent, '/releases/runs/8000/approve', { environments: ['staging'] })).status).toBe(409);
+    expect((await w.post(owner.agent, '/releases/runs/8000/approve')).status).toBe(409);
+    expect((await w.post(owner.agent, '/releases/runs/8000/approve', { environments: ['production'] })).status).toBe(200);
     expect(w.github.calls).toEqual([{ what: 'approveRun', args: [8000, [55], 'Approved in the Console by suresh-3333.'] }]);
   });
 
@@ -85,7 +170,7 @@ describe('releases', () => {
     w.github.state.down = true;
     w.clock.at += 120_000;
     await w.post(eng.agent, '/step-up', { code: eng.code() });
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(503);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(503);
     const read = await eng.agent.get('/api/releases');
     expect(read.status).toBe(200);
     expect(read.body).toMatchObject({ reachable: false, next: 'UNKNOWN' });
@@ -96,12 +181,36 @@ describe('releases', () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
     w.github.state.failWrites = true;
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(502);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(502);
     expect(w.store.audit.slice(-2).map((e) => e.action)).toEqual(['RELEASE_STAGED', 'RELEASE_STAGED_FAILED']);
   });
 });
 
 describe('after a release', () => {
+  it.each([
+    [false, 'Changes to review'], [true, 'Partial list'],
+  ] as const)('flags unnumbered changes when the comparison is truncated = %s', async (filesTruncated, state) => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    w.github.waitingSince = async () => ({ commits: 1, pulls: [], files: ['apps/admin/index.js'], filesTruncated });
+    const row = (await viewer.agent.get('/api/overview')).body.rows.find((r: any) => r.key === 'waiting');
+    expect(row).toMatchObject({ state, tone: 'warn' });
+    const rel = (await viewer.agent.get('/api/releases')).body;
+    expect(rel.waiting).toMatchObject({ empty: false, complete: !filesTruncated, pulls: [] });
+  });
+
+  it.each(['releaseTags', 'mainHead', 'waitingSince', 'no tag'] as const)('keeps a missing comparison unknown after a good result (%s)', async source => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    expect((await viewer.agent.get('/api/releases')).body.waiting.pulls).toHaveLength(2);
+    w.clock.at += 61_000;
+    if (source === 'no tag') w.github.releaseTags = async () => [];
+    else w.github[source] = async () => { throw Error('unavailable'); };
+    expect((await viewer.agent.get('/api/releases')).body.waiting).toBeNull();
+    const row = (await viewer.agent.get('/api/overview')).body.rows.find((r: any) => r.key === 'waiting');
+    expect(row).toMatchObject({ state: 'Could not check', tone: 'none' });
+  });
+
   // protects=once main holds only the record of the last release, the Console offers no release step and says nothing is waiting; fails_when=it asks for tests or a stage for a CHANGELOG-only merge; no_claim=none beyond protects
   it('offers nothing when only the release record is new', async () => {
     const w = await world();
@@ -115,6 +224,37 @@ describe('after a release', () => {
 });
 
 describe('overview', () => {
+  it('distinguishes the AWS recovery time from a release backup and expires a cached reading after one hour', async () => {
+    const w = await world();
+    w.config.cloud = 'aws';
+    const viewer = await w.as('VIEWER');
+    const endedAt = new Date(w.clock.at - 59 * 60_000).toISOString();
+    w.cloud.lastBackup = async () => ({ status: 'SUCCESSFUL', endedAt });
+    const check = async () => (await viewer.agent.get('/api/overview').expect(200)).body.rows.find((r: any) => r.key === 'backup');
+    const first = await check();
+    expect(first).toMatchObject({ tone: 'ok', state: 'Recent recovery point', since: endedAt });
+    w.clock.at += 60_000;
+    expect(await check()).toMatchObject({ tone: 'bad', state: 'Backup overdue', checkedAt: first.checkedAt });
+    w.clock.at += 300_000;
+    w.cloud.lastBackup = async () => ({ status: 'SUCCESSFUL', endedAt: 'invalid' });
+    expect(await check()).toMatchObject({ tone: 'none', state: 'Unknown', since: null });
+  });
+
+  // protects=missing records are unknown; fails_when=an empty answer claims a publication or a failure; no_claim=uses fake providers
+  it('does not infer outcomes from missing records', async () => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    w.cloud.pages = async () => null;
+    w.cloud.lastMigration = async () => null;
+    w.cloud.lastBackup = async () => null;
+    const service = w.cloud.service.bind(w.cloud);
+    w.cloud.service = async name => name === w.config.gcp.stagingService ? { serving: [], revisions: [] } : service(name);
+    const { rows } = (await viewer.agent.get('/api/overview').expect(200)).body;
+    for (const key of ['web', 'site', 'migration', 'backup', 'staging']) {
+      expect(rows.find((row: { key: string }) => row.key === key), key).toMatchObject({ tone: 'none', state: 'Unknown' });
+    }
+  });
+
   // protects=a source that cannot be reached is shown as not checked, with the last good answer and its time, never as a fresh green; fails_when=a row keeps tone ok or loses its last answer; no_claim=last good answers live in memory and are lost on restart
   it('says "Could not check" with the last good answer when a source goes down', async () => {
     const w = await world();
@@ -161,21 +301,82 @@ describe('pull requests', () => {
     const w = await world();
     const owner = await w.as('OWNER');
     w.github.state.pulls.push({ ...w.github.state.pulls[0], number: 305, draft: true }, { ...w.github.state.pulls[0], number: 306, filesTruncated: true }, { ...w.github.state.pulls[0], number: 307, files: ['.github/workflows/ci.yml'] }, { ...w.github.state.pulls[0], number: 308, files: ['console/api/src/app.ts'] }, { ...w.github.state.pulls[0], number: 309, checks: 'NONE' });
-    for (const n of [302, 303, 304, 305, 306, 307, 308, 309]) expect((await w.post(owner.agent, `/pulls/${n}/merge`)).status, `#${n}`).toBe(409);
+    for (const n of [302, 303, 304, 305, 306, 307, 308, 309]) expect((await w.post(owner.agent, `/pulls/${n}/merge`, reviewed(w.github.state.pulls.find(p => p.number === n)!))).status, `#${n}`).toBe(409);
     expect((await w.post(owner.agent, '/pulls/999/merge')).status).toBe(404);
     expect(w.github.calls).toEqual([]);
-    expect((await w.post(owner.agent, '/pulls/301/merge')).status).toBe(200);
+    expect((await w.post(owner.agent, '/pulls/301/merge', reviewed(w.github.state.pulls[0]))).status).toBe(200);
     expect(w.github.calls).toEqual([{ what: 'merge', args: [301, 'aaaaaaa1aaaaaaa1aaaaaaa1aaaaaaa1aaaaaaa1'] }]);
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'PR_MERGED', target: '#301' });
+  });
+
+  it('only reports a confirmed merge and sends the reviewed version to GitHub', async () => {
+    const config = readConfig({ NODE_ENV: 'test', CONSOLE_WEB_ORIGIN: 'https://console.clor.in', CONSOLE_SESSION_SECRET: 'a-test-secret-that-is-long-enough-000' });
+    const sha = 'a'.repeat(40);
+    const sent: unknown[] = [];
+    let merged = false;
+    const github = realGitHub(config, async (_, options) => {
+      sent.push(JSON.parse(String(options?.body)));
+      return Response.json({ merged });
+    });
+    await expect(github.merge('sample', 301, sha)).rejects.toThrow(/did not confirm/);
+    merged = true;
+    await expect(github.merge('sample', 301, sha)).resolves.toBeUndefined();
+    expect(sent).toEqual(Array(2).fill({ sha, merge_method: 'merge' }));
+  });
+
+  it('reads the second page and rejects a partial or shifting list', async () => {
+    const first = Array.from({ length: 60 }, (_, i) => ({ number: i + 1 }));
+    const read = async (after?: string) => after === 'next'
+      ? { totalCount: 61, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ number: 61 }] }
+      : { totalCount: 61, pageInfo: { hasNextPage: true, endCursor: 'next' }, nodes: first };
+    expect(await readOpenProposals(read)).toEqual([...first, { number: 61 }]);
+    await expect(readOpenProposals(() => read())).rejects.toThrow(/changed/);
+    await expect(readOpenProposals(async after => ({ ...await read(after), nodes: after ? [first[0]] : first }))).rejects.toThrow(/changed/);
+    await expect(readOpenProposals(async after => ({ ...await read(after), totalCount: after ? 62 : 61 }))).rejects.toThrow(/changed/);
+  });
+
+  it('keeps stacked, conflicting, unconfirmed and review-blocked proposals out of the main merge action', async () => {
+    const w = await world();
+    const owner = await w.as('OWNER');
+    const p = w.github.state.pulls[0];
+    const open = async () => (await owner.agent.get('/api/pulls')).body.pulls[0];
+    expect(await open()).toMatchObject({ ...reviewed(p), cannotMerge: null });
+    for (const patch of [{ base: 'parent' }, { mergeable: 'CONFLICTING' }, { mergeable: 'UNKNOWN' },
+      { review: 'REVIEW_REQUIRED' }, { review: 'CHANGES_REQUESTED' }] as const) {
+      const changed = { ...p, ...patch };
+      w.github.state.pulls[0] = changed;
+      expect((await w.post(owner.agent, '/pulls/301/merge', reviewed(changed))).status).toBe(409);
+      expect((await open()).cannotMerge).toBeTruthy();
+    }
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('checks both versions and the destination again before any GitHub write, even when the replacement passes', async () => {
+    const w = await world();
+    const owner = await w.as('OWNER');
+    const original = w.github.state.pulls[0];
+    const old = reviewed((await owner.agent.get('/api/pulls')).body.pulls[0]);
+    for (const action of ['merge', 'full-tests', 'close']) {
+      for (const patch of [{ headSha: 'a'.repeat(40) }, { baseSha: 'b'.repeat(40) }, { base: 'new-target' }, {}]) {
+        w.github.state.pulls[0] = { ...original, ...patch };
+        const body = { ...(Object.keys(patch).length ? old : {}), reason: 'Replaced proposal' };
+        const result = await w.post(owner.agent, '/pulls/301/' + action, body);
+        expect(result.status).toBe(409);
+        expect(result.body.error).toMatch(/review both versions/);
+      }
+    }
+    w.github.state.pulls[0] = { ...original, labels: ['full-tests'] };
+    expect((await w.post(owner.agent, '/pulls/301/full-tests', old)).status).toBe(409);
+    expect(w.github.calls).toEqual([]);
   });
 
   // protects=an Engineer can ask for the full tests and close with a reason, each logged; fails_when=the label or the comment differs, or a close goes out with no reason; no_claim=none beyond protects
   it('labels for full tests and closes with a reason', async () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
-    expect((await w.post(eng.agent, '/pulls/303/full-tests')).status).toBe(200);
+    expect((await w.post(eng.agent, '/pulls/303/full-tests', reviewed(w.github.state.pulls[2]))).status).toBe(200);
     expect((await w.post(eng.agent, '/pulls/303/close', {})).status).toBe(400);
-    expect((await w.post(eng.agent, '/pulls/303/close', { reason: 'Superseded by a newer bump' })).status).toBe(200);
+    expect((await w.post(eng.agent, '/pulls/303/close', { ...reviewed(w.github.state.pulls[2]), reason: 'Superseded by a newer bump' })).status).toBe(200);
     expect(w.github.calls).toEqual([
       { what: 'addLabel', args: [303, 'full-tests'] },
       { what: 'close', args: [303, 'Closed from the Console by dev-engineer: Superseded by a newer bump'] },
@@ -198,8 +399,73 @@ describe('members', () => {
 
     const eng = await w.as('ENGINEER');
     await w.post(owner.agent, '/step-up', { code: owner.code() });
-    expect((await w.patch(owner.agent, `/members/${w.ids.engineer}`, { resetAuthenticator: true, reason: 'Lost phone' })).status).toBe(200);
+    expect((await w.patch(owner.agent, `/members/${w.ids.engineer}`, { resetAuthenticator: true, reviewedRevision: (await w.store.getMember(w.ids.engineer))!.revision, reason: 'Lost phone' })).status).toBe(200);
     expect((await eng.agent.get('/api/pulls')).body.code).toBe('ENROL');
     expect(w.store.audit.filter((e) => e.action.startsWith('MEMBER')).map((e) => [e.action, e.target])).toEqual([['MEMBER_ADDED', 'new-dev'], ['MEMBER_CHANGED', 'dev-engineer']]);
+  });
+});
+
+describe('reviewing Console access', () => {
+  it('requires the reviewed member and records only the change that succeeded', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const path = '/members/' + w.ids.viewer;
+    const listed = async () => (await agent.get('/api/members').expect(200)).body.members.find((m: {id: string}) => m.id === w.ids.viewer);
+    const before = await listed();
+    const change = { role: 'ENGINEER', reason: 'Cover shift' };
+    await w.patch(agent, path, change).expect(409);
+    await w.patch(agent, path, { ...change, active: false, reviewedRevision: before.revision }).expect(400);
+    const approved = { reviewedRevision: before.revision, reason: 'End of shift' };
+    await w.patch(agent, path, { ...approved, active: false }).expect(200);
+    const conflict = await w.patch(agent, path, { ...change, reviewedRevision: before.revision }).expect(409);
+    expect(conflict.body.code).toBe('MEMBER_CHANGED');
+    const current = await listed();
+    expect(current).toMatchObject({ role: 'VIEWER', active: false });
+    expect(current.revision).toBeGreaterThan(before.revision);
+    expect(w.store.audit.filter(e => e.action === 'MEMBER_CHANGED')).toHaveLength(1);
+    await w.patch(agent, path, { ...approved, active: true, reviewedRevision: current.revision }).expect(200);
+    await w.patch(agent, path, { ...approved, active: false }).expect(409);
+    expect((await listed()).active).toBe(true);
+  });
+
+  it('accepts only one decision on the same member even with overlapping requests', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const member = (await agent.get('/api/members')).body.members.find((m: {id: string}) => m.id === w.ids.viewer);
+    const send = (body: object) => w.patch(agent, '/members/' + member.id, { ...body, reviewedRevision: member.revision, reason: 'Shift handover' });
+    const results = await Promise.all([send({ active: false }), send({ role: 'ENGINEER' })]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(w.store.audit.filter(e => e.action === 'MEMBER_CHANGED')).toHaveLength(1);
+  });
+});
+
+describe('adding staff to Console', () => {
+  it.each([{ email: 'review@example.org' }, { clorEmail: 'review@example.org' }, { githubLogin: 'new-dev' }])(
+    'records one addition for overlapping member requests with %o', async identity => {
+      const w = await world();
+      const { agent } = await w.as('OWNER');
+      w.github.state.users['new-dev'] = '2001';
+      const earlier = await w.store.listMembers();
+      const add = () => w.post(agent, '/members', { ...identity, role: 'VIEWER', reason: 'Check service notices' });
+      const responses = await Promise.all([add(), add()]);
+      const [first, again] = responses.sort((a, b) => a.status - b.status);
+      expect([first.status, again.status]).toEqual([201, 409]);
+      expect(again.body.code).toBe('MEMBER_EXISTS');
+      expect(again.body.setupCode).toBeUndefined();
+      expect(await w.store.listMembers()).toHaveLength(earlier.length + 1);
+      const events = w.store.audit.filter(e => e.action === 'MEMBER_ADDED');
+      expect(events).toHaveLength(1);
+      if (first.body.setupCode) expect(JSON.stringify(events)).not.toContain(first.body.setupCode);
+    });
+
+  it('refuses to create ordinary access for an identity reserved for a Console owner', async () => {
+    const w = await world({ ownerClor: 'lead@example.org' });
+    const { agent } = await w.as('OWNER');
+    for (const identity of [{ email: 'Owner@clor.in' }, { clorEmail: 'Lead@example.org' }]) {
+      const response = await w.post(agent, '/members', { ...identity, role: 'VIEWER', reason: 'Daily overview' }).expect(409);
+      expect(response.body.code).toBe('MANAGED_OWNER');
+      expect(response.body.setupCode).toBeUndefined();
+    }
+    expect(w.store.audit.filter(e => e.action === 'MEMBER_ADDED')).toHaveLength(0);
   });
 });

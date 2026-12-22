@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { notify } from '@ui/components/ui/notify';
 import { apiFetch } from '@platform/http';
 import { LoadError, Panel, WsDrawer } from './wsKit';
-import { errorWords } from '@ui/utils/errorWords';
+import { dayText as day, errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
 
 /**
@@ -40,7 +40,6 @@ const KINDS = [
 const inr = (paise) => `₹${(Number(paise || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const heads = (unit, n) => `${n} ${unit === 'EMPLOYEE' ? (n === 1 ? 'employee' : 'employees') : n === 1 ? 'user' : 'users'}`;
 const isoDay = (s) => (s ? new Date(`${s}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
 const appName = (code) => APPS.find(([k]) => k === code)?.[1] || code;
 /** "Payroll, People or Attendance". */
 const orList = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
@@ -49,7 +48,7 @@ const orList = (names) => (names.length < 2 ? names.join('') : `${names.slice(0,
  * `asButton`: the page's one primary action, "Change plan", opening the same
  * choices in a side panel (Billing & seats, R&D hand-off); without it, a panel.
  */
-export default function PlanChange({ asButton = false, onInvoice }) {
+export default function PlanChange({ asButton = false, onInvoice, onPlanChanged }) {
   const [state, setState] = useState(null);
   const [seats, setSeats] = useState(null);
   const [apps, setApps] = useState(null);
@@ -57,17 +56,18 @@ export default function PlanChange({ asButton = false, onInvoice }) {
   const [addingApp, setAddingApp] = useState(false);
   const [menu, setMenu] = useState(false);
   const [asking, setAsking] = useState(null);
-  const [stopping, setStopping] = useState(false);
+  const [choice, setChoice] = useState(null);
+  const [checked, setChecked] = useState('');
   /* The plan could not be read: said in a line with a retry, where the choices would be (it used to vanish). */
   const [failed, setFailed] = useState(false);
-  /* "Keep the plan" is out: the link waits, so renewal is not switched on twice. */
-  const [resuming, setResuming] = useState(false);
-
   const load = () =>
     apiFetch('/billing/subscription')
       .then((r) => {
+        if (!Array.isArray(r?.ownedApps)) throw new Error('Missing plan');
         setFailed(false);
-        setState(r && Array.isArray(r.ownedApps) ? r : false);
+        setSeats(null);
+        setApps(null);
+        setState(r);
         /* Seats are only for whoever may change the plan; anyone else is never asked. */
         if (r?.mayChangePlan) {
           apiFetch('/billing/seats')
@@ -77,6 +77,7 @@ export default function PlanChange({ asButton = false, onInvoice }) {
             .then((x) => setApps(x || null))
             .catch(() => setApps(null));
         }
+        return r;
       })
       .catch(() => {
         setState(false);
@@ -90,6 +91,7 @@ export default function PlanChange({ asButton = false, onInvoice }) {
     const note = <LoadError onRetry={() => { setFailed(false); load(); }}>The plan choices could not be loaded.</LoadError>;
     return asButton ? note : <Panel title="Change the plan">{note}</Panel>;
   }
+  if (state === null && asButton) return <p role="status">Checking plan choices…</p>;
   if (!state || (!state.mayChangePlan && !state.mayStopPlan)) return null;
   const owned = state.ownedApps || [];
   const sub = state.subscription;
@@ -97,33 +99,30 @@ export default function PlanChange({ asButton = false, onInvoice }) {
   const running = sub && ['active', 'trialing', 'past_due'].includes(sub.status);
   const endsOn = day(sub?.status === 'trialing' ? sub?.trialEndsAt : sub?.currentPeriodEnd);
 
-  const resume = async () => {
-    if (resuming) return;
-    setResuming(true);
-    try {
-      await apiFetch('/billing/resume', { method: 'POST', body: {} });
-      notify.success('Renewal is back on.');
-      load();
-    } catch (e) {
-      notify.error(errorWords(e, 'switch renewal back on'));
-    } finally {
-      setResuming(false);
-    }
+  const reviewRenewal = (off) => {
+    setChecked('');
+    setMenu(false);
+    setChoice({ off, reviewedAt: sub.updatedAt });
+  };
+  const refreshPlan = async () => {
+    setChoice(null);
+    setChecked('');
+    setState(null);
+    onPlanChanged?.();
+    const current = await load();
+    const latest = current?.subscription;
+    if (!current?.mayStopPlan || !latest) return;
+    const end = day(latest.status === 'trialing' ? latest.trialEndsAt : latest.currentPeriodEnd);
+    setChecked(!['active', 'trialing', 'past_due'].includes(latest.status)
+      ? 'Check the current plan with Billing before renewing.'
+      : latest.cancelAtPeriodEnd ? `Renewal is off.${end ? ' Period end ' + end + ' (India time).' : ''}`
+      : 'Renewal is on. Check the dates and any existing invoices.');
   };
 
   const ask = (k) => {
     setMenu(false);
     setAsking(k);
   };
-  const stop = () => {
-    setMenu(false);
-    setStopping(true);
-  };
-  const keep = async () => {
-    setMenu(false);
-    await resume();
-  };
-
   const addSeats = () => {
     setMenu(false);
     setAdding(true);
@@ -201,14 +200,14 @@ export default function PlanChange({ asButton = false, onInvoice }) {
       {state.mayStopPlan && running ? (
         sub.cancelAtPeriodEnd ? (
           <p className="ws-card-blurb">
-            This plan will not renew{endsOn ? `; it stops on ${endsOn}` : ''}.{' '}
-            <button type="button" className="ws-link" disabled={resuming} aria-busy={resuming || undefined} onClick={keep}>
-              {resuming ? 'Keeping the plan…' : 'Keep the plan'}
+            Renewal is off{endsOn ? `. Period end ${endsOn} (India time)` : ''}.{' '}
+            <button type="button" className="ws-link" onClick={() => reviewRenewal(false)}>
+              Keep the plan
             </button>
           </p>
         ) : (
           <p className="ws-card-blurb">
-            <button type="button" className="ws-link" onClick={stop}>
+            <button type="button" className="ws-link" onClick={() => reviewRenewal(true)}>
               Stop renewing
             </button>
           </p>
@@ -219,6 +218,7 @@ export default function PlanChange({ asButton = false, onInvoice }) {
 
   return (
     <>
+      {asButton && checked && <p className="ws-card-blurb" role="status">{checked}</p>}
       {asButton ? (
         <>
           <button type="button" className="ws-btn ws-btn--primary" onClick={() => setMenu(true)}>
@@ -239,6 +239,8 @@ export default function PlanChange({ asButton = false, onInvoice }) {
           onClose={() => setAdding(false)}
           onDone={(r) => {
             setAdding(false);
+            setChecked('');
+            onPlanChanged?.();
             load();
             if (r?.invoice?.id) onInvoice?.(r.invoice.id);
           }}
@@ -250,13 +252,16 @@ export default function PlanChange({ asButton = false, onInvoice }) {
           onClose={() => setAddingApp(false)}
           onDone={(r) => {
             setAddingApp(false);
+            setChecked('');
+            onPlanChanged?.();
             load();
             if (r?.invoice?.id) onInvoice?.(r.invoice.id);
           }}
         />
       ) : null}
       {asking ? <AskDrawer first={asking} owned={owned} onClose={() => setAsking(null)} /> : null}
-      {stopping ? <StopDrawer endsOn={endsOn} trial={sub?.status === 'trialing'} onClose={() => setStopping(false)} onDone={load} /> : null}
+      {choice && <RenewalDrawer {...choice} endsOn={endsOn} trial={sub.status === 'trialing'}
+        onClose={() => setChoice(null)} onDone={refreshPlan} />}
     </>
   );
 }
@@ -598,44 +603,53 @@ function AskDrawer({ first, owned, onClose }) {
   );
 }
 
-function StopDrawer({ endsOn, trial, onClose, onDone }) {
+function RenewalDrawer({ off, reviewedAt, endsOn, trial, onClose, onDone }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const stop = async () => {
+  const save = async () => {
+    if (busy || error) return;
     setBusy(true);
-    setError('');
     try {
-      await apiFetch('/billing/cancel', { method: 'POST', body: { reason: reason.trim() } });
-      notify.success(endsOn ? `Renewal is off. The plan runs until ${endsOn}.` : 'Renewal is off.');
+      const result = await apiFetch(off ? '/billing/cancel' : '/billing/resume', {
+        method: 'POST', body: { ...(off ? { reason: reason.trim() } : {}), reviewedAt },
+      });
+      if (result?.cancelAtPeriodEnd !== off) throw new Error('Missing confirmation');
       onDone();
-      onClose();
     } catch (err) {
-      setError(errorWords(err, 'stop the renewal'));
+      setError(err?.status === 409 ? 'The plan changed. Review the latest dates and renewal choice before deciding again.'
+        : err?.status === 403 ? 'Only the account owner can change renewal. Check your account access.'
+        : 'We could not confirm the change. Check the current plan before trying again. This check will not send another request to change it.');
       setBusy(false);
     }
   };
   return (
     <WsDrawer
-      open
-      onClose={onClose}
-      title="Stop renewing"
-      description={endsOn ? `Everything works until ${endsOn}. After that your data stays here to read and export, and you can start again at any time.` : 'Your data stays here to read and export, and you can start again at any time.'}
-      actions={
+      open busy={busy} onClose={busy ? undefined : error ? onDone : onClose}
+      title={off ? 'Stop renewing' : 'Keep the plan'}
+      description="This choice applies to every company on this billing account."
+      actions={error ? (
+        <button type="button" className="ws-btn ws-btn--primary" onClick={onDone}>Check renewal status</button>
+      ) : (
         <>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={onClose}>Keep the plan</button>
-          <Button plain className="ws-btn ws-btn--danger" loading={busy} onClick={stop}>
-            {trial ? 'Stop after the trial' : 'Stop renewing'}
+          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={onClose}>Go back</button>
+          <Button plain className={off ? 'ws-btn ws-btn--danger' : 'ws-btn ws-btn--primary'} loading={busy} onClick={save}>
+            {off ? (trial ? 'Stop after the trial' : 'Stop renewing') : 'Turn renewal back on'}
           </Button>
         </>
-      }
+      )}
     >
-      <div className="grid gap-5">
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
-        <label className="grid">
+      <div className="grid gap-4">
+        {error && <p role="alert" className="ws-notice">{error}</p>}
+        <p>{endsOn ? `${trial ? 'Trial' : 'Current period'} end · ${endsOn} (India time).` : 'No end date is shown. Check the dates with Billing.'}</p>
+        <p>{off ? 'Turning renewal off does not end current access early. Any reason you give goes to CLOR Support.'
+          : trial ? 'This removes the stop request. It does not extend the trial or start a paid plan.'
+          : 'This removes the stop request. Future renewal invoices can be issued again. Check the price before continuing.'}</p>
+        <p>Existing invoices stay on the account. Ask Billing about any disputed amount before paying.</p>
+        {off && <label className="grid">
           <span>Why are you stopping? <span className="ui-caption">(optional)</span></span>
-          <textarea className="ui-input" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} />
-        </label>
+          <textarea className="ui-input" rows={4} disabled={busy || Boolean(error)} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} />
+        </label>}
       </div>
     </WsDrawer>
   );

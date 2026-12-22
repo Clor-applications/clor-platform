@@ -103,6 +103,24 @@ describe('a customer’s page in the operator console', () => {
     await request(app).get('/api/ops/accounts').query({ limit: 1000 }).set(reader.h).expect(400);
   }, 120_000);
 
+  it('does not immediately cancel or reopen a subscription changed since Billing reviewed it', async () => {
+    const c = await company('period'), fin = await staff('BILLING');
+    const path = '/api/ops/accounts/' + c.accountId;
+    const read = async () => (await request(app).get(path).set(fin.h).expect(200)).body.subscription;
+    const change = (action: string, reviewedAt: string) => request(app).post(path + '/' + action).set(fin.h)
+      .send({ reason: 'Confirmed with the owner', reviewedAt });
+    const prior = await read();
+    expect(prior.updatedAt).toBeTruthy();
+    await platformPrisma.subscription.update({ where: { accountId: c.accountId }, data: { cancelAtPeriodEnd: true } });
+    await change('cancel', prior.updatedAt).expect(409);
+    const stopping = await read();
+    expect(stopping).toMatchObject({ status: 'trialing', cancelAtPeriodEnd: true });
+    await change('cancel', stopping.updatedAt).expect(200);
+    await change('reopen', stopping.updatedAt).expect(409);
+    expect((await read()).status).toBe('cancelled');
+    await change('reopen', (await read()).updatedAt).expect(200);
+  });
+
   it('lets Finance change apps, cancel and reopen; not Support, Sales or Read-only; each with a reason on the record', async () => {
     const fin = await staff('BILLING');
     const sup = await staff('SUPPORT');
@@ -137,7 +155,8 @@ describe('a customer’s page in the operator console', () => {
 
     /* Sales may extend a trial; Support may not. */
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 3 });
-    await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(sales.h).send({ days: 7, reason: 'Needs a week more' }).expect(200);
+    const { trialEndsAt, trialVersion } = (await request(app).get(`/api/ops/accounts/${c.accountId}`).set(sales.h).expect(200)).body.subscription;
+    await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(sales.h).send({ reviewedEnd: trialEndsAt, trialVersion, days: 7, reason: 'Needs a week more' }).expect(200);
     await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(sup.h).send({ days: 7, reason: 'Needs a week more' }).expect(403);
 
     /* The customer sees, in their own security record, what CLOR did. */
@@ -189,11 +208,33 @@ describe('a customer’s page in the operator console', () => {
     const inv = await platformPrisma.accountInvitation.create({
       data: { accountId: c.accountId, email: `new.${Date.now()}@example.com`, grants: JSON.stringify([{ orgId: c.orgId, branchIds: [c.branchId], roleIds: [] }]), tokenHash: `h${Date.now()}${Math.random()}`, expiresAt: new Date(Date.now() - 1000), invitedByUserId: c.userId },
     });
-    const again = (await request(app).post(`/api/ops/accounts/${c.accountId}/invitations/${inv.id}/resend`).set(sup.h).send({ reason: 'Never got it' }).expect(200)).body;
+    const again = (await request(app).post(`/api/ops/accounts/${c.accountId}/invitations/${inv.id}/resend`).set(sup.h).send({ reason: 'Never got it', reviewedSendCount: inv.sendCount }).expect(200)).body;
     expect(again.invitation.email).toBe(inv.email);
     expect((await platformPrisma.accountInvitation.findUnique({ where: { id: inv.id } }))?.sendCount).toBe(2);
     expect(await lastAudit(sup.userId, 'USER_INVITE_RESENT')).not.toBeNull();
   }, 90_000);
+
+  it('shares a resend review between Support and the owner without granting resend rights to a reader', async () => {
+    const c = await company('review'), sup = await staff('SUPPORT'), reader = await staff('READ_ONLY');
+    const email = 'resend.' + Date.now() + '@example.com';
+    const created = (await request(app).post('/api/account/invitations').set(at(c)).send({ email, grants: [{ orgId: c.orgId }] }).expect(201)).body.invitation;
+    const base = '/api/ops/accounts/' + c.accountId;
+    const path = base + '/invitations/' + created.id + '/resend';
+    const body = { reviewedSendCount: created.sendCount, reason: 'Client requested a new link' };
+    await request(app).post(path).set(reader.h).send(body).expect(403);
+    await request(app).post(path).set(sup.h).send({ reason: body.reason }).expect(409);
+    const pair = await Promise.all([
+      request(app).post(path).set(sup.h).send(body),
+      request(app).post('/api/account/invitations/' + created.id + '/resend').set(at(c)).send(body),
+    ]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    const invites = (await request(app).get(base + '/users').set(sup.h).expect(200)).body.invitations;
+    expect(invites).toMatchObject([{ id: created.id, sendCount: 2, delivery: 'sent' }]);
+    expect(invites[0]).not.toHaveProperty('grants');
+    expect(invites[0]).not.toHaveProperty('tokenHash');
+    await request(app).post(path).set(sup.h).send(body).expect(409);
+    expect(await platformPrisma.emailOutbox.count({ where: { accountId: c.accountId, toEmail: email, templateKey: 'account.invited' } })).toBe(2);
+  }, 90000);
 
   it('shows the customer’s demo request on Requests and their payments, empty until there are some', async () => {
     const reader = await staff('READ_ONLY');

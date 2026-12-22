@@ -47,6 +47,104 @@ const person = async (c: Ctx, body: Record<string, unknown>) =>
   (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ dateOfJoining: '2026-01-01', ...body }).expect(201)).body.employee;
 
 describe('an on-site connector', () => {
+  it('uses the exact report age, ignores future dates and avoids a comparison without two ordered reports', async () => {
+    const { connectorQueue, QUEUE_MAX_AGE_MS } = await import('../services/attendance/syncStatus.js');
+    const now = Date.now();
+    const at = new Date(now - QUEUE_MAX_AGE_MS);
+    const row = { pendingLines: 0, queueReportedAt: at, oldestQueuedAt: null, previousQueueAt: at, previousLines: 5 };
+    expect(connectorQueue(row, now - 1)).toMatchObject({ pending: 0, previous: null, staleCount: null });
+    expect(connectorQueue(row, now)).toMatchObject({ pending: null, staleCount: 0 });
+    expect(connectorQueue({ ...row, queueReportedAt: new Date(now + 1) }, now))
+      .toMatchObject({ pending: null, previous: null, staleCount: null, reportedAt: null });
+  });
+
+  it('compares consecutive reports from one connector and cannot refresh a count through a config poll', async () => {
+    const c = await makeOwner();
+    const made = (await api(c).post('/integrations/agents', { name: 'Central gate' }).expect(201)).body;
+    const a = agent(made.token);
+    const url = '/api/orgs/' + c.orgId + '/workspace/integrations';
+    const list = async () => (await request(app).get(url).set(at(c)).expect(200)).body.integrations;
+    const part = async () => (await list()).find((r: any) => r.key === 'connectors').parts[0];
+    await a.post('/report', { spooled: 9, summary: 'private-source' }).expect(200);
+    const [one, two] = await Promise.all([a.post('/report', { spooled: 8 }), a.post('/report', { spooled: 7 })]);
+    expect([one.status, two.status]).toEqual([200, 200]);
+    const pair = await peoplePrisma.siteAgent.findUniqueOrThrow({ where: { id: made.agent.id },
+      select: { pendingLines: true, previousLines: true } });
+    expect([pair.pendingLines, pair.previousLines].sort()).toEqual([7, 8]);
+    await a.post('/report', { spooled: 0 }).expect(200);
+    expect(await part()).toMatchObject({ status: 'ok', queue: { pending: 0, previous: { pending: pair.pendingLines } } });
+    const old = new Date(Date.now() - 31 * 60_000);
+    await peoplePrisma.siteAgent.update({ where: { id: made.agent.id }, data: { queueReportedAt: old } });
+    await a.get('/config').expect(200);
+    expect(await part()).toMatchObject({ status: 'attention', queue: { pending: null, staleCount: 0, reportedAt: old.toISOString(), previous: null } });
+    await a.post('/report', {}).expect(200);
+    await a.post('/report', { spooled: 2, summary: 'private-source' }).expect(200);
+    expect(await part()).toMatchObject({ queue: { pending: 2, previous: null } });
+    expect(JSON.stringify(await list())).not.toContain('private-source');
+    const other = await makeOwner();
+    await request(app).get(url).set(at(other)).expect(403);
+  }, 60_000);
+
+  it('recovers a lost acknowledgement twice and keeps rejections visible without exposing the source', async () => {
+    const { appendSpool, flushSpool } = await import('../../agent/src/spool.js');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const c = await makeOwner();
+    const made = (await api(c).post('/integrations/agents', { name: 'West office' }).expect(201)).body;
+    const a = agent(made.token);
+    const reader = (await api(c).post('/devices', { vendor: 'HIKVISION', name: 'Gate', direction: 'both', baseUrl: 'http://203.0.113.5:80', username: 'admin', password: 'Secret12' }).expect(201)).body.device;
+    await api(c).put('/devices/' + reader.id, { name: 'Gate', direction: 'both', agentId: made.agent.id }).expect(200);
+    const path = '/readers/' + reader.id + '/punches';
+    const list = async () => (await request(app).get('/api/orgs/' + c.orgId + '/workspace/integrations').set(at(c)).expect(200)).body.integrations;
+    const part = (rows: any[], key: string) => rows.find(row => row.key === key).parts[0];
+    expect(part(await list(), 'connectors').queue.pending).toBeNull();
+    const oldestQueuedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const line = '501\t2026-09-01 09:00:00\t0\t15';
+    const lines = [line, 'private-log', line, '502\t2026-02-31 11:00:00\t0\t15', line + '\n' + line, ''];
+    const dir = mkdtempSync(join(tmpdir(), 'clor-offline-'));
+    try {
+      const file = join(dir, 'queue.jsonl');
+      appendSpool(file, { readerId: reader.id, lines, ids: ['punch-1'], firstTriedAt: oldestQueuedAt, attempts: 1 });
+      await a.post(path, { ok: false, message: '403 private-log' }).expect(200);
+      await a.post('/report', { spooled: lines.length, oldestQueuedAt }).expect(200);
+      const waiting = await list();
+      expect(part(waiting, 'connectors').queue).toMatchObject({ pending: 6, oldestAt: oldestQueuedAt });
+      expect(part(waiting, 'readers').note).toBe('Access refused');
+      expect(JSON.stringify(waiting)).not.toContain('private-log');
+      const receipts: any[] = [];
+      for (let i = 0; i < 3; i++) {
+        const attempt = await flushSpool(file, async b => {
+          const response = await a.post(path, { ok: true, replay: true, lines: b.lines, ids: b.ids, received: b.lines.length }).expect(200);
+          receipts.push(response.body);
+          if (i < 2) throw new Error('Reply lost');
+          return response.status;
+        });
+        expect(attempt.waitingLines).toBe(i < 2 ? 6 : 0);
+      }
+      expect(receipts.map(r => [r.added, r.duplicates, r.rejected])).toEqual([[1, 1, 4], [0, 2, 4], [0, 2, 4]]);
+      await a.post('/report', { spooled: 0, oldestQueuedAt }).expect(200);
+      const status = await list();
+      expect(part(status, 'connectors').queue).toMatchObject({ pending: 0, oldestAt: null });
+      expect(part(status, 'readers')).toMatchObject({ note: 'Access refused', reader: { fetchedAt: null, lastAddedAt: expect.any(String), batch: { sourceCount: 6, invalidTimes: 1, rejected: 4, replayed: true } } });
+      expect(JSON.stringify(status)).not.toContain('private-log');
+      const conflict = await a.post(path, { ok: true, replay: true, lines: ['501\t2026-09-01 09:00:01\t0\t15'], ids: ['punch-1'], received: 1 }).expect(200);
+      expect(conflict.body).toMatchObject({ added: 0, rejected: 1 });
+      expect(part(await list(), 'readers').reader.batch).toMatchObject({ conflictingIds: 1, invalidTimes: 0 });
+      await a.post(path, { ok: true, lines: [], received: 3 }).expect(200);
+      expect(part(await list(), 'readers')).toMatchObject({ note: 'Some reader records are missing', reader: { fetchedAt: null, batch: { sourceCount: 3, received: 0 } } });
+      const big = [...Array(5000).fill(line), '503\t2026-09-02 09:00:00\t0\t15'];
+      const sent = await a.post(path, { ok: true, lines: big, received: big.length }).expect(200);
+      expect(sent.body).toMatchObject({ received: 5001, added: 1, duplicates: 5000, rejected: 0 });
+      expect(await peoplePrisma.devicePunch.count({ where: { deviceId: reader.id } })).toBe(2);
+      expect(part(await list(), 'readers').reader.previousRejection.rejected).toBe(1);
+      await a.post('/report', { spooled: -1 }).expect(200);
+      expect(part(await list(), 'connectors').queue).toMatchObject({ pending: null, reportedAt: null, oldestAt: null });
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  }, 90_000);
+
   it('is made with a token shown once, fetches its work, sends punches up and reports jobs', async () => {
     const c = await makeOwner();
     const made = await api(c).post('/integrations/agents', { name: 'Head office server', tally: { host: '192.168.1.20', port: 9000, company: 'Sundaram Textiles' } }).expect(201);
@@ -92,7 +190,7 @@ describe('an on-site connector', () => {
     /* Punches it read. */
     const p = await person(c, { name: 'Lan User', code: '501' });
     const up = await a.post(`/readers/${reader.id}/punches`, { ok: true, lines: ['501\t2026-09-01 09:00:00\t0\t15', '501\t2026-09-01 18:00:00\t1\t15', 'garbage'], received: 2, payload: '{"AcsEvent":1}' }).expect(200);
-    expect(up.body).toEqual({ added: 2, received: 2 });
+    expect(up.body).toEqual({ added: 2, received: 3, duplicates: 0, rejected: 1, setAside: 0 });
     expect(await peoplePrisma.devicePunch.count({ where: { employeeId: p.id } })).toBe(2);
     const dev = await peoplePrisma.attendanceDevice.findUnique({ where: { id: reader.id } });
     expect(dev?.lastFetchedAt).toBeTruthy();
@@ -104,7 +202,7 @@ describe('an on-site connector', () => {
     /* Lines it kept while CLOR was out of reach: taken (repeats dropped), but the reader's cursor and error stay as they were. */
     const before = await peoplePrisma.attendanceDevice.findUnique({ where: { id: reader.id } });
     const replay = await a.post(`/readers/${reader.id}/punches`, { ok: true, replay: true, lines: ['501\t2026-09-01 09:00:00\t0\t15', '501\t2026-09-02 09:00:00\t0\t15'], received: 2 }).expect(200);
-    expect(replay.body).toEqual({ added: 1, received: 2 });
+    expect(replay.body).toEqual({ added: 1, received: 2, duplicates: 1, rejected: 0, setAside: 0 });
     const afterReplay = await peoplePrisma.attendanceDevice.findUnique({ where: { id: reader.id } });
     expect(afterReplay?.lastFetchedAt?.getTime()).toBe(before?.lastFetchedAt?.getTime());
     expect(afterReplay?.lastError).toBe('Digest refused');

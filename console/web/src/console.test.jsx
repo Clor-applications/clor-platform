@@ -88,13 +88,17 @@ it('searches the audit log and filters to failed actions', async () => {
   api.audit.mockResolvedValue({ events: [
     { id: '1', who: 'Operator', at, action: 'RELEASE_STAGED', target: 'rel-012abcd', reason: 'Scheduled release' },
     { id: '2', who: 'Operator', at, action: 'PR_MERGED_FAILED', target: '#182', reason: 'Required checks' },
+    { id: '3', who: 'Operator', at, action: 'RELEASE_CHECK', target: 'a'.repeat(40), detail: { destination: 'platform', result: 'FAILED' } },
+    { id: '4', who: 'Operator', at, action: 'RELEASE_CHECK', target: 'a'.repeat(40), detail: { destination: 'api', result: 'PASSED' } },
   ] });
   render(<Audit />);
   await screen.findByText('Scheduled release');
   await user.click(screen.getByRole('checkbox', { name: 'Failed actions only' }));
   expect(screen.queryByText('Scheduled release')).toBeNull();
+  expect(screen.getByText('Platform apps · Task failed')).toBeVisible();
+  expect(screen.queryByText('Shared service · Task passed')).toBeNull();
   expect(screen.getByText('#182')).toBeTruthy();
-  await user.type(screen.getByRole('searchbox', { name: /Search the latest/ }), 'no matches');
+  await user.type(screen.getByRole('searchbox', { name: /Search loaded audit entries/ }), 'no matches');
   expect(screen.getByText('No matching audit entries.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(screen.getByRole('searchbox')).toHaveFocus();
@@ -102,6 +106,115 @@ it('searches the audit log and filters to failed actions', async () => {
 });
 
 describe('Releases', () => {
+  it.each([
+    [null, /could not compare with the last release/i],
+    [{ since: 'rel-123', complete: false, pulls: [], marks: [] }, /partial list/i],
+    [{ since: 'rel-123', complete: true, pulls: [], marks: [] }, /changes found without a proposal number/i],
+    [{ since: 'rel-123', complete: true, empty: true, pulls: [], marks: [] }, /no additional changes/i],
+  ])('explains the comparison to a Viewer %j', async (waiting, message) => {
+    api.releases.mockResolvedValue(releases({ waiting }));
+    show(<Releases me={{ role: 'VIEWER' }} />);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Stage' })).toBeNull();
+  });
+
+  const evidence = {
+    target: 'a'.repeat(40), status: 'PARTIAL',
+    rows: [
+      { id: 'api', status: 'CHECK', live: 'a'.repeat(40), matched: true, history: [], hosts: [], observation: '1'.repeat(64) },
+      { id: 'platform', status: 'MIXED', live: null, history: [], review: { url: 'https://github.com/review/33', status: 'waiting' },
+        hosts: [{ name: 'Ops Portal', id: 'ops', sha: 'b'.repeat(40), status: 'OK', url: 'https://ops.clor.in/' }] },
+      { id: 'connector', status: 'UNKNOWN', live: null, canLeave: true, history: [], hosts: [], observation: '2'.repeat(64) },
+    ],
+  };
+  it('shows the web review and scoped recovery steps to a viewer without offering changes', async () => {
+    api.releases.mockResolvedValue(releases({ next: 'NOTHING', evidence }));
+    const user = userEvent.setup();
+    show(<Releases me={{ role: 'VIEWER' }} />);
+    expect(await screen.findByText('Partial')).toBeVisible();
+    expect(screen.getByText('Check Ops Portal.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open web review' })).toHaveAttribute('href', 'https://github.com/review/33');
+    await user.click(screen.getByText('Platform apps', { selector: 'span' }));
+    expect(screen.getByRole('link', { name: 'Ops Portal' })).toHaveAttribute('href', 'https://ops.clor.in/');
+    expect(screen.getByText(/restore the previous approved platform build/)).toBeVisible();
+    expect(screen.queryByText('Record a pass')).toBeNull();
+    expect(screen.queryByText('Leave unchanged')).toBeNull();
+  });
+  it('requires an explicit signed-in result and sends the observed version without a release operation', async () => {
+    const user = userEvent.setup();
+    api.releases.mockResolvedValue(releases({ next: 'NOTHING', evidence }));
+    api.recordReleaseCheck.mockResolvedValue({ recorded: true });
+    show(<Releases me={{ role: 'ENGINEER' }} />);
+    await user.click(await screen.findByText('Shared service (API)'));
+    await user.click(screen.getByRole('button', { name: 'Record a pass' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Confirm you signed in');
+    await user.type(within(dialog).getByRole('textbox'), 'Opened the reader report');
+    await user.click(within(dialog).getByRole('button', { name: 'Save signed-in result' }));
+    expect(api.recordReleaseCheck).toHaveBeenCalledWith({ check: 'SIGNED_IN', target: evidence.target, destination: 'api', observation: '1'.repeat(64), note: 'Opened the reader report', result: 'PASSED' });
+    expect(api.approve).not.toHaveBeenCalled();
+    expect(api.release).not.toHaveBeenCalled();
+    expect(screen.queryByText('Leave unchanged')).toBeNull();
+  });
+
+
+  it.each([['waiting', 80], ['in_progress', 81]])('hides approvals for %s with pending run %s', async (status, runId) => {
+    api.runSteps.mockResolvedValue({ steps: [] });
+    api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [{ id: 81, status }], pending: [{ runId, canApprove: true, environment: 'production' }] }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await screen.findByText('Running now');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('requires a fresh review if a pending destination changes and then changes back', async () => {
+    const user = userEvent.setup();
+    api.runSteps.mockResolvedValue({ steps: [] });
+    const waiting = environment => releases({ next: 'BUSY', runs: [{ id: 81, status: 'waiting' }],
+      pending: [{ runId: 81, canApprove: true, environment }] });
+    api.releases.mockResolvedValueOnce(waiting('production')).mockResolvedValueOnce(waiting('staging')).mockResolvedValue(waiting('production'));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('production');
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText(/approval details changed/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.approve).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('production');
+  });
+
+  it('confirms only the destinations shown to the owner', async () => {
+    const user = userEvent.setup();
+    api.runSteps.mockResolvedValue({ steps: [] });
+    api.approve.mockResolvedValue({ ok: true });
+    api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [{ id: 81, status: 'waiting' }], pending: [
+      { runId: 81, canApprove: true, environment: 'production' },
+      { runId: 81, canApprove: false, environment: 'restricted' },
+    ] }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('production');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('restricted');
+    expect(api.approve).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Approve run' }));
+    expect(api.approve).toHaveBeenCalledWith(81, ['production']);
+  });
+
+  it('removes stale actions after an unsuccessful check and restores them after retry', async () => {
+    const user = userEvent.setup();
+    api.releases.mockResolvedValueOnce(releases()).mockRejectedValueOnce(Error('offline')).mockResolvedValue(releases());
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await screen.findByRole('button', { name: 'Stage' });
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByRole('button', { name: 'Stage' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByRole('button', { name: 'Stage' })).toBeEnabled();
+  });
+
   // protects=the one primary action is the next step for this person's role; fails_when=a Viewer is offered a step, an Engineer is offered Release, or the step does not match the state; no_claim=the API enforces roles itself; this is what the page offers
   it.each([
     ['TESTS', 'ENGINEER', 'Run full tests'],
@@ -114,9 +227,10 @@ describe('Releases', () => {
   ])('when the next step is %s, a %s is offered %s', async (next, role, label) => {
     api.releases.mockResolvedValue(releases({ next, staged: next === 'RELEASE' ? { revision: 'clor-api-00132-new', tag: 'rel-c5fbc8e', createdAt: new Date().toISOString() } : null }));
     show(<Releases me={{ role }} />);
-    await screen.findByText('On main');
+    await screen.findByRole('heading', { name: 'Proposed release' });
     const offered = ['Run full tests', 'Stage', 'Release'].filter((l) => screen.queryByRole('button', { name: l }));
     expect(offered).toEqual(label ? [label] : []);
+    if (next === 'STAGE') expect(screen.getByText(/can update the live database/)).toBeVisible();
   });
 
   // protects=a change that needs a code asks for it, then goes through once the code is accepted; fails_when=the change is dropped, or runs without the code step; no_claim=the code check itself is the API's
@@ -131,7 +245,40 @@ describe('Releases', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(api.stage).toHaveBeenCalledTimes(2));
     expect(api.stepUp).toHaveBeenCalledWith('123456');
+    expect(api.stage.mock.calls).toEqual([[releases().head.sha], [releases().head.sha]]);
     expect(await screen.findByText(/Staging has started/)).toBeTruthy();
+  });
+
+  it.each(['REVIEW_CHANGED', 'RELEASE_UNCONFIRMED'])('closes the old decision and checks the result after %s without resending', async code => {
+    const user = userEvent.setup();
+    const current = releases({ next: 'RELEASE', staged: { revision: 'prepared' } });
+    api.releases.mockResolvedValueOnce(current).mockResolvedValue({ ...current, serving: 'other' });
+    api.release.mockRejectedValue(new ApiError('Please check with the owner.', 409, code));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Release' }));
+    await user.type(screen.getByLabelText('What is in this release'), 'Customer reports');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release' }));
+    expect(await screen.findByText('Please check with the owner.')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('other')).toBeVisible();
+    expect(api.release).toHaveBeenCalledWith('Customer reports', { sha: current.head.sha, serving: current.serving, staged: 'prepared' });
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    if (code === 'RELEASE_UNCONFIRMED') {
+      expect(screen.queryByRole('button', { name: 'Release' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull();
+    } else {
+      await user.click(await screen.findByRole('button', { name: 'Release' }));
+      expect(screen.getByLabelText('What is in this release')).toHaveValue('');
+    }
+    expect(api.release).toHaveBeenCalledOnce();
+  });
+
+  it('explains why an owner cannot release when the live version is unclear', async () => {
+    api.releases.mockResolvedValue(releases({ next: 'RELEASE', serving: null, staged: { revision: 'prepared' } }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    expect(await screen.findByText(/cannot confirm one live version/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Release' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull();
   });
 
   // protects=a rollback names both revisions, says it does not undo a database change, and sends the reason typed; fails_when=it goes out without a reason or for another revision; no_claim=none beyond protects
@@ -146,7 +293,7 @@ describe('Releases', () => {
     expect(within(dialog).getByRole('button', { name: 'Roll back' }).disabled).toBe(true);
     await user.type(within(dialog).getByLabelText('Why'), 'Errors after release');
     await user.click(within(dialog).getByRole('button', { name: 'Roll back' }));
-    await waitFor(() => expect(api.rollback).toHaveBeenCalledWith('clor-api-00127-622', 'Errors after release'));
+    await waitFor(() => expect(api.rollback).toHaveBeenCalledWith('clor-api-00127-622', 'Errors after release', 'clor-api-00131-abc'));
   });
 
   // protects=when the sources cannot be reached the page says so and offers no step; fails_when=a step is offered on unknown state; no_claim=none beyond protects
@@ -158,13 +305,26 @@ describe('Releases', () => {
 });
 
 describe('Pull requests', () => {
-  const pull = (over = {}) => ({ number: 301, title: 'Leave balance', url: 'https://github.example/301', body: '', draft: false, branch: 'claude/leave', author: 'suresh-3333', writtenBy: 'AGENT', checks: 'GREEN', fullTests: false, additions: 10, deletions: 2, changedFiles: 1, files: ['apps/people/src/Profile.jsx'], filesTruncated: false, marks: [], createdAt: new Date().toISOString(), pushedAt: new Date().toISOString(), cannotMerge: null, ...over });
+  const pull = (over = {}) => ({ number: 301, title: 'Leave balance', url: 'https://github.example/301', body: '', draft: false, branch: 'claude/leave', headSha: 'a'.repeat(40), base: 'main', baseSha: 'b'.repeat(40), author: 'suresh-3333', writtenBy: 'AGENT', checks: 'GREEN', fullTests: false, additions: 10, deletions: 2, changedFiles: 1, files: ['apps/people/src/Profile.jsx'], filesTruncated: false, marks: [], createdAt: new Date().toISOString(), pushedAt: new Date().toISOString(), cannotMerge: null, ...over });
+
+  it('warns about files missing from a large draft before opening the file details', async () => {
+    const user = userEvent.setup();
+    api.pulls.mockResolvedValue({ reachable: true, checkedAt: Date.now(), pulls: [
+      pull({ draft: true, filesTruncated: true, files: ['a', 'b'], changedFiles: 409, marks: [], cannotMerge: 'It is still a draft.' }),
+    ] });
+    show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    expect(await screen.findByText('Partial list')).toBeVisible();
+    expect(screen.queryByText('Nothing marked')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /#301/ }));
+    expect(screen.getByText(/2 of 409 files/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+  });
 
   // protects=Merge is offered to an owner only, and only where the API says it can be merged; the reason it cannot is shown; fails_when=Merge appears for an Engineer or on a release-path pull request; no_claim=the API refuses these itself
   it('offers Merge only to an owner on a pull request that can be merged', async () => {
     const user = userEvent.setup();
     api.pulls.mockResolvedValue({ reachable: true, checkedAt: Date.now(), pulls: [pull(), pull({ number: 302, title: 'Release retry', marks: ['RELEASE'], cannotMerge: 'It changes how releases or sign-in work. Review this one on GitHub.' })] });
-    const view = show(<Pulls me={{ role: 'OWNER' }} />);
+    const view = show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
     await user.click(await screen.findByRole('button', { name: /#301/ }));
     expect(screen.getByRole('button', { name: 'Merge' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /#302/ }));
@@ -173,10 +333,70 @@ describe('Pull requests', () => {
     expect(screen.getByText('Release scripts')).toBeTruthy();
     view.unmount();
 
-    show(<Pulls me={{ role: 'ENGINEER' }} />);
+    show(<Pulls me={{ role: 'ENGINEER', github: { connected: true } }} />);
     await user.click(await screen.findByRole('button', { name: /#301/ }));
     expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Run full tests' })).toBeTruthy();
+  });
+
+  it('finds the exact draft and links only to the matching source version', async () => {
+    const user = userEvent.setup();
+    const parent = pull({ number: 30 });
+    const child = pull({ base: parent.branch, baseSha: parent.headSha, headSha: 'c'.repeat(40), draft: true, fullTests: true });
+    api.pulls.mockResolvedValue({ reachable: true, checkedAt: Date.now(), pulls: [parent, child] });
+    show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    const search = await screen.findByLabelText('Find a proposal');
+    await user.type(search, '#301');
+    expect(screen.getByText(/1 of 2/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /#301/ }));
+    expect(screen.getByRole('link', { name: 'Review #30 first' })).toHaveAttribute('href', '/pulls?pull=30');
+    expect(screen.getByText(/Passing tests do not remove draft status/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Show'), 'failed');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search.value).toBe('');
+    expect(screen.getByText(/2 of 2/)).toBeVisible();
+  });
+
+  it('closes a changed proposal decision and requires a fresh review', async () => {
+    const user = userEvent.setup();
+    const proposal = pull();
+    api.pulls.mockResolvedValueOnce({ reachable: true, pulls: [proposal] })
+      .mockResolvedValueOnce({ reachable: true, pulls: [pull({ headSha: 'c'.repeat(40) })] });
+    api.pullMerge.mockRejectedValueOnce(new ApiError('The proposal changed.', 409));
+    show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    await user.click(await screen.findByRole('button', { name: /#301/ }));
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await user.click(screen.getByRole('button', { name: 'Merge pull request' }));
+    expect(api.pullMerge).toHaveBeenCalledWith(proposal);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Check again/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('button', { name: 'Merge' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.pullMerge).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds actions for earlier results, a disconnected user and an unverified destination', async () => {
+    const user = userEvent.setup();
+    const result = { reachable: true, checkedAt: Date.now(), pulls: [pull()] };
+    api.pulls.mockResolvedValueOnce({ ...result, reachable: false })
+      .mockResolvedValueOnce({ ...result, pulls: [pull({ base: null })] }).mockResolvedValue(result);
+    const view = show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    await user.click(await screen.findByRole('button', { name: /#301/ }));
+    expect(screen.getByText(/current status is unconfirmed/)).toBeVisible();
+    expect(screen.queryByText('Passing')).toBeNull();
+    expect(screen.getByText('Unconfirmed')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(screen.getByText(/versions could not be verified/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    view.unmount();
+    show(<Pulls me={{ role: 'ENGINEER', github: { connected: false } }} />);
+    await user.click(await screen.findByRole('button', { name: /#301/ }));
+    expect(screen.getByRole('link', { name: 'Your sign-in' })).toHaveAttribute('href', '/sign-in');
+    expect(screen.queryByRole('button', { name: 'Run full tests' })).toBeNull();
   });
 
   // protects=a Viewer sees the list and no action; fails_when=any change button is drawn for a Viewer; no_claim=none beyond protects
@@ -190,7 +410,7 @@ describe('Pull requests', () => {
 });
 
 describe('signing in', () => {
-  const me = (over = {}) => ({ name: 'owner', role: 'OWNER', via: 'github', authenticator: true, needsCode: false, github: { available: true, connected: true, linked: true, login: 'owner' }, password: { available: false, set: false, email: null }, clor: { available: true, linked: false, email: null }, steppedUpUntil: null, ...over });
+  const me = (over = {}) => ({ id: 'owner', name: 'owner', role: 'OWNER', via: 'github', authenticator: true, needsCode: false, github: { available: true, connected: true, linked: true, login: 'owner' }, password: { available: false, set: false, email: null }, clor: { available: true, linked: false, email: null }, steppedUpUntil: null, ...over });
 
   // protects=the sign-in page offers CLOR only when the Console has it switched on, and always offers GitHub; fails_when=a CLOR button appears while it is off, or GitHub is missing; no_claim=none beyond protects
   it.each([[true, ['Sign in with CLOR', 'Sign in with GitHub']], [false, ['Sign in with GitHub']]])('with CLOR sign-in %s, offers %j', async (clor, links) => {
@@ -228,9 +448,9 @@ describe('signing in', () => {
     expect(menu).toHaveFocus();
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     await user.click(menu);
-    await user.click(within(navigation).getByRole('link', { name: 'Developer Home' }));
+    await user.click(within(navigation).getByRole('link', { name: 'Daily overview' }));
     expect(menu).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByRole('heading', { name: 'Developer Home' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Daily overview' })).toBeTruthy();
     expect(api.stepUp).toHaveBeenCalledWith('123456');
   });
 
@@ -269,7 +489,7 @@ describe('signing in', () => {
     await screen.findByRole('heading', { name: 'Sign in to the Console' });
     await waitFor(() => expect(screen.queryAllByRole('link').map((a) => a.textContent)).toEqual(links));
     expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
-    expect(Boolean(screen.queryByText(/No way to sign in is set up/))).toBe(!form && links.length === 0);
+    expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
   });
 
   // protects=a password sign-in sends the address and password typed, and a setup sends the code too; fails_when=the wrong call is made or a field is dropped; no_claim=the API checks them
@@ -306,4 +526,73 @@ describe('signing in', () => {
     expect(screen.getByLabelText('Password')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
+});
+
+describe('Review Console history', () => {
+  const checkedAt = '2026-01-31T18:30:00Z';
+  const event = { id: '11', who: 'Operator', at: checkedAt, action: 'RELEASE_STARTED', target: 'test-change' };
+  it('keeps a failed earlier search incomplete and drops results when access is lost', async () => {
+    const user = userEvent.setup();
+    api.audit.mockResolvedValueOnce({ events: [event], checkedAt, next: '11' })
+      .mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce(new ApiError('Sign in again.', 401));
+    render(<Audit />);
+    await user.click(await screen.findByRole('button', { name: 'Load earlier entries' }));
+    expect(screen.getByText(/The search is incomplete/)).toBeVisible();
+    expect(screen.getByText('test-change')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(api.audit).toHaveBeenLastCalledWith({ before: '11' });
+    expect(screen.queryByText('test-change')).toBeNull();
+    expect(screen.getByText('Sign in again.')).toBeVisible();
+  });
+
+  it('searches newly loaded rows and explains why a recorded request needs verification', async () => {
+    const user = userEvent.setup();
+    api.audit.mockResolvedValueOnce({ events: [event], checkedAt, next: '11' }).mockResolvedValueOnce({
+      events: [{ ...event, id: '10', target: 'earlier' }], checkedAt, next: null,
+    });
+    render(<Audit />);
+    await user.type(await screen.findByRole('searchbox'), 'earlier');
+    expect(screen.getByText(/No matches in the entries loaded/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Load earlier entries' }));
+    await user.click(screen.getByRole('button', { name: /earlier/ }));
+    expect(screen.getByText(/recorded before work began/)).toBeVisible();
+    expect(screen.getByText(/Entry 10 · 1 Feb 2026/)).toBeVisible();
+  });
+
+  it('shows practice failures separately from live impact and avoids giving a viewer owner controls', async () => {
+    const user = userEvent.setup();
+    api.audit.mockResolvedValue({ checkedAt, events: [
+      { ...event, action: 'RELEASE_CHECK', detail: { result: 'FAILED', preview: true, destination: 'website' } },
+      { ...event, id: '10', action: 'MEMBER_CHANGED', target: 'Member' },
+    ] });
+    render(<Audit me={{ role: 'VIEWER' }} />);
+    await user.click(await screen.findByRole('button', { name: /Practice · Website/ }));
+    expect(screen.getByText(/This was a practice check/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next record' }));
+    expect(screen.getByText(/Ask a Console owner/)).toBeVisible();
+  });
+});
+
+it.each(['81', '79', 'garbage', '80&run=81'])('never offers a different approval from a link to %s', async id => {
+  window.history.replaceState({}, '', '/releases?run=' + id);
+  try {
+    api.runSteps.mockResolvedValue({ steps: [] });
+    api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [
+      { id: 80, status: 'waiting', kind: 'Release' },
+      { id: 81, status: 'waiting', kind: 'Roll back' },
+    ], pending: [{ runId: 80, canApprove: true, environment: 'production' }] }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    expect(await screen.findByRole('link', { name: 'Release #80' })).toHaveAttribute('href', '/releases?run=80');
+    if (id === '81') {
+      expect(document.getElementById('release-run-81')).toHaveFocus();
+      expect(api.runSteps).toHaveBeenCalledWith(81);
+    } else {
+      expect(screen.getByText(/linked run could not be confirmed/)).toBeVisible();
+      expect(api.runSteps).not.toHaveBeenCalled();
+    }
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(api.approve).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
 });

@@ -73,7 +73,12 @@ export const exploreExchange = (token) => apiFetch('/explore/exchange', { method
  * visitor has no account yet, and a stale token in this browser must not go
  * with them. The confirm answers with a session, as a sign-in does.
  */
-export const signupOptions = (app) => apiFetch(`/public/signup/options${app ? `?app=${encodeURIComponent(app)}` : ''}`, { skipAuth: true });
+export const signupOptions = (app, plan) => {
+  const query = new URLSearchParams();
+  if (app) query.set('app', app);
+  if (plan) query.set('plan', plan);
+  return apiFetch(`/public/signup/options${query.size ? `?${query}` : ''}`, { skipAuth: true });
+};
 export const signupStart = ({ email, app, plan, website }) =>
   apiFetch('/public/signup/start', { method: 'POST', body: { email, ...(app ? { app } : {}), ...(plan ? { plan } : {}), ...(website ? { website } : {}) }, skipAuth: true });
 export const signupPending = (token) => apiFetch(`/public/signup/pending?t=${encodeURIComponent(token)}`, { skipAuth: true });

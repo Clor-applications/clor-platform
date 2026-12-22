@@ -17,6 +17,29 @@ describe('CloudWatch incidents', () => {
     await w.post(agent, path, { alarmId: 'clor-api-errors', detectedAt: w.cloud.state.alarms[0].changedAt }).expect(403);
   });
 
+  it('retains open incidents for viewers when alerts are disconnected', async () => {
+    const w = await world({ noAlarms: true });
+    const { agent } = await w.as('VIEWER');
+    await w.store.openIncident({ id: 'prior', alarmId: 'clor-api-errors', detectedAt: w.clock.at, owner: 'staff', step: 'OPEN', events: [] });
+    const result = await agent.get('/api' + path).expect(200);
+    expect(result.body).toMatchObject({ connected: false, reachable: false, checkedAt: null, incidents: [{ id: 'prior' }] });
+    expect(result.body.alarms.every((alarm: { state: string | null }) => alarm.state === null)).toBe(true);
+    expect((await agent.get('/api/releases').expect(200)).body.preview).toBe(false);
+    w.config.devFakes = true;
+    expect((await agent.get('/api/releases').expect(200)).body.preview).toBe(true);
+  });
+
+  it('retains warnings without reporting an empty incident list during a failed read', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    w.store.listIncidents = async () => { throw new Error('private connection details'); };
+    const result = await agent.get('/api' + path).expect(200);
+    expect(result.body).toMatchObject({ reachable: true, incidents: null, alarms: expect.arrayContaining([
+      expect.objectContaining({ id: 'clor-api-errors', state: 'ALARM' }),
+    ]) });
+    expect(result.text).not.toContain('private connection details');
+  });
+
   it('records one incident and closes it only after a fresh confirmed recovery', async () => {
     const w = await world();
     const { agent } = await w.as('ENGINEER');
@@ -64,4 +87,43 @@ describe('CloudWatch incidents', () => {
     const second = await agent.get(`/api${path}`).expect(200);
     expect(second.body).toMatchObject({ reachable: false, checkedAt: first.body.checkedAt, alarms: first.body.alarms });
   });
+});
+
+it('links two signed reports to one incident without client identity and requires evidence of a check before closure', async () => {
+  const w = await world();
+  const { agent } = await w.as('ENGINEER'), viewer = await w.as('VIEWER');
+  const alarm = w.cloud.state.alarms[0];
+  const incidentId = (await w.post(agent, path, { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201)).body.id;
+  const endpoint = '/monitoring/support-report';
+  const who = { id: 'private-id', email: 'private@example.com' };
+  const report = { code: 'T-124', app: 'people', symptom: 'LOAD', reportedAt: w.clock.at, requestId: 'request-1234' };
+  const sign = (fields = {}) => w.pass('', who, { aud: 'clor-console-support', ...report, ...fields });
+  const handover = sign();
+  await w.post(viewer.agent, endpoint, { handover }).expect(403);
+  await w.post(agent, endpoint, { handover: w.pass('login', who) }).expect(400);
+  await w.post(agent, endpoint, { handover: sign({ exp: Math.floor(w.clock.at / 1000) }) }).expect(400);
+  await w.post(agent, endpoint, { handover: sign({ code: 'customer@example.com' }) }).expect(400);
+  expect((await w.post(agent, endpoint, { handover }).expect(200)).body).toEqual({ report });
+  expect((await w.store.getIncident(incidentId))!.events).toHaveLength(1);
+  await w.post(agent, endpoint, { handover, incidentId }).expect(201);
+  await w.post(agent, endpoint, { handover, incidentId }).expect(409);
+  await w.post(agent, endpoint, { handover: sign({ code: 'T-125', requestId: null }), incidentId }).expect(201);
+  const saved = (await w.store.getIncident(incidentId))!;
+  expect(saved.events).toHaveLength(3);
+  expect(JSON.stringify(saved)).not.toMatch(/private-id|private@example/);
+  const url = path + '/' + incidentId;
+  await w.patch(agent, url, { step: 'INVESTIGATING' }).expect(200);
+  await w.patch(agent, url, { step: 'FIX_IN_PROGRESS', note: 'Restored the last release' }).expect(200);
+  alarm.state = 'OK';
+  alarm.changedAt = w.clock.at;
+  await w.patch(agent, url, { step: 'VERIFIED' }).expect(400);
+  const check = { step: 'VERIFIED', note: 'Test employee directory opened' };
+  await w.patch(viewer.agent, url, { ...check, reviewedTickets: ['T-124', 'T-125'] }).expect(403);
+  for (const reviewedTickets of [undefined, ['T-124'], ['T-124', 'T-124'], ['T-124', 'T-126']]) {
+    await w.patch(agent, url, { ...check, reviewedTickets }).expect(409);
+  }
+  const reviewedTickets = ['T-124', 'T-125'];
+  await w.patch(agent, url, { ...check, reviewedTickets }).expect(200);
+  expect((await w.store.getIncident(incidentId))!.events.at(-1)).toMatchObject({ ...check, reviewedTickets });
+  await w.post(agent, endpoint, { handover: sign({ code: 'T-126' }), incidentId }).expect(409);
 });

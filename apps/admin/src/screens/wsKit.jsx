@@ -161,12 +161,12 @@ export function Empty({ icon: Icon = null, children, action = null, actionNode =
 }
 
 /** Something could not be read: said plainly where the content would be, with a way to try again. */
-export function LoadError({ children = 'This could not be loaded. Try again in a minute.', onRetry = null }) {
+export function LoadError({ children = 'This could not be loaded. Try again in a minute.', onRetry = null, retryRef }) {
   return (
     <div className="ws-loaderror" role="alert">
       <span>{children}</span>
       {onRetry ? (
-        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={onRetry}>
+        <button ref={retryRef} type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={onRetry}>
           Try again
         </button>
       ) : null}
@@ -262,8 +262,9 @@ export function AppMark({ app, size = 24, off = false, title }) {
     <span
       className="ws-appmark"
       data-off={off || undefined}
-      role="img"
-      aria-label={label}
+      role={label ? 'img' : undefined}
+      aria-hidden={label ? undefined : true}
+      aria-label={label || undefined}
       title={label}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55), borderRadius: size >= 32 ? 8 : 6, ...(info ? { '--app': `var(${info.color})` } : {}) }}
     >

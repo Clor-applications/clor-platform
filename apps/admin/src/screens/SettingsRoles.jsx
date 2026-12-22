@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Plus, Search } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -13,6 +13,7 @@ import PermissionMatrix from './PermissionMatrix';
 import { RoleAccessList } from './round38';
 import { catalogKeys, permissionLabel } from './permissionKeys';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
+import { can } from '@ui/permissions/can';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import { requestOpenScreen } from '@platform/context';
 import { Empty, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
@@ -115,6 +116,10 @@ function RoleHolders({ users, roleId }) {
 }
 
 export function SettingsRoles({ orgId }) {
+  return <CompanyRoles key={orgId} orgId={orgId} />;
+}
+
+function CompanyRoles({ orgId }) {
   const [holders, setHolders] = useState(null);
   useEffect(() => {
     if (!orgId) return undefined;
@@ -126,9 +131,14 @@ export function SettingsRoles({ orgId }) {
     return () => { gone = true; };
   }, [orgId]);
   /* Saving a role can change what the person saving it may do; their own permissions are read again afterwards. */
-  const reloadMyPermissions = usePermissions()?.reload;
+  const permissions = usePermissions();
+  const reloadMyPermissions = permissions?.reload;
+  const mayEdit = can(permissions, 'SETTINGS::Roles::EDIT');
   const [roles, setRoles] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const preview = useRef(null);
+  const currentPick = useRef(null);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editRole, setEditRole] = useState(null);
@@ -153,15 +163,17 @@ export function SettingsRoles({ orgId }) {
   };
   const formDirty = showForm && !saving && formKey(form) !== formStart;
 
-  const loadRoles = async () => {
+  const loadRoles = useCallback(async () => {
     if (!orgId) return;
     setLoading(true);
+    setLoadFailed(false);
     setError('');
     try {
       const [res, cat] = await Promise.all([listRoles(orgId), getPermissionCatalog().catch(() => null)]);
-      const modules = cat?.modules || catalog.modules;
-      if (cat) setCatalog(cat);
-      const next = (Array.isArray(res.roles) ? res.roles : []).map((r) => {
+      if (!Array.isArray(res?.roles)) throw new Error();
+      const modules = Array.isArray(cat?.modules) ? cat.modules : [];
+      setCatalog({ modules });
+      const next = res.roles.map((r) => {
         const normalized = normalizeRolePermissions(r.permissions);
         return {
           ...r,
@@ -171,15 +183,16 @@ export function SettingsRoles({ orgId }) {
       });
       setRoles(next);
     } catch (err) {
+      setLoadFailed(true);
       setError(errorWords(err, 'load the roles'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [orgId]);
 
   useEffect(() => {
     loadRoles();
-  }, [orgId]);
+  }, [loadRoles]);
 
   const openCreate = () => {
     setEditRole(null);
@@ -190,6 +203,12 @@ export function SettingsRoles({ orgId }) {
   const openView = (roleId) => {
     setViewRoleId(String(roleId));
     setOpenMenuForRoleId(null);
+    if (window.matchMedia?.('(max-width: 999px)').matches) {
+      requestAnimationFrame(() => {
+        preview.current?.focus({ preventScroll: true });
+        preview.current?.scrollIntoView({ block: 'start' });
+      });
+    }
   };
 
   const openEdit = (r) => {
@@ -282,11 +301,6 @@ export function SettingsRoles({ orgId }) {
       })
     : roles;
 
-  const selectedRole = useMemo(() => {
-    if (!viewRoleId) return null;
-    return roles.find((r) => String(r.id) === String(viewRoleId)) || null;
-  }, [roles, viewRoleId]);
-
   const exportRoles = (key) => {
     const format = exportFormatFromKey(key);
     if (!format) return;
@@ -309,7 +323,7 @@ export function SettingsRoles({ orgId }) {
   const errorNote = error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null;
 
   /* The role shown on the page: the one picked, else the first in the list. */
-  const shownRole = selectedRole || filteredRoles[0] || null;
+  const shownRole = filteredRoles.find((r) => String(r.id) === viewRoleId) || groups[0]?.rows[0] || null;
   const shownPermissions = shownRole
     ? permissionsToSet(normalizeRolePermissions(shownRole.permissions || shownRole._normalizedPermissions))
     : new Set();
@@ -337,18 +351,23 @@ export function SettingsRoles({ orgId }) {
           crumbs={['Users & access', 'Roles']}
           title="Roles"
           description="What each role can do in each app. People can hold different roles in different companies."
-          actions={
+          actions={!loading && !loadFailed && (
             <>
               <MoreButton items={[exportMenuItem('Export roles')]} onSelect={exportRoles} />
               <PermissionButton permission="SETTINGS::Roles::CREATE" type="button" onClick={openCreate} className="ws-btn ws-btn--primary">
                 <Plus size={16} aria-hidden="true" /> New role
               </PermissionButton>
             </>
-          }
+          )}
         />
 
         {!showForm ? errorNote : null}
 
+        {loading ? (
+          <Loading shape="rows" rows={3} label="Loading roles…" />
+        ) : loadFailed ? (
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={loadRoles}>Retry loading roles</button>
+        ) : (
         <div className="ws-roles-layout">
           <aside className="ws-flat" aria-labelledby="ws-roles-list-title">
             <h2 id="ws-roles-list-title" className="ws-h2">Roles</h2>
@@ -356,16 +375,22 @@ export function SettingsRoles({ orgId }) {
               <label className="ws-search" style={{ flex: '1 1 auto' }}>
                 <span className="sr-only">Search roles</span>
                 <Search size={16} aria-hidden="true" />
-                <input className="ui-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by role name" />
+                <input className="ui-input" value={search} onChange={(e) => { setSearch(e.target.value); setOpenMenuForRoleId(null); }} placeholder="Search by role name" />
               </label>
             </div>
+            {roles.length > 0 && !shownRole && (
+              <div role="status">
+                No role matches this search.{' '}
+                <button type="button" className="ws-row-link" onClick={() => setSearch('')}>Clear search</button>
+              </div>
+            )}
             {groups.map(({ group, rows }) => (
               <section key={group} className="grid gap-1" aria-labelledby={`roles-${group}`}>
                 <h3 id={`roles-${group}`} className="ws-role-group" style={{ '--tag': GROUP_COLOUR[group] || 'var(--ws-blue, 42 120 214)' }}><i aria-hidden="true" />{group}</h3>
                 <ul className="ws-role-list">
                   {rows.map((r) => (
                     <li key={r.id}>
-                      <button type="button" className="ws-role-pick" aria-current={shownRole?.id === r.id ? 'true' : undefined} onClick={() => openView(r.id)}>
+                      <button type="button" className="ws-role-pick" ref={shownRole?.id === r.id ? currentPick : null} aria-current={shownRole?.id === r.id ? 'true' : undefined} onClick={() => openView(r.id)}>
                         <span className="min-w-0 truncate">{r.name}</span>
                         <span className="num" data-zero={peopleOf(r) ? undefined : ''} aria-label={`${peopleOf(r)} ${peopleOf(r) === 1 ? 'person' : 'people'}`}>{peopleOf(r)}</span>
                       </button>
@@ -391,13 +416,15 @@ export function SettingsRoles({ orgId }) {
               </ul>
             </section>
           </aside>
-          <section className="ws-flat" aria-label={shownRole ? `${shownRole.name} permissions` : 'Role permissions'}>
-            {loading && !roles.length ? (
-              <Loading shape="rows" rows={3} label="Loading roles…" />
-            ) : !shownRole ? (
-              <Empty icon={EMPTY_ICON} compact actionNode={roles.length ? null : <PermissionButton permission="SETTINGS::Roles::CREATE" type="button" onClick={openCreate} className="ws-btn ws-btn--quiet ws-btn--small">Create role</PermissionButton>}>{roles.length ? 'No role matches this search.' : 'Roles say what people can do in each app. They will be listed here.'}</Empty>
+          {(!roles.length || shownRole) && <section ref={preview} tabIndex={-1} className="ws-flat ws-role-preview" aria-label={shownRole ? `${shownRole.name} permissions` : 'Role permissions'}>
+            {!shownRole ? (
+              <Empty icon={EMPTY_ICON} compact actionNode={<PermissionButton permission="SETTINGS::Roles::CREATE" type="button" onClick={openCreate} className="ws-btn ws-btn--quiet ws-btn--small">Create role</PermissionButton>}>Roles say what people can do in each app. They will be listed here.</Empty>
             ) : (
               <>
+                <button type="button" className="ws-row-link ws-role-return" onClick={() => {
+                  currentPick.current?.focus({ preventScroll: true });
+                  currentPick.current?.scrollIntoView({ block: 'center' });
+                }}>Back to role list</button>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="grid gap-1" style={{ minWidth: 0 }}>
                     <h2 className="ws-h2">{shownRole.name}</h2>
@@ -409,8 +436,8 @@ export function SettingsRoles({ orgId }) {
                   </div>
                   <div className="flex items-center gap-3">
                     {deleting === shownRole.id ? <span className="ws-foot-note" role="status">Deleting…</span> : null}
-                    <button type="button" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => requestOpenScreen('permissions', { role: String(shownRole.id) })}>Edit permissions</button>
-                    <button type="button" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => openEdit(shownRole)}>Rename</button>
+                    <button type="button" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => requestOpenScreen('permissions', { role: String(shownRole.id) })}>{mayEdit ? 'Edit permissions' : 'View permissions'}</button>
+                    <PermissionButton permission="SETTINGS::Roles::EDIT" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => openEdit(shownRole)}>Rename</PermissionButton>
                     <button
                       type="button"
                       ref={openMenuForRoleId === shownRole.id ? menuAnchorRef : null}
@@ -430,7 +457,7 @@ export function SettingsRoles({ orgId }) {
                     </button>
                     {openMenuForRoleId === shownRole.id ? (
                       <Popover anchorRef={menuAnchorRef} onClose={() => setOpenMenuForRoleId(null)} minWidth={160} maxWidth={220}>
-                        <button type="button" className="report-menu-item" onClick={() => { setOpenMenuForRoleId(null); openDuplicate(shownRole); }}>Copy</button>
+                        <PermissionButton permission="SETTINGS::Roles::CREATE" className="report-menu-item" disabled={!catalog.modules.length} onClick={() => { setOpenMenuForRoleId(null); openDuplicate(shownRole); }}>Copy</PermissionButton>
                         <PermissionButton
                           permission="SETTINGS::Roles::DELETE"
                           type="button"
@@ -453,18 +480,22 @@ export function SettingsRoles({ orgId }) {
                     <RoleAccessList modules={catalog.modules} granted={shownPermissions} roleName={shownRole.name} />
                     <details className="ui-role-grid">
                       <summary>Every permission, as a grid</summary>
-                      <fieldset disabled aria-label="Permissions (read only)">
-                        <PermissionMatrix key={shownRole.id} modules={catalog.modules} granted={shownPermissions} onToggle={() => {}} onSetMany={() => {}} initiallyOpen={2} />
+                      <fieldset aria-label="Permissions (read only)">
+                        <PermissionMatrix key={shownRole.id} modules={catalog.modules} granted={shownPermissions} readOnly />
                       </fieldset>
                     </details>
                   </>
                 ) : (
-                  <Loading shape="card" rows={3} label="Loading the permission list…" />
+                  <div role="alert">
+                    <p>We could not load the permission list. Try again to review what this role can do.</p>
+                    <button type="button" className="ws-btn ws-btn--quiet" onClick={loadRoles}>Retry loading permissions</button>
+                  </div>
                 )}
               </>
             )}
-          </section>
+          </section>}
         </div>
+        )}
       </div>
 
       <WsDrawer

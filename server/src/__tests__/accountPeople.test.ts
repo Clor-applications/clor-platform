@@ -148,6 +148,18 @@ describe('one list of people', () => {
     expect(crossed.status).toBeGreaterThanOrEqual(400);
   });
 
+  it('shows the latest directory update only to an administrator of that account', async () => {
+    const o = await owner('directory');
+    const viewer = await person(o, 'viewer', ['SETTINGS::Users::VIEW']);
+    const at = new Date('2026-10-16T07:15:00.000Z');
+    await outsideTenant('test directory history', () => platformPrisma.authEvent.createMany({ data: [
+      { accountId: o.accountId, userId: viewer.userId, eventType: 'USER_UPDATED', detail: 'SCIM directory sync: fullName', createdAt: at },
+      { accountId: o.accountId, userId: viewer.userId, eventType: 'USER_UPDATED', detail: 'Manual change', createdAt: new Date(at.getTime() + 1000) },
+    ] }));
+    expect(rowOf(await list(o), viewer.userId).directoryActivityAt).toBe(at.toISOString());
+    expect(rowOf(await list(viewer), viewer.userId)).not.toHaveProperty('directoryActivityAt');
+  });
+
   it('lists a person from another account, tagged outside, with nothing of their own account', async () => {
     const o = await owner('host');
     const guestHome = await owner('guest');
@@ -170,6 +182,12 @@ describe('one list of people', () => {
     const paused = rowOf(await list(o), guestHome.userId);
     expect(paused.status).toBe('SUSPENDED');
     expect(paused.companies[0].outsideAccess).toBe('SUSPENDED');
+    expect(paused.companies[0].apps).toEqual([]);
+    const expired = new Date(Date.now() - 60_000);
+    await outsideTenant('test expired engagement', () => platformPrisma.outsideAccess.update({
+      where: { orgId_userId: { orgId: o.orgId, userId: guestHome.userId } }, data: { status: 'ACTIVE', expiresAt: expired },
+    }));
+    expect(rowOf(await list(o), guestHome.userId).companies[0]).toMatchObject({ outsideAccess: 'ENDED', outsideExpiresAt: expired.toISOString(), apps: [] });
   });
 
   it('says suspended and left in the same words for both reaches', async () => {

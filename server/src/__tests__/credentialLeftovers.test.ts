@@ -45,6 +45,10 @@ describe('a token in a URL path never reaches a log', () => {
     expect(safeUrl(`${url}?x=1`)).toBe(`${logged}?x=1`);
   });
 
+  it('keeps the email verification token out of signup access logs', () => {
+    expect(safeUrl(`/api/public/signup/pending?t=${token}&app=people`)).toBe('/api/public/signup/pending?t=[redacted]&app=people');
+  });
+
   it('leaves ordinary addresses alone', () => {
     expect(safeUrl('/api/orgs/o1/invoices')).toBe('/api/orgs/o1/invoices');
     expect(safeUrl('/api/orgs/o1/attendance/payroll-export')).toBe('/api/orgs/o1/attendance/payroll-export');

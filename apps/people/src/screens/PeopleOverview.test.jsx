@@ -155,7 +155,7 @@ it('splits the Inbox total into requests and assigned tasks and opens each tab',
   render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Requests::VIEW']) }}>
     <PeopleOverview openScreen={openScreen} />
   </PermissionContext.Provider>);
-  expect(await screen.findByRole('link', { name: 'Inbox, 5 items need your action' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Inbox 5 items need your action' })).toBeTruthy();
   const requests = await screen.findByRole('button', { name: 'Review requests' });
   const tasks = screen.getByRole('button', { name: 'View my tasks' });
   expect(within(requests.closest('li')).getByText('2')).toBeTruthy();
@@ -222,6 +222,24 @@ it('leaves out the figures that stand at zero, but never Headcount', async () =>
   render(<PeopleOverview openScreen={vi.fn()} />);
   expect(await screen.findByText('Headcount')).toBeTruthy();
   await waitFor(() => expect(screen.queryByText('On notice')).toBeNull());
+});
+
+it('keeps a new owner focused on adding employees without hiding personal links for future joiners', async () => {
+  const { getOverview } = await import('@ui/personnel/api');
+  const overview = { headcount: 0, byDepartment: [], byStatus: { ACTIVE: 0, LEFT: 0 }, joinedThisMonth: [], leftThisMonth: 0 };
+  const home = <PermissionContext.Provider value={{ loading: false, isAdmin: true, permissions: new Set() }}>
+    <PeopleOverview openScreen={vi.fn()} />
+  </PermissionContext.Provider>;
+  getOverview.mockResolvedValueOnce(overview);
+  const { unmount } = render(home);
+  expect(await screen.findByRole('button', { name: 'Add employee' })).toBeInTheDocument();
+  expect(screen.queryByText('My time today')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'My leave' })).not.toBeInTheDocument();
+  unmount();
+  getOverview.mockResolvedValueOnce({ ...overview, byStatus: { ACTIVE: 1, LEFT: 0 } });
+  render(home);
+  expect(await screen.findByText('My time today')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'My leave' })).toBeInTheDocument();
 });
 
 /* QA, Team Manager (1 Nov 2026): Home offered Announce, Post one, HR cases and Add an employee, which his role refuses. */
@@ -355,7 +373,7 @@ it('shows the waiting number the server counts for the inbox, the one the rail b
   render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Requests::VIEW']) }}>
     <PeopleOverview openScreen={vi.fn()} />
   </PermissionContext.Provider>);
-  expect(await screen.findByRole('link', { name: 'Inbox, 3 items need your action' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Inbox 3 items need your action' })).toBeTruthy();
 });
 
 /* Owner, 8 Nov 2026: approvals live in the Inbox. Home says how many wait and opens it; it lists and approves none. */

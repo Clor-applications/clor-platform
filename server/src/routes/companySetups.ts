@@ -1,4 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { requireTenantContext } from '../middleware/tenantContext.js';
+import { changeWork, readSetupWork, updateSetupWork } from '../services/companySetup/responsibility.js';
+import { TicketError } from '../services/support/tickets.js';
 import { requireAuth } from '../middleware/auth.js';
 import { areaByKey, offeredAreas, pickerAreas } from '../services/companySetup/registry.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
@@ -61,6 +64,34 @@ companySetupsRouter.delete('/accounts/setups/:id', requireAuth, async (req, res,
     fail(res, next, err);
   }
 });
+
+async function setupRequest(req: Request, res: Response, next: NextFunction) {
+  const { accountId, orgId, branchId, supportGrant } = req.tenant!;
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (supportGrant || accountId !== req.auth!.accountId || orgId !== req.params.orgId) {
+    return res.status(403).json({ error: 'Only a company’s own administrators can manage setup.' });
+  }
+  const scope = { accountId, orgId, branchId, userId: req.auth!.userId };
+  try {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const { assignedTo } = req.query;
+      if (assignedTo !== undefined && (typeof assignedTo !== 'string' || !assignedTo || assignedTo.length > 80))
+        return res.status(400).json({ error: 'Choose one person to review.' });
+      return res.json(await readSetupWork(scope, assignedTo));
+    }
+    const parsed = changeWork.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose a valid setup action. Review the exact message before sharing.' });
+    const result = await updateSetupWork(scope, parsed.data);
+    res.locals.audited = true;
+    return res.json(result);
+  } catch (e) {
+    if (e instanceof TicketError) return res.status(e.status).json({ error: e.message });
+    return next(e);
+  }
+}
+
+companySetupsRouter.get('/orgs/:orgId/setup-work', requireAuth, requireTenantContext, setupRequest);
+companySetupsRouter.post('/orgs/:orgId/setup-work', requireAuth, requireTenantContext, setupRequest);
 
 /* U6: start a client company from a setup; the client proves the email to take it over. */
 companySetupsRouter.post('/accounts/setups/:id/start', requireAuth, async (req, res, next) => {

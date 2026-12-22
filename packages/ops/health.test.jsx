@@ -101,7 +101,7 @@ describe('System health', () => {
     api.opsRequestLookup.mockRejectedValueOnce(new Error('That does not look like a request ID.'));
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     render(<Health go={() => {}} request="req-12345678" />);
-    expect(await screen.findByText('All working')).toBeInTheDocument();
+    expect(await screen.findByText('No runs recorded')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open the logs' }));
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://console.cloud.google.com/logs/query;query=x', '_blank', 'noopener'));
     fireEvent.change(screen.getByLabelText('Request ID'), { target: { value: 'bad id here' } });
@@ -171,4 +171,46 @@ describe('Parked events', () => {
     await waitFor(() => expect(screen.getByText('No event is parked.')).toBeInTheDocument());
     expect(onChange).toHaveBeenCalled();
   });
+});
+
+it('opens an exact ticket reference from global search with Enter, even if closed', async () => {
+  api.opsSearch.mockResolvedValue({
+    ticket: { id: 'case', code: 'T-1042', status: 'CLOSED' },
+    customers: [], people: [], invoices: [{ id: 'other', number: 'T-1042' }],
+  });
+  const go = vi.fn();
+  render(<OpsSearch go={go} />);
+  const search = screen.getByLabelText('Search the console');
+  fireEvent.change(search, { target: { value: 'T-1042' } });
+  expect(await screen.findByRole('option', { name: /Ticket T-1042.*Closed/ })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(go).toHaveBeenCalledWith('tickets', {}, 'case');
+  expect(search).toHaveValue('');
+});
+
+it('explains a delayed activity check even without a recent worker record and rechecks the count', async () => {
+  const signals = count => [{ key: 'activity-delayed', label: 'Late checks', screen: null, count }];
+  api.opsHealth.mockResolvedValueOnce({ ...health, workers: [], overall: 'attention', signals: signals(1) })
+    .mockResolvedValue({ ...health, workers: [{ ...health.workers[1], worker: 'workspace.activity' }], overall: 'ok', signals: signals(0) });
+  render(<Health go={vi.fn()} />);
+  await screen.findByText('1 check is at least 30 minutes late.');
+  expect(screen.getByText(/Tell the engineer on duty/)).toBeVisible();
+  fireEvent.click(screen.getByText('Help someone find a missing report'));
+  expect(screen.getByText(/Security → Audit log → This company/)).toBeVisible();
+  fireEvent.click(screen.getByText('Check again'));
+  await screen.findByText('No checks are 30 minutes late.');
+  fireEvent.change(screen.getByLabelText('Find a background job'), { target: { value: 'report' } });
+  expect(screen.getByText('Company activity reports')).toBeVisible();
+  expect(screen.queryByText(/Tell the engineer on duty/)).toBeNull();
+});
+
+it('never turns an absent activity count into zero or lets an older check replace a refresh', async () => {
+  let finish;
+  api.opsHealth.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue(health);
+  render(<Health go={vi.fn()} />);
+  fireEvent.click(screen.getByText('Check again'));
+  await screen.findByText('Delay count unavailable.');
+  finish({ ...health, signals: [{ key: 'activity-delayed', count: 0 }] });
+  await waitFor(() => expect(screen.getByText('Delay count unavailable.')).toBeVisible());
+  expect(screen.queryByText('No checks are 30 minutes late.')).toBeNull();
 });

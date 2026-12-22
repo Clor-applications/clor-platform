@@ -29,7 +29,7 @@ describe('signing in with a CLOR login', () => {
     expect(start.sentTo).toBe('https://ops.clor.in/');
     expect(start.state).toMatch(/^[0-9a-f]{32}$/);
     expect(await w.finishClor(start.agent, w.pass(start.state, OWNER), start.state)).toBe(`${WEB}/`);
-    expect((await start.agent.get('/api/me')).body).toMatchObject({ via: 'clor', role: 'VIEWER', authenticator: false, github: { connected: false, linked: false }, clor: { linked: true } });
+    expect((await start.agent.get('/api/me')).body).toMatchObject({ id: expect.any(String), via: 'clor', role: 'VIEWER', authenticator: false, github: { connected: false, linked: false }, clor: { linked: true } });
     expect((await w.store.getMember(w.invited.id))!.clorUserId).toBe(OWNER.id);
   });
 
@@ -134,7 +134,7 @@ describe('signing in with a CLOR login', () => {
     expect((await w.store.getMember(w.invited.id))!.githubUserId).toBe('5001');
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'GITHUB_LINKED', target: 'owner-gh', memberId: w.invited.id });
     expect((await agent.get('/api/me')).body).toMatchObject({ via: 'clor', github: { connected: true, linked: true, login: 'owner-gh' } });
-    expect((await w.post(agent, '/releases/stage')).status).toBe(202);
+    expect((await w.post(agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(202);
     expect(w.github.calls).toHaveLength(1);
   });
 

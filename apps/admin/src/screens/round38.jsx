@@ -77,11 +77,13 @@ export function RoleAccessList({ modules, granted, roleName = "This role" }) {
             <tbody>
               {g.rows.map((row) => (
                 <tr key={row.key}>
-                  <td>{row.label}</td>
+                  <th scope="row">{row.label}</th>
                   <td>
+                    <span className="ws-access-label">Can see</span>
                     <span className="ws-state" data-tone="ok">Yes</span>
                   </td>
                   <td>
+                    <span className="ws-access-label">Can change</span>
                     {row.change.length ? (
                       <span className="ws-state" data-tone="ok">Yes: {changeWords(row.change)}</span>
                     ) : (

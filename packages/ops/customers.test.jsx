@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => Object.fromEntries(
@@ -53,6 +53,17 @@ describe('Customers', () => {
     expect(open).toHaveBeenCalledWith('a1');
   });
 
+  it('keeps the quiet list scoped while searching and returns to every account on clear', async () => {
+    api.opsAccounts.mockResolvedValue({ total: 1, page: 0, pageSize: 25, accounts: [row] });
+    render(<Customers initialStatus="quiet" />);
+    expect(await screen.findByText(/14 days/)).toBeVisible();
+    expect(screen.getByLabelText('Status')).toHaveValue('quiet');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Rao' } });
+    await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'quiet', q: 'Rao', page: 0 })));
+    fireEvent.click(screen.getByText('Clear filters'));
+    await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'all', q: '' })));
+  });
+
   it('tags a customer only when something is wrong, with the reason, and lists the worst first on request', async () => {
     const risk = { level: 'risk', reasons: [{ key: 'payment', level: 'risk', text: '1 invoice is past the due date', action: 'Send the invoice again and call the owner' }, { key: 'support', level: 'good', text: 'No ticket waiting', action: null }, { key: 'usage', level: 'good', text: 'Used today', action: null }] };
     const good = { level: 'good', reasons: [{ key: 'payment', level: 'good', text: 'Nothing overdue', action: null }] };
@@ -95,8 +106,12 @@ describe('a customer’s page', () => {
         { key: 'usage', level: 'good', text: 'Used today', action: null },
       ] },
     }));
-    render(<CustomerPage id="a1" tab="overview" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    const navigate = vi.fn();
+    render(<CustomerPage id="a1" tab="overview" role="READ_ONLY" back={() => {}} setTab={navigate} openDemo={() => {}} />);
     const panel = within(await screen.findByRole('region', { name: 'How this customer is doing' }));
+    fireEvent.click(panel.getByRole('button', { name: 'View billing' }));
+    fireEvent.click(panel.getByRole('button', { name: 'View requests' }));
+    expect(navigate.mock.calls).toEqual([['money'], ['requests']]);
     expect(panel.getByText('At risk')).toBeInTheDocument();
     expect(panel.getByText('1 invoice is past the due date')).toBeInTheDocument();
     expect(panel.getByText('Send the invoice again and call the owner')).toBeInTheDocument();
@@ -169,8 +184,35 @@ describe('a customer’s page', () => {
     second.unmount();
     api.opsAccount.mockResolvedValue(detail({ subscription: { ...detail().subscription, status: 'active', trialEndsAt: null, currentPeriodEnd: '2026-12-15T00:00:00Z', cancelAtPeriodEnd: true } }));
     render(<CustomerPage id="a1" tab="overview" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
-    expect(await screen.findByText('Cancels at period end, 15 Dec 2026')).toBeInTheDocument();
+    expect(await screen.findByText(/Renewal off · Period (ends|ended) 15 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByText(/^renews/)).toBeNull();
+  });
+
+  it('explains the difference between turning renewal off and ending all company access now', async () => {
+    api.opsAccount.mockResolvedValue(detail({ subscription: { ...detail().subscription, cancelAtPeriodEnd: true } }));
+    render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    expect(await screen.findByText('Renewal off · Trial ends 20 Nov 2099')).toBeVisible();
+    expect(screen.getByText(/No further action is needed to stop renewal/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel subscription now' }));
+    expect(await screen.findByText(/stops access immediately for every company/)).toBeVisible();
+    expect(api.opsCancelSubscription).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the customer after an uncertain cancellation and sends the reviewed version once', async () => {
+    const updatedAt = '2026-12-20T11:00:00.000Z';
+    const current = detail({ subscription: { ...detail().subscription, updatedAt } });
+    api.opsAccount.mockResolvedValueOnce(current).mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(detail({ subscription: { ...current.subscription, status: 'cancelled' } }));
+    api.opsCancelSubscription.mockRejectedValueOnce(new Error('lost response'));
+    render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel subscription now' }));
+    fireEvent.change(await screen.findByLabelText('Why'), { target: { value: 'Confirmed closure' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel now' }));
+    const retry = await screen.findByRole('button', { name: /try again|retry/i });
+    expect(screen.queryByRole('button', { name: 'Cancel subscription now' })).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByRole('button', { name: 'Reopen' });
+    expect(api.opsCancelSubscription.mock.calls).toEqual([['a1', 'Confirmed closure', updatedAt]]);
+    expect(notify.error).toHaveBeenCalledWith(expect.stringContaining('audit log'));
   });
 
   it('ticks and holds Attendance when People is ticked, and sends both', async () => {
@@ -333,6 +375,16 @@ describe('a customer’s page', () => {
     expect(openLink).toHaveBeenCalledWith({ page: 'invoices', id: 'i2' });
   });
 
+  it('does not list a held payment as money to collect on an older service', async () => {
+    api.opsAccount.mockResolvedValue(detail());
+    api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [] });
+    api.opsInvoices.mockResolvedValue({ invoices: [{ id: 'i1', accountId: 'a1', number: 'INV-42', status: 'ISSUED', total: 118000, checkingPayment: true }] });
+    render(<CustomerPage id="a1" tab="money" role="BILLING" back={vi.fn()} setTab={vi.fn()} openDemo={vi.fn()} />);
+    const table = await screen.findByRole('table', { name: 'Invoices' });
+    expect(within(table).getByText('Finance review')).toBeVisible();
+    expect(screen.queryByText(/unpaid/i)).toBeNull();
+  });
+
   it('says nothing about unpaid money when every invoice is paid, and keeps the page when invoices cannot be read', async () => {
     api.opsAccount.mockResolvedValue(detail());
     api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [] });
@@ -355,7 +407,7 @@ describe('a customer’s page', () => {
     render(<CustomerPage id="a1" tab="requests" role="SALES" back={() => {}} setTab={() => {}} openDemo={openDemo} openLink={openLink} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Asha Rao, Rao Textiles' }));
     expect(openDemo).toHaveBeenCalledWith('d1');
-    expect(screen.getByText(/Needs an answer · Urgent/)).toBeInTheDocument();
+    expect(screen.getByText(/With CLOR · Urgent/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'T-1004 Payslip PDF blank' }));
     expect(openLink).toHaveBeenCalledWith({ page: 'tickets', id: 't1' });
   });
@@ -368,7 +420,7 @@ describe('a customer’s page', () => {
     });
     api.opsSendResetLink.mockResolvedValue({ sent: true, email: 'asha@rao.in' });
     api.opsSignOutEverywhere.mockResolvedValue({ sessionsEnded: 2 });
-    api.opsResendInvitation.mockResolvedValue({});
+    api.opsResendInvitation.mockResolvedValue({ invitation: { id: 'i1', sendCount: 2, delivery: 'sent' } });
     render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
     const reason = (text) => fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: text } });
 
@@ -387,7 +439,8 @@ describe('a customer’s page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Resend invite' }));
     reason('Never got it');
     fireEvent.click(screen.getAllByRole('button', { name: 'Resend invite' }).at(-1));
-    await waitFor(() => expect(api.opsResendInvitation).toHaveBeenCalledWith('a1', 'i1', 'Never got it'));
+    await waitFor(() => expect(api.opsResendInvitation).toHaveBeenCalledWith('a1', 'i1', 'Never got it', 1));
+    expect(await screen.findByText(/ravi@rao.in · Sent to the email service/)).toBeVisible();
   });
 
   it('lets Support unlock a locked-out user; only the owner may remove an authenticator', async () => {
@@ -427,7 +480,7 @@ describe('a customer’s page', () => {
         { kind: 'Single sign-on', id: 's1', name: 'Google (OIDC)', state: 'error', lastAt: null, error: 'invalid_client' },
       ],
       credentials: [{ kind: 'API_KEY', status: 'ACTIVE', count: 2 }],
-      emailsFailedThisWeek: 3,
+      emailsFailedThisWeek: 3, emailReview: { checkedAt: 123, version: 'review1' },
       webhooksFailedThisWeek: 0,
       openReaderAlerts: 1,
     });
@@ -441,8 +494,8 @@ describe('a customer’s page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send failed emails again' }));
     fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: 'Their server was down' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
-    await waitFor(() => expect(api.opsRetryEmails).toHaveBeenCalledWith('a1', 'Their server was down'));
-    expect(notify.success).toHaveBeenCalledWith('2 of 3 went. 1 still failing; see Platform, Email log.');
+    await waitFor(() => expect(api.opsRetryEmails).toHaveBeenCalledWith('a1', 'Their server was down', { checkedAt: 123, version: 'review1' }));
+    expect(notify.error).toHaveBeenCalledWith('2 of 3 sent. 1 still failing. Check the Email log in Platform.');
   });
 
   it('shows the Timeline by day, hides sign-ins until asked, opens links and loads older events', async () => {
@@ -486,4 +539,155 @@ describe('a customer’s page', () => {
     fireEvent.click(within(tabs).getByRole('tab', { name: 'Users' }));
     expect(setTab).toHaveBeenCalledWith('users');
   });
+});
+
+it('opens the saved trial quote from Subscription and keeps a different plan an explicit choice', async () => {
+  const openDemo = vi.fn();
+  const trialQuote = { state: 'saved', validThrough: '2099-11-20', requestId: 'linked-request' };
+  api.opsAccount.mockResolvedValue(detail({ trialQuote }));
+  render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} openDemo={openDemo} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
+  expect(openDemo).toHaveBeenCalledWith('linked-request');
+  expect(screen.getByRole('button', { name: 'Choose a different plan' })).toBeEnabled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('names the customer and explains a single failed message before a retry', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerConnections.mockResolvedValueOnce({
+    items: [], credentials: [], emailsFailedThisWeek: 1, emailReview: { checkedAt: 123, version: 'first' },
+    webhooksFailedThisWeek: 0, openReaderAlerts: 0,
+  });
+  render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send failed emails again' }));
+  expect(screen.getByText(/Rao Textiles had 1 failed email in the last 7 days. We’ll retry it once/)).toBeVisible();
+  expect(api.opsRetryEmails).not.toHaveBeenCalled();
+});
+
+it('requires a new connection check before confirming a stale email retry', async () => {
+  vi.useFakeTimers();
+  try {
+    api.opsAccount.mockResolvedValue(detail());
+    api.opsCustomerConnections.mockResolvedValue({
+      items: [], credentials: [], emailsFailedThisWeek: 2, emailReview: { checkedAt: 321, version: 'review2' }, webhooksFailedThisWeek: 0, openReaderAlerts: 0,
+    });
+    await act(async () => { render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />); });
+    fireEvent.click(screen.getByRole('button', { name: 'Send failed emails again' }));
+    fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: 'Office confirmed delivery is restored' } });
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(screen.getByText(/Close this window and refresh/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled();
+    expect(api.opsRetryEmails).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(api.opsCustomerConnections).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Send failed emails again' })).toBeVisible();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([
+  [{ status: 409 }, /This request sent nothing/],
+  [{ network: true }, /could not confirm delivery/],
+])('requires a fresh review after an email retry error %j', async (err, response) => {
+  api.opsAccount.mockResolvedValue(detail());
+  const data = { items: [], credentials: [], emailsFailedThisWeek: 51, webhooksFailedThisWeek: 0, openReaderAlerts: 0 };
+  api.opsCustomerConnections.mockResolvedValueOnce(data)
+    .mockResolvedValueOnce({ ...data, emailReview: { checkedAt: 123, version: 'first' } })
+    .mockResolvedValueOnce({ ...data, emailReview: { checkedAt: 456, version: 'second' } });
+  api.opsRetryEmails.mockRejectedValueOnce(err);
+  render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  const review = () => screen.findByRole('button', { name: 'Send failed emails again' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh connections' }));
+  fireEvent.click(await review());
+  expect(screen.getByText(/Rao Textiles had 51 failed emails.*50 most recent/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Customer confirmed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
+  expect(await screen.findByText(response)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('button', { name: 'Send failed emails again' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh connections' }));
+  expect(await review()).toBeEnabled();
+  expect(api.opsRetryEmails).toHaveBeenCalledTimes(1);
+});
+
+it('lets Sales check the exact change and rejects malformed days without silently changing the amount', async () => {
+  const subscription = { ...detail().subscription, trialVersion: '2026-12-01T00:00:00.000Z', trialEndsAt: '2099-11-19T20:00:00.000Z' };
+  api.opsAccount.mockResolvedValue(detail({ subscription }));
+  api.opsExtendTrial.mockResolvedValue({ trialEndsAt: '2099-11-26T20:00:00.000Z' });
+  render(<CustomerPage id="a1" tab="subscription" role="SALES" back={() => {}} setTab={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend trial' }));
+  expect(screen.getByText(/Current end · 20 Nov 2099/)).toBeInTheDocument();
+  expect(screen.getByText(/customer can see your reason/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Time to finish setup' } });
+  const submit = screen.getAllByRole('button', { name: 'Extend trial' }).pop();
+  for (const value of ['-1', '100', '2.5', '1e1', '', '0', '91']) {
+    fireEvent.change(screen.getByLabelText('Extra days'), { target: { value } });
+    expect(screen.getByLabelText('Extra days')).toHaveValue(value);
+    expect(submit).toBeDisabled();
+  }
+  fireEvent.click(screen.getByRole('button', { name: '+7 days' }));
+  expect(screen.getByText(/Estimated end · 27 Nov 2099/)).toBeInTheDocument();
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.opsExtendTrial).toHaveBeenCalledWith('a1', 7, 'Time to finish setup', {
+    reviewedEnd: subscription.trialEndsAt, trialVersion: subscription.trialVersion,
+  }));
+  expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(/27 Nov 2099.*IST/));
+});
+
+it.each([
+  [{ network: true }, /Result unknown/],
+  [{ status: 409 }, /may have been replaced or withdrawn/],
+  [{ status: 404 }, /may have been replaced or withdrawn/],
+])('refreshes an uncertain or changed invitation without sending again after %j', async (error, message) => {
+  api.opsAccount.mockResolvedValue(detail());
+  const records = { users: [], invitations: [{ id: 'i1', email: 'ravi@rao.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 2, delivery: 'waiting' }] };
+  api.opsCustomerUsers.mockResolvedValueOnce(records).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(records);
+  api.opsResendInvitation.mockRejectedValue(error);
+  render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend invite' }));
+  expect(screen.getByText(/Check the owner’s signed-in request/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Owner requested replacement' } });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Resend invite' }).at(-1));
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(await screen.findByText(/list may be out of date/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Resend invite' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Resend invite' })).toBeEnabled());
+  expect(api.opsResendInvitation.mock.calls).toEqual([['a1', 'i1', 'Owner requested replacement', 2]]);
+});
+
+it('finds older invitations by address and expiry without giving a viewer resend rights', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerUsers.mockResolvedValue({ users: [], invitations: Array.from({ length: 12 }, (_, i) => ({
+    id: 'invite' + i, email: 'staff' + i + '@example.test', accountRole: 'MEMBER', status: 'PENDING',
+    expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 1, expired: i === 11,
+  })) });
+  render(<CustomerPage id="a1" tab="users" role="READ_ONLY" back={() => {}} setTab={() => {}} />);
+  const search = await screen.findByLabelText('Find invitation by email');
+  expect(screen.queryByText('staff11@example.test')).toBeNull();
+  fireEvent.change(search, { target: { value: 'Staff11' } });
+  expect(screen.getByText('staff11@example.test')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Invitation status'), { target: { value: 'waiting' } });
+  expect(screen.getByText(/No matching invitations/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Invitation status'), { target: { value: 'expired' } });
+  expect(screen.getByText('staff11@example.test')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByText('staff0@example.test')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Resend invite' })).toBeNull();
+});
+
+it('removes the previous invitation and address filter when Support loses access', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerUsers.mockResolvedValueOnce({ users: [], invitations: [
+    { id: 'i1', email: 'ravi@rao.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 1 },
+  ] }).mockRejectedValueOnce({ status: 403 });
+  render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  fireEvent.change(await screen.findByLabelText('Find invitation by email'), { target: { value: 'ravi@rao.in' } });
+  expect(screen.getByText('ravi@rao.in')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  await waitFor(() => expect(screen.queryByText('ravi@rao.in')).toBeNull());
+  expect(screen.queryByLabelText('Find invitation by email')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Resend invite' })).toBeNull();
 });

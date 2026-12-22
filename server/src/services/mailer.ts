@@ -1,3 +1,5 @@
+import { beforeInvitation } from './invitationDelivery.js';
+import { beforeReminder } from '../billing/reminderPolicy.js';
 import { staffUsernameOf } from '../utils/staffLogin.js';
 import { assertPublicHost, isBlockedHost } from './outbound.js';
 import { isArchived } from './companyArchive.js';
@@ -242,6 +244,7 @@ export type SendOptions = {
   relatedId?: string;
   /** Set for messages the recipient cannot opt out of. */
   transactional?: boolean;
+  reminderAt?: Date;
   /** An HTML rendering to send alongside the text (a report table); the text stays the fallback. */
   html?: string;
   /** Small files to send with it (a report CSV). Stored with the message so a retry carries them. */
@@ -364,6 +367,7 @@ export async function sendTemplate(opts: SendOptions) {
         ? JSON.stringify(opts.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, base64: Buffer.from(a.content, 'utf8').toString('base64') })))
         : null,
       status: 'QUEUED',
+      reminderKey: opts.relatedType === 'TrialReminder' ? opts.relatedId : null,
       /* In hand from the start: the retry job leaves it alone while this send is under way. */
       claimedAt: new Date(),
       relatedType: opts.relatedType ?? null,
@@ -371,7 +375,7 @@ export async function sendTemplate(opts: SendOptions) {
     },
   });
 
-  return attempt(row, opts.accountId, opts.orgId);
+  return attempt(row, opts.accountId, opts.orgId, opts.reminderAt);
 }
 
 /**
@@ -463,15 +467,38 @@ export async function deliver(outboxId: string, accountId?: string | null, orgId
   return attempt(row, accountId, orgId);
 }
 
+/** Only retry the exact failed version reviewed by Support. Another sender
+ * may already have completed a try while earlier messages were processed. */
+export async function deliverReviewedFailure(expected: Pick<OutboxRow, 'id' | 'accountId' | 'orgId' | 'updatedAt' | 'attempts'>) {
+  const now = new Date();
+  const { count } = await platformPrisma.emailOutbox.updateMany({
+    where: { ...expected, status: 'FAILED', ...unclaimed(now) },
+    data: { claimedAt: now },
+  });
+  if (!count) return null;
+  const row = await platformPrisma.emailOutbox.findUniqueOrThrow({ where: { id: expected.id } });
+  return attempt(row);
+}
+
 type OutboxRow = NonNullable<Awaited<ReturnType<typeof platformPrisma.emailOutbox.findUnique>>>;
 
 /** One try of a row the caller has claimed. Never throws for a send that failed: the outcome is on the row. */
-async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string | null) {
+async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string | null, reminderAt?: Date) {
 
   const resolved = await resolveTransport(accountId ?? row.accountId, orgId ?? row.orgId);
   const transport = resolved.source === 'system' ? { ...resolved, ...(await platformSender(row, resolved.from)) } : resolved;
 
   try {
+    const gate = await beforeInvitation(row) ?? await beforeReminder(row, reminderAt ?? new Date());
+    if (gate) {
+      const deferred = gate instanceof Date;
+      return await platformPrisma.emailOutbox.update({ where: { id: row.id }, data: {
+        status: deferred ? 'FAILED' : 'SUPPRESSED', claimedAt: null,
+        nextAttemptAt: deferred ? gate : null,
+        lastError: deferred ? 'Waiting for the account’s reminder hours.' : gate,
+        ...(!deferred && row.templateKey === 'account.invited' ? { bodyText: withoutLinkTokens(row.bodyText) } : {}),
+      } });
+    }
     if (transport.kind === 'smtp') {
       await transport.transporter.sendMail({
         from: transport.from,

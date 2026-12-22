@@ -37,7 +37,7 @@ describe('trial reminders', () => {
 
   it('emails the owner once per step, never an earlier step after a later one, and once when it ends', async () => {
     const { accountId, email } = await trialAccount();
-    const now = new Date();
+    const now = new Date('2026-11-12T06:00:00Z');
     const setEnd = (days: number) => as(() => platformPrisma.subscription.update({ where: { accountId }, data: { trialEndsAt: new Date(now.getTime() + days * DAY) } }));
 
     await setEnd(2.5);

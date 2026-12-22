@@ -1,14 +1,15 @@
+import { FilteredExport } from './FilteredExport';
 import { useQueue, useQueueView } from './useQueue';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dayText } from '@ui/utils/errorWords';
 import { notify } from '@ui/components/ui/notify';
 
-import { PageHead } from '../../apps/admin/src/screens/wsKit';
+import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Empty, Err, Loading, Pager, ReasonDrawer, Tabs, day, errorWords } from './kit';
 import { inr } from './money';
 import './lists.css';
 import { unitName, units } from './CustomPlans';
-import { opsDealOptions, opsDealQuote, opsSetDeal, opsSubscriptions } from './api';
+import { needsQuoteCheck, opsDealCheck, opsDealOptions, opsDealQuote, opsSetDeal, opsSubscriptions } from './api';
 
 /**
  * Paid subscriptions (operator console; server: routes/opsDeals.ts).
@@ -23,6 +24,60 @@ import { opsDealOptions, opsDealQuote, opsSetDeal, opsSubscriptions } from './ap
 const PER = { MONTHLY: 'month', YEARLY: 'year' };
 const todayIso = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
+function SubscriptionCheck({ account, attempt, onClose }) {
+  const [result, setResult] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState('');
+  const { startsOn, deal, conflict, draft } = attempt;
+  const check = async () => {
+    setChecking(true);
+    setError('');
+    setResult(null);
+    try {
+      setResult(await opsDealCheck(account.id, startsOn));
+    } catch (e) {
+      setError(errorWords(e, 'check this subscription'));
+    } finally {
+      setChecking(false);
+    }
+  };
+  const plan = result?.plan;
+  return (
+    <WsDrawer open title="Check the subscription" onClose={onClose}
+      actions={<button type="button" className="ws-btn ws-btn--primary" disabled={checking} onClick={check}>
+        {checking ? 'Checking…' : result || error ? 'Check again' : 'Check current subscription'}
+      </button>}>
+      <div className="ops-deal-check grid gap-4">
+        <p className="ws-notice" role="alert">{conflict || 'We lost the confirmation. The change may have gone through.'}</p>
+        <p><strong>{account.name}</strong> · You chose {deal.plan.name} from {day(startsOn)} at {inr(deal.total)} a {PER[deal.period]}.</p>
+        <p>Check before trying again. Checking won’t change the plan, send an invoice or take payment.</p>
+        <Err>{error}</Err>
+        {checking && <p role="status">Checking the plan, approvals and invoices…</p>}
+        {result && <div role="status" className="grid gap-3">
+          <h3 className="ops-h2">Current subscription</h3>
+          {plan ? <dl className="ops-facts">
+            <dt>Status</dt><dd>{STATUS[plan.status]?.[0] || plan.status}</dd>
+            {plan.planName && <><dt>Plan</dt><dd>{plan.planName} {plan.quantity ? '× ' + plan.quantity : ''}</dd></>}
+            {plan.offerCode && <><dt>Offer</dt><dd>{plan.offerCode}</dd></>}
+            {plan.periodAmount != null && <><dt>Before GST</dt><dd>{inr(plan.periodAmount)} a {plan.billingInterval === 'year' ? 'year' : 'month'}</dd></>}
+            {plan.trialEndsAt && <><dt>Trial ends</dt><dd>{day(plan.trialEndsAt)}</dd></>}
+            {plan.currentPeriodStart && <><dt>Period starts</dt><dd>{day(plan.currentPeriodStart)}</dd></>}
+          </dl> : <p>No subscription is on file.</p>}
+          {result.pending ? <p><a className="ws-name-link" href={'#/approvals/' + encodeURIComponent(result.pending.id)}>Review the waiting request</a>. It may be for a different change.</p>
+            : <p>No plan change is waiting for approval.</p>}
+          <h3 className="ops-h2">Invoices starting {day(startsOn)}</h3>
+          {result.invoices.map(inv => <a className="ws-name-link" key={inv.id} href={'#/invoices/' + encodeURIComponent(inv.id)}>
+            {{ DRAFT: 'Draft', PAID: 'Paid', ISSUED: 'Issued' }[inv.status] || inv.status} · {inr(inv.total)}{inv.periodEnd && ' through ' + day(inv.periodEnd)}
+          </a>)}
+          {result.more && <a className="ws-name-link" href="#/invoices">See all invoices</a>}
+          {!result.invoices.length && <p>No matching invoice found.{draft && ' A draft can appear after the plan changes. Check again shortly.'}</p>}
+          <p>Compare the dates and amounts in <a className="ws-name-link" href="#/invoices">Invoices</a>. Drafts are private to staff. If anything differs, ask Billing to check the staff audit log before starting another change.</p>
+        </div>}
+      </div>
+    </WsDrawer>
+  );
+}
+
 export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   const [opts, setOpts] = useState(null);
   const [error, setError] = useState('');
@@ -34,7 +89,9 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   const [trialDays, setTrialDays] = useState('14');
   const [startsOn, setStartsOn] = useState(todayIso());
   const [draftInvoice, setDraftInvoice] = useState(true);
-  const [quote, setQuote] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const quote = preview?.deal;
+  const [attempt, setAttempt] = useState(null);
   /* The inputs the shown quote was worked out for; a quote for other inputs is never shown or confirmed. */
   const [quoteKey, setQuoteKey] = useState('');
   const [quoteError, setQuoteError] = useState('');
@@ -50,7 +107,8 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
     let live = true;
     setOpts(null);
     setError('');
-    setQuote(null);
+    setPreview(null);
+    setAttempt(null);
     setQuoteKey('');
     setTouched(false);
     opsDealOptions(account.id)
@@ -87,15 +145,13 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
     if (offerCode && !offers.some((o) => o.code === offerCode)) setOfferCode('');
   }, [offers, offerCode]);
 
-  /* People carries Attendance, so Attendance does not close when People stays. */
-  const closing = plan ? (opts?.current?.apps || []).filter((a) => !plan.apps.includes(a) && !(a === 'attendance' && plan.apps.includes('people'))) : [];
   const q = Number(quantity);
   const validQuantity = /^\d+$/.test(quantity) && q >= 1 && q <= 100000;
   const body = plan && validQuantity ? { source: plan.source, ref: plan.ref, period, quantity: q, offerCode: offerCode || null } : null;
-  const key = JSON.stringify([account.id, body]);
+  const key = JSON.stringify([account.id, body, reload]);
   useEffect(() => {
-    if (!open || !body) {
-      setQuote(null);
+    if (!open || !opts || !body || attempt) {
+      setPreview(null);
       setQuoteKey('');
       return undefined;
     }
@@ -105,23 +161,43 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
     setQuoteError('');
     const t = setTimeout(() => {
       opsDealQuote(account.id, body)
-        .then((r) => live && id === asked.current && (setQuote(r.deal), setQuoteKey(key), setNeeds(r.needsApproval ? r.limit : null), setQuoteError('')))
-        .catch((e) => live && id === asked.current && (setQuote(null), setQuoteKey(''), setQuoteError(errorWords(e, 'work out the price'))));
+        .then((r) => {
+          if (!live || id !== asked.current) return;
+          if (r.current === undefined || r.renewal === undefined || typeof r.needsApproval !== 'boolean')
+            throw new Error('The plan check is unavailable. Refresh the page before starting a subscription.');
+          setPreview(r);
+          setQuoteKey(key);
+          setNeeds(r.needsApproval ? r.limit : null);
+          setQuoteError('');
+        })
+        .catch((e) => live && id === asked.current && (setPreview(null), setQuoteKey(''), setQuoteError(errorWords(e, 'work out the price'))));
     }, 200);
     return () => {
       live = false;
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, key, account.id]);
+  }, [open, key, account.id, opts, attempt]);
 
   /* A quote is current only for the inputs on screen; while a new one is worked out, nothing can be set. */
   const fresh = Boolean(quote) && quoteKey === key;
+  const apps = fresh ? quote.plan.apps : plan?.apps;
+  const current = fresh ? preview.current : opts?.current;
+  const closing = (current?.apps || []).filter(a => apps && !apps.includes(a) && !(a === 'attendance' && apps.includes('people')));
   const pending = Boolean(body) && !fresh && !quoteError;
   const validTrial = status === 'active' || (/^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365);
   const ready = fresh && validTrial && Boolean(startsOn);
   const confirm = async (reason) => {
-    const r = await opsSetDeal(account.id, { ...body, status, trialDays: status === 'trialing' ? Number(trialDays) : null, startsOn, draftInvoice: status === 'active' && draftInvoice, reason });
+    const draft = status === 'active' && quote.total > 0 && draftInvoice;
+    const review = { accountId: account.id, deal: quote, renewal: preview.renewal, needsApproval: preview.needsApproval, subscriptionUpdatedAt: preview.current?.updatedAt ?? null };
+    let r;
+    try {
+      r = await opsSetDeal(account.id, { ...body, status, trialDays: status === 'trialing' ? Number(trialDays) : null, startsOn, draftInvoice: draft, reason, review });
+    } catch (e) {
+      if (!needsQuoteCheck(e)) throw e;
+      setAttempt({ accountId: account.id, startsOn, deal: quote, draft, conflict: e.status === 409 ? errorWords(e, 'set this subscription') : '' });
+      return;
+    }
     if (r?.needsApproval) notify.success(`Sent for approval. ${account.name} moves to ${quote.plan.name} when a colleague approves it in Approvals.`);
     else if (r?.invoiceProblem) notify.info(`${account.name} is on ${quote.plan.name}. ${r.invoiceProblem}`);
     else notify.success(r.invoiceId ? `${account.name} is on ${quote.plan.name}. ${openInvoice ? 'Its first invoice is a draft, open now.' : 'The first invoice is drafted in Invoices.'}` : `${account.name} is on ${quote.plan.name}.`);
@@ -130,13 +206,17 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
     if (r?.invoiceId && !r.needsApproval && !r.invoiceProblem && openInvoice) openInvoice(r.invoiceId);
   };
 
+  if (open && attempt?.accountId === account.id) {
+    return <SubscriptionCheck account={account} attempt={attempt} onClose={onDone || onClose} />;
+  }
+
   const book = opts?.plans.filter((p) => p.source === 'book') || [];
   const custom = opts?.plans.filter((p) => p.source === 'custom') || [];
   return (
     <ReasonDrawer
       open={open}
       title="New subscription"
-      what={`Puts ${account.name} on a plan at a price: its apps open for every company they have, and the plan replaces whatever they had. They pay each invoice online, by UPI or by bank transfer.`}
+      what={`This replaces the current plan for every company on ${account.name}’s account. Check which apps will remain available. Saving the plan does not collect payment.`}
       confirmLabel={needs != null && fresh ? 'Ask for approval' : 'Set subscription'}
       ready={ready}
       dirty={touched}
@@ -173,7 +253,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
                 </optgroup>
               ) : null}
             </select>
-            {plan ? <span id="deal-plan-hint" className="ws-card-blurb">{plan.appNames.join(', ')} · counted by {unitName(plan.unit)} · {units(plan.unit, plan.includedUnits)} included</span> : null}
+            {plan ? <span id="deal-plan-hint" className="ws-card-blurb">{fresh && quote.plan.apps ? quote.plan.apps.map(a => APP_NAMES[a] || a).join(', ') : plan.appNames.join(', ')} · counted by {unitName(plan.unit)} · {units(plan.unit, plan.includedUnits)} included</span> : null}
           </div>
           <fieldset className="grid gap-2">
             <legend className="text-sm font-semibold">Billing</legend>
@@ -233,7 +313,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
           </fieldset>
           {closing.length ? (
             <p className="ws-notice" role="status">
-              {closing.map((a) => APP_NAMES[a] || a).join(' and ')} will close for {account.name}: {closing.length === 1 ? 'it is' : 'they are'} not in this plan. Their data stays.
+              {new Intl.ListFormat('en-IN').format(closing.map(a => APP_NAMES[a] || a))} will close for {account.name}. Their data stays.
             </p>
           ) : null}
           {!validQuantity && <p role="alert">Enter a quantity from 1 to 100,000 in whole units.</p>}
@@ -263,10 +343,11 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
               <dd className="tabular-nums">{inr(quote.periodAmount)}</dd>
               <dt>GST</dt>
               <dd className="tabular-nums">{quote.tax.charged ? inr(quote.tax.amount) : 'None yet'}</dd>
-              <dt>They pay</dt>
+              <dt>{status === 'trialing' ? 'After the trial' : 'They pay'}</dt>
               <dd className="tabular-nums" style={{ fontWeight: 600 }}>
                 {inr(quote.total)} a {PER[quote.period]}
               </dd>
+              {preview.renewal != null && <><dt>After the offer</dt><dd>{inr(preview.renewal)} a {PER[quote.period]}</dd></>}
             </dl>
           ) : null}
           {needs != null && fresh ? (
@@ -274,10 +355,12 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
               This takes more than {needs}% off the list price, so a second person must approve it. It goes to Approvals, and nothing changes for {account.name} until a colleague approves it.
             </p>
           ) : null}
-          {status === 'active' ? (
+          {status === 'active' && fresh && quote.total === 0 ? (
+            <p className="ws-notice">This plan costs ₹0 for the first period. No first invoice will be drafted.</p>
+          ) : status === 'active' ? (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={draftInvoice} onChange={edit((e) => setDraftInvoice(e.target.checked))} />
-              Draft the first invoice, for you to check and issue
+              Draft the first invoice for Billing to check. The client sees it only after it is issued.
             </label>
           ) : null}
         </>
@@ -288,7 +371,27 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
 
 const STATUS = { active: ['Active', 'ws-pill ws-pill--ok'], trialing: ['Trial', 'ws-pill ws-pill--warn'], past_due: ['Overdue', 'ws-pill ws-pill--danger'], paused: ['Paused', 'ws-pill ws-pill--off'], cancelled: ['Cancelled', 'ws-pill ws-pill--off'] };
 
-export function Subscriptions({ openCustomer, initialStatus = 'active', views }) {
+const subscriptionTabs = [
+  ['active', 'Active'],
+  ['renewing', 'Renews in 30 days'],
+  ['trialing', 'Trial'],
+  ['ending', 'Trial ends in 7 days'],
+  ['paused', 'Paused'],
+  ['past_due', 'Overdue'],
+  ['cancelled', 'Cancelled'],
+  ['all', 'All'],
+];
+const subscriptionColumns = [
+  ['Account', 'name'], ['Account ID', 'code'], ['Plan', 'planName'],
+  ['Billed', s => s.interval === 'year' ? 'Yearly' : s.interval === 'month' ? 'Monthly' : ''],
+  ['Apps', s => s.apps.map(a => APP_NAMES[a] || a).join('; ')],
+  ['Amount (₹, before GST)', s => s.amount == null ? '' : (s.amount / 100).toFixed(2)],
+  ['Next date (IST)', s => dayText(s.status === 'trialing' ? s.trialEndsAt : s.renewsAt)],
+  ['Status', s => STATUS[s.status]?.[0] || s.status],
+  ['Ends at next date', s => s.status === 'trialing' || s.cancelAtPeriodEnd ? 'Yes' : ''],
+];
+
+export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'active', views }) {
   const [view, setView] = useQueueView(views, 'subscriptions', initialStatus, {
     tab: [...Object.keys(STATUS), 'all', 'renewing', 'ending'].includes(initialStatus) ? initialStatus : 'active',
     page: 0, q: '',
@@ -298,25 +401,6 @@ export function Subscriptions({ openCustomer, initialStatus = 'active', views })
   const fetchPage = useCallback(() => opsSubscriptions({ status: tab === 'all' ? '' : tab, page, q: q.trim() }), [tab, page, q]);
   const { data: d, error, reload: load } = useQueue(fetchPage, 'load the subscriptions', q.trim() ? 200 : 0);
   const sum = d?.summary;
-
-  /* Export the rows this tab shows, as a spreadsheet. */
-  const exportCsv = () => {
-    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Account', 'Account ID', 'Plan', 'Billed', 'Apps', 'Amount (₹, before GST)', 'Renews or trial ends', 'Status'].map(cell).join(',')];
-    for (const s of d?.subscriptions || []) {
-      lines.push(
-        [s.name, s.code, s.planName || '', s.interval === 'year' ? 'Yearly' : s.interval === 'month' ? 'Monthly' : '', s.apps.map((a) => APP_NAMES[a] || a).join('; '), s.amount != null ? (s.amount / 100).toFixed(2) : '', dayText(s.status === 'trialing' ? s.trialEndsAt : s.renewsAt), STATUS[s.status]?.[0] || s.status]
-          .map(cell)
-          .join(','),
-      );
-    }
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `clor-subscriptions-${tab}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   /* Totals as a count line under the title, never figure tiles on a list page (DESIGN.md; design audit step 2).
      Zero clauses drop out; an exception clause takes the warning or red figure and filters the list. */
@@ -334,26 +418,20 @@ export function Subscriptions({ openCustomer, initialStatus = 'active', views })
         title="Subscriptions"
         description="Plans, apps and renewals, before GST. Change one from the customer’s Subscription tab; customers see the change the next time they load a page."
         counts={counts}
-        actions={
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!d?.subscriptions?.length}>
-            {d?.total > d?.pageSize ? 'Export page' : 'Export'}
-          </button>
-        }
+        actions={<>
+          {openRenewals && <button type="button" className="ws-btn ws-btn--primary" onClick={openRenewals}>Renewal follow-ups</button>}
+          {d && <FilteredExport data={d} visible={d.subscriptions} refresh={load} allowPage
+            fileName={`clor-subscriptions-${tab}`} subject={d.total === 1 ? 'subscription' : 'subscriptions'}
+            description={[subscriptionTabs.find(([key]) => key === tab)?.[1], q.trim() && `Search “${q.trim()}”`].filter(Boolean).join(' · ')}
+            columns={subscriptionColumns}
+            load={exportScope => opsSubscriptions({ status: tab === 'all' ? '' : tab, q: q.trim(), page, exportScope, exportCount: d.total })} />}
+        </>}
       />
       <Tabs
         label="Which subscriptions"
         value={tab}
         onChange={setTab}
-        tabs={[
-          ['active', 'Active'],
-          ['renewing', 'Renews in 30 days'],
-          ['trialing', 'Trial'],
-          ['ending', 'Trial ends in 7 days'],
-          ['paused', 'Paused'],
-          ['past_due', 'Overdue'],
-          ['cancelled', 'Cancelled'],
-          ['all', 'All'],
-        ]}
+        tabs={subscriptionTabs}
       />
       <div className="ops-price-actions">
         <input className="ui-input ops-offer-search" type="search" maxLength={120} aria-label="Search subscriptions" placeholder="Account, company, code or plan" value={q} onChange={e => setView({ tab, page: 0, q: e.target.value })} />

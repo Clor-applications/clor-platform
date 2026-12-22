@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+const http = vi.hoisted(() => ({ apiFetch: vi.fn(), company: 'org1' }));
 vi.mock('@platform/http', () => ({ apiFetch: (...a) => http.apiFetch(...a) }));
-vi.mock('@platform/context', () => ({ orgId: () => 'org1', hasApp: () => true, requestOpenScreen: vi.fn() }));
+vi.mock('@platform/context', () => ({ orgId: () => http.company, hasApp: () => true, requestOpenScreen: vi.fn() }));
 
 import Integrations from './Integrations';
 
@@ -13,7 +13,10 @@ const ROWS = [
   { key: 'email', label: 'E-mail', about: 'Mail goes out through your own server.', status: 'ok', summary: '2 e-mails sent this week', lastActivityAt: null, parts: [], manage: null, manageNote: 'Your mail server is set in Books, under Settings.' },
 ];
 
-beforeEach(() => http.apiFetch.mockReset());
+beforeEach(() => {
+  http.company = 'org1';
+  http.apiFetch.mockReset();
+});
 
 /* Workspace plan P2: what connects the company to the outside, whether it works, where it is managed. */
 describe('Workspace Integrations', () => {
@@ -75,4 +78,76 @@ describe('Workspace Integrations', () => {
     expect(await screen.findByRole('table', { name: 'Configured integrations' })).toBeVisible();
     expect(http.apiFetch).toHaveBeenLastCalledWith('/orgs/org1/workspace/integrations', { skipWarehouseHeader: true });
   });
+});
+
+it('looks up a connector by name and distinguishes an unreported queue from zero waiting', async () => {
+  const row = pending => ({ integrations: [{ ...ROWS[0], parts: [{ ...ROWS[0].parts[0], queue: { pending, oldestAt: null, reportedAt: pending == null ? null : new Date().toISOString() } }] }] });
+  http.apiFetch.mockResolvedValueOnce(row(null)).mockResolvedValueOnce(row(0));
+  render(<Integrations />);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'head office' } });
+  fireEvent.click(screen.getByLabelText(/Connection details.*On-site connectors/));
+  expect(screen.getByText(/Punches waiting at the office · Unknown/)).toBeVisible();
+  expect(screen.getByText(/Never clear the queue/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+  fireEvent.click(await screen.findByLabelText(/Connection details.*On-site connectors/));
+  expect(screen.getByText(/Punches waiting at the office · 0/)).toBeVisible();
+  expect(screen.queryByText(/Oldest waiting since/)).toBeNull();
+  expect(http.apiFetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  [5, 'Count unchanged', /Missing punches can affect payroll/],
+  [7, '2 more waiting', /Missing punches can affect payroll/],
+  [2, '3 fewer waiting', /Keep the case open/],
+  [0, '5 fewer waiting', /Check one new punch/],
+])('compares the latest count of %i against the preceding report', async (pending, change, next) => {
+  const queue = { pending, reportedAt: '2026-12-21T12:30:49Z', previous: { pending: 5, reportedAt: '2026-12-21T12:30:09Z' } };
+  http.apiFetch.mockResolvedValue({ integrations: [{ ...ROWS[0], parts: [{ name: 'Gate', queue }] }] });
+  render(<Integrations />);
+  fireEvent.click(await screen.findByLabelText(/Connection details.*On-site connectors/));
+  expect(screen.getByText(change)).toBeVisible();
+  expect(screen.getByText(/Previous report · 5 waiting/)).toHaveTextContent('6:00:09');
+  expect(screen.getByText(next)).toBeVisible();
+});
+
+it('never displays a zero total on a pending, timed out or stale company check and ignores a late reply', async () => {
+  vi.useFakeTimers();
+  try {
+    let late;
+    http.apiFetch.mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
+      .mockResolvedValueOnce({ integrations: ROWS });
+    await act(async () => { render(<Integrations />); });
+    expect(screen.queryByLabelText('Figures')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(screen.getByRole('alert')).toHaveTextContent('too long');
+    expect(screen.queryByLabelText('Figures')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(screen.getByLabelText('Figures')).toHaveTextContent('1 needs attention');
+    await act(async () => { late({ integrations: [] }); });
+    expect(screen.getByLabelText('Figures')).toHaveTextContent('1 needs attention');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'head office' } });
+    vi.setSystemTime(Date.now() + 300001);
+    fireEvent(window, new Event('pageshow'));
+    expect(screen.getByRole('alert')).toHaveTextContent('out of date');
+    expect(screen.queryByLabelText('Figures')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(http.apiFetch).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('clears a company search and ignores its late refresh when the administrator changes company', async () => {
+  let late;
+  http.apiFetch.mockResolvedValueOnce({ integrations: ROWS })
+    .mockImplementationOnce(() => new Promise(resolve => { late = resolve; }))
+    .mockResolvedValueOnce({ integrations: [] });
+  const view = render(<Integrations />);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'head office' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+  http.company = 'org2';
+  view.rerender(<Integrations />);
+  expect(await screen.findByRole('searchbox')).toHaveValue('');
+  expect(http.apiFetch).toHaveBeenLastCalledWith('/orgs/org2/workspace/integrations', { skipWarehouseHeader: true });
+  await act(async () => { late({ integrations: ROWS }); });
+  expect(screen.getByText('No integrations are set up for this company yet.')).toBeVisible();
+  expect(screen.queryByText('Head office server')).toBeNull();
 });

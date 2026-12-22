@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { decryptSecret, encryptSecret } from '../services/mailer.js';
 import { istLocal } from '../services/attendance/punchMapping.js';
@@ -12,7 +12,7 @@ import { hashToken } from './publicApi.js';
 import { verifyCredential, touchLastUsed, SYSTEM } from '../services/credentials.js';
 import { issueAgentScimToken } from '../services/scimTokens.js';
 import { agentKind, refusalOf } from '../services/credentialKinds.js';
-import { ingestPunches } from '../services/attendance/punches.js';
+import { storePunchBatch } from '../services/attendance/punches.js';
 import { isFeatureEnabled } from '../services/features.js';
 import { runInTenant } from '../utils/tenantScope.js';
 
@@ -140,31 +140,49 @@ agentRouter.get('/config', async (req, res) => {
   });
 });
 
+const countOrNull = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 2_147_483_647 ? n : null;
+
 /** Punches a reader on the LAN gave the agent, as ADMS-style lines. */
 agentRouter.post('/readers/:id/punches', async (req, res) => {
   const a = req.agent!;
-  const device = await peoplePrisma.attendanceDevice.findFirst({ where: { id: String(req.params.id), orgId: a.orgId, agentId: a.id } });
-  if (!device) return fail(res, 404, 'That reader is not assigned to this connector.');
   const body = req.body || {};
-  const now = new Date();
-  /* Each line with the vendor record and event id behind it, when the connector sends them (same order). */
   const rawLines: unknown[] = Array.isArray(body.lines) ? body.lines : [];
-  const kept = rawLines
-    .map((l, i) => ({ l: String(l), source: Array.isArray(body.sources) && body.sources[i] != null ? String(body.sources[i]).slice(0, 8_000) : undefined, id: Array.isArray(body.ids) && body.ids[i] != null ? String(body.ids[i]).slice(0, 120) : null }))
-    .filter((x) => /^[^\t]+\t\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\t/.test(x.l))
-    .slice(0, 5000);
-  const lines = kept.map((x) => x.l);
-  const aside = (Array.isArray(body.aside) ? body.aside : []).slice(0, 2000).map((a: any) => ({ original: String(a?.original ?? '').slice(0, 8_000), reason: String(a?.reason ?? 'Set aside').slice(0, 200), id: a?.id != null ? String(a.id).slice(0, 120) : null }));
-  const seen = body.payload ? { lastPayload: String(body.payload).slice(0, 20_000), lastPayloadAt: now } : {};
-  if (body.ok === false) {
-    await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastError: String(body.message || 'The connector could not read the reader.').slice(0, 300), ...seen } });
-    return res.json({ added: 0 });
-  }
-  const added = lines.length || aside.length ? await ingestPunches(device, lines.join('\n'), { sources: kept.map((x) => x.source ?? x.l), ids: kept.map((x) => x.id), aside }) : 0;
-  /* Old lines from the connector's spool say nothing about how far, or when, the reader was last read: leave the reader's row alone. */
-  if (body.replay === true) return res.json({ added, received: lines.length });
-  await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastFetchedAt: now, lastSeenAt: now, lastError: null, ...seen } });
-  res.json({ added, received: lines.length });
+  const ignored = Array.isArray(body.aside) ? body.aside : [];
+  if (body.ok !== false && !Array.isArray(body.lines)) return fail(res, 400, 'Send the list of punch lines.');
+  // The connector can hold 50,000 lines. Never acknowledge a truncated batch.
+  if (rawLines.length > 50_000 || ignored.length > 50_000) return fail(res, 413, 'Split this upload into smaller batches.');
+  const result = await peopleWrite(a.orgId, async () => {
+    const device = await peoplePrisma.attendanceDevice.findFirst({ where: { id: String(req.params.id), accountId: a.accountId, orgId: a.orgId, agentId: a.id, isActive: true } });
+    if (!device) return null;
+    const now = new Date();
+    const seen = body.payload ? { lastPayload: String(body.payload).slice(0, 20_000), lastPayloadAt: now } : {};
+    if (body.ok === false) {
+      if (body.replay !== true) await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: { lastReadAttemptAt: now, lastError: String(body.message || 'The connector could not read the reader.').slice(0, 300), ...seen } });
+      return { added: 0 };
+    }
+
+    // Preserve each source position, including empty entries. An embedded newline cannot create another punch.
+    const lines = rawLines.map(l => typeof l === 'string' && !/[\r\n]/.test(l) && /^[^\t]+\t\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\t/.test(l) ? l : 'unreadable');
+    const sources = rawLines.map((l, i) => String((Array.isArray(body.sources) ? body.sources[i] : null) ?? l ?? '').slice(0, 8_000));
+    const ids = rawLines.map((_, i) => Array.isArray(body.ids) && body.ids[i] != null ? String(body.ids[i]).slice(0, 120) : null);
+    const aside = ignored.map((item: any) => ({ original: String(item?.original ?? '').slice(0, 8_000), reason: String(item?.reason ?? 'Set aside').slice(0, 200), id: item?.id != null ? String(item.id).slice(0, 120) : null }));
+    const replayed = body.replay === true;
+    const sourceCount = countOrNull(body.received);
+    const receipt = lines.length || aside.length || sourceCount
+      ? await storePunchBatch(device, lines.join('\n'), { sources, ids, aside, connector: { replayed, sourceCount } })
+      : { received: 0, added: 0, duplicates: 0, rejected: 0, setAside: 0 };
+    // A replay proves nothing about the reader's current health or live pull cursor.
+    if (!replayed) {
+      const missing = sourceCount != null && sourceCount > receipt.received + receipt.setAside;
+      await peoplePrisma.attendanceDevice.update({ where: { id: device.id }, data: {
+        lastReadAttemptAt: now, lastSeenAt: now, ...seen,
+        ...(missing ? { lastError: 'The reader reported more records than it sent.' } : { lastFetchedAt: now, lastError: null }),
+      } });
+    }
+    return receipt;
+  });
+  if (!result) return fail(res, 404, 'That reader is not assigned to this connector.');
+  res.json(result);
 });
 
 /** The reader's clock as the connector read it (and set it, when it was out). */
@@ -197,10 +215,29 @@ agentRouter.post('/jobs/:id/result', async (req, res) => {
   res.json({ ok: true });
 });
 
-/** A word on how the round went, for the Integrations screen. (`spooled`, the punch lines it is still holding, is already in the summary.) */
+// A configuration poll also updates lastSeenAt. Only a report can confirm the queue size.
 agentRouter.post('/report', async (req, res) => {
   const a = req.agent!;
-  await peoplePrisma.siteAgent.update({ where: { id: a.id }, data: { lastSeenAt: new Date(), lastSummary: String(req.body?.summary || '').slice(0, 500) || null, lastError: req.body?.error ? String(req.body.error).slice(0, 500) : null } });
+  const pendingLines = countOrNull(req.body?.spooled);
+  const oldest = pendingLines && typeof req.body.oldestQueuedAt === 'string' ? new Date(req.body.oldestQueuedAt) : null;
+  // Authentication can run concurrently for two reports. Read the previous
+  // count under the row lock, never from the snapshot taken at sign-in.
+  const saved = await peoplePrisma.$transaction(async tx => {
+    const [prior] = await tx.$queryRaw<{ pendingLines: number | null; queueReportedAt: Date | null }[]>`
+      SELECT "pendingLines", "queueReportedAt" FROM "SiteAgent"
+      WHERE "id" = ${a.id} AND "orgId" = ${a.orgId} AND "accountId" = ${a.accountId}
+        AND "isActive" AND "tokenHash" = ${a.tokenHash}
+      FOR UPDATE`;
+    if (!prior) return false;
+    const now = new Date();
+    await tx.siteAgent.update({ where: { id: a.id }, data: {
+      lastSeenAt: now, lastSummary: String(req.body?.summary || '').slice(0, 500) || null, lastError: req.body?.error ? String(req.body.error).slice(0, 500) : null,
+      previousLines: prior.pendingLines, previousQueueAt: prior.queueReportedAt,
+      pendingLines, queueReportedAt: pendingLines == null ? null : now, oldestQueuedAt: oldest && oldest.getTime() > 0 && oldest <= now ? oldest : null,
+    } });
+    return true;
+  });
+  if (!saved) return fail(res, 403, 'This connector is no longer active.');
   res.json({ ok: true });
 });
 

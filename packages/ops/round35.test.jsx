@@ -58,7 +58,7 @@ describe('round 35: Call me during setup', () => {
   });
 
   it('opens a support ticket with the number and confirms', async () => {
-    account.openTicket.mockResolvedValue({ code: 'T-0042' });
+    account.openTicket.mockResolvedValue({ id: 't42', code: 'T-0042' });
     render(<CallMe />);
     fireEvent.click(screen.getByRole('button', { name: /call me/i }));
     const send = screen.getByRole('button', { name: 'Ask for a call' });
@@ -66,7 +66,7 @@ describe('round 35: Call me during setup', () => {
     fireEvent.change(screen.getByLabelText('Mobile number to call'), { target: { value: '98450 12345' } });
     fireEvent.click(send);
     expect(await screen.findByRole('status')).toHaveTextContent('T-0042');
-    expect(account.openTicket).toHaveBeenCalledWith(callTicket('9845012345'));
+    expect(account.openTicket).toHaveBeenCalledWith({ ...callTicket('9845012345'), submissionId: expect.any(String) });
     expect(callTicket('98450 12345').body).toContain('9845012345');
   });
 });

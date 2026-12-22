@@ -208,6 +208,19 @@ describe('Demo requests in the operator console', () => {
     expect(one.history[0]).toMatchObject({ action: 'DEMO_REQUEST_STATUS', detail: { from: 'NEW', to: 'CONTACTED', note: 'Called, demo Thursday 11am' } });
   }, 90_000);
 
+  it('includes Attendance on an assisted People trial and keeps the staff-selected duration', async () => {
+    const { h } = await operator();
+    const body = good({ apps: ['people'] });
+    await submit(body).expect(201);
+    const { id } = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email: body.email } });
+    const path = '/api/ops/demo-requests/' + id;
+    expect((await request(app).get(path).set(h).expect(200)).body.daysBySelection.people).toBe(30);
+    const made = await request(app).post(path + '/create-account').set(h).send({ state: 'Karnataka', trialDays: 12 }).expect(201);
+    const sub = await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: made.body.account.id }, include: { items: true } });
+    expect(sub.items.map(item => item.appCode).sort()).toEqual(['attendance', 'people']);
+    expect(Math.round((sub.trialEndsAt!.getTime() - Date.now()) / 86_400_000)).toBe(12);
+  }, 90_000);
+
   it('creates the account once: owner, company, apps on a trial, set-password email; a second click returns it', async () => {
     const { op, h } = await operator();
     const body = good({ apps: ['payroll', 'attendance'] });
@@ -215,6 +228,8 @@ describe('Demo requests in the operator console', () => {
     const { id } = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email: body.email } });
 
     await request(app).post(`/api/ops/demo-requests/${id}/create-account`).set(h).send({}).expect(400);
+    const due = new Date(Date.now() - 86400000);
+    await platformPrisma.demoRequest.update({ where: { id }, data: { followUpAt: due } });
     const first = await request(app).post(`/api/ops/demo-requests/${id}/create-account`).set(h).send({ state: 'Karnataka' }).expect(201);
     expect(first.body.created).toBe(true);
     const accountId = first.body.account.id;
@@ -238,7 +253,10 @@ describe('Demo requests in the operator console', () => {
     expect(switches.filter((s) => s.enabled).map((s) => s.key).sort()).toEqual(['attendance', 'payroll']);
 
     const row = await platformPrisma.demoRequest.findUniqueOrThrow({ where: { id } });
-    expect(row).toMatchObject({ status: 'ACCOUNT_CREATED', accountId });
+    expect(row).toMatchObject({ status: 'ACCOUNT_CREATED', accountId, followUpAt: due });
+    const calls = (await request(app).get('/api/ops/my-work').set(h).query({ accountId, kind: 'demo' }).expect(200)).body;
+    expect(calls.items).toMatchObject([{ id }]);
+    expect(Date.parse(calls.items[0].dueAt)).toBe(+due);
     expect((await request(app).patch(`/api/ops/demo-requests/${id}`).set(h).send({ status: 'NEW' }).expect(409)).body.code).toBe('ACCOUNT_CREATED');
 
     /* One set-password email, and the link in it sets a password the owner can sign in with. */
@@ -325,9 +343,19 @@ describe('Demo requests as a pipeline (platform audit, 11 Nov 2026)', () => {
 
     const mine = (await request(app).get('/api/ops/demo-requests').query({ view: 'mine' }).set(bearer(op)).expect(200)).body;
     expect(mine.requests.map((r: any) => r.id)).toEqual([id]);
-    const due = (await request(app).get('/api/ops/demo-requests').query({ view: 'due' }).set(bearer(op)).expect(200)).body;
-    expect(due.requests.map((r: any) => r.id)).toContain(id);
-    expect(due.views.due).toBeGreaterThanOrEqual(1);
+    // Earlier callbacks can fill the first page when the whole suite shares a database.
+    const duePage = async (page: number) => (await request(app).get('/api/ops/demo-requests').query({ view: 'due', page }).set(bearer(op)).expect(200)).body;
+    const dueIds = async () => {
+      const first = await duePage(0);
+      const ids = first.requests.map((r: any) => r.id);
+      for (let page = 1; page * first.pageSize < first.total; page++) {
+        ids.push(...(await duePage(page)).requests.map((r: any) => r.id));
+      }
+      expect(ids).toHaveLength(first.total);
+      expect(first.views.due).toBe(first.total);
+      return ids;
+    };
+    expect(await dueIds()).toContain(id);
 
     const one = (await request(app).get(`/api/ops/demo-requests/${id}`).set(bearer(op)).expect(200)).body;
     expect(one.history.map((e: any) => e.action)).toEqual(expect.arrayContaining(['DEMO_REQUEST_ASSIGNED', 'DEMO_REQUEST_FOLLOW_UP']));
@@ -339,7 +367,6 @@ describe('Demo requests as a pipeline (platform audit, 11 Nov 2026)', () => {
     expect(mineAfter.requests.map((r: any) => r.id)).not.toContain(id);
     const nextDay = new Date(Date.now() + 330 * 60_000 + 86_400_000).toISOString().slice(0, 10);
     await request(app).patch(`/api/ops/demo-requests/${id}`).set(h).send({ status: 'CONTACTED', followUpAt: nextDay + 'T00:00:00+05:30' }).expect(200);
-    const after = (await request(app).get('/api/ops/demo-requests').query({ view: 'due' }).set(bearer(op)).expect(200)).body;
-    expect(after.requests.map((r: any) => r.id)).not.toContain(id);
+    expect(await dueIds()).not.toContain(id);
   }, 90_000);
 });

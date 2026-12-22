@@ -11,7 +11,7 @@ import fs from 'node:fs';
  * a network (src/__tests__/agentSpool.test.ts).
  */
 
-export type SpoolBatch = { readerId: string; lines: string[]; firstTriedAt: string; attempts: number };
+export type SpoolBatch = { readerId: string; lines: string[]; ids?: (string | null)[]; firstTriedAt: string; attempts: number };
 
 /** What CLOR answered (the HTTP status). Throw for a network error or timeout. */
 export type SpoolSend = (batch: SpoolBatch) => Promise<number>;
@@ -34,7 +34,7 @@ export function readSpool(file: string): SpoolBatch[] {
     if (!line.trim()) continue;
     try {
       const b = JSON.parse(line);
-      if (b && typeof b.readerId === 'string' && Array.isArray(b.lines)) out.push({ readerId: b.readerId, lines: b.lines.map(String), firstTriedAt: String(b.firstTriedAt || ''), attempts: Number(b.attempts) || 0 });
+      if (b && typeof b.readerId === 'string' && Array.isArray(b.lines)) out.push({ readerId: b.readerId, lines: b.lines.map(String), ...(Array.isArray(b.ids) ? { ids: b.ids.map((id: unknown) => id == null ? null : String(id)) } : {}), firstTriedAt: String(b.firstTriedAt || ''), attempts: Number(b.attempts) || 0 });
     } catch {
       /* a torn line from a crash: skip it, keep the rest */
     }
@@ -84,8 +84,8 @@ export type FlushResult = { sent: number; dropped: number; waiting: number; wait
 
 /**
  * Send what is waiting, oldest first. A batch leaves the spool only when CLOR
- * answered 2xx (sent) or a 4xx other than 429 (dropped, with a log line: it
- * will never be taken). A network error, timeout, 429 or 5xx stops the flush
+ * answered 2xx (sent) or a 4xx other than 401, 403 or 429 (dropped, with a log line: it
+ * will never be taken). A network error, timeout, access failure, 429 or 5xx stops the flush
  * there; that batch and everything after it stay for the next round.
  */
 export async function flushSpool(file: string, send: SpoolSend, log: (...a: unknown[]) => void = () => {}): Promise<FlushResult> {
@@ -108,7 +108,7 @@ export async function flushSpool(file: string, send: SpoolSend, log: (...a: unkn
     }
     if (status! >= 200 && status! < 300) {
       sent += 1;
-    } else if (retryableStatus(status!)) {
+    } else if (status! === 401 || status! === 403 || retryableStatus(status!)) {
       b.attempts += 1;
       stoppedBy = `CLOR answered ${status!}`;
       break;

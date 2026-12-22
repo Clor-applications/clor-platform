@@ -10,12 +10,14 @@ import { requireOperatorStepUp } from '../services/stepUp.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { PaymentsError } from '../billing/providers.js';
 import { taxSetting } from '../services/pricing/settings.js';
-import { createDraft, deleteDraft, getInvoice, isOverdue, issueInvoice, listInvoices, markInvoicePaid, payToFor, suggestedLines, buyerFor, updateDraft, voidInvoice, INVOICE_STATUSES } from '../billing/invoices.js';
+import { createDraft, deleteDraft, getInvoice, invoiceSettlement, isOverdue, issueInvoice, listInvoices, markInvoicePaid, payToFor, suggestedLines, buyerFor, updateDraft, voidInvoice, INVOICE_STATUSES } from '../billing/invoices.js';
 import { financialYear, formatNumber, invoicing, saveBooksLink, saveInvoicing } from '../billing/invoicing.js';
 import { autoSend, booksChoices, sendToBooks, testBooks } from '../billing/booksConnector.js';
 import { onlinePayment } from '../billing/payLinks.js';
 import { invoiceSends, lastSends, recipientFor, sendInvoiceEmail, type SendKind, type SendResult } from '../billing/invoiceEmail.js';
-import { dueRenewals, runRenewals } from '../billing/renewals.js';
+import { followUps, recordFollowUp, querySchema as followUpQuery, updateSchema as followUpUpdate } from '../billing/renewalWork.js';
+import { renewalPrices } from '../billing/renewalPricing.js';
+import { dueRenewals, RENEWAL_PAGE_SIZE, runRenewals } from '../billing/renewals.js';
 import { reminderForecast } from '../billing/invoiceReminders.js';
 import { changesFor, saveSelfServe, selfServeSettings, takeBack } from '../billing/selfServe.js';
 import { activeAddOns } from '../billing/addOns.js';
@@ -25,7 +27,6 @@ import { accountNames } from './opsDeals.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { audit } from './ops.js';
 import { certificateReceived, certificatesDue, listVendorDocuments, proformaToInvoice, recentProformas, removeVendorDocument, saveVendorDocument, vendorDocumentFile } from '../billing/round67.js';
-import { istDate as istDay } from '../utils/istDate.js';
 
 /**
  * CLOR's invoices to its customers, in the operator console (Money,
@@ -91,13 +92,13 @@ async function full(id: string) {
   const last = (await lastSends([inv.id])).get(inv.id);
   const emailTo = inv.status === 'PAID' || inv.status === 'VOID' ? null : ((await recipientFor(inv))?.email ?? null);
   const creditBalance = inv.status === 'DRAFT' && mayUseSubscriptionCredits(inv) ? await availableSubscriptionCredits(inv.accountId) : null;
-  return { ...inv, payTo, account, creditBalance, overdue: isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
+  return { ...inv, ...await invoiceSettlement(inv), checkingPayment: Boolean(inv.paymentReviewId), payTo: inv.paymentReviewId ? null : payTo, account, creditBalance, overdue: !inv.paymentReviewId && isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
 }
 
 /** What an attempt to email an invoice came to, in the words the console shows. Never throws. */
-async function emailOutcome(req: Request, id: string, kind: SendKind): Promise<{ emailed: boolean; emailedTo: string | null; emailError: string | null; email: SendResult | null }> {
+async function emailOutcome(req: Request, id: string, kind: SendKind, expectedEmail?: string): Promise<{ emailed: boolean; emailedTo: string | null; emailError: string | null; email: SendResult | null }> {
   try {
-    const r = await sendInvoiceEmail(id, { kind, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
+    const r = await sendInvoiceEmail(id, { kind, expectedEmail, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
     if (!r.sent) return { emailed: false, emailedTo: r.to, emailError: r.skipped === 'ALREADY_SENT' ? 'This invoice was emailed already.' : 'Reminders are turned off for this invoice.', email: r };
     /* The mail server refused it for now: the outbox tries again by itself, so it is not sent a second time here. */
     if (r.delivery === 'FAILED') return { emailed: false, emailedTo: r.to, emailError: 'The mail server did not take it just now. CLOR tries again by itself; see Email, Log before sending another.', email: r };
@@ -112,7 +113,7 @@ async function emailOutcome(req: Request, id: string, kind: SendKind): Promise<{
 opsInvoicesRouter.get('/ops/invoices', (req, res) =>
   outsideTenant('ops: invoices', async () => {
     const q = req.query as Record<string, string | undefined>;
-    const list = await listInvoices({ status: q.status, accountId: q.accountId, before: q.before });
+    const list = await listInvoices({ status: q.status, accountId: q.accountId, before: q.before, beforeId: q.beforeId });
     /* The emails about each invoice on this page: who the last went to, and where its reminders stand. */
     const ids = list.invoices.map((i) => i.id);
     const [last, state] = await Promise.all([lastSends(ids), ids.length ? platformPrisma.billingInvoice.findMany({ where: { id: { in: ids } }, select: { id: true, lastRemindedAt: true, reminderCount: true, remindersOff: true } }) : []]);
@@ -145,7 +146,7 @@ opsInvoicesRouter.get('/ops/invoices/start', (req, res) =>
 opsInvoicesRouter.get('/ops/invoices/:id', (req, res) =>
   outsideTenant('ops: an invoice', async () => {
     try {
-      res.json(await full(String(req.params.id)));
+      res.set('Cache-Control', 'private, no-store').json(await full(String(req.params.id)));
     } catch (e) {
       return refused(res, e);
     }
@@ -154,6 +155,7 @@ opsInvoicesRouter.get('/ops/invoices/:id', (req, res) =>
 
 const line = z.object({ description: z.string().max(200), appCode: z.string().max(20).nullish(), quantity: z.number(), unitAmount: z.number() });
 const buyer = z.object({ name: z.string().max(160).nullish(), gstin: z.string().max(20).nullish(), state: z.string().max(60).nullish(), address: z.string().max(400).nullish(), email: z.string().max(160).nullish() });
+const reviewedAt = z.string().datetime();
 const draftBody = z.object({
   accountId: z.string().max(40).optional(),
   lines: z.array(line).max(30).optional(),
@@ -181,10 +183,10 @@ opsInvoicesRouter.post('/ops/invoices', ...BILLING, (req: Request, res) =>
 
 opsInvoicesRouter.patch('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: change an invoice draft', async () => {
-    const parsed = draftBody.safeParse(req.body);
+    const parsed = draftBody.extend({ reviewedAt: reviewedAt.optional() }).safeParse(req.body);
     if (!parsed.success) return badBody(res);
     try {
-      const inv = await updateDraft(String(req.params.id), parsed.data);
+      const inv = await updateDraft(String(req.params.id), parsed.data, parsed.data.reviewedAt);
       await audit(req, 'INVOICE_DRAFT_CHANGED', { accountId: inv.accountId }, { invoiceId: inv.id, total: inv.total });
       res.json(await full(inv.id));
     } catch (e) {
@@ -197,7 +199,9 @@ opsInvoicesRouter.delete('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: discard an invoice draft', async () => {
     try {
       const inv = await getInvoice(String(req.params.id));
-      await deleteDraft(inv.id);
+      const reviewed = reviewedAt.optional().safeParse(req.query.reviewedAt);
+      if (!reviewed.success) return badBody(res);
+      await deleteDraft(inv.id, reviewed.data ?? inv.updatedAt.toISOString());
       await audit(req, 'INVOICE_DRAFT_DISCARDED', { accountId: inv.accountId }, { invoiceId: inv.id });
       res.json({ ok: true });
     } catch (e) {
@@ -211,17 +215,26 @@ opsInvoicesRouter.delete('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
  * does not send the field (the one live before the drawer had its box) must not start mailing
  * customers the day this is deployed. The email failing never undoes or fails the issue.
  */
-const issueBody = z.object({ email: z.boolean().optional(), creditTotal: z.number().int().positive().optional() })
-  .refine(({ email, creditTotal }) => !email || creditTotal === undefined);
+const recipient = z.string().min(1).max(320);
+const issueBody = z.object({
+  email: z.boolean().optional(),
+  creditTotal: z.number().int().positive().optional(),
+  review: z.object({ updatedAt: reviewedAt, total: z.number().int().nonnegative(), emailTo: recipient.nullable() }).strict().optional(),
+}).refine(({ email, creditTotal, review }) => (!email || creditTotal === undefined) && (!review || Boolean(email) === Boolean(review.emailTo)));
 opsInvoicesRouter.post('/ops/invoices/:id/issue', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: issue an invoice', async () => {
     const parsed = issueBody.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: 'Say whether to email the customer: yes or no.' });
     try {
-      const inv = await issueInvoice(String(req.params.id), req.auth!.userId, { creditTotal: parsed.data.creditTotal });
+      const id = String(req.params.id);
+      const { review, creditTotal } = parsed.data;
+      const expectedEmail = review?.emailTo ?? undefined;
+      if (expectedEmail && (await recipientFor(await getInvoice(id)))?.email !== expectedEmail)
+        throw new PaymentsError('The recipient changed. Check the current email address before issuing.', 409);
+      const inv = await issueInvoice(id, req.auth!.userId, { creditTotal, review });
       await audit(req, 'INVOICE_ISSUED', { accountId: inv.accountId }, { invoiceId: inv.id, number: inv.number, total: inv.total, ...(parsed.data.creditTotal ? { paidWithCredits: true } : {}) });
       const books = await autoSend(inv.id);
-      const mail = parsed.data.email !== true ? { emailed: false, emailedTo: null, emailError: null } : await emailOutcome(req, inv.id, 'ISSUED').then(({ email: _r, ...m }) => m);
+      const mail = parsed.data.email !== true ? { emailed: false, emailedTo: null, emailError: null } : await emailOutcome(req, inv.id, 'ISSUED', expectedEmail).then(({ email, ...m }) => ({ ...m, delivery: email?.sent ? email.delivery : null }));
       res.json({ ...(await full(inv.id)), books, ...mail });
     } catch (e) {
       return refused(res, e);
@@ -234,7 +247,9 @@ const byHand = (kind: 'RESEND' | 'REMINDER') => (req: Request, res: Response) =>
   outsideTenant('ops: email an invoice', async () => {
     try {
       const id = String(req.params.id);
-      const r = await sendInvoiceEmail(id, { kind, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
+      const expected = recipient.optional().safeParse(req.body?.expectedEmail);
+      if (!expected.success) return badBody(res);
+      const r = await sendInvoiceEmail(id, { kind, expectedEmail: expected.data, userId: req.auth!.userId, audit: (action, accountId, detail) => audit(req, action, { accountId }, detail) });
       /* By hand, nothing is skipped: it is sent, or refused above with the reason. */
       if (!r.sent) return res.status(409).json({ error: 'This was sent already.' });
       const failed = r.delivery === 'FAILED';
@@ -277,7 +292,7 @@ opsInvoicesRouter.get('/ops/invoices/:id/sends', (req, res) =>
   outsideTenant('ops: an invoice’s emails', async () => {
     try {
       const inv = await getInvoice(String(req.params.id));
-      res.json({ sends: await invoiceSends(inv.id), lastRemindedAt: inv.lastRemindedAt, reminderCount: inv.reminderCount, remindersOff: inv.remindersOff });
+      res.set('Cache-Control', 'private, no-store').json({ sends: await invoiceSends(inv.id), lastRemindedAt: inv.lastRemindedAt, reminderCount: inv.reminderCount, remindersOff: inv.remindersOff });
     } catch (e) {
       return refused(res, e);
     }
@@ -295,6 +310,7 @@ const paidBody = z.object({
   tdsDeducted: z.number().int().min(0).max(1_00_00_000_00).nullish(),
   /* Short of the invoice on purpose: CLOR agreed to take less (billing/invoices.ts markInvoicePaid). */
   acceptShort: z.boolean().optional(),
+  note: z.string().trim().max(500).optional(),
 });
 opsInvoicesRouter.post('/ops/invoices/:id/mark-paid', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: mark an invoice paid', async () => {
@@ -305,9 +321,17 @@ opsInvoicesRouter.post('/ops/invoices/:id/mark-paid', ...BILLING, (req: Request,
       return res.status(400).json({ error: say[field] || 'Check the payment details.' });
     }
     const paidOn = new Date(`${parsed.data.paidOn}T00:00:00+05:30`);
-    if (paidOn.getTime() > Date.now() + 86400000) return res.status(400).json({ error: 'The date the money arrived cannot be in the future.' });
+    if (!Number.isFinite(+paidOn) || new Date(+paidOn + 19800000).toISOString().slice(0, 10) !== parsed.data.paidOn)
+      return res.status(400).json({ error: 'Enter a valid payment date.' });
+    if (paidOn.getTime() > Date.now()) return res.status(400).json({ error: 'The date the money arrived cannot be in the future.' });
     try {
-      const r = await markInvoicePaid(String(req.params.id), { reference: parsed.data.reference, paidOn, amount: parsed.data.amount ?? null, tdsDeducted: parsed.data.tdsDeducted ?? null, acceptShort: parsed.data.acceptShort === true }, req.auth!.userId);
+      const r = await markInvoicePaid(String(req.params.id), { reference: parsed.data.reference, paidOn, amount: parsed.data.amount ?? null, tdsDeducted: parsed.data.tdsDeducted ?? null, acceptShort: parsed.data.acceptShort === true, note: parsed.data.note }, req.auth!.userId);
+      if ('reviewId' in r) {
+        await audit(req, 'INVOICE_ADJUSTMENT_REQUESTED', { accountId: r.invoice.accountId }, {
+          invoiceId: r.invoice.id, eventId: r.reviewId, shortBy: r.shortBy, amount: parsed.data.amount, note: parsed.data.note,
+        });
+        return res.status(202).json({ ...(await full(r.invoice.id)), reviewId: r.reviewId, paymentDetail: r.detail });
+      }
       await audit(req, 'INVOICE_MARKED_PAID', { accountId: r.invoice.accountId }, { invoiceId: r.invoice.id, number: r.invoice.number, amount: r.invoice.paidAmount, tdsDeducted: r.invoice.tdsDeducted ?? null, reference: r.invoice.paymentReference, paidUntil: r.paidUntil, shortBy: r.shortBy || null });
       res.json({ ...(await full(r.invoice.id)), paidUntil: r.paidUntil, paymentDetail: r.detail });
     } catch (e) {
@@ -466,45 +490,80 @@ opsInvoicesRouter.post('/ops/add-ons/:id/end', ...BILLING, (req: Request, res) =
 );
 
 /** Renewals coming up in the next 30 days, and whether each one's invoice is out yet. */
-opsInvoicesRouter.get('/ops/invoicing/renewals', (_req, res) =>
+opsInvoicesRouter.get('/ops/invoicing/follow-ups', (req, res) =>
+  outsideTenant('ops: current renewal and trial follow-ups', async () => {
+    const parsed = followUpQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the follow-up filter and page.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(await followUps(parsed.data, req.auth!.userId));
+  }),
+);
+
+opsInvoicesRouter.post('/ops/invoicing/follow-ups/:accountId', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: record renewal follow-up', async () => {
+    const parsed = followUpUpdate.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the action, note and next contact date.' });
+    try {
+      res.json(await recordFollowUp(String(req.params.accountId), req.auth!.userId, parsed.data));
+    } catch (e) {
+      return refused(res, e);
+    }
+  }),
+);
+
+opsInvoicesRouter.get('/ops/invoicing/renewals', (req, res) =>
   outsideTenant('ops: renewals coming up', async () => {
+    const page = z.coerce.number().int().min(0).max(100000).default(0).safeParse(req.query.page);
+    if (!page.success) return res.status(400).json({ error: 'Choose a valid page.' });
     const s = await invoicing();
-    const subs = await dueRenewals(new Date(), 30);
-    const ids = subs.map((x) => x.accountId);
-    const [accounts, titles, done] = await Promise.all([
-      platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, code: true } }),
-      accountNames(ids),
-      platformPrisma.billingInvoice.findMany({ where: { accountId: { in: ids }, source: 'RENEWAL', renewalFor: { not: null } }, select: { accountId: true, renewalFor: true, id: true, number: true, status: true } }),
-    ]);
-    const name = new Map(accounts.map((a) => [a.id, a]));
+    const now = new Date();
+    const rows = await dueRenewals(now, 30, undefined, false, { page: page.data });
+    const subs = rows.slice(0, RENEWAL_PAGE_SIZE);
+    const [titles, prices] = await Promise.all([accountNames(subs.map(sub => sub.accountId)), renewalPrices(subs, now)]);
     res.json({
       renewals: s.renewals,
-      upcoming: subs.map((x) => {
-        const starts = istDay(x.currentPeriodEnd!);
-        const inv = done.find((d) => d.accountId === x.accountId && d.renewalFor === starts);
-        return {
-          accountId: x.accountId,
-          name: titles.get(x.accountId) || name.get(x.accountId)?.name || 'A customer',
-          code: name.get(x.accountId)?.code || null,
-          planName: x.planName,
-          interval: x.billingInterval,
-          renewsOn: starts,
-          invoice: inv ? { id: inv.id, number: inv.number, status: inv.status } : null,
-          dueNow: x.currentPeriodEnd!.getTime() <= Date.now() + s.renewals.daysBefore * 86_400_000,
-        };
-      }),
+      more: rows.length > subs.length,
+      upcoming: prices.map(({ sub, name, code, inv, customer }) => ({
+        accountId: sub.accountId,
+        name: titles.get(sub.accountId) || name,
+        code: code || null,
+        planName: sub.planName,
+        interval: sub.billingInterval,
+        renewsOn: customer.date,
+        version: sub.updatedAt.toISOString(),
+        total: customer.total,
+        invoice: inv ? { id: inv.id, number: inv.number, status: inv.status } : null,
+        covered: !inv && customer.total === 0,
+        paused: customer.paused,
+        dueNow: !inv && (customer.total ?? 0) > 0 && sub.currentPeriodEnd!.getTime() <= +now + s.renewals.daysBefore * 86_400_000,
+      })),
     });
   }),
 );
 
-/** Issue the renewal invoices that are due now, without waiting for the next run (every six hours). */
+const renewalReview = z.object({
+  reviewed: z.array(z.object({
+    accountId: z.string().min(1).max(64), renewsOn: z.iso.date(), version: z.iso.datetime(), total: z.number().int().positive(),
+  }).strict()).min(1).max(RENEWAL_PAGE_SIZE),
+}).strict();
+
+/** The manual action covers only the displayed accounts the operator confirmed. */
 opsInvoicesRouter.post('/ops/invoicing/renewals/run', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: issue renewal invoices now', async () => {
+    if (!req.body?.reviewed) return res.status(409).json({ error: 'Refresh Invoice settings and review the renewals before issuing.' });
+    const parsed = renewalReview.safeParse(req.body);
+    if (!parsed.success || new Set(parsed.data.reviewed.map(r => r.accountId)).size !== parsed.data.reviewed.length) {
+      return res.status(400).json({ error: 'Check the selected renewals and try again.' });
+    }
     const s = await invoicing();
     if (!s.renewals.on) return res.status(409).json({ error: 'Renewal invoices are turned off. Turn them on in Invoice settings first.' });
-    const r = await runRenewals();
-    await audit(req, 'INVOICE_RENEWALS_RUN', {}, { issued: r.issued, skipped: r.skipped, failed: r.failed.length });
-    res.json(r);
+    try {
+      const r = await runRenewals(new Date(), undefined, parsed.data);
+      await audit(req, 'INVOICE_RENEWALS_RUN', {}, { reviewed: parsed.data.reviewed.length, issued: r.issued, skipped: r.skipped, failed: r.failed.length });
+      res.json(r);
+    } catch (e) {
+      return refused(res, e);
+    }
   }),
 );
 

@@ -39,12 +39,9 @@ declare module 'express-serve-static-core' {
  * a device or deactivating somebody left their access token working until it
  * expired. Each request now also checks that the person is still active and,
  * when the token names its session, that the session has not been revoked or
- * run out. The answer is cached briefly (accessCache: 30 s in production,
- * cleared by any write), so this is one read per person per half-minute, not
- * one per request — users and sessions live in the platform database, whose
- * pool is small.
+ * run out. A read request can reuse its own check. Writes check afresh.
+ * The five-second limit applies to callers outside request middleware.
  */
-/** The longest a session's "still signed in" answer is reused on one instance (A-08). */
 export const SESSION_LIVENESS_TTL_MS = 5_000;
 
 /** How many refreshes a still-unexpired access token may sit behind (at most a few in its 15 minutes). */
@@ -115,12 +112,6 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       if (!sid) return { state: 'ok' as const };
       const live = await liveSessionFor(sid, userId);
       return live ? { state: 'ok' as const, live } : { state: 'ended' as const };
-      /*
-       * A-08: this cache lives in each API instance and only the instance that
-       * handled a sign-out clears it, so a revoked session or a switched-off
-       * person kept working for up to 30 s on the others. Liveness is held for
-       * at most 5 s; the heavier permission answers keep the longer cache.
-       */
     }, undefined, SESSION_LIVENESS_TTL_MS);
     if (answer.state === 'inactive') return res.status(401).json({ error: SIGN_IN_OFF_TEXT, code: 'inactive' });
     if (answer.state === 'ended') {

@@ -1,3 +1,4 @@
+import { dayTimeText } from '@ui/utils/errorWords';
 import { hostForApp } from '@platform/appHosts';
 
 /** What an app is to this company and this person right now (spec §18): never one universal "switched on". */
@@ -63,10 +64,21 @@ export const dateWords = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { d
 
 const inDays = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
 
+// The server rounds remaining time up. Zero already means the trial ended.
+const trialEnded = renewal => renewal.daysLeft != null && renewal.daysLeft <= 0;
+const trialTime = renewal => dayTimeText(renewal.endsAt) + ' IST';
+export function trialEndLabel(renewal) {
+  return (trialEnded(renewal) ? 'trial ended ' : 'trial ends ') + trialTime(renewal);
+}
+
 /** What the subscription itself needs said (server: subscriptionWatch). Lapsed is the plan line's, said once. */
 export function renewalNotice(renewal, planBad = false) {
   if (!renewal) return null;
-  if (renewal.warn === 'trial-ending') return { tone: 'warn', title: `Your trial ends ${inDays(renewal.daysLeft)}`, sub: `On ${dateWords(renewal.endsAt)}. Choose a plan to keep your apps open.` };
+  if (renewal.warn === 'trial-ending') {
+    if (trialEnded(renewal)) return { tone: 'danger', title: 'Your trial has ended', sub: 'Ended on ' + trialTime(renewal) + '. Open Billing to review your plan options.' };
+    const left = renewal.daysLeft === 1 ? 'within 24 hours' : inDays(renewal.daysLeft);
+    return { tone: 'warn', title: 'Your trial ends ' + left, sub: 'On ' + trialTime(renewal) + '. Choose a plan to keep your apps open.' };
+  }
   if (renewal.warn === 'ending') return { tone: 'warn', title: `Your plan stops ${inDays(renewal.daysLeft)}`, sub: `It is set to end on ${dateWords(renewal.endsAt)} and not renew.` };
   if (renewal.warn === 'lapsed' && !planBad) return { tone: 'danger', title: 'Your plan has lapsed', sub: 'Your data is safe; renew to keep working in your apps.' };
   return null;

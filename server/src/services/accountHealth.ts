@@ -125,12 +125,18 @@ export const ENDING_SOON_DAYS = 14;
 
 export function subscriptionWatch(
   sub: { status: string; trialEndsAt: Date | null; currentPeriodEnd: Date | null; cancelAtPeriodEnd: boolean } | null,
-  invoices: { status: string; dueDate: Date | null; total: number }[],
+  invoices: { status: string; dueDate: Date | null; total: number; paymentReviewId?: string | null; payLinkId?: string | null }[],
   now = new Date(),
 ) {
-  const unpaid = invoices.filter((i) => i.status === 'ISSUED');
+  const issued = invoices.filter((i) => i.status === 'ISSUED');
+  const unpaid = issued.filter(i => !i.paymentReviewId);
+  const underReview = issued.length - unpaid.length;
+  const paymentStarted = unpaid.filter(i => i.payLinkId).length;
   const overdue = unpaid.filter((i) => i.dueDate && i.dueDate < now);
-  const bills = { unpaid: unpaid.length, overdue: overdue.length, due: unpaid.reduce((n, i) => n + (i.total || 0), 0) };
+  const bills = {
+    unpaid: unpaid.length, overdue: overdue.length, due: unpaid.reduce((n, i) => n + (i.total || 0), 0),
+    ...(underReview ? { underReview } : {}), ...(paymentStarted ? { paymentStarted } : {}),
+  };
   if (!sub) return { status: null, warn: null, endsAt: null, daysLeft: null, renewsAt: null, invoices: bills };
   const status = sub.status;
   const daysTo = (d: Date | null) => (d ? Math.ceil((d.getTime() - now.getTime()) / DAY) : null);

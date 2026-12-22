@@ -5,7 +5,7 @@ import { clearAccessCache } from '../utils/accessCache.js';
 import { AccountMembershipError, accountRoleOf, recordAccountEvent } from './accountMembership.js';
 import { actorFrom } from './credentials.js';
 import { flagCreatorRemoved } from './credentialReview.js';
-import { adminUserIds } from './roleGuards.js';
+import { adminUserIds, availableAdmins } from './roleGuards.js';
 
 /** Shared by the account and company routes, which apply their own route permissions. */
 export async function removeCompanyUser(req: Request, userId: string, orgId: string, reach: 'account' | 'company') {
@@ -44,7 +44,8 @@ export async function removeCompanyUser(req: Request, userId: string, orgId: str
         throw new AccountMembershipError(403, 'Only an owner of this account can remove an owner.', 'ACCOUNT_OWNER_ONLY');
       }
       const admins = await adminUserIds(tx, accountId, orgId);
-      if (admins.has(userId) && admins.size === 1) {
+      const available = admins.has(userId) ? await availableAdmins(tx, accountId, orgId) : null;
+      if (available?.has(userId) && available.size === 1) {
         throw new AccountMembershipError(409, 'This is the company’s only administrator. Make someone else an administrator there first.', 'LAST_COMPANY_ADMIN');
       }
       if (admins.has(userId) && !admins.has(actorUserId)) {

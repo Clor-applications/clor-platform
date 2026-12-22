@@ -35,6 +35,7 @@ import { itemsRouter } from './routes/items.js';
 import { purchaseDocsRouter } from './routes/purchaseDocs.js';
 import { quoteDocsRouter } from './routes/quoteDocs.js';
 import { orgMastersRouter } from './routes/orgMasters.js';
+import { activityDeliveryRouter } from './routes/activityDelivery.js';
 import { auditRouter } from './routes/audit.js';
 import { complianceRouter } from './routes/compliance.js';
 import { analyticsRouter } from './routes/analytics.js';
@@ -150,6 +151,7 @@ import { opsPricingRouter, pricingCors, pricingRouter } from './routes/pricing.j
 import { opsExploreRouter } from './routes/opsExplore.js';
 import { opsSignupsRouter, signupRouter } from './routes/signup.js';
 import { opsRouter } from './routes/ops.js';
+import { opsListsRouter } from './routes/opsLists.js';
 import { opsCustomersRouter } from './routes/opsCustomers.js';
 import { opsLimitsRouter } from './routes/opsLimits.js';
 import { opsDealsRouter } from './routes/opsDeals.js';
@@ -485,6 +487,7 @@ export function buildApp() {
   app.use('/api', billingOperatorRouter);
   /* W-8.2: the operator console — Clor staff, outside every customer account, so ahead of the tenant routers. */
   app.use('/api', opsRouter);
+  app.use('/api', opsListsRouter);
   app.use('/api', opsDemoRequestsRouter);
   app.use('/api', opsPricingRouter);
   app.use('/api', opsPaymentsRouter);
@@ -533,6 +536,7 @@ export function buildApp() {
   app.use('/api', usersRouter);
   app.use('/api', transfersRouter);
   app.use('/api', orgMastersRouter);
+  app.use('/api', activityDeliveryRouter);
   app.use('/api', auditRouter);
   app.use('/api', complianceRouter);
   app.use('/api', analyticsRouter);

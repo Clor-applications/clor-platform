@@ -69,6 +69,17 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 768px) {
+  .con-cloud-incidents .con-incident-alert .ui-btn { min-height: 44px; }
+}
+
+.con-incident-current .con-related-alert {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+}
+
 .con-incident-item .con-incident-current {
   margin: 0;
   padding: 0 14px;
@@ -113,7 +124,9 @@
   width: min(100%, 36rem);
 }
 
+.con-incident-timeline form button { min-height: 44px; white-space: normal; }
 .con-incident-timeline textarea {
+  margin-bottom: 18px;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--border, #94a3b8);
@@ -127,8 +140,84 @@
   margin-top: 10px;
 }
 
-.con-incident-history summary {
+.con-support-reports {
+  min-width: 0;
+  margin-block: 14px;
+  padding: 14px;
+  border: 1px solid var(--border, #d6dfe8);
+  border-radius: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.con-incident-timeline .con-support-reports li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.con-incident-timeline .con-ticket-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
   cursor: pointer;
-  padding-block: 8px;
+}
+.con-incident-timeline .con-ticket-check input { width: 18px; height: 18px; flex: none; }
+.con-ticket-check:focus-within { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
+/* Keep the disclosure marker and a full touch target despite the shared details reset. */
+.con-cloud-incidents summary {
+  display: list-item !important;
+  list-style: disclosure-closed inside;
+  min-height: 44px !important;
+  padding-block: 10px;
+  cursor: pointer;
   font-weight: 600;
+}
+.con-cloud-incidents details[open] > summary { list-style-type: disclosure-open; }
+.con-cloud-incidents summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.con-support-reports .con-handover { margin-block: 0; }
+.con-support-reports .con-handover pre { padding: 8px; }
+.con-support-reports .con-handover button { white-space: normal; }
+.con-cloud-incidents :is(.ui-btn, select, .con-request-form input, .con-request-example) { min-height: 44px !important; }
+.con-support-reports p { margin-block: 6px; }
+.con-support-reports .con-request-form { display: grid; grid-template-columns: minmax(0, 1fr); }
+.con-support-reports .con-request-form button { justify-self: start; }
+.con-support-reports .con-request-results { margin-top: 0; }
+.con-support-reports :is(input, select, code) { min-width: 0; max-width: 100%; }
+.con-support-reports code { white-space: normal; }
+.con-support-reports .con-request-form select { white-space: nowrap; text-overflow: ellipsis; }
+
+.con-incident-item .con-contact-summary {
+  color: inherit;
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-top: 6px;
+}
+
+.con-contact {
+  margin: 0 14px;
+  font-size: 0.925rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.con-contact summary {
+  padding-block: 11px;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.con-contact form { padding-block: 0 12px; }
+.con-contact label { display: grid; gap: 6px; font-weight: 600; }
+.con-contact ol { padding-left: 1.25rem; }
+.con-contact select, .con-contact button { min-height: 44px; max-width: 100%; white-space: normal; }
+.con-contact select {
+  width: 100%;
+  max-width: 20rem;
+  border: 1px solid currentColor;
+  background: var(--surface, white);
+  color: inherit;
+  font: inherit;
+  padding: 6px;
+  border-radius: 8px;
+}
+.con-contact :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+
+.con-contact details + details { margin-top: 8px; }
+@media (max-width: 480px) {
+  .con-incident-expand { flex-direction: column; align-items: flex-start; }
 }

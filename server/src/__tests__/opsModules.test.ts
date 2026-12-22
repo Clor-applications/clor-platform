@@ -250,3 +250,68 @@ describe('switches', () => {
     await request(app).post('/api/public/signup/start').send({ email: `p.${rnd()}@example.com` }).expect((r) => expect(r.status).not.toBe(503));
   }, 90_000);
 });
+
+describe('Insights records', () => {
+  it('rechecks staff access and reconciles a monthly receipt across pages without future or void invoices', async () => {
+    const viewer = await staff('READ_ONLY');
+    const client = await company('records');
+    const { accountId } = client;
+    const path = '/api/ops/insights';
+    const report = async () => (await request(app).get(path).set(viewer.h).expect(200)).body;
+    const month = lastMonths().at(-2)!;
+    const paidAt = new Date(month + '-01T00:00:00+05:30');
+    const receipt = { accountId, status: 'PAID', paidAt, paidAmount: 117, total: 200 };
+    const before = await report();
+    await db(() => platformPrisma.billingInvoice.createMany({ data: [
+      ...Array.from({ length: 103 }, () => receipt), { ...receipt, voidedAt: new Date() },
+      { ...receipt, paidAt: new Date(Date.now() + 120000) },
+    ] }));
+    try {
+      const summary = await report();
+      expect(summary.months.at(-1).collected).toBe(before.months.at(-1).collected);
+      expect(summary.months.at(-2).collected - before.months.at(-2).collected).toBe(103 * 117);
+      const records = summary.checks['collected.' + month];
+      const read = (offset: number) => request(app).get(path).query({ records, offset }).set(viewer.h);
+      const first = (await read(0).expect(200)).body;
+      expect(first.rows).toHaveLength(100);
+      expect(first.amount).toBe(summary.months.at(-2).collected);
+      const range = (await request(app).get(path).set(viewer.h).query({ records: summary.checks['collected.last3'] }).expect(200)).body;
+      expect(range.amount).toBe(summary.months.slice(-3).reduce((sum: number, r: { collected: number }) => sum + r.collected, 0));
+      const rows = [...first.rows];
+      let next = first.next;
+      while (next !== null) {
+        const page = (await read(next).expect(200)).body;
+        rows.push(...page.rows);
+        next = page.next;
+      }
+      expect(new Set(rows.map(r => r.id)).size).toBe(first.count);
+      expect(rows.filter(r => r.customer?.id === accountId)).toHaveLength(103);
+      expect(rows.reduce((sum, r) => sum + r.amount, 0)).toBe(first.amount);
+      await request(app).get(path).query({ records }).set(bearer(client)).expect(403);
+      await request(app).get(path).query({ records: 'bad' }).set(viewer.h).expect(400);
+      await db(() => platformPrisma.billingInvoice.update({ where: { id: rows.find(r => r.customer?.id === accountId).id }, data: { paidAmount: 118 } }));
+      await read(100).expect(409);
+      await db(() => platformPrisma.platformOperator.update({ where: { userId: viewer.userId }, data: { active: false } }));
+      await read(0).expect(403);
+    } finally {
+      await db(() => platformPrisma.billingInvoice.deleteMany({ where: { accountId } }));
+    }
+  });
+
+  it('includes an unassigned priced plan and matches the state, app and paying rows', async () => {
+    const viewer = await staff('READ_ONLY');
+    const { accountId } = await company('unassigned');
+    const path = '/api/ops/insights';
+    await db(async () => {
+      await platformPrisma.subscription.deleteMany({ where: { accountId } });
+      await platformPrisma.subscription.create({ data: { accountId, status: 'active', periodAmount: 12501, planName: 'Desk' } });
+    });
+    const summary = (await request(app).get(path).set(viewer.h).expect(200)).body;
+    expect(summary.byApp.reduce((n: number, app: { mrr: number }) => n + app.mrr, 0)).toBe(summary.mrr);
+    for (const key of ['state.active', 'app.unassigned', 'plan.Desk', 'paying']) {
+      const detail = (await request(app).get(path).set(viewer.h).query({ records: summary.checks[key] }).expect(200)).body;
+      expect(detail.rows).toContainEqual(expect.objectContaining({ accountId, amount: 12501 }));
+      if (key === 'paying') expect(detail.amount).toBe(summary.mrr);
+    }
+  });
+});

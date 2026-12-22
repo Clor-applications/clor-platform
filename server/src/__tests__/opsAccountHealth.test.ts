@@ -24,6 +24,13 @@ describe('how a customer is doing', () => {
     expect(reason({ openTickets: 1 }, 'support')).toMatchObject({ level: 'watch', text: '1 ticket is waiting for CLOR' });
   });
 
+  it('prioritises checking the payment even when the plan is past due', () => {
+    const payment = (facts: { underReview?: number; paymentStarted?: number }) =>
+      accountHealth({ ...base, plan: 'past_due', ...facts }, now)?.reasons[0];
+    expect(payment({ underReview: 1 })).toMatchObject({ level: 'risk', text: expect.stringContaining('Finance') });
+    expect(payment({ paymentStarted: 2 })?.action).toContain('Check payment status');
+  });
+
   it('reads silence by its length', () => {
     expect(reason({ lastActiveAt: new Date(now - 13 * DAY) }, 'usage')?.level).toBe('good');
     expect(reason({ lastActiveAt: new Date(now - 14 * DAY) }, 'usage')).toMatchObject({ level: 'watch', text: 'Nobody has signed in for 14 days' });

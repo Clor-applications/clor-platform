@@ -249,6 +249,19 @@ function register(kind: PartyKind, basePath: string) {
   // A party of type BOTH belongs in both lists.
   const typeFilter = { partyType: { in: [kind, 'BOTH'] } };
 
+  // Check across all permitted customers before pagination. Never send contact data to the setup list.
+  if (kind === 'CUSTOMER') partiesRouter.get('/orgs/:orgId/customers/setup-check', VIEW, async (req, res) => {
+    if (!orgOk(req, res)) return;
+    const { accountId, orgId } = req.tenant!;
+    const allowed = (await resolveUserPermissions(accountId, orgId, req.auth!.userId)).get(kind);
+    const row = await prisma.party.findFirst({
+      where: { accountId, orgId, ...typeFilter, isActive: true, ...(allowed?.size ? { id: { in: [...allowed] } } : {}) },
+      select: { id: true },
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ hasCustomer: Boolean(row) });
+  });
+
   partiesRouter.get(`/orgs/:orgId/${basePath}`, VIEW, async (req, res) => {
     if (!orgOk(req, res)) return;
     const { accountId, orgId } = req.tenant!;

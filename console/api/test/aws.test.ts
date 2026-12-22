@@ -69,6 +69,11 @@ describe('the Console on AWS', () => {
     expect((await awsCloud(config, old.fetcher, files({})).lastBackup())?.status).toBe('STALE');
   });
 
+  it.each(['bad clock', '2099-01-01T00:00:00Z'])('does not claim a backup for an invalid recovery time (%s)', async at => {
+    const invalid = fakeAws({ 'rds.': () => new Response(`<r><LatestRestorableTime>${at}</LatestRestorableTime></r>`) });
+    expect(await awsCloud(config, invalid.fetcher, files({})).lastBackup()).toBeNull();
+  });
+
   it('fails loudly when AWS refuses, so the Console says "Could not check"', async () => {
     const down = fakeAws({ 'api.ecr.': () => new Response('denied', { status: 403 }) });
     await expect(awsCloud(config, down.fetcher, files({})).service('clor-api')).rejects.toThrow('AWS answered 403');
@@ -119,5 +124,24 @@ describe('the Console on AWS', () => {
       now: new Date('2015-08-30T12:36:00Z'),
     });
     expect(h.authorization).toBe('AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7');
+  });
+});
+
+describe('web publication evidence', () => {
+  const project = { ...config, cloudflare: { ...config.cloudflare, accountId: 'account', token: 'example' } };
+  const published = { environment: 'production', latest_stage: { name: 'deploy', status: 'success' },
+    deployment_trigger: { metadata: { commit_hash: 'ab23456' } }, created_on: '2026-12-19T10:00:00Z', url: 'https://example.test' };
+  // protects=only confirmed production deployments count; fails_when=a preview or unfinished stage looks published; no_claim=sample provider responses
+  it.each([null, { ...published, environment: 'preview' }, { ...published, latest_stage: undefined },
+    { ...published, latest_stage: { name: 'deploy', status: 'failure' } }, { ...published, latest_stage: { name: 'build', status: 'success' } },
+  ])('ignores unconfirmed publication %#', async deployment => {
+    const { fetcher } = fakeAws({ 'api.cloudflare.com/': () => json({ success: true, result: { canonical_deployment: deployment, latest_deployment: published } }) });
+    expect(await awsCloud(project, fetcher).pages('example')).toBeNull();
+  });
+
+  it('reads the production version even when the latest build has a different version', async () => {
+    const { fetcher, asked } = fakeAws({ 'api.cloudflare.com/': () => json({ success: true, result: { canonical_deployment: published, latest_deployment: {} } }) });
+    expect(await awsCloud(project, fetcher).pages('example')).toEqual({ commit: 'ab23456', createdAt: published.created_on, url: published.url });
+    expect(asked[0].url).toBe('https://api.cloudflare.com/client/v4/accounts/account/pages/projects/example');
   });
 });

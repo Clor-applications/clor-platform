@@ -27,7 +27,10 @@ const restoreFocus = (el) => {
   if (el && typeof el.focus === 'function' && document.contains(el)) el.focus();
 };
 
-export default function Toaster() {
+export default function Toaster({ backgroundRef } = {}) {
+  // The Ops page is a sibling of both prompts. Keep it out of keyboard
+  // navigation until the last prompt closes, including a code over a confirm.
+  const returnTo = useRef(null);
 
   const books = typeof document !== 'undefined' && document.documentElement.dataset.palette === 'indigo';
   const [confirm, setConfirm] = useState(null);
@@ -58,6 +61,7 @@ export default function Toaster() {
         if (outcome === 'again') return;
         setCodeAsk((cur) => (cur === asked ? null : cur));
       };
+      if (backgroundRef?.current?.contains(document.activeElement)) returnTo.current = document.activeElement;
       setCode('');
       setChecking(false);
       setCodeAsk(e.detail);
@@ -67,7 +71,7 @@ export default function Toaster() {
       window.__clorStepUpHost = Math.max(0, (Number(window.__clorStepUpHost) || 1) - 1);
       window.removeEventListener('clor:step-up', onAsk);
     };
-  }, []);
+  }, [backgroundRef]);
 
   const answer = (value) => {
     if (!codeAsk) return;
@@ -95,6 +99,7 @@ export default function Toaster() {
       else sonnerToast(t.message, opts);
     });
     const offConfirms = subscribeConfirms((req) => {
+      if (backgroundRef?.current?.contains(document.activeElement)) returnTo.current = document.activeElement;
       setConfirmBusy(false);
       setConfirmError('');
       setConfirm(req);
@@ -103,7 +108,19 @@ export default function Toaster() {
       offToasts();
       offConfirms();
     };
-  }, []);
+  }, [backgroundRef]);
+
+  const prompting = Boolean(confirm || codeAsk);
+  useEffect(() => {
+    const page = backgroundRef?.current;
+    if (!prompting || !page || page.hasAttribute('inert')) return undefined;
+    page.setAttribute('inert', '');
+    return () => {
+      page.removeAttribute('inert');
+      restoreFocus(returnTo.current);
+      returnTo.current = null;
+    };
+  }, [prompting, backgroundRef]);
 
   /* Focus goes to Cancel (or Stay) on open, and back to whatever had it on close. */
   useEffect(() => {
@@ -217,7 +234,7 @@ export default function Toaster() {
             <AlertDialog.Title className="ui-t-sec">{confirm.title}</AlertDialog.Title>
             {confirm.message ? <AlertDialog.Description className="ui-muted mt-2 text-sm leading-relaxed">{confirm.message}</AlertDialog.Description> : null}
             {confirmError ? <p className="ui-field-error mt-2" role="alert">{confirmError}</p> : null}
-            <div className="ui-confirm-actions mt-5 flex justify-end gap-2">
+            <div className="ui-confirm-actions mt-5 flex flex-wrap justify-end gap-2 max-[420px]:flex-col">
               {confirm.stayFirst ? (
                 <>
                   {/* Staying is the main button; leaving is the quiet one beside it. Focus starts on Stay. */}

@@ -1,0 +1,38 @@
+# Connection recovery
+
+## Start with a customer report
+
+1. In Admin Centre open **Apps → Integrations**. Search for the office or reader by name. Expand **Connection details**. Refresh reads status only.
+2. Compare the last contact, the last successful read and the last new punch saved. A reader can answer with no new punches. A resend can add punches while the reader is still offline. All times in the receipt use India time.
+3. For an access refusal, ask the administrator to check permissions in the connected service. Never request passwords or tokens. For a silent reader, check its power and internet. Keep the office computer on. Preserve the reader log and the connector queue.
+4. Compare the queue report time and oldest waiting time. Unknown means the device did not supply the figure. A previous zero does not establish the current queue size. Wait for a fresh report.
+5. For the displayed batch, new plus repeats plus rejected must equal punch lines. Add records set aside to compare with the reported source total. Resent totals cover queued punch lines only. Do not sum retries. A saved punch may still need a person assigned or a clock correction before payroll.
+6. Ask the attendance administrator to check rejected records in the original log. Confirm a fresh punch appears once in attendance. If anything is missing, keep the case open and give Support the office, time and totals. Keep employee data out of Console.
+
+## Staff checks
+
+In **Ops → Broken connections**, select a connection type, expand the row and open the customer. Refresh Connections after the office checks. A rejection stays in the review list for seven days, including after a later successful batch. This history alone cannot say whether it has been corrected. A file import does not need a heartbeat.
+
+In **Console → Integrations**, choose the reported problem. For several companies with the same symptom, check existing incidents and ask the engineer on duty to investigate. Console shows access to monitoring tools. Confirm the customer task separately through Support.
+
+For an unconfirmed payment, invoice or Tally entry, ask Finance to check the reference at both ends. Do not resubmit based on a timeout. No control on these status pages sends money or posts a voucher.
+
+## Check how recent the result is
+
+Use a test company and leave messages unsent. The five-minute limit applies to the page check. The time of the last reader report is separate. Refreshing does not make an old report current.
+
+- In **Admin Centre → Apps → Integrations**, delay the first read for 30 seconds. Check that the page offers a retry and shows no totals. Let the retry succeed before the original reply arrives. Change companies during another refresh. The earlier company’s search and results must disappear.
+- In **Ops → Plugins and integrations**, compare the number of offline readers with **Offline readers**. A reader silent for 40 minutes can appear here before it appears in the day-long outage list. The same reader can appear in both lists. Avoid adding the counts together. Check that a limited list is labelled partial.
+- Fail one service check. Try again for that service and confirm that other services keep their results. Check with a restricted role that unavailable services are never requested.
+- As Support, open the retry window for a test customer with failed email. Leave the window open for five minutes. **Send again** should be unavailable until you close the window, refresh and review the latest count. Do not send any messages during this test.
+- With a local capture mailbox only, replace one failed message with another after opening the confirmation. Keep the count unchanged. Confirm that the retry stops, asks for a new review and sends nothing. Repeat after an automatic retry and a lost response. Refreshing must never trigger delivery. Check that the newest 50 limit is clear and that read-only staff cannot retry.
+- Release the service before Ops. Older tabs without the reviewed batch will need to reload Ops. A missing or expired review must stop the send. If the result is uncertain, check **Platform → Email log** before taking any further action.
+- As a Viewer in **Console → Integrations**, select **Payment or Tally entry**. After five minutes, check that the provider results disappear and the guidance remains. Fail one refresh and then recover. The selected question should stay in place.
+- On a narrow phone, confirm that long service labels and results stay clear of the Open button. Try the controls with the keyboard and verify that the status can be read without relying on colour.
+
+## Release and verification
+
+- Apply the additive People migration before the API. Check index creation time and locks on production-sized reader history in a rehearsal. Deploy the API before the platform web app. Release the Console web app separately.
+- Existing connectors can send queue counts. Oldest waiting time and retained vendor references on resend require a separately versioned, signed connector rollout. Do not replace an installed connector during this check. Historical batches can lack fields and existing spool files can lack references.
+- Use an approved test office and a disposable company. Disconnect after a batch is read, lose the reply twice after saving, then reconnect. Compare source totals, stored punches, rejected reasons and the next live read. Verify one web notification per new punch. Simulate denied access, restored access, a reused source reference and an invalid date. Verify isolation with another company and a non-staff account.
+- Local tests cover the file queue, simulated lost replies and API requests. A physical reader, signed upgrade, live notification delivery, TallyPrime double import and production sign-in each need separate evidence. Respect the connector storage and request limits during testing.
