@@ -5,6 +5,7 @@ import { confirmDialog } from '@ui/components/ui/notify';
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
 import TicketPlan from './TicketPlan';
+import { ticketActions, ticketDeadline } from './ticketActions';
 import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
 import { useTicketSend } from '@ui/components/ui/useTicketSend';
@@ -273,10 +274,21 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
       return r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
     });
 
+  const pending = t?.followUp && ticketActions[t.followUp.action] + ' · ' + ticketDeadline(t.followUp.dueAt);
+  const removal = pending ? 'This removes the scheduled task from My work. ' + pending : '';
+  const sendAndSolve = async () => {
+    if (pending && !await confirmDialog({
+      title: 'Send reply and mark ' + t.code + ' solved?',
+      message: removal + '. To keep the task, choose Send reply instead.',
+      confirmLabel: 'Send and mark solved', cancelLabel: 'Keep editing',
+    })) return;
+    send(true);
+  };
   const askForCheck = async () => {
     const approved = await confirmDialog({
       title: 'Send this check to ' + t.openedBy.name + '?',
-      message: body.trim() + '\n\nThe customer will see these words and can confirm success or report a failure. Make sure the check cannot repeat a payment or create a duplicate.',
+      message: body.trim() + '\n\nThe customer will see these words and can confirm success or report a failure. Make sure the check cannot repeat a payment or create a duplicate.' +
+        (pending ? '\n\nIf the client confirms success, this task leaves My work. ' + pending : ''),
       confirmLabel: 'Send for checking', cancelLabel: 'Keep editing',
     });
     if (approved) send(false, true);
@@ -294,12 +306,15 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
     if (next === 'CLOSED') {
       const ok = await confirmDialog({
         title: `Close ${t.code}?`,
-        message: `${t.account.name}: “${t.subject}”. ${t.openedBy.name} can no longer reply on it, and you cannot send a reply on a closed ticket.`,
+        message: `${t.account.name}: “${t.subject}”. ${t.openedBy.name} can no longer reply on it, and you cannot send a reply on a closed ticket.` + (removal ? ' ' + removal : ''),
         confirmLabel: 'Close ticket',
         cancelLabel: 'Keep it open',
       });
       if (!ok) return;
-    }
+    } else if (next === 'SOLVED' && pending && !await confirmDialog({
+      title: 'Mark ' + t.code + ' solved?', message: removal,
+      confirmLabel: 'Mark solved', cancelLabel: 'Keep it open',
+    })) return;
     run(() => opsTicketChange(id, { status: next, reviewedAt: t.updatedAt }), `Status changed to ${STATUS[next]?.[0]?.toLowerCase() || next}.`);
   };
 
@@ -387,7 +402,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                       Ask client to check
                     </button>}
                     {!internal && !checking ? (
-                      <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={() => send(true)}>
+                      <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={sendAndSolve}>
                         Send and mark solved
                       </button>
                     ) : null}

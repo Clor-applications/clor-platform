@@ -3,7 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { TicketPage } from './Tickets';
 import * as api from './api';
 
-vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(), notify: { success: vi.fn() } }));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: confirm, notify: { success: vi.fn() } }));
 const me = { role: 'SUPPORT', user: { id: 's1' } };
 const ticket = { id: 'a', account: { id: 'x', name: 'Mill' }, openedBy: { name: 'Customer' }, messages: [],
   code: 'T-1002', subject: 'My record', status: 'OPEN', priority: 'NORMAL', category: 'OTHER',
@@ -82,4 +83,43 @@ it('allows a read-only colleague to see the next step without editing or loading
   expect(await screen.findByText('Call the client')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Edit follow-up' })).toBeNull();
   expect(api.opsTicketOwners).not.toHaveBeenCalled();
+});
+
+it.each(['match', 'other time', 'other owner', 'other action'])('checks a lost one-time call response against the latest task (%s)', async result => {
+  api.opsTicket.mockResolvedValueOnce({ ...ticket, category: 'BILLING' });
+  api.opsPlanTicket.mockRejectedValueOnce(new Error('offline'));
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Plan one callback'));
+  expect(await screen.findByLabelText('Next action')).toHaveValue('CALL');
+  expect(screen.getByText(/Leave regular follow-ups stopped/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Due in India (IST)'), { target: { value: '2031-03-03T11:00' } });
+  fireEvent.click(await button('Review follow-up'));
+  expect(screen.getByText(/Send reply to confirm/)).toBeVisible();
+  fireEvent.click(await button('Save follow-up'));
+  const check = await button('Check latest ticket');
+  api.opsTicket.mockResolvedValueOnce({ ...saved, assignedTo: result === 'other owner' ? saved.assignedTo : ticket.assignedTo,
+    followUp: { ...plan, ...(result === 'other time' && { dueAt: '2031-03-03T05:31:00.000Z' }),
+      ...(result === 'other action' && { action: 'REPLY' }) } });
+  fireEvent.click(check);
+  expect(await screen.findByText(result === 'match' ? /matches the owner, action and time/ : /does not match/)).toBeVisible();
+  expect(api.opsPlanTicket).toHaveBeenCalledTimes(1);
+});
+
+it('warns before dropping a promised call through a reply, a status change or a client check', async () => {
+  api.opsTicket.mockResolvedValue(saved);
+  const send = vi.spyOn(api, 'opsTicketReply').mockResolvedValue({ ticket: saved });
+  const change = vi.spyOn(api, 'opsTicketChange').mockResolvedValue(saved);
+  confirm.mockReset().mockResolvedValue(false);
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.change(await screen.findByLabelText('Reply to Customer'), { target: { value: 'Your call is scheduled' } });
+  for (const name of ['Send and mark solved', 'Ask client to check']) fireEvent.click(await button(name));
+  for (const value of ['SOLVED', 'CLOSED']) fireEvent.change(screen.getByLabelText('Status'), { target: { value } });
+  expect(confirm).toHaveBeenCalledTimes(4);
+  for (const [dialog] of confirm.mock.calls) {
+    expect(dialog.message).toMatch(/Call the client.*11:00.*IST/);
+  }
+  expect(change).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(await button('Send reply'));
+  await waitFor(() => expect(send).toHaveBeenCalledWith('a', expect.objectContaining({ solve: false })));
 });

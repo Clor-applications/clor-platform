@@ -41,9 +41,10 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
   const [error, setError] = useState('');
   const claim = !item.mine && !item.declined;
   const [uncertain, setUncertain] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const reopen = action === 'REOPEN';
   const requestedDate = action === 'CONTACT' || reopen ? next : '';
-  const valid = claim || (action && note.trim().length >= 5 && (requestedDate ? requestedDate >= today() : action !== 'CONTACT'));
+  const valid = claim || (action && (!reopen || confirmed) && note.trim().length >= 5 && (requestedDate ? requestedDate >= today() : action !== 'CONTACT'));
   const outcome = claim ? 'Assigned to you.' : action === 'DECLINE' ? 'Follow-up closed for this period.' :
     (reopen ? 'Follow-up reopened and assigned to you.' : 'Contact recorded.') + (requestedDate ? ' Follow up on ' + date(requestedDate) + '.' : '');
   const submit = async () => {
@@ -123,7 +124,7 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
       {!canEdit ? <p>Sales and Finance can manage this follow-up.</p> : !editable ? null : claim ?
         <p>Assignment changes who is responsible. It sends no message.</p> : <>
         <label className="ws-field"><span>Action</span>
-          <select className="ui-select" value={action} disabled={busy || uncertain} onChange={e => { setAction(e.target.value); setNext(''); }}>
+          <select className="ui-select" value={action} disabled={busy || uncertain} onChange={e => { setAction(e.target.value); setNext(''); setConfirmed(false); }}>
             <option value="">Choose an action</option>
             {!item.declined && !blocked(item) && <option value="CONTACT">Record a conversation</option>}
             {!item.declined && <option value="DECLINE">Customer declined follow-up</option>}
@@ -135,7 +136,11 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
         </label>}
         {action && <>
           <p>{action === 'DECLINE' ? 'This stops reminders for this period. The subscription and invoices stay unchanged.' :
-            action === 'REOPEN' ? 'Only reopen at the customer’s request. Add a date if they asked for a callback. Their email choices stay unchanged.' : 'This records a staff task. No message will be sent.'}</p>
+            action === 'REOPEN' ? 'Reminder emails may start again under the saved settings. For one call only, leave this closed and ask Support to plan the call on the ticket.' : 'This records a staff task. No message will be sent.'}</p>
+          {reopen && <label className="flex items-start gap-2">
+            <input type="checkbox" checked={confirmed} disabled={busy || uncertain} onChange={e => setConfirmed(e.target.checked)} />
+            <span>The client asked to restart regular follow-ups for this period.</span>
+          </label>}
           <label className="ws-field"><span>Staff note</span>
             <textarea rows={3} className="ui-input mb-5" disabled={busy || uncertain} maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
             <span>At least 5 characters. Leave out bank details and passwords.</span>

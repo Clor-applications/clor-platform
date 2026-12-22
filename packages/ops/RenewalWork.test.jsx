@@ -89,6 +89,9 @@ it('schedules a requested callback without asking the owner to enable email', as
   fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'REOPEN' } });
   fireEvent.change(screen.getByLabelText(/Staff note/), { target: { value: 'Called back for help' } });
   fireEvent.change(screen.getByLabelText(/Requested callback date/), { target: { value: '2099-01-01' } });
+  expect(screen.getByText('Reopen follow-up')).toBeDisabled();
+  expect(screen.getByText(/Reminder emails may start again/)).toBeVisible();
+  fireEvent.click(screen.getByRole('checkbox', { name: /asked to restart/ }));
   fireEvent.click(screen.getByText('Reopen follow-up'));
   expect(await screen.findByText(/Follow up on 1 Jan 2099/)).toBeVisible();
   expect(api.save).toHaveBeenCalledWith('a1', { version: 3, cycle: item.cycle, action: 'REOPEN', note: 'Called back for help', next: '2099-01-01' });

@@ -21,14 +21,16 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
   const [owners, setOwners] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [recheck, setRecheck] = useState(false);
+  const [recheck, setRecheck] = useState(null);
   const [owner, setOwner] = useState(assignedTo?.id || '');
   const [task, setTask] = useState(followUp?.action || '');
   const [time, setTime] = useState(followUp ? istMinute(followUp.dueAt) : '');
   const selected = owners?.find(person => person.id === owner);
   const due = time ? Date.parse(time + '+05:30') : NaN;
   const valid = due > Date.now();
-  const load = async () => {
+  const billing = ticket.category === 'BILLING';
+  const load = async (callback = false) => {
+    setTask(callback ? 'CALL' : followUp?.action || '');
     setLoading(true);
     setError('');
     try {
@@ -60,19 +62,38 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
         return await opsPlanTicket(id, next);
       } catch (e) {
         setReview('');
-        setRecheck(true);
+        setRecheck(next);
         setError(e.status === 409 ? 'The ticket or team changed. Refresh and review the current owner and deadline.'
           : 'The follow-up could not be confirmed. Refresh the ticket before trying again.');
         throw e;
       }
-    }, clear ? 'Follow-up removed. The ticket is still open.' : 'Follow-up saved in My work for ' + selected.name + '.');
+    }, clear ? 'Follow-up removed. The ticket is still open.' : 'Follow-up saved in My work for ' + selected.name + '. No message was sent.');
   };
+  const checkLatest = () => run(async () => {
+    const fresh = await opsTicket(id);
+    if (fresh?.id !== id || fresh.account?.id !== ticket.account.id) throw new Error('Ticket changed');
+    setError('');
+    setRecheck(null);
+    setOwners(null);
+    setTask(fresh.followUp?.action || '');
+    setOwner(fresh.assignedTo?.id || '');
+    setTime(fresh.followUp ? istMinute(fresh.followUp.dueAt) : '');
+    return fresh;
+  }, fresh => {
+    if (recheck.action === 'clear' && !fresh.followUp) return 'Checked the ticket. No staff follow-up is scheduled.';
+    if (recheck.action === 'schedule' && fresh.assignedTo?.id === recheck.assignedOperatorId &&
+      fresh.followUp?.action === recheck.task && Date.parse(fresh.followUp.dueAt) === Date.parse(recheck.dueAt)) {
+      return 'The current follow-up matches the owner, action and time you selected. No message was sent by this check.';
+    }
+    return 'The current ticket does not match your change. Check the latest reply, owner and deadline before acting.';
+  });
   if (!canAct && !followUp) return null;
   if (review) return <section className="ops-ticket-plan" aria-label="Review staff follow-up">
     <h3 tabIndex={-1} ref={heading} className="ws-h3">{clear ? 'Remove' : 'Save'} follow-up for {ticket.code}?</h3>
     <strong>{ticketActions[clear ? followUp.action : task]}</strong>
     <p>{ticketDeadline(clear ? followUp.dueAt : due)}</p>
     {clear ? <p>The ticket stays open with {assignedTo?.name || 'the current owner'}. Only the follow-up is removed.</p> : <>
+      {task === 'CALL' && <p>Use Send reply to confirm the agreed time with the client. Marking the ticket solved removes the call from My work.</p>}
       <p>Current owner · {assignedTo?.name || 'Unassigned'}</p>
       <p>Next owner · <strong>{selected.name}</strong></p>
       <p>This {followUp ? 'replaces the previous follow-up' : 'adds the deadline'} in My work. No message is sent.
@@ -90,16 +111,16 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
       <p>{canAct ? 'Update the plan to hand it over. Remove the follow-up before releasing the ticket.' : 'Ask Support to change this follow-up.'}</p>
     </div>}
     {error && <p role="alert">{error}</p>}
-    {canAct && (recheck ? <button type="button" disabled={busy} className="ws-btn ws-btn--quiet" onClick={() => run(async () => {
-      const fresh = await opsTicket(id);
-      setError('');
-      setRecheck(false);
-      setOwners(null);
-      return fresh;
-    }, 'Showing the latest ticket.')}>Check latest ticket</button> : !owners ?
-      <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || loading} onClick={load}>
+    {canAct && (recheck ? <button type="button" disabled={busy} className="ws-btn ws-btn--quiet" onClick={checkLatest}>
+      Check latest ticket
+    </button> : !owners ? <>
+      {billing && !followUp && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || loading} onClick={() => load(true)}>
+        Plan one callback
+      </button>}
+      <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || loading} onClick={() => load()}>
         {loading ? 'Checking team…' : error ? 'Try again' : followUp ? 'Edit follow-up' : 'Plan follow-up'}
-      </button> :
+      </button>
+    </> :
       <form onSubmit={event => { event.preventDefault(); ask('schedule'); }}>
         <label htmlFor="tk-owner">Who will follow up?</label>
         <select className="ui-select" id="tk-owner" disabled={busy} value={selected ? owner : ''} onChange={e => setOwner(e.target.value)}>
@@ -111,6 +132,7 @@ export default function TicketPlan({ ticket, me, canAct, busy, run }) {
           <option value="">Choose an action</option>
           {Object.entries(ticketActions).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
+        {billing && task === 'CALL' && <p>Check the client asked for this call and agree a time. Leave regular follow-ups stopped if they asked for one call. This task leaves renewal and email settings unchanged.</p>}
         <label htmlFor="tk-due">Due in India (IST)</label>
         <input type="datetime-local" className="ui-input" id="tk-due" disabled={busy} value={time} onChange={e => setTime(e.target.value)} />
         {time && !valid && <p role="alert">Choose a future time in India.</p>}
