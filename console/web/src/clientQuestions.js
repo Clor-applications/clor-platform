@@ -142,8 +142,8 @@ export const clientQuestions = [
     id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
     caller: 'Which apps did you ask for? Was the quote for users, employees or companies? How many, and was the price monthly or yearly? Billing will check the amount and any discount.',
     first: 'A quote is a proposed price. It does not start a paid plan or take payment. An employee count can differ from the number of people who sign in. If the screen stopped responding, do not repeat the action or promise a discount.',
-    contact: 'Ask Billing to check the company’s demo request in Ops. If the error is still open, use Check saved quote after saving a price or Check subscription status after starting a plan or asking for approval. Both checks only read the record.',
-    verify: 'Wait for Billing to confirm the price with tax, offer end date, next price and whether the trial changed. A pending discount needs a separate reviewer in Ops. If the result is missing, leave it with Billing.',
+    contact: 'Ask Billing to check the company’s demo request in Ops. If the error is still open, use Check saved quote after saving a price or Check subscription status after starting a plan or asking for approval. Both checks only read the record. Look for Latest request for this quote. A different plan change may also be waiting.',
+    verify: 'Wait for Billing to confirm the price with tax, offer end date, next price and whether the trial changed. A pending discount needs a separate reviewer in Ops. If the request was turned down, withdrawn, expired or not applied, ask Billing to review the decision before anyone tries again.',
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {

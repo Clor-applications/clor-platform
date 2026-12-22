@@ -418,6 +418,8 @@ it('copies only the fixed staff note and leaves the search private', async () =>
   expect(screen.getByText('Demo requests')).toBeVisible();
   expect(screen.getByText(/Which apps did you ask for/)).toBeVisible();
   expect(screen.getByText(/Check saved quote/)).toHaveTextContent('Check subscription status');
+  expect(screen.getByText(/Latest request for this quote/)).toHaveTextContent('A different plan change may also be waiting');
+  expect(screen.getByText(/A pending discount/)).toHaveTextContent('turned down, withdrawn, expired or not applied');
   expect(screen.queryByRole('link', { name: /Open Demo requests/ })).toBeNull();
   await user.click(screen.getByText('Prepare a note for Billing'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
