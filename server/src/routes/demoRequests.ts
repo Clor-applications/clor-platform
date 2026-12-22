@@ -2,7 +2,8 @@ import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
 import { isDisplayCode } from '../services/displayCodes.js';
 import { isSellableApp } from '../constants/appCatalog.js';
-import { waitingFor } from '../services/ops/approvals.js';
+import { statusOf, waitingFor } from '../services/ops/approvals.js';
+import { canReviewTrialQuote } from '../services/ops/trialQuotes.js';
 import { expired, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { APP_OF, publishedPlans, trialLengths, trialOffer, withImplied } from '../services/trialPlan.js';
 import { pausedRefusal } from '../services/platformSwitches.js';
@@ -614,8 +615,25 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id/setup', requireOperatorRole('S
 opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
   outsideTenant('ops: one demo request', async () => {
     const id = String(req.params.id);
-    const r = await platformPrisma.demoRequest.findUnique({ where: { id } });
+    // Read the quote, its latest decision and any other blocking request from
+    // one snapshot. A client may be checking after losing a confirmation.
+    const { r, waiting, decision } = await platformPrisma.$transaction(async tx => {
+      const r = await tx.demoRequest.findUnique({ where: { id } });
+      if (!r?.quoteId || !r.quote || !r.accountId) return { r, waiting: null, decision: null };
+      const now = new Date();
+      const waiting = r.quoteConvertedAt ? null : await waitingFor(r.accountId, tx, now);
+      const last = canReviewTrialQuote(res.locals.operatorRole) ? await tx.opsApproval.findFirst({
+        where: { accountId: r.accountId, kind: 'DEAL', payload: { path: ['quoteId'], equals: r.quoteId } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, createdAt: true, expiresAt: true, status: true, decidedAt: true },
+      }) : null;
+      const decision = last && (!r.quoteConvertedAt || last.status === 'APPROVED') ? {
+        id: last.id, requestedAt: last.createdAt, expiresAt: last.expiresAt, status: statusOf(last, now), decidedAt: last.decidedAt,
+      } : null;
+      return { r, waiting, decision };
+    }, { isolationLevel: 'RepeatableRead' });
     if (!r) return res.status(404).json({ error: 'No such request' });
+    res.setHeader('Cache-Control', 'private, no-store');
     const events = await platformPrisma.operatorAuditEvent.findMany({ where: { detail: { path: ['demoRequestId'], equals: id } }, orderBy: { at: 'desc' }, take: 50 });
     const people = await platformPrisma.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.operatorUserId))] } }, select: { id: true, fullName: true } });
     const who = new Map(people.map((p) => [p.id, p.fullName]));
@@ -624,9 +642,9 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
     // Staff may check a trial against this enquiry. An email match alone never associates the records.
     const trialAccount = !r.accountId && r.email ? (await matchingTrial(r.email))?.account ?? null : null;
     const saved = r.quote as SavedQuote | null;
-    const waiting = saved && r.quoteId && r.accountId && !r.quoteConvertedAt ? await waitingFor(r.accountId) : null;
     const quote = saved && r.quoteId ? { ...saved, id: r.quoteId, convertedAt: r.quoteConvertedAt,
-      expired: expired(saved.validThrough), pending: Boolean(waiting), approvalId: waiting?.id ?? null } : null;
+      expired: expired(saved.validThrough), pending: Boolean(waiting), approvalId: waiting?.id ?? null, decision,
+      otherPending: Boolean(waiting && canReviewTrialQuote(res.locals.operatorRole) && waiting.id !== decision?.id) } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
     const [withName] = await withOwners([r]);
     res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });

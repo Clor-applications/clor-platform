@@ -64,6 +64,37 @@ export function QuoteToReplace({ previous, current }) {
   </div>;
 }
 
+const decisionTime = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+const decisionAdvice = {
+  PENDING: 'This quote is waiting for approval. A different person must review it. Do not submit it again.',
+  REJECTED: 'This quote was turned down. Check the reason with Billing before discussing new terms.',
+  CANCELLED: 'The approval request was withdrawn. Check with the person who requested it before continuing.',
+  EXPIRED: 'The approval request expired. Check the quote date and current price before asking again.',
+  FAILED: 'The change was not applied. Ask Billing to check the decision and the current plan before trying again.',
+  APPROVED: 'This quote was approved. Check the subscription and receipt separately before confirming payment.',
+};
+const approvalLink = id => id ? '#/approvals/' + encodeURIComponent(id) : '#/approvals';
+
+function QuoteDecision({ quote, checking }) {
+  const { decision, pending, otherPending, approvalId } = quote;
+  const waiting = decision?.status === 'PENDING';
+  const time = waiting || decision?.status === 'EXPIRED' ? decision.expiresAt : decision?.decidedAt;
+  return <>
+    {decision && <div className="ops-quote-summary">
+      <p><b>Latest request for this quote</b><br />{decisionAdvice[decision.status] || 'Ask Billing to confirm the decision.'}</p>
+      {time && Number.isFinite(Date.parse(time)) && <p>{waiting ? 'Decision due by' : decision.status === 'EXPIRED' ? 'Request expired' : 'Decision recorded'} {decisionTime.format(new Date(time))} IST</p>}
+      <a className="ws-name-link" href={approvalLink(decision.id)}>{waiting ? 'Check approvals' : 'View quote decision'}</a>
+    </div>}
+    {pending && !waiting && <p>{otherPending
+      ? 'A different plan change is waiting. Check it before making another request.'
+      : checking ? 'A decision is pending on this account. Ask Billing to check Approvals before proceeding.'
+        : 'Another decision is pending on this account.'}{' '}
+      <a className="ws-name-link" href={approvalLink(approvalId)}>{otherPending ? 'Check other change' : 'Check approvals'}</a></p>}
+  </>;
+}
+
 export function QuoteCheck({ data, estimate, conflict, openRequest }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -105,9 +136,9 @@ export function QuoteCheck({ data, estimate, conflict, openRequest }) {
             : 'The end date differs. You chose ' + day(estimate.validThrough) + ' in India.'}</p>
           <QuoteChanges saved={estimate} current={q} />
         </>}
-        {q.convertedAt ? <p>Subscription started on {day(q.convertedAt)}. Open the account to check access and billing.</p>
-          : q.pending ? <p>A decision is pending on this account. {estimate ? 'Ask Billing to check Approvals before proceeding.' :
-            <a className="ws-name-link" href={q.approvalId ? '#/approvals/' + encodeURIComponent(q.approvalId) : '#/approvals'}>Check approvals</a>}</p>
+        {q.convertedAt && <p>Subscription started on {day(q.convertedAt)}. Open the account to check access and billing.</p>}
+        {q.decision || q.pending ? <QuoteDecision quote={q} checking />
+          : q.convertedAt ? null
           : !estimate ? <p>This check found no start date or pending decision for the current quote. Ask Billing to check the account before trying again.</p>
           : <p>Saving a quote alone does not start a subscription. Review the saved terms with the client before proceeding.</p>}
       </>}
@@ -167,9 +198,10 @@ export function SavedQuote({ data, billing, reload, preview }) {
         <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
       {!convertedAt && <QuoteCoverage request={request} plan={deal.plan} quantity={deal.quantity} />}
       {expired && !convertedAt && <p role="status">Quote expired. Agree a new end date with the client before replacing it.</p>}
+      {!recovery && (pending || quote.decision) && <QuoteDecision quote={quote} />}
       {convertedAt ? <p role="status">Subscription started on {day(convertedAt)}. Open the account to check access and billing.</p>
-        : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href={quote.approvalId ? '#/approvals/' + encodeURIComponent(quote.approvalId) : '#/approvals'}>Check approvals</a></p>
         : recovery ? <QuoteCheck data={data} conflict={recovery.conflict} />
+        : pending ? null
         : submitted ? <p role="status">{submitted}</p>
         : request.status === 'NOT_A_FIT' ? <p>This request is closed.</p>
         : !account ? <p>Confirm the company and link or create a trial before starting a paid subscription.</p>

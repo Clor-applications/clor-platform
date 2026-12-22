@@ -261,3 +261,45 @@ it('keeps the original request in the final billing decision alongside the actua
   expect(review.getByText(/Access ends for/)).toHaveTextContent('People, Attendance');
   expect(review.getByRole('button', { name: 'Start paid subscription' })).toBeDisabled();
 });
+
+const decision = { id: 'a-17', status: 'PENDING', requestedAt: '2026-12-21T18:45:00Z', expiresAt: '2026-12-23T18:45:00Z', decidedAt: null };
+
+it('separates the quote decision from an unrelated account change and links each to its own review', () => {
+  const previous = { ...decision, status: 'REJECTED', decidedAt: '2026-12-22T06:45:00Z' };
+  render(<SavedQuote data={{ ...data, quote: { ...quote, pending: true, approvalId: 'other', otherPending: true, decision: previous } }} billing />);
+  expect(screen.getByText(/This quote was turned down/)).toBeVisible();
+  expect(screen.getByText(/A different plan change is waiting/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'View quote decision' })).toHaveAttribute('href', '#/approvals/a-17');
+  expect(screen.getByRole('link', { name: 'Check other change' })).toHaveAttribute('href', '#/approvals/other');
+  expect(screen.queryByText('Review subscription')).toBeNull();
+});
+
+it.each([
+  ['CANCELLED', /request was withdrawn/], ['EXPIRED', /approval request expired/], ['FAILED', /change was not applied/],
+])('explains %s separately from the quote end date', (status, words) => {
+  render(<SavedQuote data={{ ...data, quote: { ...quote, decision: { ...decision, status } } }} billing={false} />);
+  expect(screen.getByText(words)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'View quote decision' })).toHaveAttribute('href', '#/approvals/a-17');
+  expect(screen.queryByText(/Quote expired/)).toBeNull();
+});
+
+it('reads a fast rejection after a lost reply without creating a second request', async () => {
+  vi.spyOn(api, 'opsDealQuote').mockResolvedValue({ matches: true, needsApproval: true, current: { status: 'trialing', items: [], updatedAt: 'seen' } });
+  const submit = vi.spyOn(api, 'opsSetDeal').mockRejectedValue(new Error('offline'));
+  const read = vi.spyOn(api, 'opsDemoRequest')
+    .mockResolvedValueOnce({ ...data, quote: { ...quote, decision, pending: true, approvalId: decision.id } })
+    .mockResolvedValueOnce({ ...data, quote: { ...quote, decision: { ...decision, status: 'REJECTED', decidedAt: '2026-12-22T06:45:00Z' } } });
+  render(<SavedQuote data={data} billing />);
+  click('Review subscription');
+  fireEvent.change(await screen.findByLabelText('Why'), { target: { value: 'Client agreed' } });
+  click('Request approval');
+  fireEvent.click(await screen.findByText('Check subscription status'));
+  expect(await screen.findByText(/This quote is waiting for approval/)).toBeVisible();
+  expect(screen.getByText(/24 Dec 2026/)).toHaveTextContent('IST');
+  click('Check subscription status');
+  expect(await screen.findByText(/This quote was turned down/)).toBeVisible();
+  expect(screen.queryByText(/no start date or pending decision/)).toBeNull();
+  expect(screen.queryByText('Request approval')).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(submit).toHaveBeenCalledOnce();
+});

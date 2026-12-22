@@ -110,10 +110,16 @@ export type ApprovalKind = (typeof APPROVAL_KINDS)[number];
 export const KIND_WORDS: Record<string, string> = { DEAL: 'Subscription deal', GRANT: 'Apps by hand' };
 export const ALREADY_WAITING = 'A change to this customer’s plan is already waiting in Approvals. Withdraw it there first, or wait for the decision.';
 
-/** Whether a change to this customer's plan is already waiting (a quick answer; askApproval asks again under the lock). */
-export const waitingFor = (accountId: string) => platformPrisma.opsApproval.findFirst({ where: { accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: new Date() } }, select: { id: true } });
+// Quote replacement, direct conversion and approval requests must agree on
+// which revision is still available before any of them writes.
+export async function lockApprovalAccount(tx: PlatformDb, accountId: string) {
+  await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${accountId} FOR UPDATE`;
+}
 
-export async function askApproval(req: Request, input: { kind: ApprovalKind; accountId: string | null; customerName: string; payload: unknown; summary: string; discountPercent: number | null; reason: string }) {
+/** Whether a change to this customer's plan is already waiting (a quick answer; askApproval asks again under the lock). */
+export const waitingFor = (accountId: string, tx: PlatformDb = platformPrisma, now = new Date()) => tx.opsApproval.findFirst({ where: { accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: now } }, select: { id: true } });
+
+export async function askApproval(req: Request, input: { kind: ApprovalKind; accountId: string | null; customerName: string; payload: unknown; summary: string; discountPercent: number | null; reason: string }, recheck?: (tx: PlatformDb) => Promise<void>) {
   const data = {
     kind: input.kind,
     accountId: input.accountId,
@@ -126,10 +132,9 @@ export async function askApproval(req: Request, input: { kind: ApprovalKind; acc
   };
   const a = await platformPrisma.$transaction(async (tx) => {
     if (input.accountId) {
-      await tx.$queryRaw`SELECT id FROM "Account" WHERE id = ${input.accountId} FOR UPDATE`;
-      /* Any kind: a deal and a grant both rewrite the plan, so they wait one at a time. */
-      const waiting = await tx.opsApproval.findFirst({ where: { accountId: input.accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: new Date() } }, select: { id: true } });
-      if (waiting) return null;
+      await lockApprovalAccount(tx, input.accountId);
+      if (await waitingFor(input.accountId, tx)) return null;
+      await recheck?.(tx);
     }
     return tx.opsApproval.create({ data });
   });

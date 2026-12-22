@@ -17,7 +17,7 @@ import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type PricePeriod } from '../services/pricing/engine.js';
 import { DealError, fromBookPlan, fromCustom, offerProblem, offerWords, periodEnd, priceDeal, unitWord, type DealOffer, type DealPlan } from '../services/pricing/deals.js';
-import { ALREADY_WAITING, approvalSettings, askApproval, saveApprovalDecision, type ApprovalDecision, waitingFor } from '../services/ops/approvals.js';
+import { ALREADY_WAITING, approvalSettings, askApproval, lockApprovalAccount, saveApprovalDecision, type ApprovalDecision, waitingFor } from '../services/ops/approvals.js';
 import { expectPlanUnchanged, planVersion } from '../services/ops/grants.js';
 import { buyerFor, createDraft } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
@@ -460,14 +460,19 @@ opsDealsRouter.post('/ops/demo-pricing/requests/:id', requireOperatorRole('SALES
       const { version, previousId, validThrough, reviewed } = p.data;
       const lead = await platformPrisma.demoRequest.findUnique({ where: { id }, select: { accountId: true } });
       if (!lead) throw new DealError('No such request.', 404);
-      if (lead.accountId && await waitingFor(lead.accountId)) throw new DealError(ALREADY_WAITING, 409);
       const { deal, renewal, needsApproval } = await calculateDemo({ ...p.data, requestId: id });
       if (p.data.reviewedRenewal !== renewal || !isDeepStrictEqual(reviewed, deal)) throw changedPrice();
       const quoteId = randomUUID();
       const quote: SavedQuote = { version, deal, renewal, needsApproval, validThrough, createdAt: new Date().toISOString() };
-      const saved = await platformPrisma.demoRequest.updateMany({
-        where: { id, accountId: lead.accountId, quoteId: previousId, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } },
-        data: { quoteId, quote },
+      const saved = await platformPrisma.$transaction(async tx => {
+        if (lead.accountId) {
+          await lockApprovalAccount(tx, lead.accountId);
+          if (await waitingFor(lead.accountId, tx)) throw new DealError(ALREADY_WAITING, 409);
+        }
+        return tx.demoRequest.updateMany({
+          where: { id, accountId: lead.accountId, quoteId: previousId, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } },
+          data: { quoteId, quote },
+        });
       });
       if (!saved.count) throw new DealError('The request or quote changed. Reopen the request to review it.', 409);
       await audit(req, 'DEMO_QUOTE_SAVED', {}, { demoRequestId: id, quoteId, previousId, ...quote }, { customerLog: false });
@@ -542,7 +547,7 @@ opsDealsRouter.post('/ops/accounts/:id/deal/quote', (req, res) =>
       if (!p.data.quoteId) return res.json(result((await quoteFor(id, p.data)).deal));
 
       // Only this read-only comparison may show a price without the saved discount.
-      const row = await platformPrisma.demoRequest.findFirst({ where: { accountId: id, quoteId: p.data.quoteId, quoteConvertedAt: null }, select: { quote: true } });
+      const row = await availableQuote(platformPrisma, id, p.data.quoteId);
       const saved = row?.quote as SavedQuote | null;
       if (!saved) throw new DealError('This quote was replaced, used or belongs to another account. Reopen the demo request.', 409);
       const { plan, period, quantity, offer } = saved.deal;
@@ -568,6 +573,13 @@ opsDealsRouter.post('/ops/accounts/:id/deal/quote', (req, res) =>
     }
   }),
 );
+
+function availableQuote(tx: PlatformDb, accountId: string, quoteId: string) {
+  return tx.demoRequest.findFirst({
+    where: { accountId, quoteId, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } },
+    select: { quote: true },
+  });
+}
 
 export const dealBody = dealFields.extend({
   quoteId: z.string().uuid().optional(),
@@ -638,11 +650,15 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
 
   await platformPrisma.$transaction(
     async (tx) => {
+      if (v.quoteId) {
+        await lockApprovalAccount(tx, id);
+        if (!opts.approval && await waitingFor(id, tx)) throw new DealError(ALREADY_WAITING, 409);
+      }
       if (opts.basedOn !== undefined) await expectPlanUnchanged(tx, id, opts.basedOn);
       if (v.quoteId) {
         // Claim inside the subscription transaction. Any later failure releases the quote too.
         const where = { accountId: id, quoteId: v.quoteId };
-        const claimed = await tx.demoRequest.updateMany({ where: { ...where, quoteConvertedAt: null }, data: { quoteConvertedAt: new Date() } });
+        const claimed = await tx.demoRequest.updateMany({ where: { ...where, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } }, data: { quoteConvertedAt: new Date() } });
         if (!claimed.count) throw new DealError('This quote changed or has already been used. Reopen the request.', 409);
         const saved = await tx.demoRequest.findFirstOrThrow({ where, select: { id: true, quote: true } });
         if (!checkQuote(saved.quote, deal, q.renewal)) throw changedPrice();
@@ -748,7 +764,7 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
           throw new DealError('Review the current trial before starting the subscription.', 400);
         if (v.reviewedApproval !== overLimit(q.deal, limit))
           throw new DealError('The approval rule changed. Review this subscription again before continuing.', 409);
-        const row = await platformPrisma.demoRequest.findFirst({ where: { accountId: id, quoteId: v.quoteId, quoteConvertedAt: null }, select: { quote: true } });
+        const row = await availableQuote(platformPrisma, id, v.quoteId);
         if (!checkQuote(row?.quote, q.deal, q.renewal)) throw changedPrice();
         const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { updatedAt: true, status: true } });
         if (!sub || sub.status !== 'trialing' || sub.updatedAt.toISOString() !== v.reviewedSubscription)
@@ -764,7 +780,14 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
         const summary = v.quoteId
           ? `End trial. ${rupees(q.deal.total)} including GST where applicable${q.renewal != null ? ', then ' + rupees(q.renewal) : ''}. ${dealSummary(q)}`.slice(0, 300)
           : dealSummary(q);
-        const approval = await askApproval(req, { kind: 'DEAL', accountId: id, customerName, payload, summary, discountPercent: Math.round(discountShare(q.deal)), reason: v.reason });
+        const { quoteId, reviewedSubscription } = v;
+        const approval = await askApproval(req, {
+          kind: 'DEAL', accountId: id, customerName, payload, summary, discountPercent: Math.round(discountShare(q.deal)), reason: v.reason,
+        }, quoteId ? async tx => {
+          await expectPlanUnchanged(tx, id, reviewedSubscription ?? null);
+          const latest = await availableQuote(tx, id, quoteId);
+          if (!checkQuote(latest?.quote, q.deal, q.renewal)) throw changedPrice();
+        } : undefined);
         /* The check above is a quick answer; askApproval makes it again under a lock, for two asking at once. */
         if (!approval) return res.status(409).json({ error: ALREADY_WAITING });
         return res.status(202).json({ needsApproval: true, approval, limit });

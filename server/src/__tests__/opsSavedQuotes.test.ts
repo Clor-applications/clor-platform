@@ -109,6 +109,9 @@ it('requires another person and rechecks duration even when discount percentage 
   expect((await q.lead()).quoteConvertedAt).toBeNull();
   expect((await q.offer()).redemptions).toBe(0);
   await db.offer.update({ where: { code: q.code }, data: { durationPeriods: 2 } });
+  const leadId = (await q.lead()).id;
+  const history = () => request(app).get('/api/ops/demo-requests/' + leadId).set(billing.h).expect(200);
+  expect((await history()).body.quote.decision).toMatchObject({ id, status: 'FAILED' });
   const second = await ask();
   const linked = await request(app).get('/api/ops/demo-requests/' + (await q.lead()).id).set(sales.h).expect(200);
   expect(linked.body.quote).toMatchObject({ pending: true, approvalId: second });
@@ -125,6 +128,9 @@ it('requires another person and rechecks duration even when discount percentage 
   expect(decisions.map(r => r.status).sort()).toEqual([200, 409]);
   const outcome = await db.opsApproval.findUniqueOrThrow({ where: { id: second } });
   expect(outcome.status).toBe('APPROVED');
+  const converted = await history();
+  expect(converted.headers['cache-control']).toContain('no-store');
+  expect(converted.body.quote).toMatchObject({ pending: false, convertedAt: expect.any(String), decision: { id: second, status: 'APPROVED' } });
   expect(outcome.decidedBy).toBe(decisions[0].status === 200 ? reviewer.userId : other.userId);
   expect(outcome.result).toEqual({ invoiceId: null, invoiceCheck: false });
   await approve(second).expect(409);
@@ -306,4 +312,58 @@ it('checks each company separately before naming its enabled apps in setup instr
   expect(info.companies).toContainEqual({ code: second.code, name: second.name, apps: ['accounting'] });
   await toggle(org.id, false);
   expect((await read()).companies).toContainEqual({ code: org.code, name: org.name, apps: ['accounting'] });
+});
+
+it('recovers the latest decision for this exact quote independently of other pending changes', async () => {
+  const q = await fixture(40);
+  const lead = await q.lead();
+  const read = async (actor = sales) => (await request(app).get('/api/ops/demo-requests/' + lead.id).set(actor.h).expect(200)).body.quote;
+  const ask = async () => (await q.submit().expect(202)).body.approval.id;
+  const first = await ask();
+  const pending = await read();
+  expect(pending.decision).toEqual({ id: first, status: 'PENDING', requestedAt: expect.any(String), expiresAt: expect.any(String), decidedAt: null });
+  await request(app).post('/api/ops/approvals/' + first + '/reject').set(reviewer.h).send({ note: 'Private reason for the reviewer' }).expect(200);
+  const rejected = await read();
+  expect(rejected).toMatchObject({ pending: false, decision: { id: first, status: 'REJECTED', decidedAt: expect.any(String) } });
+  expect(JSON.stringify(rejected)).not.toContain('Private reason');
+  expect((await read(await staff('SUPPORT'))).decision).toBeNull();
+  const next = await ask();
+  await request(app).post('/api/ops/approvals/' + next + '/withdraw').set(billing.h).send({}).expect(200);
+  expect((await read()).decision).toMatchObject({ id: next, status: 'CANCELLED' });
+  const third = await ask();
+  await db.opsApproval.update({ where: { id: third }, data: { expiresAt: new Date(0) } });
+  expect(await read()).toMatchObject({ pending: false, decision: { id: third, status: 'EXPIRED' } });
+  const other = await db.opsApproval.create({ data: { accountId: q.accountId, kind: 'GRANT', requestedBy: billing.userId,
+    summary: 'Other change', payload: {}, reason: 'Customer request', expiresAt: new Date(Date.now() + 60000) } });
+  expect(await read()).toMatchObject({ pending: true, otherPending: true, approvalId: other.id, decision: { id: third, status: 'EXPIRED' } });
+  await q.save({ previousId: q.quoteId }).expect(409);
+  await request(app).post('/api/ops/approvals/' + other.id + '/withdraw').set(billing.h).send({}).expect(200);
+  await q.save({ previousId: q.quoteId }).expect(201);
+  expect((await read()).decision).toBeNull();
+  expect((await q.plan()).status).toBe('trialing');
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('never leaves a pending request for a quote replaced during submission', async () => {
+  const q = await fixture(40);
+  const [replacement, approval] = await Promise.all([q.save({ previousId: q.quoteId }), q.submit()]);
+  expect([[201, 409], [409, 202]]).toContainEqual([replacement.status, approval.status]);
+  const found = await db.opsApproval.findFirst({ where: { accountId: q.accountId, status: 'PENDING' } });
+  if (approval.status === 202) expect(found?.payload).toMatchObject({ quoteId: (await q.lead()).quoteId });
+  else expect(found).toBeNull();
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('refuses a closed lead in price review, direct conversion and final approval', async () => {
+  for (const percent of [20, 40]) {
+    const q = await fixture(percent);
+    const approval = percent === 40 ? (await q.submit().expect(202)).body.approval.id : null;
+    await db.demoRequest.update({ where: { id: (await q.lead()).id }, data: { status: 'NOT_A_FIT' } });
+    await q.compare().expect(409);
+    await q.submit().expect(409);
+    if (approval) await request(app).post('/api/ops/approvals/' + approval + '/approve').set(reviewer.h).send({}).expect(409);
+    expect((await q.lead()).quoteConvertedAt).toBeNull();
+    expect((await q.plan()).status).toBe('trialing');
+    expect((await q.offer()).redemptions).toBe(0);
+  }
 });
