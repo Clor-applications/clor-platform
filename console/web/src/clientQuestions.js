@@ -96,6 +96,26 @@ export const clientQuestions = [
     note: 'Please check accountant access with the client administrator. Confirm the company, branch, permitted apps, role and end time in India. Leave access unchanged and confirm who will follow up.',
   },
   {
+    title: 'An access reminder is missing or paused',
+    match: /\b((?:invitation|invite|outside access|accountant|access) (?:rule|reminders?|automation)|reminders? (?:for |about )?(?:an? )?(?:invitation|invite|outside access|accountant|access)|unanswered invitations?|outside access ending|reminder rule)\b/,
+    id: 'client-reminder', label: 'Access reminders', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Were you expecting a reminder inside CLOR or an invitation email? Which company and reminder were you checking? Please keep the invitation link private.',
+    first: 'Open Admin Centre → Automations for that company. For Unanswered invitations, CLOR reminds the sender or owner inside the app. For Outside access ending, it warns selected people. Neither rule sends an invitation or changes access.',
+    contact: 'Ask someone who can edit the company profile to check the rule and Activity. Posted means it appeared in CLOR. For Skipped, read the reason. For Failed, review a retry only if it is offered. If a save stopped responding, choose Check saved rule first.',
+    verify: 'Confirm the recipient, timing and latest version. If the team wants reminders back, use Review settings, preview notices and publish. If an access deadline is close, check access directly. Ask Support for help if the issue continues.',
+    note: 'Please check the reminder with a company profile editor. Confirm the intended recipient, current version and latest notice status. Check why it was skipped or failed before retrying. Keep links and private details out of this note.',
+  },
+  {
+    title: 'A staff alert for sales or attendance is missing',
+    match: /\b(staff automations?|ops automations?|staff checks?|first contact due|lead alerts?|attendance alerts?|delayed attendance rule|automation rules?|automation failed)\b/,
+    id: 'client-automation', label: 'Staff alert rules', team: 'Support', workspace: 'Staff automations', destination: 'alerts?section=automations',
+    caller: 'Is this about a callback or a missing attendance record? When did you expect it? I’ll ask the team to check the original record.',
+    first: 'Every ten minutes, enabled rules look for unanswered enquiries or delayed attendance and update staff alerts. They never call clients or resend attendance. A missing alert does not prove the work is done.',
+    contact: 'In Ops, open Alerts → Staff automations. Check the team, waiting time and latest result. Only an Ops owner can change or retry a rule. Pausing closes its alerts immediately. Ask Sales to check callbacks or Support to check attendance manually.',
+    verify: 'Check the next result and confirm the original work with the team. For another failure, contact the engineer on duty. If pay is at risk, tell Support immediately.',
+    note: 'Please check Staff automations in Ops and confirm the rule, team and last result. Check the original work manually. Ask an Ops owner about a failed check and tell Engineering if it fails again.',
+  },
+  {
     title: 'An invitation is missing or the link expired',
     match: /\b(invite|invites|invited|invitation|invitations|joining link|join link|link to join)\b/,
     id: 'client-invitation', label: 'Invitation link', team: 'Support', workspace: 'Customers', destination: 'customers',
@@ -197,6 +217,7 @@ export function clientMatches(query) {
   });
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
+    || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
     || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'));

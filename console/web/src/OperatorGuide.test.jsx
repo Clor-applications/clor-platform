@@ -85,6 +85,11 @@ it.each([
 it.each([
   ['customer login failed', 'client-login', 'tickets'],
   ['invoice won’t save', 'client-save', 'tickets'],
+  ['first contact due', 'client-automation', 'alerts?section=automations'],
+  ['staff automations', 'client-automation', 'alerts?section=automations'],
+  ['invitation reminder', 'client-reminder', 'tickets'],
+  ['accountant reminder', 'client-reminder', 'tickets'],
+  ['wrong company in invitation reminder', 'client-privacy', 'tickets'],
   ['company role did not save', 'client-role', 'tickets'],
   ['employee lost permission after role change', 'client-role', 'tickets'],
   ['branch roles', 'client-role', 'tickets'],

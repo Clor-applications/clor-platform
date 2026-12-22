@@ -30,7 +30,7 @@ const TASKS = [
 ];
 
 const OPS = [
-  { path: 'workflows', label: 'Ops workflows', detail: 'Alerts, tickets, checks, offers, pricing and subscription credits.', Icon: ListChecks },
+  { path: 'workflows', label: 'Ops workflows', detail: 'Find daily work, staff automations, reports and customer tasks.', Icon: ListChecks },
   { path: 'customers', label: 'Customer accounts', detail: 'Workspaces, access, and subscriptions.', Icon: Building2 },
   { path: 'tickets', label: 'Support tickets', detail: 'Customer issues and replies.', Icon: Headset },
   { path: 'health', label: 'Background jobs', detail: 'Job runs and failures.', Icon: Activity },
