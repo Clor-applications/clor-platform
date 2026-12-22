@@ -89,6 +89,7 @@ export const OPERATOR_ACTION_LABELS: Record<string, string> = {
   EMAIL_RESENT: 'Sent an email again',
   APP_CATALOGUE_CHANGED: 'Changed an app in the catalogue',
   DEMO_LIST_EXPORTED: 'Requested a demo list download',
+  SUBSCRIPTION_LIST_EXPORTED: 'Requested a subscription list download',
   USER_LIST_EXPORTED: 'Requested a user list download',
   DEMO_VIEWS_CHANGED: 'Updated personal demo lists',
   DEMO_REQUEST_STATUS: 'Moved a demo request on',

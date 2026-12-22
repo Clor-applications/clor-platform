@@ -1,3 +1,4 @@
+import { FilteredExport } from './FilteredExport';
 import { useQueue, useQueueView } from './useQueue';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dayText } from '@ui/utils/errorWords';
@@ -288,6 +289,26 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
 
 const STATUS = { active: ['Active', 'ws-pill ws-pill--ok'], trialing: ['Trial', 'ws-pill ws-pill--warn'], past_due: ['Overdue', 'ws-pill ws-pill--danger'], paused: ['Paused', 'ws-pill ws-pill--off'], cancelled: ['Cancelled', 'ws-pill ws-pill--off'] };
 
+const subscriptionTabs = [
+  ['active', 'Active'],
+  ['renewing', 'Renews in 30 days'],
+  ['trialing', 'Trial'],
+  ['ending', 'Trial ends in 7 days'],
+  ['paused', 'Paused'],
+  ['past_due', 'Overdue'],
+  ['cancelled', 'Cancelled'],
+  ['all', 'All'],
+];
+const subscriptionColumns = [
+  ['Account', 'name'], ['Account ID', 'code'], ['Plan', 'planName'],
+  ['Billed', s => s.interval === 'year' ? 'Yearly' : s.interval === 'month' ? 'Monthly' : ''],
+  ['Apps', s => s.apps.map(a => APP_NAMES[a] || a).join('; ')],
+  ['Amount (₹, before GST)', s => s.amount == null ? '' : (s.amount / 100).toFixed(2)],
+  ['Next date (IST)', s => dayText(s.status === 'trialing' ? s.trialEndsAt : s.renewsAt)],
+  ['Status', s => STATUS[s.status]?.[0] || s.status],
+  ['Ends at next date', s => s.status === 'trialing' || s.cancelAtPeriodEnd ? 'Yes' : ''],
+];
+
 export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'active', views }) {
   const [view, setView] = useQueueView(views, 'subscriptions', initialStatus, {
     tab: [...Object.keys(STATUS), 'all', 'renewing', 'ending'].includes(initialStatus) ? initialStatus : 'active',
@@ -298,25 +319,6 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
   const fetchPage = useCallback(() => opsSubscriptions({ status: tab === 'all' ? '' : tab, page, q: q.trim() }), [tab, page, q]);
   const { data: d, error, reload: load } = useQueue(fetchPage, 'load the subscriptions', q.trim() ? 200 : 0);
   const sum = d?.summary;
-
-  /* Export the rows this tab shows, as a spreadsheet. */
-  const exportCsv = () => {
-    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Account', 'Account ID', 'Plan', 'Billed', 'Apps', 'Amount (₹, before GST)', 'Renews or trial ends', 'Status'].map(cell).join(',')];
-    for (const s of d?.subscriptions || []) {
-      lines.push(
-        [s.name, s.code, s.planName || '', s.interval === 'year' ? 'Yearly' : s.interval === 'month' ? 'Monthly' : '', s.apps.map((a) => APP_NAMES[a] || a).join('; '), s.amount != null ? (s.amount / 100).toFixed(2) : '', dayText(s.status === 'trialing' ? s.trialEndsAt : s.renewsAt), STATUS[s.status]?.[0] || s.status]
-          .map(cell)
-          .join(','),
-      );
-    }
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `clor-subscriptions-${tab}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   /* Totals as a count line under the title, never figure tiles on a list page (DESIGN.md; design audit step 2).
      Zero clauses drop out; an exception clause takes the warning or red figure and filters the list. */
@@ -336,25 +338,18 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
         counts={counts}
         actions={<>
           {openRenewals && <button type="button" className="ws-btn ws-btn--primary" onClick={openRenewals}>Renewal follow-ups</button>}
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!d?.subscriptions?.length}>
-            {d?.total > d?.pageSize ? 'Export page' : 'Export'}
-          </button>
+          {d && <FilteredExport data={d} visible={d.subscriptions} refresh={load} allowPage
+            fileName={`clor-subscriptions-${tab}`} subject={d.total === 1 ? 'subscription' : 'subscriptions'}
+            description={[subscriptionTabs.find(([key]) => key === tab)?.[1], q.trim() && `Search “${q.trim()}”`].filter(Boolean).join(' · ')}
+            columns={subscriptionColumns}
+            load={exportScope => opsSubscriptions({ status: tab === 'all' ? '' : tab, q: q.trim(), page, exportScope, exportCount: d.total })} />}
         </>}
       />
       <Tabs
         label="Which subscriptions"
         value={tab}
         onChange={setTab}
-        tabs={[
-          ['active', 'Active'],
-          ['renewing', 'Renews in 30 days'],
-          ['trialing', 'Trial'],
-          ['ending', 'Trial ends in 7 days'],
-          ['paused', 'Paused'],
-          ['past_due', 'Overdue'],
-          ['cancelled', 'Cancelled'],
-          ['all', 'All'],
-        ]}
+        tabs={subscriptionTabs}
       />
       <div className="ops-price-actions">
         <input className="ui-input ops-offer-search" type="search" maxLength={120} aria-label="Search subscriptions" placeholder="Account, company, code or plan" value={q} onChange={e => setView({ tab, page: 0, q: e.target.value })} />

@@ -222,3 +222,27 @@ it('keeps edits on a failed recheck and lets the operator cancel without applyin
   expect(screen.getByText(/Row 2 · bad/)).toBeVisible();
   expect(api.createInvitation).not.toHaveBeenCalled();
 });
+
+it('keeps an unsaved correction when leaving is cancelled, even after the row passed review', async () => {
+  const close = vi.fn();
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    render(<AdminImport kind="invitations" orgId="one" companyName="Client" onChange={vi.fn()} onClose={close} />);
+    await reviewInvites('bad,E,Viewer');
+    fireEvent.click(button('Correct row 2'));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'fix@example.test' } });
+    fireEvent.click(button('Check correction'));
+    await screen.findByText('Review changes');
+    for (const label of ['Choose another file', 'Cancel']) {
+      fireEvent.click(button(label));
+      await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Download corrections/)));
+      confirm.mockClear();
+      expect(screen.getByText(/fix@example.test/)).toBeVisible();
+    }
+    expect(close).not.toHaveBeenCalled();
+    expect(api.createInvitation).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    fireEvent.click(button('Choose another file'));
+    expect(await screen.findByLabelText(/Choose a CSV/)).toBeEnabled();
+  } finally { confirm.mockRestore(); }
+});

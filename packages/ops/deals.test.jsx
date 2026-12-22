@@ -229,3 +229,19 @@ describe('operator console: subscriptions', () => {
     expect(open).toHaveBeenCalledWith('a');
   });
 });
+
+it('reviews the complete filtered subscription count and preserves the search on download', async () => {
+  const row = { id: 'a', accountId: 'a', name: 'Example', apps: [], status: 'active', amount: 10000 };
+  api.opsSubscriptions.mockResolvedValue({ subscriptions: [row], page: 0, total: 51, pageSize: 50 });
+  render(<Subscriptions initialStatus="renewing" />);
+  fireEvent.change(screen.getByLabelText('Search subscriptions'), { target: { value: ' Example ' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+  const dialog = screen.getByRole('dialog', { name: 'Export subscriptions?' });
+  expect(dialog).toHaveTextContent('Renews in 30 days');
+  expect(dialog).toHaveTextContent('Example');
+  fireEvent.click(within(dialog).getByLabelText(/All matching/));
+  api.opsSubscriptions.mockRejectedValueOnce({ status: 409 });
+  fireEvent.click(within(dialog).getByText('Download CSV'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/list changed/i);
+  expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', page: 0, q: 'Example', exportScope: 'all', exportCount: 51 });
+});

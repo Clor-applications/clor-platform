@@ -36,6 +36,56 @@ export const clientQuestions = [
     note: 'Please check the original Books entry and any matching payment before advising a retry. Confirm the balance and who will update the client. No change to the CLOR plan is requested.',
   },
   {
+    title: 'A branch or invitation import stopped',
+    match: /\b(import(?:ing|s)?|upload(?:ing|ed)?|csv|xlsx|spreadsheet|recheck unfinished rows|download corrections|correct row|skipped rows)\b/,
+    id: 'client-import', label: 'Import branches or invitations', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Are you adding branches or inviting people in Admin Centre? Please leave the panel open. Which step or row number stopped? Keep the file and email addresses private.',
+    first: 'For these two imports, open Branches or Invitations in Admin Centre. If you edited a row, choose Check correction. Use Download corrections before leaving to keep edits. Use Recheck unfinished rows if a reply went missing. Check the directory before repeating anything.',
+    contact: 'After a reload, choose the same file and columns and select Review rows. This browser may remember completed positions for seven days. Use Needs correction to fix a row. Skipped can mean it already exists. If the company, role or sign-in changed, ask the administrator to review access.',
+    verify: 'Confirm the company and every ready row, including rows hidden by a filter. Only the authorised person should continue. Creating branches gives them access. Sending invitations emails each ready person. Compare the directory with the result before closing.',
+    note: 'Please check the company, import step, row counts and whether the directory already changed. Confirm the remaining rows with the administrator before any retry. No spreadsheet or personal data is attached.',
+  },
+  {
+    title: 'A Tally import may have run twice',
+    match: /\btally(?:prime)?\b.*\b(import|export|sync|duplicate|duplicated|twice|vouchers?|retry)\b|\b(import|export|sync|duplicate|duplicated|vouchers?)\b.*\btally(?:prime)?\b/,
+    id: 'client-tally', label: 'Tally import or repeat voucher', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Please pause before importing again. Did the file come from CLOR or from Tally? Did the totals change? Please keep the file and financial details private.',
+    first: 'A voucher is a transaction record. A repeated import could count the same transaction twice. Ask the authorised accountant to compare the company, date range and number of records before and after the import.',
+    contact: 'If records are missing, repeated or unclear, ask Support and the accountant to check the original result. Tell them which app received the file and when. Do not ask the client to retry, delete entries or restore a backup.',
+    verify: 'Keep the case open until the accountant confirms that each expected transaction appears once and balances agree. Testing a repeat import belongs in a disposable test company.',
+    note: 'Please check the original Tally transfer with the authorised accountant. Confirm the direction, time, counts and whether balances agree. Do not repeat or reverse the transfer.',
+  },
+  {
+    title: 'A subscription download has missing rows',
+    match: /\b(subscriptions?|renewals?|plans?)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(subscriptions?|renewals?|plans?)\b/,
+    id: 'staff-export', label: 'Download subscriptions', team: 'Billing', workspace: 'Subscriptions', destination: 'subscriptions',
+    caller: 'Which status and search did you use? Did you select the page on screen or every matching row? Please keep customer names and prices private.',
+    first: 'In Ops → Subscriptions, check the tab, search and result count. Choose Export CSV to review the spreadsheet. With several pages, This page only is selected first. All matching rows includes up to 5,000. Narrow the search for larger lists.',
+    contact: 'If the list changed, choose Refresh results and review the new count before downloading. If access is refused, ask your team lead to check your Ops access. Never borrow a sign-in.',
+    verify: 'Compare the file with the chosen count, excluding the heading. Prices are before GST. Check whether the next date is an end date. The download is recorded and does not change a subscription.',
+    note: 'Please confirm the selected subscription tab, page, expected count and access. Check for recent changes before another export. No customer file or search text is attached.',
+  },
+  {
+    title: 'A user directory download looks incomplete',
+    match: /\b(users?|directory)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(users?|directory)\b/,
+    id: 'staff-users-export', label: 'Download the user directory', team: 'Support', workspace: 'Users', destination: 'users',
+    caller: 'Which sign-in and status filters were selected? How many users were listed? Please keep names, email addresses and the file private.',
+    first: 'With separate Ops access, open Users. Review the search and filters before choosing Export CSV. It includes all matching pages up to 5,000 people. Narrow the filters if there are more.',
+    contact: 'The file contains personal details and sign-in information. If the list changes, choose Refresh results. Ask your team lead about refused access. Report unexpected access privately to the security lead.',
+    verify: 'Check the row count against the number of people. One person can belong to several companies. Downloading does not invite anyone or change access.',
+    note: 'Please verify the directory filters, count and operator permissions before another download. No personal data or file is attached.',
+  },
+  {
+    title: 'A demo request download has missing rows',
+    match: /\b(demos?|leads?)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(demos?|leads?)\b/,
+    id: 'staff-demo-export', label: 'Download demo requests', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
+    caller: 'Which filters were selected, and how many requests were shown? Please keep the contact list private.',
+    first: 'Ask an authorised Sales colleague to open Ops → Demo requests. Check the owner, dates in India time and visible columns. Export CSV covers all matching pages up to 5,000 requests. Narrow the filters for larger lists.',
+    contact: 'Hidden columns and private notes stay out of the file. If the list changed, choose Refresh results and review the count. Ask a team lead if the export is unavailable.',
+    verify: 'Compare the number of requests with the file, excluding the heading. Keep contact details private. Downloading a file does not contact anyone.',
+    note: 'Please check the demo view, visible columns, date range and result count. Confirm permission before downloading again. No contact list is attached.',
+  },
+  {
     title: 'A setup step is stuck or the assignment notice is missing',
     match: /\b(set ?up (?:step|problem|assignment|notice|ticket|help|request|follow up)|(?:stuck|blocked) (?:in |on )?(?:company )?set ?up|(?:company set ?up|onboarding|checklist) (?:is )?(?:stuck|blocked)|my open steps|assign(?:ed|ing)? (?:a |the )?set ?up step)\b/,
     id: 'client-setup-step', label: 'Blocked setup step', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -219,6 +269,7 @@ export function clientMatches(query) {
   const booksPayment = paymentWords.test(words) && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
   const matches = clientQuestions.filter(q => {
     if (!q.match.test(words)) return false;
+    if (q.id === 'client-import' && !/\b(branch(?:es)?|invitations?|invites?|admin centre|recheck unfinished rows|download corrections|correct row|skipped rows)\b/.test(words)) return false;
     if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
     if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
     if (q.id === 'client-books-payment') return booksPayment;
@@ -227,6 +278,8 @@ export function clientMatches(query) {
   });
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
+    || matches.find(q => q.id === 'client-tally')
+    || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
     || matches.find(q => q.id === 'client-accountant')

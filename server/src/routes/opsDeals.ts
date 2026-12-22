@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
@@ -281,14 +281,14 @@ const planShape = (p: any, names: Map<string, string>) => ({
 });
 
 /** Customers by the name the console shows them under: their first company, unless the account was named. */
-export const accountNames = async (ids: Array<string | null>) => {
+export const accountNames = async (ids: Array<string | null>, db: PlatformDb = platformPrisma) => {
   const list = [...new Set(ids.filter(Boolean))] as string[];
   if (!list.length) return new Map<string, string>();
   const [rows, owners] = await Promise.all([
-    platformPrisma.account.findMany({ where: { id: { in: list } }, select: { id: true, name: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
-    platformPrisma.accountMembership.findMany({ where: { accountId: { in: list }, role: 'OWNER' }, select: { accountId: true, userId: true } }),
+    db.account.findMany({ where: { id: { in: list } }, select: { id: true, name: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
+    db.accountMembership.findMany({ where: { accountId: { in: list }, role: 'OWNER' }, select: { accountId: true, userId: true } }),
   ]);
-  const users = owners.length ? await platformPrisma.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { id: true, fullName: true } }) : [];
+  const users = owners.length ? await db.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { id: true, fullName: true } }) : [];
   const fullName = new Map(users.map((u) => [u.id, u.fullName]));
   const owner = new Map(owners.map((o) => [o.accountId, fullName.get(o.userId)]));
   return new Map(rows.map((r) => [r.id, customerTitle(r.name, owner.get(r.id), r.orgs[0]?.name)]));
@@ -787,41 +787,44 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
       status: z.enum(['active', 'trialing', 'past_due', 'paused', 'cancelled', 'renewing', 'ending', '']).optional(),
       page: z.coerce.number().int().min(0).max(10000).optional(),
       q: z.string().trim().max(120).optional(),
-    }).safeParse(req.query);
+      exportCount: z.coerce.number().int().positive().safe().optional(),
+      exportScope: z.enum(['page', 'all']).optional(),
+    }).strict().safeParse(req.query);
     if (!filter.success) return res.status(400).json({ error: 'Check the subscription filters.' });
-    const { status, q, page } = filter.data;
-    const now = new Date();
-    const upcoming = (days: number) => ({ gte: now, lte: new Date(now.getTime() + days * 86_400_000) });
-    const match = { contains: q, mode: 'insensitive' as const };
-    const accounts = q ? await platformPrisma.account.findMany({
-      where: { OR: [{ name: match }, { code: match }, { orgs: { some: { name: match } } }] }, select: { id: true },
-    }) : [];
-    const where = {
-      ...(status === 'renewing' ? { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: upcoming(30) }
-        : status === 'ending' ? { status: 'trialing', trialEndsAt: upcoming(7) } : status ? { status } : {}),
-      ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
-    };
-    const pageSize = page == null ? 500 : 50;
-    const [rows, total] = await Promise.all([
-      platformPrisma.subscription.findMany({
-        where, skip: (page ?? 0) * pageSize, take: pageSize,
-        orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
-        include: { items: { select: { appCode: true } } },
-      }),
-      platformPrisma.subscription.count({ where }),
-    ]);
-    const [codes, titles] = await Promise.all([platformPrisma.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId))]);
-    const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
-    const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
-    let monthly = 0;
-    for (const r of rows) {
-      const c = charged(r);
-      if (r.status !== 'active' || c == null) continue;
-      monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
+    const { status, q, page, exportCount, exportScope } = filter.data;
+    if (Boolean(exportCount) !== Boolean(exportScope) || (exportScope && page == null) ||
+        (exportScope === 'all' && exportCount! > 5000)) {
+      return res.status(400).json({ error: 'Check the download scope and number of subscriptions.' });
     }
-    res.json({
-      total, page: page ?? 0, pageSize,
-      subscriptions: rows.map((r) => ({
+    const read = async (db: PlatformDb) => {
+      const now = new Date();
+      const upcoming = (days: number) => ({ gte: now, lte: new Date(now.getTime() + days * 86_400_000) });
+      const match = { contains: q, mode: 'insensitive' as const };
+      const accounts = q ? await db.account.findMany({
+        where: { OR: [{ name: match }, { code: match }, { orgs: { some: { name: match } } }] }, select: { id: true },
+      }) : [];
+      const where = {
+        ...(status === 'renewing' ? { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: upcoming(30) }
+          : status === 'ending' ? { status: 'trialing', trialEndsAt: upcoming(7) } : status ? { status } : {}),
+        ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
+      };
+      const pageSize = page == null ? 500 : 50;
+      const [rows, total] = await Promise.all([
+        db.subscription.findMany({
+          where, skip: exportScope === 'all' ? 0 : (page ?? 0) * pageSize,
+          take: exportScope === 'all' ? exportCount : pageSize,
+          orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
+          include: { items: { select: { appCode: true }, orderBy: { appCode: 'asc' } } },
+        }),
+        db.subscription.count({ where }),
+      ]);
+      if (exportScope && (total !== exportCount || !rows.length)) return null;
+      const [codes, titles] = await Promise.all([db.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId), db)]);
+      const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
+      const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
+      const subscriptions = rows.map((r) => ({
+        id: r.accountId,
+        updatedAt: r.updatedAt,
         accountId: r.accountId,
         name: byId.get(r.accountId)?.name || 'A customer',
         code: byId.get(r.accountId)?.code || null,
@@ -840,10 +843,27 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         renewsAt: r.currentPeriodEnd,
         cancelAtPeriodEnd: r.cancelAtPeriodEnd,
         byHand: !r.gatewayName,
-      })),
-      monthly,
-      summary: await subscriptionSummary(now),
-    });
+      }));
+      if (exportScope) {
+        await db.operatorAuditEvent.create({ data: {
+          operatorUserId: req.auth!.userId, action: 'SUBSCRIPTION_LIST_EXPORTED',
+          detail: { status: status || 'all', scope: exportScope, rows: rows.length, searched: Boolean(q), ...(exportScope === 'page' && { page }) },
+        } });
+        return { rows: subscriptions.map(({ id, updatedAt, name, code, planName, interval, apps, amount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd }) =>
+          ({ id, updatedAt, name, code, planName, interval, apps, amount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd })) };
+      }
+      let monthly = 0;
+      for (const r of rows) {
+        const c = charged(r);
+        if (r.status !== 'active' || c == null) continue;
+        monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
+      }
+      return { total, page: page ?? 0, pageSize, subscriptions, monthly, summary: await subscriptionSummary(now) };
+    };
+    // Keep the matched accounts, prices, displayed names and audit count in one snapshot.
+    const result = exportScope ? await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' }) : await read(platformPrisma);
+    if (!result) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
+    res.json(result);
   }),
 );
 

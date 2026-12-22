@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createBranch, listBranches, listRoles, reviewAdminImport } from '@platform/admin/admin';
 import { createInvitation } from '@platform/admin/account';
 import { downloadCsv, downloadCsvTemplate } from '@ui/utils/csv';
+import { confirmDialog } from '@ui/components/ui/notify';
 import { errorWords } from '@ui/utils/errorWords';
 import { WsDrawer } from './wsKit';
 import { importFields, mapSheet, readSheet, reviewRows, suggestMapping } from './importSheet';
@@ -9,6 +10,11 @@ import ImportCorrection from './ImportCorrection';
 import { importKey, rememberProgress, resumeProgress } from './importProgress';
 import './adminImport.css';
 
+const discardCorrections = {
+  title: 'Leave without saving corrections?',
+  message: 'Edits in this panel will be lost. Use Download corrections to keep them. Rows already created will stay in the directory.',
+  confirmLabel: 'Discard corrections', cancelLabel: 'Keep reviewing', stayFirst: true,
+};
 const labels = { ready: 'Ready', issue: 'Needs correction', skipped: 'Skipped', saved: 'Created', pending: 'Unprocessed' };
 const storageKey = (orgId, kind) => ['clor', 'columns', orgId, kind].join('.');
 const count = (rows, state) => rows.filter(row => row.state === state).length;
@@ -134,6 +140,19 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
 
   const ready = rows?.filter(r => r.state === 'ready') || [];
   const corrections = rows?.filter(r => ['issue', 'pending'].includes(r.state) || (r.state === 'ready' && r.edited)) || [];
+  const unsaved = corrections.some(row => row.edited);
+  const dirty = Boolean(editing || unsaved);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = event => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const leaveReview = async action => {
+    if (locked.current || (unsaved && !await confirmDialog(discardCorrections))) return;
+    if (live.current && !locked.current) action();
+  };
+
   const recheck = values => run('Checking the remaining rows…', async () => {
     // Check ready rows first. A correction cannot silently displace a row the
     // operator already reviewed, even if it has a lower spreadsheet number.
@@ -222,10 +241,10 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
   const ignored = sheet?.headers.filter(h => !Object.values(mapping).includes(h) && !['Original row', 'Result', 'Details'].includes(h)) || [];
   const canRemap = !finished && !started && !rows?.some(row => row.edited);
   const action = invites ? 'Send invitations' : 'Create branches';
-  return <WsDrawer open dirty={Boolean(editing)} busy={!!busy} title={invites ? 'Import invitations' : 'Import branches'} description={companyName}
+  return <WsDrawer open dirty={dirty} discardPrompt={editing ? undefined : discardCorrections} busy={!!busy} title={invites ? 'Import invitations' : 'Import branches'} description={companyName}
     onClose={onClose} actions={!editing && <>
       {busy.startsWith('Processing') ? <><span role="status">{busy}</span><button className="ws-btn ws-btn--quiet" disabled={stop} onClick={() => { stopped.current = true; setStop(true); }}>Stop after this row</button></>
-        : <button className="ws-btn ws-btn--quiet" disabled={!!busy} onClick={onClose}>{finished ? 'Done' : 'Cancel'}</button>}
+        : <button className="ws-btn ws-btn--quiet" disabled={!!busy} onClick={() => leaveReview(onClose)}>{finished ? 'Done' : 'Cancel'}</button>}
       {!rows && <button className="ws-btn ws-btn--primary" disabled={!!busy || !sheet} onClick={preview}>Review rows</button>}
       {rows && !finished && ready.length > 0 && <button className="ws-btn ws-btn--primary" disabled={!!busy || !confirmed} onClick={save}>{action} ({ready.length})</button>}
     </>}>
@@ -277,9 +296,9 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
         <div className="ws-import-actions">
           {rows.some(row => row.state === 'pending') && <button className="ws-btn ws-btn--quiet" disabled={!!busy}
             onClick={() => recheck()}>Recheck unfinished rows</button>}
-          <button disabled={!!busy} className="ws-btn ws-btn--quiet" onClick={() => {
+          <button disabled={!!busy} className="ws-btn ws-btn--quiet" onClick={() => leaveReview(() => {
             setRows(null); setFinished(false); setSheet(canRemap ? sheet : null); setError(''); setMessage(''); setRecovery(null);
-          }}>{canRemap ? 'Change columns' : 'Choose another file'}</button>
+          })}>{canRemap ? 'Change columns' : 'Choose another file'}</button>
           {!!corrections.length && <button className="ws-btn ws-btn--quiet" disabled={!!busy} onClick={() => download('corrections', corrections)}>Download corrections ({corrections.length})</button>}
           {started && <button className="ws-btn ws-btn--quiet" disabled={!!busy} onClick={() => download('results', rows.filter(r => !filter || r.state === filter))}>Download shown rows</button>}
         </div>

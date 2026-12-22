@@ -91,3 +91,51 @@ it('counts all single sign-on matches beyond 5,000 and refuses a partial downloa
   await get({ exportCount: 5000 }).expect(409);
   await get({ exportCount: 5001 }).expect(400);
 }, 120_000);
+
+it('exports the chosen subscription scope with the same filters, consent count and operator access', async ({ onTestFinished }) => {
+  const reader = await staff('READ_ONLY'), client = await company('subscription');
+  const q = 'Renew-' + rnd();
+  const accounts = Array.from({ length: 53 }, (_, i) => ({ id: q + '-' + i, name: q + ' ' + i }));
+  const ids = accounts.map(a => a.id);
+  onTestFinished(async () => {
+    await db.subscription.deleteMany({ where: { accountId: { in: ids } } });
+    await db.account.deleteMany({ where: { id: { in: ids } } });
+  });
+  await db.account.createMany({ data: accounts });
+  const end = new Date(Date.now() + 3 * 86400000);
+  await db.subscription.createMany({ data: accounts.map(({ id }, i) => ({
+    accountId: id, status: i === 52 ? 'paused' : 'active', cancelAtPeriodEnd: i === 51,
+    currentPeriodEnd: end, planName: 'Practice', billingInterval: 'month',
+    periodAmount: 5000, listAmount: 9000, offerEndsAt: new Date('2024-01-01'),
+    gatewayCustomerId: 'private-reference',
+  })) });
+  const get = (h: object, patch = {}) => request(app).get('/api/ops/subscriptions').set(h).query({ q, status: 'renewing', page: 1, ...patch });
+  const all = { exportScope: 'all', exportCount: 51 };
+  await get(bearer(client), all).expect(403);
+  for (const invalid of [{ exportCount: 51 }, { exportScope: 'all' }, { ...all, exportCount: 5001 }, { ...all, exportScope: 'invalid' }]) {
+    await get(reader.h, invalid).expect(400);
+  }
+  await get(reader.h, { ...all, exportCount: 50 }).expect(409);
+  const page = (await get(reader.h).expect(200)).body;
+  expect(page.subscriptions).toHaveLength(1);
+  const part = (await get(reader.h, { ...all, exportScope: 'page' }).expect(200)).body;
+  expect(part.rows).toHaveLength(1);
+  expect(part.rows[0]).toMatchObject({ id: page.subscriptions[0].accountId, updatedAt: page.subscriptions[0].updatedAt, amount: 9000 });
+  const full = await get(reader.h, all).expect(200);
+  expect(full.headers['cache-control']).toContain('no-store');
+  expect(full.body.rows.map(row => row.id)).toEqual(ids.slice(0, 51).sort());
+  expect(full.body.rows[50]).toEqual(part.rows[0]);
+  expect(JSON.stringify(full.body)).not.toContain('private-reference');
+  expect(full.body.summary).toBeUndefined();
+  const events = await db.operatorAuditEvent.findMany({ where: { operatorUserId: reader.userId, action: 'SUBSCRIPTION_LIST_EXPORTED' } });
+  expect(events).toHaveLength(2);
+  expect(events.map(e => e.detail)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ scope: 'page', rows: 1, page: 1 }),
+    expect.objectContaining({ scope: 'all', rows: 51, status: 'renewing', searched: true }),
+  ]));
+  expect(JSON.stringify(events)).not.toContain(q);
+  await db.subscription.update({ where: { accountId: ids[0] }, data: { cancelAtPeriodEnd: true } });
+  await get(reader.h, all).expect(409);
+  await db.platformOperator.update({ where: { userId: reader.userId }, data: { active: false } });
+  await get(reader.h, { ...all, exportCount: 50 }).expect(403);
+}, 120_000);
