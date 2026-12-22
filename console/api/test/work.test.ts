@@ -9,11 +9,77 @@ const reviewed = ({ headSha, base, baseSha }: { headSha: string; base: string; b
 const HEAD7 = 'c5fbc8e';
 
 describe('releases', () => {
+  it('checks the full reviewed version even when the next version has the same short name and passed tests', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const { head } = (await agent.get('/api/releases').expect(200)).body;
+    w.github.state.head = HEAD7 + 'f'.repeat(33);
+    w.github.state.ci = [sampleRun({ headSha: w.github.state.head })];
+    await w.post(agent, '/releases/stage', { sha: head.sha }).expect(409);
+    await w.post(agent, '/releases/stage').expect(409);
+    await w.post(agent, '/releases/tests', { sha: head.sha }).expect(409);
+    expect(w.github.calls).toEqual([]);
+    expect((await agent.get('/api/releases')).body.head.sha).toBe(w.github.state.head);
+  });
+
+  it('requires the reviewed live and prepared versions before moving customers', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    w.cloud.state.service.revisions.unshift({ name: 'prepared', createdAt: new Date(w.clock.at).toISOString(), image: 'api:prepared', tags: ['rel-' + HEAD7] });
+    const { head, serving, staged } = (await agent.get('/api/releases').expect(200)).body;
+    const reviewed = { reason: 'Weekly changes', sha: head.sha, serving, staged: staged.revision };
+    await w.post(agent, '/releases/go', { reason: reviewed.reason }).expect(409);
+    await w.post(agent, '/releases/go', { ...reviewed, sha: 'a'.repeat(40) }).expect(409);
+    w.cloud.state.service.revisions[0].name = 'other';
+    await w.post(agent, '/releases/go', reviewed).expect(409);
+    w.cloud.state.service.revisions[0].name = staged.revision;
+    w.cloud.state.service.serving[0].revision = 'changed';
+    await w.post(agent, '/releases/go', reviewed).expect(409);
+    w.cloud.state.service.serving = [{ revision: serving, percent: 50 }, { revision: 'changed', percent: 50 }];
+    await w.post(agent, '/releases/go', reviewed).expect(409);
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('stops rollback when the starting version or active work changes during review', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const { serving } = (await agent.get('/api/releases').expect(200)).body;
+    const body = { revision: 'clor-api-00127-622', reason: 'Errors after release', serving };
+    await w.post(agent, '/releases/rollback', { ...body, serving: undefined }).expect(409);
+    w.cloud.state.service.serving[0].revision = 'changed';
+    await w.post(agent, '/releases/rollback', body).expect(409);
+    w.cloud.state.service.serving[0].revision = serving;
+    w.github.state.release.unshift(sampleRun({ workflow: 'release.yml', status: 'waiting', conclusion: null }));
+    await w.post(agent, '/releases/rollback', body).expect(409);
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('starts tests for the reviewed main version only while a result is needed', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    w.github.state.ci = [];
+    const { head } = (await agent.get('/api/releases').expect(200)).body;
+    await w.post(agent, '/releases/tests', { sha: 'a'.repeat(40) }).expect(409);
+    await w.post(agent, '/releases/tests', { sha: head.sha }).expect(202);
+    w.github.state.ci = [sampleRun({ status: 'in_progress', conclusion: null })];
+    await w.post(agent, '/releases/tests', { sha: head.sha }).expect(409);
+    expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['ci.yml', {}] }]);
+  });
+
+  it('requires a fresh result even just after a good read', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const { head } = (await agent.get('/api/releases').expect(200)).body;
+    w.github.state.down = true;
+    await w.post(agent, '/releases/stage', { sha: head.sha }).expect(503);
+    expect(w.github.calls).toEqual([]);
+  });
+
   // protects=Stage starts the release workflow for the commit that was tested, in stage mode; fails_when=another mode, another commit or no dispatch; no_claim=the workflow itself is not run here, GitHub is canned
   it('stages the tested commit and logs it once', async () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(202);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(202);
     expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['release.yml', { mode: 'stage', sha: w.github.state.head }] }]);
     const log = w.store.audit.filter((e) => e.action.startsWith('RELEASE'));
     expect(log).toHaveLength(1);
@@ -28,7 +94,7 @@ describe('releases', () => {
       w.github.state.ci = ci;
       w.clock.at += 60_000;
       await w.post(eng.agent, '/step-up', { code: eng.code() });
-      expect((await w.post(eng.agent, '/releases/stage')).status).toBe(409);
+      expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(409);
     }
     expect(w.github.calls).toEqual([]);
   });
@@ -37,12 +103,12 @@ describe('releases', () => {
   it('will not release a commit that is not staged, and releases one that is', async () => {
     const w = await world();
     const owner = await w.as('OWNER');
-    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release' })).status).toBe(409);
+    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release', sha: w.github.state.head, serving: 'clor-api-00131-abc', staged: 'clor-api-00132-new' })).status).toBe(409);
     w.cloud.state.service.revisions.unshift({ name: 'clor-api-00132-new', createdAt: new Date(w.clock.at).toISOString(), image: `api:${HEAD7}`, tags: [`rel-${HEAD7}`] });
     w.clock.at += 60_000;
     await w.post(owner.agent, '/step-up', { code: owner.code() });
     expect((await owner.agent.get('/api/releases')).body.next).toBe('RELEASE');
-    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release' })).status).toBe(202);
+    expect((await w.post(owner.agent, '/releases/go', { reason: 'Weekly release', sha: w.github.state.head, serving: 'clor-api-00131-abc', staged: 'clor-api-00132-new' })).status).toBe(202);
     expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['release.yml', { mode: 'go', sha: w.github.state.head }] }]);
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'RELEASE_STARTED', reason: 'Weekly release' });
   });
@@ -52,7 +118,7 @@ describe('releases', () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
     w.github.state.release.unshift(sampleRun({ id: 8001, workflow: 'release.yml', status: 'in_progress', conclusion: null }));
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(409);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(409);
     expect(w.github.calls).toEqual([]);
   });
 
@@ -65,7 +131,7 @@ describe('releases', () => {
     expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622' })).status).toBe(400);
     expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622; rm -rf /', reason: 'Errors after release' })).status).toBe(400);
     expect(w.github.calls).toEqual([]);
-    expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622', reason: 'Errors after release' })).status).toBe(202);
+    expect((await w.post(eng.agent, '/releases/rollback', { revision: 'clor-api-00127-622', serving: 'clor-api-00131-abc', reason: 'Errors after release' })).status).toBe(202);
     expect(w.github.calls).toEqual([{ what: 'dispatch', args: ['rollback.yml', { revision: 'clor-api-00127-622', reason: 'Errors after release' }] }]);
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'ROLLED_BACK', target: 'clor-api-00127-622', detail: { from: 'clor-api-00131-abc' } });
   });
@@ -104,7 +170,7 @@ describe('releases', () => {
     w.github.state.down = true;
     w.clock.at += 120_000;
     await w.post(eng.agent, '/step-up', { code: eng.code() });
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(503);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(503);
     const read = await eng.agent.get('/api/releases');
     expect(read.status).toBe(200);
     expect(read.body).toMatchObject({ reachable: false, next: 'UNKNOWN' });
@@ -115,7 +181,7 @@ describe('releases', () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
     w.github.state.failWrites = true;
-    expect((await w.post(eng.agent, '/releases/stage')).status).toBe(502);
+    expect((await w.post(eng.agent, '/releases/stage', { sha: w.github.state.head })).status).toBe(502);
     expect(w.store.audit.slice(-2).map((e) => e.action)).toEqual(['RELEASE_STAGED', 'RELEASE_STAGED_FAILED']);
   });
 });

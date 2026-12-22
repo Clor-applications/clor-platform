@@ -103,6 +103,23 @@ function signInRequest(method, path, body) {
   return call(method, path, body, controller.signal).finally(() => clearTimeout(timer));
 }
 
+// A lost response can follow a successful dispatch. Never resend on a timeout,
+// or treat an empty response from a proxy as a successful release.
+async function releaseCommand(path, body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const result = await call('POST', '/releases/' + path, body, controller.signal);
+    if (result?.ok === true) return result;
+  } catch (error) {
+    if (error.status === 409 && !error.code) error.code = 'REVIEW_CHANGED';
+    if (error.status > 0 && error.status < 500) throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+  throw new ApiError('We could not confirm the request. Do not send it again. Ask the release owner to check GitHub Actions for the version and time, then check Releases again.', 0, 'RELEASE_UNCONFIRMED');
+}
+
 export const api = {
   me: signal => call('GET', '/me', undefined, signal),
   signInOptions: () => signInRequest('GET', '/auth/options'),
@@ -132,11 +149,11 @@ export const api = {
   integrations: () => call('GET', '/integrations'),
   notifications: () => call('GET', '/notifications'),
   runSteps: (id) => call('GET', `/releases/runs/${id}`),
-  runTests: () => call('POST', '/releases/tests'),
-  stage: () => call('POST', '/releases/stage'),
-  release: (reason) => call('POST', '/releases/go', { reason }),
-  approve: (id, environments) => call('POST', `/releases/runs/${id}/approve`, { environments }),
-  rollback: (revision, reason) => call('POST', '/releases/rollback', { revision, reason }),
+  runTests: sha => releaseCommand('tests', { sha }),
+  stage: sha => releaseCommand('stage', { sha }),
+  release: (reason, review) => releaseCommand('go', { reason, ...review }),
+  approve: (id, environments) => releaseCommand(`runs/${id}/approve`, { environments }),
+  rollback: (revision, reason, serving) => releaseCommand('rollback', { revision, reason, serving }),
   pulls: () => call('GET', '/pulls'),
   pullFullTests: (p) => call('POST', `/pulls/${p.number}/full-tests`, reviewedPull(p)),
   pullMerge: (p) => call('POST', `/pulls/${p.number}/merge`, reviewedPull(p)),

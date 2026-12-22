@@ -97,7 +97,7 @@ export const guides = {
       'After publication check the shared service, each changed app and the website separately. Ask an authorised tester to sign in and try the changed task.',
     ],
     verify: 'Record the version and test result for each target. If one required site is behind, report a partial release. Missing evidence means unverified.',
-    help: 'If the target is unclear or a check failed, leave the run waiting and contact the owner. Rolling back the shared service leaves database and website changes in place.',
+    help: 'If you lose the reply, ask the owner to check GitHub Actions before anyone tries again. Review changed versions from the beginning. Rolling back the shared service leaves database and website changes in place.',
   },
   '/pulls': {
     goal: 'Review a proposed software change',

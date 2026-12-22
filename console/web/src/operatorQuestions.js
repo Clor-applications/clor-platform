@@ -67,6 +67,14 @@ const questions = [
     verify: 'Only report a live change after checking each destination and getting a signed-in test result.',
   },
   {
+    title: 'Did the release request go through?',
+    match: /\b(workflow dispatch failed|workflow could not be run|dispatch failed|release (?:failed|did not start|didnt start|request|confirmation)|missing run|rollback failed|could not confirm the request)\b/,
+    path: '/releases',
+    first: 'Do not send the request again. Check the current run and past releases for the version, time and person who started it. A missing reply can mean the request reached GitHub.',
+    contact: 'Ask the release owner to check GitHub Actions. Share the version and time privately. If a run exists, follow that run. If the version changed, ask for a fresh review.',
+    verify: 'Confirm the outcome with the owner before retrying. A waiting run still needs a decision. Check Release health and ask Support to test the affected task before telling clients it is fixed.',
+  },
+  {
     title: 'Who can approve a release?',
     match: /\b(approve|approval|approvals|waiting for review)\b/,
     path: '/releases',

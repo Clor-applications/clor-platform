@@ -151,7 +151,7 @@ it('removes active warning claims from the timeline while preserving recorded hi
 
 it('requires a new review after a release confirmation expires and never submits it automatically', async () => {
   const publish = vi.spyOn(api, 'release').mockResolvedValue({});
-  api.releases.mockResolvedValue({ ...release, next: 'RELEASE', head: { short: 'example' }, staged: { revision: 'new' }, serving: 'old' });
+  api.releases.mockResolvedValue({ ...release, next: 'RELEASE', head: { short: 'example', sha: 'a'.repeat(40) }, staged: { revision: 'new' }, serving: 'old' });
   await show(<Releases me={{ role: 'OWNER' }} go={go} />);
   await click('Release');
   expect(screen.getByRole('dialog')).toBeVisible();
@@ -178,7 +178,7 @@ it('preserves the overview filter after checking again and explains old results 
 });
 
 it('stops a delayed code from restarting a release step after the review expires', async () => {
-  api.releases.mockResolvedValue({ ...release, next: 'STAGE', head: { short: 'sample' } });
+  api.releases.mockResolvedValue({ ...release, next: 'STAGE', head: { short: 'sample', sha: 'b'.repeat(40) } });
   const stage = vi.spyOn(api, 'stage').mockRejectedValueOnce(Object.assign(new Error(), { code: 'STEP_UP' })).mockResolvedValue({});
   let answer;
   vi.spyOn(api, 'stepUp').mockReturnValue(new Promise(resolve => { answer = resolve; }));

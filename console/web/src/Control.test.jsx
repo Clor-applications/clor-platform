@@ -15,7 +15,7 @@ const readiness = {
   ],
 };
 
-const release = { next: 'TESTS', head: { short: 'abcdef1' }, serving: 'rel-1234567' };
+const release = { next: 'TESTS', head: { short: 'abcdef1', sha: 'abcdef1' + '2'.repeat(33) }, serving: 'rel-1234567' };
 
 beforeEach(() => {
   vi.spyOn(api, 'control').mockResolvedValue(readiness);
@@ -125,6 +125,8 @@ describe('platform control page', () => {
     expect(prepare.disabled).toBe(false);
     fireEvent.click(prepare);
     expect(await screen.findByText(/staging workflow has started/)).toBeTruthy();
+    expect(api.runTests).toHaveBeenCalledWith(release.head.sha);
+    expect(api.stage).toHaveBeenCalledWith(release.head.sha);
     expect(api.runTests).toHaveBeenCalledTimes(1);
     expect(api.stage).toHaveBeenCalledTimes(1);
   });

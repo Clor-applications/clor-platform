@@ -231,7 +231,7 @@ export function useAction(reload, validUntil) {
         setState({ busy: '', error: '', done: done || '' });
         await reload?.();
       } catch (e) {
-        setState({ busy: '', error: e.cancelled ? '' : e.message, done: '' });
+        setState({ busy: '', error: e.cancelled ? '' : e.message, errorCode: e.code, done: '' });
         if (e.cancelled || !reload) return;
         await reload();
       }

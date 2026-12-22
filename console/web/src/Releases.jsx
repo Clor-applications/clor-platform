@@ -45,6 +45,19 @@ export default function Releases({ me, go }) {
   const { data, error, expired, loading, reload, validUntil } = useStatusCheck(api.releases);
   const act = useAction(reload, validUntil);
   const [ask, setAsk] = useState(null);
+  const [reviewNotice, setReviewNotice] = useState(null);
+  async function confirm(change, done) {
+    setReviewNotice(null);
+    try {
+      await act.through(change, done);
+    } catch (failure) {
+      if (!['REVIEW_CHANGED', 'RELEASE_UNCONFIRMED'].includes(failure.code)) throw failure;
+      setAsk(null);
+      setReviewNotice(failure);
+      await reload();
+    }
+  }
+  const uncertain = [act.errorCode, reviewNotice?.code].includes('RELEASE_UNCONFIRMED');
   const params = new URLSearchParams(window.location.search);
   const hasRunLink = params.has('run');
   const rawRun = params.get('run');
@@ -70,6 +83,7 @@ export default function Releases({ me, go }) {
 
   if (!data && loading) return <><PageHead title="Releases" /><Loading /></>;
   if (!data || error) return <><PageHead title="Releases" />
+    {uncertain && <Notice tone="bad">{reviewNotice?.message || act.error}</Notice>}
     {expired ? <Notice>These release details are old. Refresh and review the latest version before making a decision.</Notice>
       : <Notice tone="bad">Could not check the current release. Check its status before starting another run.</Notice>}
     <button type="button" className="ui-btn ui-btn-secondary" disabled={loading} onClick={() => { setAsk(null); reload(); }}>Try again</button></>;
@@ -77,9 +91,10 @@ export default function Releases({ me, go }) {
   const engineer = can(me, 'ENGINEER');
   const owner = can(me, 'OWNER');
   const primary =
-    data.next === 'TESTS' && engineer ? { label: 'Run full tests', on: () => act.run('tests', api.runTests, 'The full tests have started. Wait for the result on this version.') }
-    : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', api.stage, 'Staging has started. An owner approves it before anything is built.') }
-    : data.next === 'RELEASE' && owner ? { label: 'Release', on: () => setAsk({ kind: 'release' }) }
+    data.next === 'TESTS' && engineer ? { label: 'Run full tests', on: () => act.run('tests', () => api.runTests(data.head.sha), 'The full tests have started. Wait for the result on this version.') }
+    : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', () => api.stage(data.head.sha), 'Staging has started. An owner approves it before anything is built.') }
+    : data.next === 'RELEASE' && owner && data.serving && data.staged?.revision
+      ? { label: 'Release', on: () => setAsk({ kind: 'release', review: { sha: data.head.sha, serving: data.serving, staged: data.staged.revision } }) }
     : null;
   const destinations = data.pending.filter(p => p.runId === running?.id && p.canApprove).map(p => p.environment);
   const approvable = running?.status === 'waiting' && destinations.length > 0;
@@ -90,10 +105,10 @@ export default function Releases({ me, go }) {
   const NEXT_NOTE = {
     UNKNOWN: data.conflictingTag ? 'The release record and serving version disagree. Ask Engineering to check traffic and rollback history before starting another run.' : data.github === false ? 'GitHub is not connected. Ask the owner to check the connection before starting a release.' : 'GitHub or the hosting service could not be reached, so no step is offered. Ask the engineer on duty to check the connection.',
     NOTHING: 'No new run is suggested. Check the live versions below before confirming the release.',
-    TESTS_RUNNING: 'The full tests are running on this commit.',
-    TESTS: 'The full tests have not passed on this commit yet.',
-    STAGE: 'Tests passed. Stage prepares a test copy of this version. Customers stay on the current version.',
-    RELEASE: owner ? 'A build is available. Check the staging run before requesting a release. An owner must approve the move.' : 'A build is available. Ask the owner to check the staging run before release.',
+    TESTS_RUNNING: 'The team is testing this version. Wait for the result before preparing a release.',
+    TESTS: 'This version still needs a passing test result. Ask an engineer to check the tests before preparing a release.',
+    STAGE: 'Tests passed. Stage prepares a test copy of this version. Customers stay on the current version. An engineer or owner can request this step.',
+    RELEASE: !data.serving ? 'We cannot confirm one live version for all customers. Ask Engineering to check who is using each version before releasing.' : owner ? 'A build is available. Check the staging run before requesting a release. An owner must approve the move.' : 'A build is available. Ask the owner to check the staging run before release.',
     BUSY: running?.status === 'waiting' ? 'A decision is pending. Check Release health to see which version customers are using.' : 'A release is running.',
   };
 
@@ -111,14 +126,16 @@ export default function Releases({ me, go }) {
           go('/timeline?type=release');
         }}><History size={15} aria-hidden="true" /> Change timeline</a> : null}
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading} onClick={reload}>Check again</button>
-        {!hasRunLink && data.reachable && primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={loading || Boolean(act.busy)}>{primary.label}</button> : null}
+        {!uncertain && !hasRunLink && data.reachable && data.head?.sha && primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={loading || Boolean(act.busy)}>{primary.label}</button> : null}
       </PageHead>
       {hasRunLink && !running && <Notice>{linkedRun
         ? 'This run has finished. Check Release health before reporting that clients are on the new version.'
         : 'The linked run could not be confirmed. Ask the release owner to check the number on GitHub.'} <a className="con-link" href="/releases">See current runs</a></Notice>}
       {ask?.kind === 'changed' && <Notice>The approval details changed. Check the current run and destinations again.</Notice>}
+      {reviewNotice && <Notice tone="bad">{reviewNotice.message}</Notice>}
+      {uncertain && <p className="con-quiet">Check the current run and past releases below. To start another request, first confirm the outcome with the owner, then reopen this page.</p>}
       {act.error ? <Notice tone="bad">{act.error}</Notice> : null}
-      {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
+      {!reviewNotice && act.done ? <Notice tone="ok">{act.done}</Notice> : null}
 
       <section className="con-section" aria-labelledby="rel-main">
         <h2 id="rel-main" className="con-h2">Proposed release</h2>
@@ -138,7 +155,7 @@ export default function Releases({ me, go }) {
             <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind} #{running.id}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
             <span className="con-row-actions">
               {running.url ? <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a> : null}
-              {data.reachable && approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={loading || Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, destinations })}>Approve</button> : null}
+              {!uncertain && data.reachable && approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={loading || Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, destinations })}>Approve</button> : null}
             </span>
           </div>
           {running.status === 'waiting' && <p className="con-quiet">
@@ -156,7 +173,7 @@ export default function Releases({ me, go }) {
           <Pill tone="warn">{runWord(run)}</Pill>
         </li>)}</ul>
       </section>}
-      <ReleaseEvidence evidence={data.evidence} me={me} act={act} loading={loading} />
+      <ReleaseEvidence evidence={data.evidence} me={me} act={act} loading={loading || uncertain} />
 
       <section className="con-section" aria-labelledby="rel-waiting">
         <h2 id="rel-waiting" className="con-h2">Waiting to release{data.waiting?.since ? <span className="con-quiet con-h2-note"> since {data.waiting.since}</span> : null}</h2>
@@ -180,7 +197,7 @@ export default function Releases({ me, go }) {
           {data.revisions.map((r) => (
             <li key={r.name} className="con-row con-row--split">
               <span><code className="con-key">{r.name}</code>{r.tag ? <span className="con-quiet"> {r.tag}</span> : null} <span className="con-quiet"><When at={r.createdAt} /></span> {r.serving ? <Pill tone="ok">Live now</Pill> : null}</span>
-              {!hasRunLink && !r.serving && engineer && data.reachable && data.serving && data.github !== false ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading || Boolean(act.busy) || active.length > 0} onClick={() => setAsk({ kind: 'rollback', revision: r.name })}>Roll back to this</button> : null}
+              {!uncertain && !hasRunLink && !r.serving && engineer && data.reachable && data.serving && data.github !== false ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading || Boolean(act.busy) || active.length > 0} onClick={() => setAsk({ kind: 'rollback', revision: r.name, serving: data.serving })}>Roll back to this</button> : null}
             </li>
           ))}
         </ul>
@@ -212,13 +229,13 @@ export default function Releases({ me, go }) {
       </section>
 
       {ask?.kind === 'release' ? (
-        <ReasonDialog title={`Release ${data.head.short}`} lede={`Customers move from ${data.serving} to ${data.staged.revision}. An owner must approve the run. Check the web app and website separately afterwards. They can remain on an older version.`} label="What is in this release" confirm="Release" onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.release(reason), 'The release has started. Approve it below to let it run.')} />
+        <ReasonDialog title={`Release ${data.head.short}`} lede={`Customers move from ${data.serving} to ${data.staged.revision}. An owner must approve the run. Check the web app and website separately afterwards. They can remain on an older version.`} label="What is in this release" confirm="Release" onClose={() => setAsk(null)} onConfirm={(reason) => confirm(() => api.release(reason, ask.review), 'GitHub accepted the release request. Ask the designated owner to review the exact run and destinations before approval.')} />
       ) : null}
       {ask?.kind === 'approve' && approvalValid ? (
-        <ConfirmDialog title="Approve this run?" lede={`Run #${ask.id} will continue for ${ask.destinations.join(', ')}. Check its exact steps on GitHub first. It may move customers to another version. This approval cannot be undone here.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => act.through(() => api.approve(ask.id, ask.destinations), 'Approved. The run is continuing.')} />
+        <ConfirmDialog title="Approve this run?" lede={`Run #${ask.id} will continue for ${ask.destinations.join(', ')}. Check its exact steps on GitHub first. It may move customers to another version. This approval cannot be undone here.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => confirm(() => api.approve(ask.id, ask.destinations), 'Approval recorded. Check the run for progress and any remaining decisions.')} />
       ) : null}
       {ask?.kind === 'rollback' ? (
-        <ReasonDialog title="Roll back the API" lede={`Every customer moves from ${data.serving} to ${ask.revision}. A database change made since then stays as it is.`} label="Why" confirm="Roll back" danger onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.rollback(ask.revision, reason), 'The rollback has started.')} />
+        <ReasonDialog title="Roll back the API" lede={`Every customer moves from ${data.serving} to ${ask.revision}. A database change made since then stays as it is.`} label="Why" confirm="Roll back" danger onClose={() => setAsk(null)} onConfirm={(reason) => confirm(() => api.rollback(ask.revision, reason, ask.serving), 'GitHub accepted the rollback request. Check the run for approval and verify the live version afterwards.')} />
       ) : null}
     </div>
   );

@@ -221,7 +221,7 @@ function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
       state.next === 'NOTHING' ? 'ok' : state.next === 'BUSY' || state.next === 'RELEASE' ? 'warn' : 'none'],
   ];
   const activeStep = ['TESTS', 'TESTS_RUNNING'].includes(state.next) ? 0 : state.next === 'STAGE' ? 1 : state.next === 'RELEASE' ? 2 : -1;
-  const canAct = state.reachable !== false && canPrepare && ['TESTS', 'STAGE'].includes(state.next);
+  const canAct = state.head?.sha && state.reachable !== false && canPrepare && ['TESTS', 'STAGE'].includes(state.next);
   const tests = state.next === 'TESTS';
   const label = tests ? 'Run full tests' : 'Prepare staging';
   const step = `${state.head?.sha ?? state.head?.short}:${state.next}`;
@@ -246,9 +246,9 @@ function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
           </li>
         ))}
       </ol>
-      {canAct ? (
+      {canAct && action.errorCode !== 'RELEASE_UNCONFIRMED' ? (
         <button type="button" className="ui-btn con-btn-primary" disabled={Boolean(action.busy || (action.done && submittedStep === step) || release.loading)}
-          onClick={() => startStep(step, tests ? 'tests' : 'stage', tests ? api.runTests : api.stage,
+          onClick={() => startStep(step, tests ? 'tests' : 'stage', () => tests ? api.runTests(state.head.sha) : api.stage(state.head.sha),
             tests ? 'GitHub accepted the full test run. Track it in Releases.' : 'The staging workflow has started. Track approvals in Releases.')}>
           <ClipboardCheck size={15} aria-hidden="true" />{action.busy ? 'Starting…' : label}
         </button>

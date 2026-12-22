@@ -72,6 +72,8 @@ it.each([
   ['money deducted twice', '/monitoring'], ['invoice won’t save', '/monitoring'],
   ['attendance punches missing', '/integrations'], ['lost my phone', '/sign-in'],
   ['button is disabled', '/sign-in'], ['why is it in draft?', '/pulls'],
+  ['workflow dispatch failed', '/releases'], ['workflow could not be run', '/releases'],
+  ['did the release request go through?', '/releases'], ['rollback failed', '/releases'],
   ['why staging?', '/releases'], ['how to approve it', '/releases'],
   ['is it live?', '/releases'], ['can I say it is fixed?', '/monitoring'],
 ])('answers “%s” only with an available screen', (query, path) => {

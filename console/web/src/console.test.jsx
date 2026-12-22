@@ -244,7 +244,40 @@ describe('Releases', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(api.stage).toHaveBeenCalledTimes(2));
     expect(api.stepUp).toHaveBeenCalledWith('123456');
+    expect(api.stage.mock.calls).toEqual([[releases().head.sha], [releases().head.sha]]);
     expect(await screen.findByText(/Staging has started/)).toBeTruthy();
+  });
+
+  it.each(['REVIEW_CHANGED', 'RELEASE_UNCONFIRMED'])('closes the old decision and checks the result after %s without resending', async code => {
+    const user = userEvent.setup();
+    const current = releases({ next: 'RELEASE', staged: { revision: 'prepared' } });
+    api.releases.mockResolvedValueOnce(current).mockResolvedValue({ ...current, serving: 'other' });
+    api.release.mockRejectedValue(new ApiError('Please check with the owner.', 409, code));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Release' }));
+    await user.type(screen.getByLabelText('What is in this release'), 'Customer reports');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Release' }));
+    expect(await screen.findByText('Please check with the owner.')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('other')).toBeVisible();
+    expect(api.release).toHaveBeenCalledWith('Customer reports', { sha: current.head.sha, serving: current.serving, staged: 'prepared' });
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    if (code === 'RELEASE_UNCONFIRMED') {
+      expect(screen.queryByRole('button', { name: 'Release' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull();
+    } else {
+      await user.click(await screen.findByRole('button', { name: 'Release' }));
+      expect(screen.getByLabelText('What is in this release')).toHaveValue('');
+    }
+    expect(api.release).toHaveBeenCalledOnce();
+  });
+
+  it('explains why an owner cannot release when the live version is unclear', async () => {
+    api.releases.mockResolvedValue(releases({ next: 'RELEASE', serving: null, staged: { revision: 'prepared' } }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    expect(await screen.findByText(/cannot confirm one live version/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Release' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull();
   });
 
   // protects=a rollback names both revisions, says it does not undo a database change, and sends the reason typed; fails_when=it goes out without a reason or for another revision; no_claim=none beyond protects
@@ -259,7 +292,7 @@ describe('Releases', () => {
     expect(within(dialog).getByRole('button', { name: 'Roll back' }).disabled).toBe(true);
     await user.type(within(dialog).getByLabelText('Why'), 'Errors after release');
     await user.click(within(dialog).getByRole('button', { name: 'Roll back' }));
-    await waitFor(() => expect(api.rollback).toHaveBeenCalledWith('clor-api-00127-622', 'Errors after release'));
+    await waitFor(() => expect(api.rollback).toHaveBeenCalledWith('clor-api-00127-622', 'Errors after release', 'clor-api-00131-abc'));
   });
 
   // protects=when the sources cannot be reached the page says so and offers no step; fails_when=a step is offered on unknown state; no_claim=none beyond protects

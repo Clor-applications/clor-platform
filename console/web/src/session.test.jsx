@@ -343,3 +343,26 @@ it('waits for a matching password session without resending private fields', asy
   expect(await screen.findByLabelText('Six-digit code')).toHaveFocus();
   expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
 });
+
+it.each(['empty', 'offline', 'provider', 'timeout'])('asks for a release check without replaying a request after %s', async scenario => {
+  vi.useFakeTimers();
+  try {
+    const send = vi.fn(async (_url, options) => {
+      if (scenario === 'timeout') return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(Error('timeout'))));
+      if (scenario === 'offline') throw Error('offline');
+      if (scenario === 'provider') return reply({ error: 'Workflow dispatch failed' }, 502);
+      return new Response('');
+    });
+    vi.stubGlobal('fetch', send);
+    const review = { sha: 'b'.repeat(40), serving: 'before', staged: 'after' };
+    const checked = expect(api.release('Weekly update', review)).rejects.toMatchObject({
+      code: 'RELEASE_UNCONFIRMED', message: expect.stringContaining('Do not send it again'),
+    });
+    await vi.advanceTimersByTimeAsync(30001);
+    await checked;
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(send.mock.calls[0][1].body)).toEqual({ reason: 'Weekly update', ...review });
+  } finally {
+    vi.useRealTimers();
+  }
+});
