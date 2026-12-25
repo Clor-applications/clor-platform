@@ -78,7 +78,7 @@ alerts on the server and the database are on AWS (Alerts, below).
 3. **Create everything:**
 
    ```bash
-   aws cloudformation deploy --region ap-south-1 --stack-name clor --template-file deploy/aws/clor.cloudformation.yaml --capabilities CAPABILITY_NAMED_IAM
+   aws cloudformation deploy --region ap-south-1 --stack-name clor --template-file deploy/aws/clor.cloudformation.yaml --capabilities CAPABILITY_NAMED_IAM --tags app=clor
    ```
 
    About 15 minutes (the database is the slow part). Then read what it made:
@@ -311,7 +311,8 @@ and nothing written meanwhile is lost. The first server starts the release it
 had before the move, so delete `API_RUNNER` and release again if there were
 newer ones.
 
-**Giving up after step 1, 2 or 3:** deploy the stack with `ApiServers=first-only`;
+**Giving up after step 1, 2 or 3:** deploy the stack with `ApiServers=first-only`
+(and `--tags app=clor`, or AWS takes that label off everything);
 the next server is deleted and its cost stops.
 
 What does not come along: the last 12 Ops platform check summaries, kept on the

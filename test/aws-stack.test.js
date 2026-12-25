@@ -117,6 +117,7 @@ describe('moving the live API', () => {
     const [plan, stopFirst, apply, start] = order(calls, 'describe-change-set', '--profile console stop', 'execute-change-set', './clor-server.sh switch');
     // The start command carries the server's files, so it is cut short in the log: look for its target.
     expect(plan).toBeGreaterThan(-1);
+    expect(calls).toMatch(/cloudformation deploy --stack-name clor .*--tags app=clor/);
     expect(stopFirst).toBeGreaterThan(plan);
     expect(apply).toBeGreaterThan(stopFirst);
     expect(start === -1 ? calls.lastIndexOf('send-command --instance-ids i-next') : start).toBeGreaterThan(apply);
