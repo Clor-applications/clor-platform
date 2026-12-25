@@ -61,11 +61,13 @@ has_arm() { # has_arm <image>
 }
 
 # Ask AWS what the change would do, and refuse anything beyond this step.
+# The stack's label (app=clor) is said again each time: left out, AWS takes it
+# off everything, the database included.
 CHANGE=
 plan_change() { # plan_change <ApiServers value> <allowed, e.g. Add:ApiServerNext>
   local out
   out=$(aws cloudformation deploy --stack-name "$STACK" --template-file "$TEMPLATE" --capabilities CAPABILITY_NAMED_IAM \
-    --parameter-overrides "ApiServers=$1" --no-execute-changeset) || stop "AWS did not accept the change: $out"
+    --parameter-overrides "ApiServers=$1" --tags app=clor --no-execute-changeset) || stop "AWS did not accept the change: $out"
   CHANGE=$(printf '%s' "$out" | grep -o 'arn:aws:cloudformation:[^ ]*changeSet/[^ ]*' | head -1 || true)
   [ -n "$CHANGE" ] || stop "AWS planned no change."
   aws cloudformation describe-change-set --change-set-name "$CHANGE" --output json | node scripts/check-stack-change.mjs "$2" \
