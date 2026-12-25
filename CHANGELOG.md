@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-f1b68e5 - 2026-12-25
+
+API revision `aws:f1b68e5`. Previous release `rel-d7153fd` (roll back there).
+
+- #713 Record filed GST returns with proof in the Compliance add-on
+- #712 Stop Books redrawing itself when an update changed nothing
+
 ## rel-c5f4968 - 2026-12-09
 
 API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).
