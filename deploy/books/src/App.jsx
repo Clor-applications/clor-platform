@@ -7,7 +7,7 @@ import './books-shell.css';
 import BooksLogo from './components/BooksLogo';
 import { booksCompanyCode, resolveBooksOrg, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
 import TransactionDetailPage from './components/TransactionDetailPage';
-import { recordLocalActivities } from './utils/localDocumentActivity';
+import { booksAfterUpdate } from './utils/booksUpdate';
 import { DocumentActivityContext } from './components/DocumentActivityContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
 import { rowActionProps } from './components/table/rowActionProps';
@@ -11737,10 +11737,7 @@ const AppShell = () => {
 
   const setDb = useCallback(
     (nextOrUpdater) => {
-      _setDb((prev) => {
-        const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
-        return normalizeDB(recordLocalActivities(prev, next, activityActor.current));
-      });
+      _setDb((prev) => booksAfterUpdate(prev, nextOrUpdater, activityActor.current));
     },
     [_setDb]
   );
