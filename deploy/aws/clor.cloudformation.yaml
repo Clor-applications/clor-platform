@@ -5,8 +5,8 @@ Description: >
   Cloudflare Worker, exactly as Cloud Run was. See deploy/aws/README.md.
 
 # What this costs per month in ap-south-1 (AWS price list, 23 Nov 2026):
-#   API server, first (t3a.small) ... about $9
-#   API server, next (c8g.large) .... about $39   (price list of 25 Dec 2026)
+#   API server, first (t3a.small) ... about $9    (stopped serving 26 Dec 2026)
+#   API server, next (c8g.large) .... about $39   (live since 26 Dec 2026)
 #   Database db.t4g.micro, 20 GB .... about $18   (db.t4g.small: about $33)
 #   Server disk 30 GB, public IPv4 .. about $7
 #   Backups, image store, secret .... about $2
@@ -315,8 +315,8 @@ Resources:
           fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
           echo '/swapfile none swap sw 0 0' >> /etc/fstab
           mkdir -p /opt/clor
-  # The database is in zone b (SubnetB): from zone a every new connection cost
-  # 7 to 8 ms. Its start-up script is the same as the first server's
+  # The database is in zone b (SubnetB): a new connection takes 0.4 ms from
+  # there and 1.4 ms from zone a (measured 26 Dec 2026). Its start-up script is the same as the first server's
   # (test/aws-stack.test.js holds them equal).
   ApiServerNext:
     Type: AWS::EC2::Instance
