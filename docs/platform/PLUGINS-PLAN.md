@@ -184,8 +184,20 @@ it approves (and it reopens) or refuses with a note. Requests are kept
 `packages/plugins/compliance/`. Plugins can now be subscription items
 (`setSubscription`), and the shell adds entitled plugins to a company's apps.
 
+## Compliance, GST returns (25 Dec 2026)
+
+Built: Admin center → Compliance → GST returns. For each GSTIN it lists the
+GSTR-1 and GSTR-3B that are due (monthly, or quarterly under QRMP), checks the
+period's sales documents for what the portal rejects, and keeps the proof of
+each filing: ARN, date and receipt, with the receipt's SHA-256. A wrong record is
+withdrawn with a reason, never edited. Notices go out in CLOR seven and three
+days before a due date and once after it. Server: `services/compliance/gstReturns.ts`,
+`routes/complianceGst.ts`. CLOR does not file: that needs a GST Suvidha
+Provider. There is no risk score. Payroll's PF, ESI and TDS deadlines and their
+proof stay in People → Compliance.
+
 Next for Compliance: Books periods (with the Books developer), auditor portal,
-audit packs, proof of filing. Decided (owner, 9 Dec 2026): always two people.
+audit packs. Decided (owner, 9 Dec 2026): always two people.
 The owner may not approve their own request, not even with a second factor; a
 company with one approver adds a second before it can reopen.
 
