@@ -5,23 +5,34 @@ Description: >
   Cloudflare Worker, exactly as Cloud Run was. See deploy/aws/README.md.
 
 # What this costs per month in ap-south-1 (AWS price list, 23 Nov 2026):
-#   API server t3a.small ............ about $9
+#   API server, first (t3a.small) ... about $9
+#   API server, next (c8g.large) .... about $39   (price list of 25 Dec 2026)
 #   Database db.t4g.micro, 20 GB .... about $18   (db.t4g.small: about $33)
 #   Server disk 30 GB, public IPv4 .. about $7
 #   Backups, image store, secret .... about $2
-# About $35 a month: $1,000 of credits last about 29 months.
-# The two sizes are parameters; changing one is a few minutes of downtime.
+# About $35 a month on the first server, about $65 on the next one, and about
+# $78 while both exist (a second public address is included in that).
+# Moving between the two servers: scripts/move-api-server.sh and README.md,
+# "Moving to the faster server".
 
 Parameters:
+  ApiServers:
+    Type: String
+    Default: first-only
+    AllowedValues: [first-only, both-first-live, both-second-live, second-only]
+    Description: >-
+      Which API servers exist, and which one holds the public address. The move
+      goes through these in order, one at a time (scripts/move-api-server.sh).
   ApiInstanceType:
     Type: String
     Default: t3a.small
-    AllowedValues: [t3a.small, t3a.medium, t4g.small, t4g.medium]
-    Description: >-
-      The API server. 2 vCPU and 2 GB serves 150-200 people; a medium doubles the
-      memory. t3a is x86, t4g is ARM (a little cheaper): on 23 Nov 2026 Mumbai had
-      no t4g capacity in any zone, so the default is t3a. The image is built for
-      whichever this is (scripts/release-aws.sh reads it).
+    AllowedValues: [t3a.small, t3a.medium]
+    Description: The first server (x86). One People Home load fills both of its processors for 2 to 3 seconds (measured 25 Dec 2026); a medium adds memory, not speed.
+  NextApiInstanceType:
+    Type: String
+    Default: c8g.large
+    AllowedValues: [c8g.large, c7g.large]
+    Description: The next server (ARM, 2 vCPU, 4 GB, no processor credits), in the database's zone.
   DbInstanceClass:
     Type: String
     Default: db.t4g.micro
@@ -35,11 +46,6 @@ Parameters:
     Type: Number
     Default: 20
     MinValue: 20
-  ApiZone:
-    Type: String
-    Default: a
-    AllowedValues: [a, b]
-    Description: Which of the two zones the server runs in. If AWS says a zone has no capacity, use the other.
   DbDeletionProtection:
     Type: String
     Default: 'true'
@@ -49,18 +55,23 @@ Parameters:
     Type: String
     Default: Clor-applications@345664517/clor-platform@1416995327
     Description: The repository as GitHub names it in its sign-in tokens (organisation@number/repository@number).
-  ApiAmiX86:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
-    Description: Amazon Linux 2023 for x86, newest at the time the stack is made.
-  ApiAmiArm:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
-    Description: Amazon Linux 2023 for ARM.
+  # The system images are exact, not "newest": a new image replaces the server,
+  # and "newest" moves by itself, so an unrelated update of this stack would have
+  # swapped the live server for an empty one. Change one only to replace a server
+  # on purpose.
+  ApiAmi:
+    Type: AWS::EC2::Image::Id
+    Default: ami-0593d733c2fc5bd2e
+    Description: Amazon Linux 2023 (x86) the first server was made from.
+  NextApiAmi:
+    Type: AWS::EC2::Image::Id
+    Default: ami-07cfc74a73ccd946d
+    Description: Amazon Linux 2023 (ARM) for the next server, the newest on 25 Dec 2026.
 
 Conditions:
-  ApiInZoneA: !Equals [!Ref ApiZone, a]
-  ApiIsArm: !Or [!Equals [!Ref ApiInstanceType, t4g.small], !Equals [!Ref ApiInstanceType, t4g.medium]]
+  FirstIsLive: !Or [!Equals [!Ref ApiServers, first-only], !Equals [!Ref ApiServers, both-first-live]]
+  HasFirst: !Not [!Equals [!Ref ApiServers, second-only]]
+  HasNext: !Not [!Equals [!Ref ApiServers, first-only]]
 
 Resources:
   # ---- Network: one small VPC, two public subnets (RDS wants two zones) ----
@@ -165,6 +176,9 @@ Resources:
       CopyTagsToSnapshot: true
 
   # ---- Where images and database copies are kept ----
+  # A release is stored as several entries (one per processor, plus a record of
+  # the build), so the count is of tags: counting every entry kept two releases,
+  # not eight. AWS never expires an entry that a kept release still points at.
   ImageStore:
     Type: AWS::ECR::Repository
     Properties:
@@ -173,7 +187,10 @@ Resources:
       LifecyclePolicy:
         LifecyclePolicyText: |
           {"rules":[{"rulePriority":1,"description":"keep the last 8 releases",
-            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":8},
+            "selection":{"tagStatus":"tagged","tagPatternList":["*"],"countType":"imageCountMoreThan","countNumber":8},
+            "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"parts no release uses any more",
+            "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
             "action":{"type":"expire"}}]}
   ConsoleImageStore:
     Type: AWS::ECR::Repository
@@ -183,7 +200,10 @@ Resources:
       LifecyclePolicy:
         LifecyclePolicyText: |
           {"rules":[{"rulePriority":1,"description":"keep the last 5",
-            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},
+            "selection":{"tagStatus":"tagged","tagPatternList":["*"],"countType":"imageCountMoreThan","countNumber":5},
+            "action":{"type":"expire"}},
+            {"rulePriority":2,"description":"parts no release uses any more",
+            "selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":1},
             "action":{"type":"expire"}}]}
   # Database copies on their way from Google Cloud, and nothing else.
   TransferBucket:
@@ -263,11 +283,12 @@ Resources:
     Properties: { Roles: [!Ref ApiRole] }
   ApiServer:
     Type: AWS::EC2::Instance
+    Condition: HasFirst
     Properties:
-      ImageId: !If [ApiIsArm, !Ref ApiAmiArm, !Ref ApiAmiX86]
+      ImageId: !Ref ApiAmi
       InstanceType: !Ref ApiInstanceType
       IamInstanceProfile: !Ref ApiProfile
-      SubnetId: !If [ApiInZoneA, !Ref SubnetA, !Ref SubnetB]
+      SubnetId: !Ref SubnetA
       SecurityGroupIds: [!Ref ApiSecurityGroup]
       # "standard" credits: a burst never turns into a surprise bill.
       CreditSpecification: { CPUCredits: standard }
@@ -294,10 +315,45 @@ Resources:
           fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
           echo '/swapfile none swap sw 0 0' >> /etc/fstab
           mkdir -p /opt/clor
+  # The database is in zone b (SubnetB): from zone a every new connection cost
+  # 7 to 8 ms. Its start-up script is the same as the first server's
+  # (test/aws-stack.test.js holds them equal).
+  ApiServerNext:
+    Type: AWS::EC2::Instance
+    Condition: HasNext
+    Properties:
+      ImageId: !Ref NextApiAmi
+      InstanceType: !Ref NextApiInstanceType
+      IamInstanceProfile: !Ref ApiProfile
+      SubnetId: !Ref SubnetB
+      SecurityGroupIds: [!Ref ApiSecurityGroup]
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+      Tags: [{ Key: Name, Value: clor-api-next }]
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euxo pipefail
+          dnf install -y docker
+          systemctl enable --now docker
+          # The compose plugin is not in Amazon Linux's repository.
+          mkdir -p /usr/local/lib/docker/cli-plugins
+          curl -fsSL "https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-linux-$(uname -m)" \
+            -o /usr/local/lib/docker/cli-plugins/docker-compose
+          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+          dnf install -y amazon-ecr-credential-helper
+          mkdir -p /root/.docker
+          echo '{"credsStore":"ecr-login"}' > /root/.docker/config.json
+          # 2 GB of swap: a memory spike slows the server instead of killing the API.
+          fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+          echo '/swapfile none swap sw 0 0' >> /etc/fstab
+          mkdir -p /opt/clor
   ApiAddress:
     Type: AWS::EC2::EIP
     DependsOn: GatewayAttachment
-    Properties: { Domain: vpc, InstanceId: !Ref ApiServer }
+    Properties: { Domain: vpc, InstanceId: !If [FirstIsLive, !Ref ApiServer, !Ref ApiServerNext] }
 
   # ---- Releases from GitHub Actions (.github/workflows/release.yml, rollback.yml) ----
   # GitHub signs in with a short-lived token it mints for one run: no key is
@@ -356,12 +412,14 @@ Resources:
                 Resource:
                   - !Sub 'arn:aws:rds:${AWS::Region}:${AWS::AccountId}:db:clor-pg'
                   - !Sub 'arn:aws:rds:${AWS::Region}:${AWS::AccountId}:snapshot:clor-pg-rel-*'
-              # Commands on the one server, as the release script sends them.
+              # Commands on the live server, as the release script sends them.
               - Sid: RunOnTheServer
                 Effect: Allow
                 Action: ssm:SendCommand
                 Resource:
-                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ApiServer}'
+                  - !Sub
+                    - 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Live}'
+                    - { Live: !If [FirstIsLive, !Ref ApiServer, !Ref ApiServerNext] }
                   - !Sub 'arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript'
               - Effect: Allow
                 Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations]
@@ -372,10 +430,17 @@ Outputs:
     Description: The repository variable AWS_RELEASE_ROLE_ARN (GitHub, Settings, Environments).
     Value: !GetAtt ReleaseRole.Arn
   ApiServerId:
+    Description: The live server.
+    Value: !If [FirstIsLive, !Ref ApiServer, !Ref ApiServerNext]
+  FirstApiServerId:
+    Condition: HasFirst
     Value: !Ref ApiServer
+  NextApiServerId:
+    Condition: HasNext
+    Value: !Ref ApiServerNext
   ApiArchitecture:
     Description: What the API image must be built for.
-    Value: !If [ApiIsArm, arm64, amd64]
+    Value: !If [FirstIsLive, amd64, arm64]
   ApiPublicAddress:
     Description: Point a DNS-only A record (origin.clor.in) at this.
     Value: !GetAtt ApiAddress.PublicIp
