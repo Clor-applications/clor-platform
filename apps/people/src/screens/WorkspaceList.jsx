@@ -187,7 +187,7 @@ export default function WorkspaceList({ kind, params }) {
         {plans.length && !enrolments.length && !req.loading ? null : (
           <section className="rg-section" aria-labelledby="rg-enrolments">
             {plans.length ? <h2 id="rg-enrolments" className="rg-h2">Enrolments</h2> : null}
-            {table(enrolments, { keepStatus: true, noun: 'enrolments', empty: plans.length ? <EmptyState kind="filtered" title="No enrolments here" description="Use Enrol on a plan to add someone." /> : empty })}
+            {table(enrolments, { keepStatus: true, noun: 'enrolments', empty: plans.length ? <EmptyState kind="filtered" title="No enrolments here" /> : empty })}
           </section>
         )}
       </>

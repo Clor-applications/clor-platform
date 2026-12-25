@@ -268,7 +268,7 @@ export default function PayrollPeriods({ menuLabel } = {}) {
                 <tr>
                   <td colSpan={8}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No periods match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No periods match" />
                     ) : (
                       <EmptyState
                         icon={CalendarDays}
@@ -326,7 +326,6 @@ export default function PayrollPeriods({ menuLabel } = {}) {
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
         title={editing?.id ? 'Edit period' : 'New period'}
-        description="The days this payroll covers, and when it is paid."
         dirty={formDirty}
       >
         {editing ? (

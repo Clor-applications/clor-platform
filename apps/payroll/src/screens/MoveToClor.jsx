@@ -122,7 +122,7 @@ export default function MoveToClor() {
     return (
       <div className="space-y-3">
         <PageHeader entity="settings" title={title} />
-        <div className="px-5 lg:px-7 pb-8 max-w-3xl">
+        <div className="pb-4 max-w-3xl">
           <LoadFailed message={error} onRetry={load} />
         </div>
       </div>
@@ -134,7 +134,7 @@ export default function MoveToClor() {
   return (
     <div className="space-y-3">
       <PageHeader entity="settings" title={title} description={`${done} of ${data.steps.length} done`} />
-      <div className="px-5 lg:px-7 pb-8 max-w-3xl">
+      <div className="pb-4 max-w-3xl">
         <ol className="ui-list-surface overflow-hidden divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
           {data.steps.map((step, i) => {
             const meta = STEPS[step.key] || { title: step.key, words: '', noun: step.key };

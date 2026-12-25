@@ -227,7 +227,7 @@ export default function Holidays({ openScreen } = {}) {
               {!rows.length ? (
                 <tr>
                   <td colSpan={6}>
-                    <EmptyState kind="filtered" totalCount={inTab.length} title="No holidays match" description="Nothing in this tab matches the search or the column filters." />
+                    <EmptyState kind="filtered" totalCount={inTab.length} title="No holidays match" />
                   </td>
                 </tr>
               ) : (

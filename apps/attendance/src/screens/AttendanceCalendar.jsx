@@ -101,7 +101,6 @@ export default function AttendanceCalendar() {
       <PageHeader
         entity="attendance"
         title="Attendance calendar"
-        introduction="The month at a glance; tap a day for who was in."
         actions={
           <>
             <span className="flex items-center gap-1">
@@ -154,7 +153,6 @@ export default function AttendanceCalendar() {
                 );
               })}
             </div>
-            <p className="ui-caption px-1 pt-3">Each day shows who was in, absent and on leave. Days to come show approved leave only.</p>
           </div>
           <aside className="ui-card p-4 space-y-3" aria-live="polite">
             {!picked ? <p className="ui-caption">Tap a day to see who was in.</p> : (

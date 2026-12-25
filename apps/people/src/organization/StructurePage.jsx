@@ -352,7 +352,6 @@ function RegistrationsField({ value, onChange, sites = [], siteId }) {
           <span className="sm:col-span-3"><button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Remove registration ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}><X size={16} aria-hidden="true" /> Remove</button></span>
         </div>
       ))}
-      {!rows.length ? <p className="ui-caption">PF, ESI, Shops & Establishments and the rest: Compliance reminds you before one runs out.</p> : null}
       <span><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => onChange([...rows, { type: rows.some((r) => r.type === 'SE_REG') ? 'PF' : 'SE_REG', number: '', validTill: '' }])}><Plus size={16} aria-hidden="true" /> Add a registration</button></span>
       {rows.some((r) => r.validTill) ? <p className="ui-caption">{rows.filter((r) => r.validTill).map((r) => `${(REGISTRATION_TYPES.find(([v]) => v === r.type) || ['', 'Registration'])[1]} till ${formatDate(r.validTill)}`).join(' · ')}</p> : null}
     </fieldset>

@@ -1,7 +1,7 @@
 import { loadsWithSpinner } from './primitiveHelpers';
 import { FeedbackArt } from './FeedbackArt';
 import { PermissionButton } from '../../permissions/ActionGuard';
-import { usePeoplePageSlot } from '../list/PeoplePageLayout';
+import { PageHelpSlot, usePeoplePageSlot } from '../list/PeoplePageLayout';
 import React from 'react';
 import { cva } from 'class-variance-authority';
 import { Check, ChevronRight, X } from '@ui/components/ui/lineIcons';
@@ -75,7 +75,9 @@ export const PageHeader = ({
 }) => {
   // People omits introductory copy on shared screens. Record details and operational notices still appear.
   const inPeople = typeof document !== 'undefined' && document.documentElement.dataset.app === 'people';
-  const [helpSlot, peopleLayout] = usePeoplePageSlot('heading');
+  const [peopleHelpSlot, peopleLayout] = usePeoplePageSlot('heading');
+  const pageHelpSlot = React.useContext(PageHelpSlot);
+  const helpSlot = peopleHelpSlot || pageHelpSlot;
   const lead = inPeople ? undefined : introduction;
   const caption = lead && description ? <>{lead} {description}</> : lead || description;
   return (

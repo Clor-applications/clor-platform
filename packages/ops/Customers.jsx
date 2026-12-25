@@ -664,7 +664,6 @@ function Overview({ d, plan, setTab = () => {}, role, openDenials, openOrgs }) {
             ) : (
               <p className="ws-card-blurb">No company yet. The owner makes one when they first sign in.</p>
             )}
-            <p className="ws-card-blurb">Each company’s data is kept apart: nobody in one company can read another’s.</p>
           </section>
         </Entitlements>
       </div>
@@ -700,7 +699,6 @@ function Overview({ d, plan, setTab = () => {}, role, openDenials, openOrgs }) {
                 </button>
               ))}
             </div>
-            <p className="ws-card-blurb">Every action asks why, and is written to the staff audit log and to the customer’s own audit log.</p>
           </section>
         ) : null}
       </aside>

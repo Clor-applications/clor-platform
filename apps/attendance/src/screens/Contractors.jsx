@@ -94,7 +94,6 @@ export default function Contractors({ openScreen } = {}) {
         const format = exportFormatFromKey(k);
         if (format) runListExport({ format, title: 'Contractors', fileName: 'Contractors', label: 'contractor/contractors', columns: EXPORT_COLUMNS, rows: rows });
       }}
-      introduction="Companies that supply workers. Link a worker to their contractor on their employee file."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search contractors…', label: 'Search contractors' }}
@@ -132,7 +131,7 @@ export default function Contractors({ openScreen } = {}) {
                 <tr>
                   <td colSpan={6}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No contractors match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No contractors match" />
                     ) : (
                       <EmptyState
                         icon={HardHat}

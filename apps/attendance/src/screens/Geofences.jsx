@@ -83,7 +83,6 @@ export default function Geofences() {
     <DocumentListShell
       entity="location"
       title="Punch areas"
-      introduction="Where a phone punch counts: within the radius of an area. Not People's work sites, which are the company's legal establishments."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search punch areas…', label: 'Search punch areas' }}
@@ -127,7 +126,7 @@ export default function Geofences() {
                 <tr>
                   <td colSpan={6}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No punch areas match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No punch areas match" />
                     ) : (
                       <EmptyState
                         icon={MapPin}

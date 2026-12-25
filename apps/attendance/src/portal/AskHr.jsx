@@ -142,7 +142,7 @@ export default function AskHr({ guard, preset, onPresetUsed, onAvailability }) {
             );
           })}
         </ul>
-      ) : !asking ? <p className="ui-caption">Questions about pay, leave or documents go straight to HR, and the answer comes back here.</p> : null}
+      ) : null}
     </section>
   );
 }

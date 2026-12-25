@@ -111,8 +111,8 @@ export default function PayrollSetup({ onOpen = openScreen, params }) {
   if (error) {
     return (
       <div className="space-y-3">
-        <PageHeader entity="settings" title="Setup" description="Paying people, and the books that follow from it." />
-        <div className="px-5 lg:px-7 pb-8 space-y-4 max-w-3xl">
+        <PageHeader entity="settings" title="Setup" />
+        <div className="pb-4 space-y-4 max-w-3xl">
         <LoadFailed message={error} onRetry={load} />
         </div>
       </div>
@@ -126,16 +126,11 @@ export default function PayrollSetup({ onOpen = openScreen, params }) {
   if (!setup.enabled) {
     return (
       <div className="space-y-3">
-        <PageHeader entity="settings" title="Setup" description="Paying people, and the books that follow from it." />
-        <div className="px-5 lg:px-7 pb-8 space-y-4 max-w-3xl">
+        <PageHeader entity="settings" title="Setup" />
+        <div className="pb-4 space-y-4 max-w-3xl">
 
         <FormPart id="start-payroll" title="Start using Payroll" className="max-w-[44rem]">
           <div className="space-y-3">
-          <p className="text-sm">
-            Payroll works out what everybody is owed, what is withheld for provident fund, ESI, professional tax and income tax, and
-            writes the whole month into the same books the rest of the company uses. It keeps its own records, separate from the
-            accounts.
-          </p>
           <p className="ui-caption">
             Nothing is paid and nothing reaches the books until you say so. Switching it on just makes it available to set up.
           </p>
@@ -175,7 +170,7 @@ export default function PayrollSetup({ onOpen = openScreen, params }) {
           ) : null
         }
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4 max-w-3xl">
+      <div className="pb-4 space-y-4 max-w-3xl">
 
       <ol className="ui-list-surface overflow-hidden divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
         {setup.steps.map((step, i) => (

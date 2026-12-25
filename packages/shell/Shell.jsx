@@ -39,7 +39,7 @@ import { isStartPath } from './startLink';
 const askLeave = () => confirmDialog({ title: 'Leave without saving?', message: 'You have unsaved changes on this page.', confirmLabel: 'Leave', cancelLabel: 'Stay', stayFirst: true });
 import HelpCenter from './HelpCenter';
 import { createPortal } from 'react-dom';
-import { PeoplePageLayout, usePeoplePageLayout } from '@ui/components/list/PeoplePageLayout';
+import { PageHelpSlot, PeoplePageLayout, usePeoplePageLayout } from '@ui/components/list/PeoplePageLayout';
 import ScreenHelp, { guideForScreen } from './ScreenHelp';
 import { ExternalMarks, ScrollTop, TitleSync, useCtrlSave, useExternalLinksInNewTab } from '@ui/picks/round61';
 import { AppLogo, ClorLogo, ClorMark } from '@ui/components/brand';
@@ -242,7 +242,7 @@ export const permissionWords = (key = '') => {
 function ScreenState({ title, text, action }) {
   return (
     <section className="ui-card p-6 max-w-xl" role="status" aria-labelledby="screen-state-title">
-      <h1 id="screen-state-title" className="ui-display text-2xl leading-8 font-bold">{title}</h1>
+      <h1 id="screen-state-title" className="text-2xl leading-8 font-bold">{title}</h1>
       <p className="ui-muted mt-2">{text}</p>
       {action ? (
         <button type="button" className="ui-btn ui-btn-secondary mt-4" onClick={action.run}>
@@ -262,6 +262,7 @@ export default function Shell() {
 
 function ShellScreens() {
   const peopleLayout = usePeoplePageLayout();
+  const [headingHelpSlot, setHeadingHelpSlot] = useState(null);
   /* Owner's round 15 pick: roomy or compact rows, a personal choice in the name menu (not in Books, which has its own). */
   const { density, toggle: toggleDensity } = useDensity();
   const { size: textSize, set: setTextSize } = useTextSize();
@@ -1120,8 +1121,10 @@ function ShellScreens() {
   ) : null;
   const currentAccount = accounts.find((account) => account.id === tenant.accountId);
   const canAddCompany = !tenant.supportGrant && currentAccount?.home && ['OWNER', 'ADMIN'].includes(currentAccount.role);
-  const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : null;
   const helpInHomeHeader = activeAppId === 'admin' && screen === 'home';
+  /* Home pages keep their own heading (owner, 26 Dec 2026); every other page takes its help link in the bar. */
+  const helpInBar = activeAppId !== 'people' && !['home', 'overview', 'today'].includes(screen) && Boolean(guideForScreen(app?.id, screen));
+  const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : helpInBar ? headingHelpSlot : null;
   const screenHelp = <ScreenHelp appId={app?.id} screen={screen}
     onOpenHelpCentre={showHelp} />;
   /*
@@ -1837,7 +1840,8 @@ function ShellScreens() {
                         </div>
                       );
                     })()}
-                    {helpTarget ? createPortal(screenHelp, helpTarget) : null}
+                    {helpTarget && guideForScreen(app?.id, screen) ? createPortal(screenHelp, helpTarget) : null}
+                    <PageHelpSlot.Provider value={helpInBar ? setHeadingHelpSlot : null}>
                     <PeoplePageLayout.Provider value={activeAppId === 'people' ? peopleLayout : null}>
                     <PageSearchContext.Provider value={activeAppId === 'people' ? pageSearches : null}>
                       <Suspense fallback={<AppLoading />}>
@@ -1897,6 +1901,7 @@ function ShellScreens() {
                       </Suspense>
                     </PageSearchContext.Provider>
                     </PeoplePageLayout.Provider>
+                    </PageHelpSlot.Provider>
                   </WriteGuard>
                 </PermissionProvider>
               </ScreenBoundary>
