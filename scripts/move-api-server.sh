@@ -54,7 +54,8 @@ files() {
   printf 'set -e; mkdir -p /opt/clor; cd /opt/clor; echo %s | base64 -d | tar -xzf -; chmod +x clor-server.sh; export ORIGIN_HOST=origin.clor.in; ' \
     "$(tar -C deploy/aws -czf - docker-compose.yml Caddyfile api.env clor-server.sh | base64 | tr -d '\n')"
 }
-image_on() { on_server "$1" "grep '^$2=' /opt/clor/.env | cut -d= -f2-" | tail -1 || true; }
+# AWS adds a blank line after what the server printed, so take the last line with something on it.
+image_on() { on_server "$1" "grep '^$2=' /opt/clor/.env | cut -d= -f2-" | grep . | tail -1 || true; }
 has_arm() { # has_arm <image>
   local repo=${1#*/}
   aws ecr batch-get-image --repository-name "${repo%%:*}" --image-ids "imageTag=${1##*:}" --query 'images[0].imageManifest' --output text | grep -q '"arm64"'

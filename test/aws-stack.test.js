@@ -88,7 +88,7 @@ function move(step, { at = 'both-first-live', broken = '', go = true } = {}) {
         'ssm describe-instance-information') [ "$BROKEN" = next-dead ] && echo ConnectionLost || echo Online ;;
         'ssm send-command') echo request ;;
         'ssm get-command-invocation')
-          case "$*" in *Status*) echo Success ;; *) echo 0.dkr.ecr.ap-south-1.amazonaws.com/clor/api:abc1234 ;; esac ;;
+          case "$*" in *Status*) echo Success ;; *) echo 0.dkr.ecr.ap-south-1.amazonaws.com/clor/api:abc1234; echo ;; esac ;;
         'ecr batch-get-image') [ "$BROKEN" = no-arm ] && echo '"amd64"' || echo '"arm64"' ;;
         *) exit 94 ;;
       esac
