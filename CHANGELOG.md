@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-c7c6764 - 2026-12-25
+
+API revision `aws:c7c6764`. Previous release `rel-f1b68e5` (roll back there).
+
+- #715 Let Ops switch the Compliance add-on on for a customer
+- #714 Release record: rel-f1b68e5
+
 ## rel-f1b68e5 - 2026-12-25
 
 API revision `aws:f1b68e5`. Previous release `rel-d7153fd` (roll back there).
