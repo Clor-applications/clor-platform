@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-c54406f - 2026-12-26
+
+API revision `aws:c54406f`. Previous release `rel-c7c6764` (roll back there).
+
+- #721 Open People links for joiners and candidates on the API's address
+- #720 Record the move to the faster API server
+- #719 Read the live release past the blank line AWS adds
+- #718 Keep the AWS label when moving the API server
+- #717 Prepare the move to a faster API server
+- #716 Release record: rel-c7c6764
+
 ## rel-c7c6764 - 2026-12-25
 
 API revision `aws:c7c6764`. Previous release `rel-f1b68e5` (roll back there).
