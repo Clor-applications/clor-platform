@@ -1,3 +1,4 @@
+import { publicPageUrl } from '../../../utils/publicPageUrl.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { peoplePrisma } from '../../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../../utils/platformPrisma.js';
@@ -41,7 +42,6 @@ const JOINER_DOC_KINDS = new Set(['ID_PROOF', 'ADDRESS_PROOF', 'EDUCATION', 'CER
 const GENDERS = new Set(['MALE', 'FEMALE', 'NON_BINARY', 'OTHER', 'PREFER_NOT_TO_SAY']);
 const MARITAL = new Set(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED']);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const APP_URL = () => process.env.APP_URL || 'http://localhost:5173';
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export class InviteError extends Error {
@@ -77,7 +77,7 @@ export async function createInvite(actor: Actor, employeeId: string, input: { ch
     await writeEvent(tx, actor, 'people.invite.sent.v1', { inviteId: row.id, channel, expiresAt: expiresAt.toISOString(), employee: { id: employee.id, code: employee.code, name: employee.name } }, employeeId);
     return row;
   });
-  const link = `${APP_URL()}/api/people/join/${token}`;
+  const link = publicPageUrl(`join/${token}`);
   if (channel === 'EMAIL') {
     const org = await platformPrisma.org.findUnique({ where: { id: actor.orgId }, select: { name: true } });
     await sendTemplate({

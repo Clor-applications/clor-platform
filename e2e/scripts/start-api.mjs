@@ -30,6 +30,8 @@ const env = {
   JWT_AUDIENCE: 'clor-web',
   MAIL_SECRET_KEY: process.env.E2E_MAIL_SECRET_KEY || Buffer.alloc(32, 7).toString('base64'),
   APP_URL: baseURL,
+  /* The API has an address of its own, as on live: links to pages it draws must name it. */
+  API_PUBLIC_URL: `http://127.0.0.1:${apiPort}`,
   CORS_ORIGIN: baseURL,
   /* Six people sign in at the start of every run, from one address. */
   DISABLE_RATE_LIMIT: 'true',
@@ -40,6 +42,8 @@ const env = {
   JWT_EXPIRES_IN: '12h',
   PRISMA_HIDE_UPDATE_MESSAGE: '1',
   RECURRING_SCHEDULER: 'off',
+  /* The sample company opens with its account and logins only: filling it with data can take over a minute. */
+  EXPLORE_SAMPLE_FILL: 'off',
   /* Lets a scenario wake a background job now (e2e/tests/money-and-rules.spec.ts, R2). */
   JOBS_TOKEN: jobsToken,
 };

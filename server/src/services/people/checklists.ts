@@ -1,3 +1,4 @@
+import { publicPageUrl } from '../../utils/publicPageUrl.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import jwt from 'jsonwebtoken';
@@ -118,7 +119,7 @@ async function tellOwners(who: Who, employee: { id: string; name: string; code: 
     for (const t of tasks) byUser.set(t.ownerUserId!, [...(byUser.get(t.ownerUserId!) || []), t]);
     if (!byUser.size) return;
     const users = await platformPrisma.user.findMany({ where: { id: { in: [...byUser.keys()] } }, select: { id: true, email: true, fullName: true } });
-    const linkOf = (t: (typeof tasks)[number]) => `${process.env.APP_URL || 'http://localhost:5173'}/api/people/task-links/${taskDoneToken(t)}`;
+    const linkOf = (t: (typeof tasks)[number]) => publicPageUrl(`task-links/${taskDoneToken(t)}`);
     for (const u of users) {
       /* Whoever made the plan already knows: no bell and no e-mail about their own work (an owner hiring alone gets nothing). */
       if (u.id === who.userId) continue;

@@ -31,7 +31,7 @@ Learnt in the rehearsal and the cutover:
 Cloud Run was set to sleep when idle (first request after a quiet spell waited
 for a cold start) and the database was Cloud SQL's smallest tier (shared CPU,
 0.6 GB, 25 connections). Here the server never sleeps and the database has
-2 vCPU, 1 GB and room for about 100 connections.
+2 vCPU, 2 GB (1 GB until 26 Dec 2026).
 
 ## What runs
 
@@ -39,15 +39,18 @@ for a cold start) and the database was Cloud SQL's smallest tier (shared CPU,
 |---|---|---|
 | API server | EC2 `c8g.large` (2 vCPU, 4 GB, ARM), Docker: Caddy + the API image + the jobs wake call | $39 |
 | First server, stopped serving | EC2 `t3a.small`, kept as the way back until `retire` (below), with its disk and address | $13 |
-| Database | RDS PostgreSQL `db.t4g.micro`, 20 GB, nightly backup kept 7 days, restore to any minute | $18 |
+| Database | RDS PostgreSQL `db.t4g.small` (2 GB, since 26 Dec 2026), 20 GB, nightly backup kept 7 days, restore to any minute | $33 |
 | Disk, public address | 30 GB, one IPv4 | $7 |
 | Image store, snapshots, one secret | ECR, RDS snapshots, Secrets Manager | $2 |
-| **Total** | | **about $78, then $65 after `retire`** |
+| **Total** | | **about $94, then $81 after `retire`** |
 
-$1,000 of credits last about 15 months at $65. Prices read from the AWS price
+$1,000 of credits last about 12 months at $81. Prices read from the AWS price
 list on 23 Nov 2026, the live server's on 25 Dec 2026 ($0.054 an hour);
-set a budget alert (step 2). The bill is by the hour the machines exist, not by use. When real customers
-arrive, set `DbInstanceClass=db.t4g.small` (2 GB, about $15 more a month).
+set a budget alert (step 2). The bill is by the hour the machines exist, not by use.
+
+The database went from 1 GB to 2 GB on 26 Dec 2026 (2 min 23 s offline): at 1 GB
+it had about 90 MB free and used swap, and the ten-minute jobs took 10 s; at
+2 GB they took 0.4 s.
 
 Request path: browser, Cloudflare Worker `clor-api-proxy` (`api.clor.in`),
 `https://origin.clor.in` (Caddy on the server), the API container, RDS.
