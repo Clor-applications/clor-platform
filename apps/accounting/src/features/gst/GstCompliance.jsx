@@ -5,6 +5,7 @@ import { formatMoney, round2 } from '@ui/utils/money';
 import { computeGstForLine, isCompanyGstEnabled } from '@ui/utils/gst';
 import { notify } from '@ui/components/ui/notify';
 import { buildGstr1Json, gstr1Classifier, buildGstr3bJson, downloadJson } from '@ui/utils/gstrExport';
+import { financialYearLabel, financialYearOf, returnYear, returnYears } from '@ui/utils/gstYear';
 import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Building2, ChevronDown, Download, Plus, Search } from 'lucide-react';
 import { exportGstr1Excel } from '@ui/utils/gstr1Excel';
@@ -324,7 +325,7 @@ export const Gstr1Report = ({ db, currentCompany, search = '', onSearchChange, o
     onDetailChange?.(Boolean(selectedSectionKey));
   }, [onDetailChange, selectedSectionKey]);
   const companyId = currentCompany.id;
-  const eligible = (row) => row?.companyId === companyId && !/draft|cancel/i.test(String(row?.status || ''));
+  const eligible = (row) => row?.companyId === companyId && !/draft|pending|cancel|reject/i.test(String(row?.status || ''));
   const invoices = (db.invoices || []).filter(eligible);
   const creditNotes = (db.creditNotes || []).filter(eligible);
   const receipts = (db.payments || []).filter((row) => row?.companyId === companyId && /receipt/i.test(String(row?.voucherType || row?.direction || row?.type || '')));
@@ -546,11 +547,16 @@ export const GstComplianceWorkspace = (props) => (
   </>
 );
 
-const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport = 'gstr1', onBack }) => {
-  const today = new Date();
-  const fyStart = today.getMonth() < 3 ? today.getFullYear() - 1 : today.getFullYear();
+const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport = 'gstr1', booksYear = '', onBack }) => {
+  const [fyStart, setFyStart] = useState(() => returnYear());
+  /* Opens on the year being filed, then follows the year chosen in the top bar. */
+  const [seenYear, setSeenYear] = useState(booksYear);
+  if (booksYear !== seenYear) {
+    setSeenYear(booksYear);
+    if (seenYear && booksYear) setFyStart(Number(booksYear.slice(0, 4)));
+  }
   const [report, setReport] = useState(initialReport);
-  const financialYear = `${fyStart}-${String(fyStart + 1).slice(-2)}`;
+  const financialYear = financialYearLabel(fyStart);
   const [period, setPeriod] = useState('all');
   const gstinOptions = useMemo(() => {
     const found = [];
@@ -568,7 +574,8 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
   const [gstr1DetailOpen, setGstr1DetailOpen] = useState(false);
   const [gstr1ReportKey, setGstr1ReportKey] = useState(0);
 
-  const inScope = useCallback((row) => {
+  /* This company's documents under the chosen GSTIN, whatever their date. */
+  const inRegistration = useCallback((row) => {
     if (!row || row.companyId !== currentCompany.id) return false;
     if (selectedGstin) {
       const documentGstin = String(row.sellerGstin || row.companyGstin || row.registrationGstin || '').trim().toUpperCase();
@@ -576,14 +583,16 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
       const matchingBranchIds = branches.filter((branch) => String(branch.gstin || branch.gstIn || branch.registrationGstin || '').trim().toUpperCase() === selectedGstin).map((branch) => String(branch.id));
       if (matchingBranchIds.length && row.branchId && !matchingBranchIds.includes(String(row.branchId))) return false;
     }
+    return true;
+  }, [branches, currentCompany.id, selectedGstin]);
+  const inScope = useCallback((row) => {
+    if (!inRegistration(row)) return false;
     const date = String(row.date || row.invoiceDate || row.billDate || '');
     if (!date) return true;
-    const year = Number(date.slice(0, 4));
-    const month = Number(date.slice(5, 7));
-    const fy = month >= 4 ? year : year - 1;
-    if (fy !== Number(financialYear.slice(0, 4))) return false;
-    return period === 'all' || String(month).padStart(2, '0') === period;
-  }, [branches, currentCompany.id, financialYear, period, selectedGstin]);
+    if (financialYearOf(date) !== fyStart) return false;
+    return period === 'all' || date.slice(5, 7) === period;
+  }, [fyStart, inRegistration, period]);
+  const years = useMemo(() => returnYears(['invoices', 'creditNotes', 'bills', 'debitNotes', 'expenses'].flatMap((key) => (Array.isArray(db[key]) ? db[key] : []).filter(inRegistration))), [db, inRegistration]);
 
   const scopedDb = useMemo(() => {
     const next = { ...db };
@@ -647,7 +656,7 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
     await exportListXlsx({
       fileName: selectedLabel.replace(/[^a-z0-9]+/gi, '-').toLowerCase(),
       sheetName: selectedLabel,
-      subtitle: period === 'all' ? financialYear : period,
+      subtitle: period === 'all' ? financialYear : `${period}-${Number(period) >= 4 ? fyStart : fyStart + 1}`,
       columns: reportColumns.map((column) => ({ key: column.key, label: column.label, type: column.money ? 'number' : 'text', align: column.money ? 'right' : 'left', value: column.value })),
       rows: visibleRows,
     });
@@ -671,9 +680,12 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
     const filingYear = month >= 4 ? fyStart : fyStart + 1;
     const portalPeriod = `${period}${filingYear}`;
     const exportCompany = { ...currentCompany, gstin: selectedGstin };
+    /* A credit note may correct an invoice of an earlier month or year, so the
+       file is given every invoice; it takes only the month's own into the return. */
+    const invoices = (db.invoices || []).filter(inRegistration);
     const json = report === 'gstr1'
       ? buildGstr1Json({
-          invoices: scopedDb.invoices || [],
+          invoices,
           creditNotes: scopedDb.creditNotes || [],
           items: db.items || [],
           customers: db.customers || [],
@@ -681,7 +693,7 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
           period: portalPeriod,
         })
       : buildGstr3bJson({
-          invoices: scopedDb.invoices || [],
+          invoices,
           creditNotes: scopedDb.creditNotes || [],
           bills: scopedDb.bills || [],
           expenses: scopedDb.expenses || [],
@@ -719,6 +731,7 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
         <div className="flex min-w-0 items-center gap-2"><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => { if (report === 'gstr1' && gstr1DetailOpen) setGstr1ReportKey((value) => value + 1); else onBack?.(); }}><ArrowLeft size={15} /> Back</button><h1 className="ui-t-page">GST</h1></div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <select id="gst-report-select" aria-label="Select report" className="ui-select ui-ctl-compact w-64 font-medium" value={report} onChange={(e) => { setGstr1DetailOpen(false); setReport(e.target.value); }}>{GST_REPORT_OPTIONS.map(([key, label]) => <option key={key} value={key}>{`Select report · ${label}`}</option>)}</select>
+          <select id="gst-year" aria-label="Return year" className="ui-select ui-ctl-compact w-40" value={fyStart} onChange={(e) => setFyStart(Number(e.target.value))}>{years.map((year) => <option key={year} value={year}>{`Year · ${financialYearLabel(year)}`}</option>)}</select>
           <select id="gst-period" aria-label="Period" className="ui-select ui-ctl-compact w-40" value={period} onChange={(e) => setPeriod(e.target.value)}>
             <option value="all">Period · All periods</option>
             {['April','May','June','July','August','September','October','November','December','January','February','March'].map((name, index) => {

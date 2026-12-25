@@ -590,6 +590,14 @@ describe('settlement convergence', () => {
     expect(Number(row.total) - Number(row.paidAmount)).toBe(68000);
   });
 
+  it('keeps the buyer GSTIN, supply type and reverse charge the GST returns read', async () => {
+    const tax = { customerGstin: '29AWGPV7107B1ZF', supplyType: 'SEZWP', reverseCharge: true };
+    listInvoicesApi.mockResolvedValue([serverInvoice(tax)]);
+    expect((await hydrate({ invoices: [] })).invoices[0]).toMatchObject(tax);
+    /* And puts them back on an invoice this browser loaded without them. */
+    expect((await hydrate({ invoices: [localInvoice()] })).invoices[0]).toMatchObject(tax);
+  });
+
   it('lowers it again when that receipt is reversed — never a max()', async () => {
     listInvoicesApi.mockResolvedValue([serverInvoice({ paidAmount: 0, status: 'Unpaid' })]);
     const book = await hydrate({ invoices: [localInvoice({ paidAmount: 50000, status: 'Partially Paid' })] });

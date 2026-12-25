@@ -86,7 +86,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   const [quantity, setQuantity] = useState('1');
   const [offerCode, setOfferCode] = useState('');
   const [status, setStatus] = useState('active');
-  const [trialDays, setTrialDays] = useState('14');
+  const [trialDays, setTrialDays] = useState('30');
   const [startsOn, setStartsOn] = useState(todayIso());
   const [draftInvoice, setDraftInvoice] = useState(true);
   const [preview, setPreview] = useState(null);
@@ -122,7 +122,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
         setPeriod((same && o.current?.interval === 'year' && first.yearly) || !first?.monthly ? 'YEARLY' : 'MONTHLY');
         setStartsOn(todayIso());
         setStatus('active');
-        setTrialDays('14');
+        setTrialDays('30');
         setOfferCode('');
         setDraftInvoice(true);
         setPick(first ? `${first.source}:${first.ref}` : '');

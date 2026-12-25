@@ -81,6 +81,7 @@ const GST_REGISTRATION = {
   COMPOSITION: 'Composition',
   UNREGISTERED: 'Unregistered',
   SEZ: 'SEZ',
+  OVERSEAS: 'Overseas',
 };
 
 /** A server party as the browser's books store one. */
@@ -577,6 +578,10 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           ...mapCommon(d, currentCompanyId, 'backendInvoiceId'),
           customerName: d.partyName || d.customerName || '',
           customerId: d.customerId || d.partyId || '',
+          // The GST returns read these; without them every sale read back from the server is filed as B2C.
+          customerGstin: d.customerGstin || '',
+          supplyType: d.supplyType || '',
+          reverseCharge: Boolean(d.reverseCharge),
           sourceSalesOrderId: /^\d+$/.test(String(d.sourceSalesOrderId ?? '')) ? d.sourceSalesOrderId : null,
           sourceSalesOrderBackendId: d.sourceSalesOrderId && !/^\d+$/.test(String(d.sourceSalesOrderId))
             ? String(d.sourceSalesOrderId) : null,
@@ -787,6 +792,9 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
                 ...row,
                 partyId: remote.partyId,
                 customerId: remote.customerId,
+                customerGstin: row.customerGstin || remote.customerGstin,
+                supplyType: row.supplyType || remote.supplyType,
+                reverseCharge: row.reverseCharge ?? remote.reverseCharge,
                 branchId: remote.branchId ?? row.branchId,
                 warehouseId: remote.warehouseId ?? row.warehouseId,
                 sourceSalesOrderId: remote.sourceSalesOrderId ?? row.sourceSalesOrderId,

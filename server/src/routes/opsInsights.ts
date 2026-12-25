@@ -2,6 +2,8 @@ import { insightRecords } from '../services/ops/insightRecords.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { istDate } from '../utils/istDate.js';
 import { collectedInvoiceRows } from '../billing/invoices.js';
+import { graceFor } from '../billing/standing.js';
+import { inGoodStanding } from '../services/subscriptions.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -49,7 +51,7 @@ opsInsightsRouter.get('/ops/insights', (req, res) =>
     const months = lastMonths(now);
     const since = new Date(`${months[0]}-01T00:00:00+05:30`);
     const [subs, accounts, paid, cancelled] = await Promise.all([
-      platformPrisma.subscription.findMany({ select: { id: true, accountId: true, status: true, periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true, planName: true, trialEndsAt: true, items: { select: { appCode: true } } } }),
+      platformPrisma.subscription.findMany({ select: { id: true, accountId: true, status: true, periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true, planName: true, trialEndsAt: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, items: { select: { appCode: true } } } }),
       platformPrisma.account.findMany({ where: { createdAt: { gte: since, lte: now } }, select: { id: true, createdAt: true } }),
       collectedInvoiceRows(since, new Date(+now + 1)),
       platformPrisma.operatorAuditEvent.findMany({ where: { action: 'SUBSCRIPTION_CANCELLED', at: { gte: since, lte: now } }, select: { id: true, targetAccountId: true, at: true } }),
@@ -58,13 +60,15 @@ opsInsightsRouter.get('/ops/insights', (req, res) =>
     const byState: Record<string, number> = { trialing: 0, active: 0, past_due: 0, paused: 0, cancelled: 0 };
     const byApp: Record<string, { customers: number; mrr: number }> = Object.create(null);
     const byPlan: Record<string, { customers: number; mrr: number }> = Object.create(null);
+    /* A paid period that ended with nothing owed on a renewal is not revenue, whatever the stored status says. */
+    const grace = await graceFor(subs, now);
     let mrr = 0;
     let paying = 0;
     let trialsEndingSoon = 0;
     for (const s of subs) {
       byState[s.status] = (byState[s.status] || 0) + 1;
       if (s.status === 'trialing' && s.trialEndsAt && s.trialEndsAt.getTime() - now.getTime() <= 7 * 86_400_000 && s.trialEndsAt >= now) trialsEndingSoon += 1;
-      const live = s.status === 'active';
+      const live = s.status === 'active' && (inGoodStanding(s) || grace.has(s.accountId));
       const m = live ? monthlyPaise({ periodAmount: currentPrice(s, now), billingInterval: s.billingInterval }) : 0;
       const plan = s.planName || 'Priced by hand';
       const subscription = { id: s.id, accountId: s.accountId, status: s.status, plan, amount: m };

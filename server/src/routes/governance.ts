@@ -8,7 +8,7 @@ import { prisma } from '../utils/prisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
-import { requirePermission } from '../middleware/rbac.js';
+import { outsideAppRefusal, requirePermission } from '../middleware/rbac.js';
 import { accessForRequest } from '../services/access.js';
 import { RoleType } from '../constants/enums.js';
 import {
@@ -463,6 +463,8 @@ governanceRouter.delete('/orgs/:orgId/approval-rules/:ruleId', ROLES_EDIT, async
  */
 governanceRouter.get('/orgs/:orgId/approvals', async (req, res) => {
   if (!orgOk(req, res)) return;
+  const notTheirs = outsideAppRefusal(req, ['accounting']);
+  if (notTheirs) return res.status(notTheirs.status).json(notTheirs.body);
   const { accountId, orgId, branchId } = req.tenant!;
   const userId = req.auth!.userId;
 
@@ -612,6 +614,8 @@ const ACCOUNTING_NOT_OWNED = { error: 'Books is not on this account’s subscrip
 
 governanceRouter.post('/orgs/:orgId/approvals/:requestId/decide', async (req, res) => {
   if (!orgOk(req, res)) return;
+  const notTheirs = outsideAppRefusal(req, ['accounting']);
+  if (notTheirs) return res.status(notTheirs.status).json(notTheirs.body);
   const body = decideSchema.parse(req.body);
   /*
    * A-12: approving releases a document into the books. The approver's role
@@ -715,6 +719,8 @@ governanceRouter.post('/orgs/:orgId/approvals/:requestId/decide', async (req, re
 /** Retry ledger release if a final decision succeeded but posting failed. */
 governanceRouter.post('/orgs/:orgId/approvals/:requestId/retry-post', async (req, res) => {
   if (!orgOk(req, res)) return;
+  const notTheirs = outsideAppRefusal(req, ['accounting']);
+  if (notTheirs) return res.status(notTheirs.status).json(notTheirs.body);
   const { accountId, orgId, branchId } = req.tenant!;
   /* Posts into the books, so the same two conditions as deciding: Accounting owned, and the approver's role. */
   if (!(await isAppEntitled(accountId, 'accounting'))) return res.status(402).json(ACCOUNTING_NOT_OWNED);
@@ -741,6 +747,8 @@ governanceRouter.post('/orgs/:orgId/approvals/:requestId/retry-post', async (req
 /** What happened to one request: raised, then each decision. For the requester, an approver of it, or governance. */
 governanceRouter.get('/orgs/:orgId/approvals/:requestId/history', async (req, res) => {
   if (!orgOk(req, res)) return;
+  const notTheirs = outsideAppRefusal(req, ['accounting']);
+  if (notTheirs) return res.status(notTheirs.status).json(notTheirs.body);
   const { accountId, orgId, branchId } = req.tenant!;
   const row = await prisma.approvalRequest.findFirst({
     where: { id: String(req.params.requestId), accountId, orgId, branchId },

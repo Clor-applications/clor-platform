@@ -167,7 +167,7 @@ export function normalizeCashfree(body: any): NormalizedEvent {
     };
     return ev;
   }
-  if (body.type === 'PAYMENT_SUCCESS_WEBHOOK' && accountId) ev.subscription = { status: 'active' };
+  /* PAYMENT_SUCCESS_WEBHOOK names no CLOR invoice and no period, so it never moves a subscription (events.ts, BARE_PAYMENTS). */
   if (/^SUBSCRIPTION_/.test(body.type) && SUBSCRIPTION_STATUS[sub.subscription_status]) {
     ev.subscription = { status: SUBSCRIPTION_STATUS[sub.subscription_status], gatewaySubscriptionId: sub.subscription_id || undefined };
   }

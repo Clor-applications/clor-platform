@@ -1200,6 +1200,11 @@ const AppShell = () => {
     return report;
   }, [db, dbForUser, currentCompany?.id, hasBranchRestriction, allowedBranchIdSet]);
 
+  // A GST return is filed after its month ends, so March is filed in the next
+  // year, and a credit note can correct an older invoice. The return screen
+  // chooses its own year and is given every year this user can reach.
+  const gstDbForUser = useMemo(() => ({ ...dbForAccess, branches: branchesForUser, warehouses: warehousesForUser }), [dbForAccess, branchesForUser, warehousesForUser]);
+
   // Inventory has its own branch, warehouse and period filters. Give it the
   // full company movement history; the location selector limits movements to
   // warehouses this user can access. The global active location would make a
@@ -3601,9 +3606,9 @@ const AppShell = () => {
         );
       case 'gstCompliance':
       case 'gstr1':
-        return <GstComplianceWorkspace db={dbForUser} currentCompany={currentCompany} branches={branchesForUser} initialReport="gstr1" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
+        return <GstComplianceWorkspace db={gstDbForUser} booksYear={displayedFinancialYear} currentCompany={currentCompany} branches={branchesForUser} initialReport="gstr1" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
       case 'gstr3b':
-        return <GstComplianceWorkspace db={dbForUser} currentCompany={currentCompany} branches={branchesForUser} initialReport="gstr3b" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
+        return <GstComplianceWorkspace db={gstDbForUser} booksYear={displayedFinancialYear} currentCompany={currentCompany} branches={branchesForUser} initialReport="gstr3b" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
       case 'msmeCompliance':
         return <MsmeComplianceWorkspace key={currentCompany.id} db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'gstRates':
@@ -3765,7 +3770,7 @@ const AppShell = () => {
       case 'reorderAlerts':
         return <ReorderAlerts db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'gstr2bReco':
-        return <GstComplianceWorkspace db={dbForUser} currentCompany={currentCompany} branches={branchesForUser} initialReport="reconciliation" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
+        return <GstComplianceWorkspace db={gstDbForUser} booksYear={displayedFinancialYear} currentCompany={currentCompany} branches={branchesForUser} initialReport="reconciliation" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
       case 'paymentReminders':
         return <PaymentReminders db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'salesBySalesman':

@@ -27,6 +27,7 @@ import { refuseUnknownLineItems } from '../services/lineItems.js';
 import { InsufficientStock, withStockCheck } from '../services/stockLedger.js';
 import { assertPeriodUnlocked } from '../services/periodLock.js';
 import { reportError } from '../utils/log.js';
+import { irnUnsettled } from '../services/irnRegistration.js';
 import { sentOnly } from '../utils/sentOnly.js';
 
 /** An invoice's stored lines, or none if the text is not a list. */
@@ -902,6 +903,8 @@ invoicesRouter.patch('/orgs/:orgId/invoices/:invoiceId/status', requirePermissio
      * network while the books said no sale. Within 24 hours the IRN is cancelled from the invoice's e-invoice
      * panel; after that only a credit note undoes the supply.
      */
+    const irnHeld = irnUnsettled(existing);
+    if (irnHeld) return res.status(409).json({ error: irnHeld, code: 'IRN_UNSETTLED' });
     if (existing.irn && existing.irnStatus === 'REGISTERED') {
       return res.status(409).json({ error: 'This invoice has a live IRN. Cancel the IRN first (within 24 hours of registering), or raise a credit note against it.', code: 'IRN_LIVE' });
     }
@@ -999,10 +1002,12 @@ invoicesRouter.delete('/orgs/:orgId/invoices/:invoiceId', requirePermission(INVO
 
   const existing = await prisma.invoice.findFirst({
     where: { id: invoiceId, accountId, orgId, branchId: req.tenant!.branchId, ...ownDocsWhere(req) },
-    select: { id: true, number: true, total: true, status: true, date: true, irn: true, irnStatus: true },
+    select: { id: true, number: true, total: true, status: true, date: true, irn: true, irnStatus: true, irnAttemptAt: true },
   });
   if (!existing) return res.status(404).json({ error: 'Invoice not found' });
   /* Registered on the IRP: deleting it would leave the IRN live with nothing behind it in the books. */
+  const irnHeld = irnUnsettled(existing);
+  if (irnHeld) return res.status(409).json({ error: irnHeld, code: 'IRN_UNSETTLED' });
   if (existing.irn && existing.irnStatus === 'REGISTERED') {
     return res.status(409).json({ error: 'This invoice has a live IRN. Cancel the IRN first (within 24 hours of registering), or raise a credit note against it.', code: 'IRN_LIVE' });
   }
