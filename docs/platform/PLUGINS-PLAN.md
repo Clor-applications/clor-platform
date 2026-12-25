@@ -201,6 +201,19 @@ audit packs. Decided (owner, 9 Dec 2026): always two people.
 The owner may not approve their own request, not even with a second factor; a
 company with one approver adds a second before it can reopen.
 
+## Switched on by hand, before it is sold (25 Dec 2026)
+
+Ops → a customer → Subscription → Change apps lists add-ons under the apps.
+Staff who may change plans can put Compliance on a plan that has Books, Payroll
+or People, or take it off, with a reason. It has no price, so on an active plan
+it waits in Approvals for a second person, like any app given free; on a trial
+of up to 90 days it is set at once.
+
+- `grantable` in `server/src/constants/pluginCatalog.ts` says which add-ons
+  staff may give. `available` still says what is sold: none yet.
+- A new deal keeps an add-on on a running plan beside an app it works with. One
+  given on a trial ends with the trial, because it was never approved for good.
+
 ## Open questions
 
 - Does POS stay inside Books for existing Books customers, with the plugin only

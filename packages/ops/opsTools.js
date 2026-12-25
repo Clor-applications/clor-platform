@@ -32,13 +32,25 @@ export const APP_NAMES = { accounting: 'Books', payroll: 'Payroll', people: 'Peo
 
 export const SELLABLE = ['accounting', 'people', 'attendance', 'payroll'];
 
+/* Add-ons staff may put on a plan by hand (server: constants/pluginCatalog.ts, `grantable`). */
+export const ADD_ONS = [
+  { code: 'compliance', name: 'Compliance', blurb: 'GST returns with proof of filing, and period locks, in Admin center.', worksWith: ['accounting', 'payroll', 'people'] },
+];
+const addOn = (code) => ADD_ONS.find((a) => a.code === code);
+
+/** An app's or add-on's name. */
+export const appWord = (code) => APP_NAMES[code] || addOn(code)?.name || code;
+
+/** False for an add-on with none of the apps it works with among `apps`; true for everything else. */
+export const hostedIn = (code, apps) => !addOn(code) || addOn(code).worksWith.some((a) => [...apps].includes(a));
+
 /** App names in words. People carries Attendance, so a plan with People reads "People (with Attendance)" and Attendance is not listed twice. */
 export const appsText = (codes = []) => {
   if (!codes.length) return '—';
   const people = codes.includes('people');
   return codes
     .filter((c) => !(people && c === 'attendance'))
-    .map((c) => (c === 'people' ? 'People (with Attendance)' : APP_NAMES[c] || c))
+    .map((c) => (c === 'people' ? 'People (with Attendance)' : appWord(c)))
     .join(', ');
 };
 
