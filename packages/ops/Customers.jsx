@@ -21,7 +21,7 @@ import { CustomerNotes } from './CustomerNotes';
 import { PhoneRule, PinnedNotes } from './PinnedNotes';
 import { TrialQuote } from './TrialQuote';
 import { DealDrawer } from './Deals';
-import { APP_NAMES, Empty, Err, Loading, Pager, REASON, ReasonDrawer, SELLABLE, Tabs, appsText, day, errorWords, may, reasonShort, when } from './kit';
+import { ADD_ONS, APP_NAMES, Empty, Err, Loading, Pager, REASON, ReasonDrawer, SELLABLE, Tabs, appsText, day, errorWords, hostedIn, may, reasonShort, when } from './kit';
 import { STATE_WORD } from './statusLabels';
 import {
   opsAccount,
@@ -768,7 +768,7 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   ].filter(Boolean);
 
   const what = {
-    apps: `Apps added are switched on for every company ${name} has; apps taken away are switched off. Their data stays. An app added comes in free, so it waits in Approvals until a colleague approves it; taking one away is done at once.`,
+    apps: `Apps and add-ons added are switched on for every company ${name} has; those taken away are switched off. Their data stays. One added comes in free, so it waits in Approvals until a colleague approves it; taking one away is done at once.`,
     plan: `Gives ${name} a plan by hand: a free trial, or active for a deal paid outside CLOR. Only CLOR can set a plan by hand. A trial of up to 90 days is set at once; apps given free for good wait in Approvals until a colleague approves them.`,
     suspend: `Suspending ${name} stops everyone in it from opening any of its companies, to read or to change anything, until you resume. They are told CLOR suspended it and to contact support. Their data stays.`,
     resume: `Everyone in ${name} can sign in and work again.`,
@@ -779,7 +779,7 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   const run = async (reason) => {
     const id = a.id;
     let r = null;
-    if (action === 'apps') r = await opsChangeApps(id, [...withIncluded(apps)], reason);
+    if (action === 'apps') r = await opsChangeApps(id, [...withIncluded(apps)].filter((k) => hostedIn(k, apps)), reason);
     if (action === 'plan') r = await opsGrantPlan(id, { apps: [...withIncluded(apps)].map((appCode) => ({ appCode, priceModel: 'free' })), status, reason, ...(status === 'trialing' ? { trialDays: Number(trialDays) } : {}) });
     /* Over the limit: nothing changed yet; a colleague approves it in Approvals (server: services/ops/grants.ts). */
     if (r?.needsApproval) {
@@ -885,7 +885,7 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
         confirmLabel={action ? ACTIONS[action].confirm : ''}
         cancelLabel={action === 'cancel' ? 'Keep subscription' : 'Cancel'}
         tone={action ? ACTIONS[action].tone : 'primary'}
-        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'plan' || status !== 'trialing' || validTrial)}
+        ready={((action !== 'apps' && action !== 'plan') || [...apps].some((k) => hostedIn(k, apps))) && (action !== 'plan' || status !== 'trialing' || validTrial)}
         dirty={touched}
         onClose={() => setAction(null)}
         onConfirm={run}
@@ -908,6 +908,32 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
                   <span>
                     {APP_NAMES[k]}
                     {included ? <span id="ops-included-attendance" className="ws-item-sub" style={{ display: 'block' }}>Included with People</span> : null}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ) : null}
+        {action === 'apps' ? (
+          <fieldset className="grid gap-2">
+            <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Add-ons</legend>
+            {ADD_ONS.map((a) => {
+              const usable = hostedIn(a.code, apps);
+              return (
+                <label key={a.code} className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    style={{ marginTop: 4 }}
+                    checked={usable && apps.has(a.code)}
+                    disabled={!usable}
+                    aria-describedby={`ops-addon-${a.code}`}
+                    onChange={touch(() => setApps((cur) => toggle(cur, a.code)))}
+                  />
+                  <span>
+                    {a.name}
+                    <span id={`ops-addon-${a.code}`} className="ws-item-sub" style={{ display: 'block' }}>
+                      {usable ? a.blurb : `Needs ${new Intl.ListFormat('en-IN', { type: 'disjunction' }).format(a.worksWith.map((k) => APP_NAMES[k]))}.`}
+                    </span>
                   </span>
                 </label>
               );

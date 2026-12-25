@@ -1990,6 +1990,9 @@ function ShellScreens() {
  * Accounting — which is what lets a Payroll-only company add Accounting
  * without first entering a product it has not bought.
  */
+/** How many apps the plan carries; an add-on is not an app. */
+const appsOwned = (billing) => (billing?.ownedApps || []).filter((id) => APPS.some((a) => a.id === id)).length;
+
 function MoreApps({ tenant, catalog = APPS, onAdd, onOpen, payrollNeedsRole }) {
   const has = (id) => (tenant.subscriptions || []).includes(id);
   const attendanceInPeople = has('people') && has('attendance') && !catalog.some((a) => a.id === 'attendance');
@@ -2013,7 +2016,7 @@ function MoreApps({ tenant, catalog = APPS, onAdd, onOpen, payrollNeedsRole }) {
         <p className="ui-caption mt-1">
           Everything CLOR runs.{' '}
           {tenant.billing?.restricted
-            ? `Your plan has ${(tenant.billing.ownedApps || []).length} ${(tenant.billing.ownedApps || []).length === 1 ? 'app' : 'apps'}, and ${tenant.name} uses ${mineCount} of them.`
+            ? `Your plan has ${appsOwned(tenant.billing)} ${appsOwned(tenant.billing) === 1 ? 'app' : 'apps'}, and ${tenant.name} uses ${mineCount} of them.`
             : `${tenant.name} uses ${mineCount} of them.`}
         </p>
       </div>
@@ -2124,7 +2127,7 @@ function PlanCard({ billing }) {
       <span className="text-sm">
         {end
           ? `${billing.status === 'trialing' ? 'Trial ends' : 'Renews'} ${dayInWords(end)}`
-          : `${(billing.ownedApps || []).length} ${(billing.ownedApps || []).length === 1 ? 'app' : 'apps'} on this plan`}
+          : `${appsOwned(billing)} ${appsOwned(billing) === 1 ? 'app' : 'apps'} on this plan`}
       </span>
     </section>
   );

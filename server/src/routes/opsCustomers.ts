@@ -17,6 +17,8 @@ import { InvitationError, resendInvitation } from '../services/accountInvitation
 import { failedEmailReview, REVIEW_MS } from '../services/ops/emailReview.js';
 import { deliverReviewedFailure, sendTemplate } from '../services/mailer.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
+import { isGrantablePlugin, pluginByCode, pluginHostIn, requiresWords } from '../constants/pluginCatalog.js';
+import { PRICEABLE_APPS, appName } from '../services/pricing/engine.js';
 import { operatorActionLabel } from '../constants/operatorActions.js';
 import { audit } from './ops.js';
 import { accountTimeline } from '../services/ops/timeline.js';
@@ -51,6 +53,10 @@ const appsBody = reasonBody.extend({ apps: z.array(z.string()).min(1).max(20) })
  * Change which apps the plan carries. Apps kept keep their tier and seats; an
  * app added comes in free until priced, which gives it away: over the limit
  * deals use, a second person approves it first (services/ops/grants.ts).
+ *
+ * An add-on that staff may give (constants/pluginCatalog.ts, `grantable`) is
+ * added and taken away the same way, beside an app it works with. One already
+ * on the plan may stay whether or not it can be given.
  */
 opsCustomersRouter.post('/ops/accounts/:id/apps', requireOperatorRole('BILLING'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: change apps', async () => {
@@ -58,9 +64,16 @@ opsCustomersRouter.post('/ops/accounts/:id/apps', requireOperatorRole('BILLING')
     const parsed = appsBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose at least one app, and say why.' });
     if (!(await accountOr404(id))) return res.status(404).json({ error: 'No such customer' });
-    const unknown = parsed.data.apps.filter((a) => !SELLABLE_APP_CODES.includes(a));
-    if (unknown.length) return res.status(400).json({ error: `These apps cannot be sold yet: ${unknown.join(', ')}.` });
-    if (!(await getSubscription(id))) return res.status(409).json({ error: 'This customer has no plan yet. Use Set a plan first.' });
+    const sub = await getSubscription(id);
+    const has = (a: string) => Boolean(sub?.items.some((i) => i.appCode === a));
+    const unknown = parsed.data.apps.filter((a) => !SELLABLE_APP_CODES.includes(a) && !isGrantablePlugin(a) && !(pluginByCode(a) && has(a)));
+    if (unknown.length) return res.status(400).json({ error: `These apps cannot be sold yet: ${unknown.map(appName).join(', ')}.` });
+    const alone = parsed.data.apps.find((a) => !pluginHostIn(a, parsed.data.apps));
+    if (alone) {
+      const names = Object.fromEntries(PRICEABLE_APPS.map((a) => [a.code, a.name]));
+      return res.status(400).json({ error: `${appName(alone)} works with ${requiresWords(pluginByCode(alone)!, names)}. Keep one of them on the plan, or take ${appName(alone)} off.` });
+    }
+    if (!sub) return res.status(409).json({ error: 'This customer has no plan yet. Use Set a plan first.' });
     const grant: AppsGrant = { route: 'apps', body: { apps: [...new Set(parsed.data.apps)], reason: parsed.data.reason } };
     const asked = await askForGrant(req, id, grant, parsed.data.reason);
     if (asked) return res.status(asked.status).json(asked.body);
