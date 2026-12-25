@@ -81,7 +81,9 @@ export const coversApp = (apps: string[] | null | undefined, wanted: readonly st
 export async function stillReached(accountId: string, orgId: string, userIds: string[], apps?: readonly string[] | null, now = new Date()): Promise<string[]> {
   if (!userIds.length) return [];
   return outsideTenant('outside access: who of these people the company still lets in', async () => {
-    const foreign = (await platformPrisma.user.findMany({ where: { id: { in: userIds }, accountId: { not: accountId } }, select: { id: true } })).map((u) => u.id);
+    /* A queued notice may carry no account. The company knows its own, and without it everyone would look like an outsider. */
+    const home = accountId || (await platformPrisma.org.findUnique({ where: { id: orgId }, select: { accountId: true } }))?.accountId || '';
+    const foreign = (await platformPrisma.user.findMany({ where: { id: { in: userIds }, accountId: { not: home } }, select: { id: true } })).map((u) => u.id);
     if (!foreign.length) return userIds;
     const [rows, suspended] = await Promise.all([
       platformPrisma.outsideAccess.findMany({ where: { orgId, userId: { in: foreign } } }),
