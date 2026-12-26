@@ -215,7 +215,7 @@ export default function ShiftAssignments({ peopleTimePage = false, openScreen, m
                   <tr>
                     <td colSpan={(5) + (peopleTimePage ? 1 : 0)}>
                       {rows.length ? (
-                        <EmptyState kind="filtered" totalCount={rows.length} title="No schedules match" description="Nothing matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={rows.length} title="No schedules match" />
                       ) : (
                         <EmptyState
                           icon={CalendarRange}

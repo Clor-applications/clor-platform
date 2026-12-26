@@ -124,7 +124,6 @@ export default function PayGroups() {
     <DocumentListShell
       entity="payGroup"
       title="Pay groups"
-      description="People paid on the same schedule: monthly staff, weekly labour, contractors."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search pay groups…', label: 'Search pay groups' }}
@@ -172,7 +171,7 @@ export default function PayGroups() {
                 <tr>
                   <td colSpan={6}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No pay groups match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No pay groups match" />
                     ) : (
                       <EmptyState
                         icon={Users}
@@ -211,7 +210,6 @@ export default function PayGroups() {
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
         title={editing?.id ? 'Edit pay group' : 'New pay group'}
-        description="Who is paid together, and how often."
       >
         {editing ? (
           <PayGroupForm

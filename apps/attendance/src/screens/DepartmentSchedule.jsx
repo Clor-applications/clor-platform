@@ -91,7 +91,6 @@ export default function DepartmentSchedule() {
     <DocumentListShell
       entity="shift"
       title="Department schedules"
-      introduction="The shift a department works from a date. People with their own schedule or a rotation keep theirs."
       compact
       tight
       search={{ value: list.query, onChange: list.setQuery, placeholder: 'Search department schedules…', label: 'Search department schedules' }}
@@ -142,7 +141,7 @@ export default function DepartmentSchedule() {
                 <tr>
                   <td colSpan={5}>
                     {rows.length ? (
-                      <EmptyState kind="filtered" totalCount={rows.length} title="No department schedules match" description="Nothing matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={rows.length} title="No department schedules match" />
                     ) : (
                       <EmptyState
                         icon={Building2}

@@ -103,7 +103,6 @@ function Confirm({ open, title, text, action, busyLabel, onClose, onConfirm, chi
         <HoldOpen active={busy} />
         {text ? <p className="ws-notice">{text}</p> : null}
         {children}
-        <p className="ws-card-blurb">You will be asked for a code from your authenticator app. It goes in the Staff audit log.</p>
         <Err>{error}</Err>
       </div>
     </Modal>

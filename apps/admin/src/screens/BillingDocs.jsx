@@ -98,7 +98,6 @@ function PurchaseOrders() {
       <div className="r67-head">
         <div>
           <h2 id="r67-po-title" className="ws-h2">Purchase orders</h2>
-          <p className="ws-card-blurb">If your company raises a PO for CLOR, add it here. Its number prints on every invoice for a period it covers.</p>
         </div>
         {extra.mayChange && !adding ? (
           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAdding(true)}>
@@ -265,7 +264,6 @@ function VendorDocs() {
       <div className="r67-head">
         <div>
           <h2 id="r67-vd-title" className="ws-h2">Vendor documents</h2>
-          <p className="ws-card-blurb">CLOR’s own papers, for your purchase team’s vendor registration.</p>
         </div>
       </div>
       <ul className="r67-rows">

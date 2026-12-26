@@ -114,7 +114,6 @@ export default function WeeklyWages() {
     <DocumentListShell
       entity="payroll"
       title="Weekly wages"
-      description="Workers paid by the day, every week or fortnight. PF, ESI and professional tax still add up by the month."
       compact
       tight
       primary={primary}
@@ -160,7 +159,7 @@ export default function WeeklyWages() {
           />
         ) : null}
       </Drawer>
-      <Drawer open={Boolean(rateForm)} onClose={() => setRateForm(null)} title={rateForm?.id ? `Daily rate of ${rateForm.name}` : 'Add worker'} description="Who is paid by the day, at what rate, and what comes out each week.">
+      <Drawer open={Boolean(rateForm)} onClose={() => setRateForm(null)} title={rateForm?.id ? `Daily rate of ${rateForm.name}` : 'Add worker'}>
         {rateForm ? (
           <RateForm
             initial={rateForm}
@@ -514,7 +513,7 @@ function SheetPage({ sheetId, onBack }) {
           </div>
         }
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <StatusPill status={sheet.status} />
           {/* The shared figure (22/28 at 600), hidden at zero; was body-size text here. */}

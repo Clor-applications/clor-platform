@@ -108,7 +108,7 @@ export default function RecycleBin() {
                 <tr>
                   <td colSpan={6}>
                     {items.length ? (
-                      <EmptyState kind="filtered" totalCount={items.length} title="Nothing matches" description="Nothing matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={items.length} title="Nothing matches" />
                     ) : (
                       <EmptyState icon={Trash2} title="The recycle bin is empty" description="When something is deleted in People or Attendance, it waits here before it is gone for good." />
                     )}

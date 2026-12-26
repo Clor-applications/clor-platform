@@ -148,10 +148,9 @@ export default function StatutoryBonus() {
       <PageHeader
         entity="payroll"
         title="Statutory bonus"
-        description="The yearly bonus under the Payment of Bonus Act, worked out from the year's approved payslips and paid on a pay run."
         actions={<div className="flex flex-wrap gap-2">{primary}</div>}
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[10rem]">
             <label className="ui-label" htmlFor="bonus-year">Year</label>

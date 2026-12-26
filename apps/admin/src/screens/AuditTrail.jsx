@@ -502,7 +502,6 @@ export default function AuditTrail({ tenant, menuLabel, openApp, params, updateP
             </button>
             <span>{(loading || failed) && 'Previous report · '}{entries.length} shown · Checked {when(report.asOf)} IST</span>
           </div>
-          <p>Each change is one recorded event. Dates include the full day in India.</p>
           {!report.canExport && <p>Viewing only. Export requires permission in every selected branch.</p>}
           <ActivityOptions key={report.asOf} filters={filters} span={span} columns={columns} setColumns={setColumns}
             report={report} storageKey={appKey} pinned={pinned} setPinned={setPinned} disabled={busy} />
