@@ -3,6 +3,7 @@ import { keepAddOnsIn } from '../billing/addOns.js';
 import { APP_CATALOG, APP_CODES, SELLABLE_APP_CODES, appByCode, appForFeature, isSellableApp } from '../constants/appCatalog.js';
 import { isPlugin, pluginByCode, pluginHostIn, requiresWords, withPluginHosts } from '../constants/pluginCatalog.js';
 import { statusWords } from '../utils/statusWords.js';
+import { oncePerRead } from '../utils/accessCache.js';
 
 /**
  * A tenant's subscription: which apps it bought, and where it sits in the
@@ -29,7 +30,9 @@ export function inGoodStanding(sub: { status: string; currentPeriodEnd: Date | n
 }
 
 export async function getSubscription(accountId: string, db: PlatformDb = platformPrisma) {
-  return db.subscription.findUnique({ where: { accountId }, include: { items: true } });
+  const read = async () => db.subscription.findUnique({ where: { accountId }, include: { items: true } });
+  /* Inside a caller's transaction, always what that transaction sees. */
+  return db === platformPrisma ? oncePerRead(`subscription|${accountId}`, read) : read();
 }
 
 export type AppAccess = {

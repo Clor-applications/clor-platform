@@ -7,7 +7,7 @@ import { DashboardHeader, DashboardBlock as Block, DashboardFigures } from './Pe
 import { useChangeMessage, usePeopleUpdates } from './usePeopleUpdates';
 
 import { SkeletonCard } from '@ui/components/ui/Primitives';
-import { getOverview, getPeopleHome, listEmployees, summaryOpened } from '@ui/personnel/api';
+import { getOverview, getPeopleHome, summaryOpened } from '@ui/personnel/api';
 import { listLeaveRequests, swatchOf } from '@ui/timeOff/api';
 import { listRecords } from '../api/workspace';
 import { symbolOf } from './symbols';
@@ -260,24 +260,6 @@ export function HomeGlance({ glance, go }) {
   return <div className="people-glance">{blocks}</div>;
 }
 
-/* Work anniversaries in the next 30 days, from each person's joining date. */
-function anniversariesOf(people) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const out = [];
-  for (const p of people) {
-    if (!p.dateOfJoining) continue;
-    const joined = new Date(p.dateOfJoining);
-    if (Number.isNaN(joined.getTime())) continue;
-    let next = new Date(today.getFullYear(), joined.getMonth(), joined.getDate());
-    if (next < today) next = new Date(today.getFullYear() + 1, joined.getMonth(), joined.getDate());
-    const years = next.getFullYear() - joined.getFullYear();
-    const days = Math.round((next - today) / 86_400_000);
-    if (years >= 1 && days <= 30) out.push({ ...p, years, days, date: next });
-  }
-  return out;
-}
-
 /** A leave type: its colour beside its name, never the colour alone. */
 function LeavePill({ request }) {
   const name = request.leaveTypeName || 'Leave';
@@ -302,7 +284,6 @@ export default function PeopleOverview({ openScreen, navItems }) {
   const [data, setData] = useState(null);
   /* People → Home's own answer: to-dos, the waiting number, probation, this week, last month's close. */
   const [home, setHome] = useState(null);
-  const [people, setPeople] = useState(null);
   const [leave, setLeave] = useState(null);
   const [news, setNews] = useState(null);
   const [events, setEvents] = useState(null);
@@ -323,7 +304,6 @@ export default function PeopleOverview({ openScreen, navItems }) {
     if (data) requestLatest(inFlight, 'overview', getOverview, setData, () => {});
     else loadOverview();
     loadTodos();
-    loadPeople();
     loadLeave();
     loadNews();
     loadEvents();
@@ -335,7 +315,6 @@ export default function PeopleOverview({ openScreen, navItems }) {
   const onSetup = useCallback((d) => setSetupShowing(Boolean(d?.setup?.show)), []);
   const loadTodos = (background = false) => loadCard('todos', getPeopleHome, setHome, setFailed, inFlight, background === true);
   const loadLeave = (background = false) => loadCard('leave', listLeaveRequests, setLeave, setFailed, inFlight, background === true);
-  const loadPeople = () => loadCard('people', () => listEmployees({ limit: 500 }).then((r) => (r?.employees || []).filter((p) => p.status !== 'LEFT')), setPeople, setFailed, inFlight);
   const loadNews = () => loadCard('news', () => loadUpdateRecords('announcements'), setNews, setFailed, inFlight);
   const loadEvents = () => loadCard('events', () => loadUpdateRecords('events'), setEvents, setFailed, inFlight);
   const loadFinalPay = () => loadCard('finalPay', finalPayList, (v) => setFinalPay(v || []), setFailed, inFlight);
@@ -350,7 +329,6 @@ export default function PeopleOverview({ openScreen, navItems }) {
   useEffect(() => {
     loadOverview();
     loadTodos();
-    loadPeople();
     loadLeave();
     /* Engage may be switched off for the company (a 403): then both lists are simply empty. */
     loadNews();
@@ -382,11 +360,10 @@ export default function PeopleOverview({ openScreen, navItems }) {
   }, [depts]);
   const celebrations = useMemo(() => {
     const bdays = (data?.upcomingBirthdays || []).map((b) => ({ ...b, kind: 'birthday' }));
-    /* Someone who asked not to be announced is left out (WORKFLOW-GAP-RESEARCH 4.8); the server already drops their birthday. */
-    const quiet = new Set(data?.celebrationOptOuts || []);
-    const annivs = anniversariesOf((people || []).filter((p) => !quiet.has(p.id))).map((a) => ({ ...a, kind: 'anniversary' }));
+    /* Someone who asked not to be announced is in neither list (WORKFLOW-GAP-RESEARCH 4.8). */
+    const annivs = (data?.upcomingAnniversaries || []).map((a) => ({ ...a, kind: 'anniversary' }));
     return [...bdays, ...annivs].sort((a, b) => a.days - b.days || a.name.localeCompare(b.name));
-  }, [data, people]);
+  }, [data]);
 
   if (error) return (
     <div className="people-empty flex flex-wrap items-center gap-2" role="alert">
@@ -691,24 +668,21 @@ export default function PeopleOverview({ openScreen, navItems }) {
                 </button>
               </Block>
             ) : null}
-            {(celebrations.length > 0 || failed.people) && <Block id="celebrate-h" title="Celebrations" className="people-home-celebrations" action={<span className="ui-caption">Next 30 days</span>}>
-              {celebrations.length ? (
-                <ul className="people-list">
-                  {celebrations.slice(0, 3).map((c) => (
-                    <li key={`${c.kind}-${c.id}`}>
-                      <button type="button" className="people-row people-row-action" onClick={openPerson(c.id)}>
-                        {c.kind === 'birthday' ? <Cake size={16} className="shrink-0" aria-hidden="true" /> : <Award size={16} className="shrink-0" aria-hidden="true" />}
-                        <span className="min-w-0 flex-1">
-                          <span className="people-row-title">{c.name}</span>
-                          <span className="ui-caption block">{c.kind === 'birthday' ? 'Birthday' : `${plural(c.years, 'year')} at the company`}</span>
-                        </span>
-                        <span className="people-when">{whenLabel(c.days, c.date)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {failed.people ? <CardFailed what="work anniversaries" onRetry={loadPeople} /> : null}
+            {celebrations.length > 0 && <Block id="celebrate-h" title="Celebrations" className="people-home-celebrations" action={<span className="ui-caption">Next 30 days</span>}>
+              <ul className="people-list">
+                {celebrations.slice(0, 3).map((c) => (
+                  <li key={`${c.kind}-${c.id}`}>
+                    <button type="button" className="people-row people-row-action" onClick={openPerson(c.id)}>
+                      {c.kind === 'birthday' ? <Cake size={16} className="shrink-0" aria-hidden="true" /> : <Award size={16} className="shrink-0" aria-hidden="true" />}
+                      <span className="min-w-0 flex-1">
+                        <span className="people-row-title">{c.name}</span>
+                        <span className="ui-caption block">{c.kind === 'birthday' ? 'Birthday' : `${plural(c.years, 'year')} at the company`}</span>
+                      </span>
+                      <span className="people-when">{whenLabel(c.days, c.date)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </Block>}
           </aside>
         </div>

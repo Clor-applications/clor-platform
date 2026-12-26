@@ -1,4 +1,5 @@
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { usersHoldingRoles, usersWithPermission } from '../notifications.js';
 import { resolveAccess } from '../access.js';
 import { activeRule, addWorkingDays, conditionHolds, lastResortDeciders, type ApproverSpec, type StepSpec } from '../people/approvals/engine.js';
@@ -41,7 +42,7 @@ export const portalOf = (employeeId: string) => `portal:${employeeId}`;
 export async function configuredLeaveApproval(orgId: string, leaveTypeId: string | null | undefined): Promise<LeaveChain> {
   const t = leaveTypeId ? await peoplePrisma.leaveType.findFirst({ where: { id: leaveTypeId, orgId }, select: { approval: true } }) : null;
   if (t?.approval && (LEAVE_CHAINS as string[]).includes(t.approval)) return t.approval as LeaveChain;
-  const s = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { leaveApproval: true } });
+  const s = await attendanceSettingsOf(orgId);
   return s?.leaveApproval && (LEAVE_CHAINS as string[]).includes(s.leaveApproval) ? (s.leaveApproval as LeaveChain) : 'HR';
 }
 

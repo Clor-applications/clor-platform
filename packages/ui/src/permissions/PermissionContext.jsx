@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { PermissionContext } from './context';
 import { usePermissions } from './usePermissions';
-import { getMyPermissions } from '../api/permissions';
+import { getMyPermissions, getMyPermissionsAgain } from '../api/permissions';
 
 /**
  * Holds the signed-in user's effective permissions for the active org/branch.
@@ -20,13 +20,13 @@ export const PermissionProvider = ({ children, enabled = true, reloadKey = 0 }) 
     restrictions: { branchIds: [], warehouseIds: [] },
   });
 
-  const load = useCallback(() => {
+  const load = useCallback((again = false) => {
     if (!enabled) return;
     // Deferred deliberately: getMyPermissions() throws synchronously when there
     // is no active org, and a synchronous setState from an effect cascades an
     // extra render. Starting from a resolved promise keeps both paths async.
     Promise.resolve()
-      .then(getMyPermissions)
+      .then(() => (again === true ? getMyPermissionsAgain() : getMyPermissions()))
       .then((data) =>
         setState({
           loading: false,
@@ -55,7 +55,7 @@ export const PermissionProvider = ({ children, enabled = true, reloadKey = 0 }) 
   }, [enabled]);
 
   useEffect(() => {
-    load();
+    load(reloadKey !== 0);
   }, [load, reloadKey]);
 
   const value = useMemo(() => {
@@ -74,7 +74,7 @@ export const PermissionProvider = ({ children, enabled = true, reloadKey = 0 }) 
       return false;
     };
 
-    return { ...resolved, can, canAny, canModule, reload: load };
+    return { ...resolved, can, canAny, canModule, reload: () => load(true) };
   }, [state, load, enabled]);
 
   return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
