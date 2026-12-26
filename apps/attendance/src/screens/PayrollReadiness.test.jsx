@@ -95,10 +95,12 @@ it('distinguishes missing days from blockers and keeps the same month through th
   fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-09' } });
   expect(updateParams).toHaveBeenCalledWith({ month: '2026-09' });
   unmount();
-  render(<PayrollReadiness {...props} params={{ month: '2026-09' }} />);
+  const again = render(<PayrollReadiness {...props} params={{ month: '2026-09' }} />);
   expect(screen.getByLabelText('Month').value).toBe('2026-09');
   fireEvent.click(await screen.findByRole('button', { name: 'Review issue' }));
   expect(openScreen).toHaveBeenCalledWith('register', { month: '2026-09' });
   expect(getPayrollReadiness).toHaveBeenLastCalledWith('2026-09');
+  /* Closed first: the page's table still listens to the screen width until then. */
+  again.unmount();
   vi.unstubAllGlobals();
 });
