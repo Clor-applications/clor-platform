@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { recordRuleVersion } from './ruleVersions.js';
 import { isHHMM } from './compute.js';
 import { todayIst as istDay } from '../../utils/istDate.js';
@@ -121,7 +122,7 @@ export function rulesOf(s: { timeRules?: unknown; lateAllowancePerMonth?: number
 }
 
 export async function timeRulesFor(orgId: string): Promise<TimeRules> {
-  return rulesOf(await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { timeRules: true, lateAllowancePerMonth: true, latePenaltyEvery: true } }));
+  return rulesOf(await attendanceSettingsOf(orgId));
 }
 
 /** Merge a change over the rules in force (part by part, field by field). */

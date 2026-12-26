@@ -578,6 +578,19 @@ peopleRouter.get('/orgs/:orgId/people/overview', can(PermissionAction.VIEW, EMPL
     .filter((b) => b.days <= 30)
     .sort((a, b) => a.days - b.days)
     .slice(0, 10);
+  /* Work anniversaries in the same 30 days, by the same rules; Home used to read the whole staff list to work these out. */
+  const anniversaries = active
+    .filter((r) => r.dateOfJoining && ISO_DATE.test(String(r.dateOfJoining).slice(0, 10)) && !optedOut.has(r.id))
+    .map((r) => {
+      const joined = String(r.dateOfJoining).slice(0, 10);
+      const year = Number(todayIn.slice(0, 4));
+      let next = dayThisYear(joined, year);
+      if (next < todayIn) next = dayThisYear(joined, year + 1);
+      return { id: r.id, name: r.name, photoUrl: r.photoUrl, date: next, years: Number(next.slice(0, 4)) - Number(joined.slice(0, 4)), days: Math.round((Date.parse(`${next}T00:00:00Z`) - Date.parse(`${todayIn}T00:00:00Z`)) / 86_400_000) };
+    })
+    .filter((a) => a.years >= 1 && a.days <= 30)
+    .sort((a, b) => a.days - b.days || a.name.localeCompare(b.name))
+    .slice(0, 10);
   /* Leavings kept from this reader (SPEC 3.5): on notice counts as active, and who left this month is not told. */
   const leavingsOk = await seesLeavings(req);
   const statusOf = (r: { status: string }) => (!leavingsOk && r.status === 'ON_NOTICE' ? 'ACTIVE' : r.status);
@@ -592,7 +605,8 @@ peopleRouter.get('/orgs/:orgId/people/overview', can(PermissionAction.VIEW, EMPL
     leftThisMonth: leavingsOk ? rows.filter((r) => r.status === 'LEFT' && String(r.dateOfLeaving || '').startsWith(ym)).length : null,
     ...(leavingsOk ? {} : { leavingsHidden: true }),
     upcomingBirthdays: soon,
-    /* Left out of the anniversaries Home works out from the list, too. */
+    upcomingAnniversaries: anniversaries,
+    /* For a page opened before 26 Dec 2026, which still works the anniversaries out itself. */
     celebrationOptOuts: [...optedOut].filter((id) => active.some((r) => r.id === id)),
   });
 });

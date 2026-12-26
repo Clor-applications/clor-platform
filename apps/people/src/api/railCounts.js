@@ -2,6 +2,11 @@ import { getWaiting } from './approvals.js';
 import { listOpenings } from './talent.js';
 import { listEmployees } from '@ui/personnel/api';
 import { getMyPermissions } from '@ui/api/permissions';
+import { shareWhile } from '@ui/utils/shareWhile';
+import { orgId } from '@platform/context';
+
+/* The rail and the panel ask for the waiting number together, on every screen change: asked once for both. */
+const waitingNow = () => shareWhile(`waiting|${orgId() || ''}`, getWaiting, { withinMs: 250 });
 
 /*
  * Rail counts for People: the one waiting number (requests to approve plus the
@@ -9,7 +14,7 @@ import { getMyPermissions } from '@ui/api/permissions';
  * Inbox tabs show. A person with nothing waiting gets none, never an error.
  */
 export async function peopleRailCounts() {
-  const w = await getWaiting().catch(() => null);
+  const w = await waitingNow().catch(() => null);
   /* On Home's rail button: the Inbox sits under Home since the R&D hand-off (14 Nov 2026). */
   return { overview: Number(w?.waiting) || 0 };
 }
@@ -31,11 +36,12 @@ export async function peoplePanelCounts({ tenant } = {}) {
     const settle = (p) => Promise.resolve().then(p).catch(() => null);
     /* Only ask for what this person may read: a refused call is noise in the denials log, and a manager's own screens
        must never draw a refusal (e2e M11). Unknown permissions ask nothing beyond the inbox. */
+    const inbox = settle(waitingNow);
     const mine = await settle(getMyPermissions);
     const granted = new Set(Array.isArray(mine?.permissions) ? mine.permissions : []);
     const may = (k) => Boolean(mine?.isAdmin) || granted.has(k);
     const [w, staff, openings] = await Promise.all([
-      settle(getWaiting),
+      inbox,
       may('PEOPLE::Employees::VIEW') ? settle(() => listEmployees({ working: 'now', limit: 1 })) : null,
       may('PEOPLE::Recruitment::VIEW') ? settle(() => listOpenings({ status: 'OPEN' })) : null,
     ]);

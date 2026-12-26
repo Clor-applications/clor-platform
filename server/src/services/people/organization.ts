@@ -5,6 +5,7 @@ import { exclusive, leaseFor } from '../jobLease.js';
 import { type Actor, writeChangeLog } from './changeLog.js';
 import { updateEmployee } from './employees.js';
 import { scopeWhere, type TeamScope } from './scope.js';
+import { forgetRequestReads } from '../../utils/accessCache.js';
 import { todayIst } from '../../utils/istDate.js';
 
 /**
@@ -275,6 +276,8 @@ export async function ensureOrgDetail(accountId: string, orgId: string, userId: 
   const counts = await Promise.all(DETAILED.map(([model]) => (peoplePrisma as any)[model].count({ where: { orgId, isActive: true } }) as Promise<number>));
   const used = counts.some((n) => n > 0);
   await platformPrisma.featureSetting.createMany({ data: [{ accountId, orgId, key: ORG_DETAIL, enabled: used, updatedByUserId: userId || 'system' }], skipDuplicates: true });
+  /* Opening the screen settles this: the switches read earlier in the request are out of date now. */
+  forgetRequestReads();
   return used;
 }
 

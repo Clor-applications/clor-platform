@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { isWeeklyOff, istInstant } from './compute.js';
 import { clashingTemporaries } from './conflicts.js';
 import { daysOfMonth, monthRows, periodContext } from './days.js';
@@ -158,7 +159,7 @@ export async function monthReadiness(accountId: string, orgId: string, month: st
   const noRecordToken = lossOfPayDays
     ? createHash('sha256').update(people.flatMap((p) => p.noRecord.map((d) => `${p.employeeId}:${d}`)).sort().join('\n')).digest('hex').slice(0, 24)
     : null;
-  const settings = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { attendanceStartDate: true } });
+  const settings = await attendanceSettingsOf(orgId);
   return {
     month,
     ended: to < todayIst(),
