@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { api } from './api';
 import { exact, Notice, Pill, ReasonDialog, When } from './kit';
+import { platformSummary, publicationAlerts } from './publicationStatus';
 import './release-evidence.css';
 
 const AREAS = {
@@ -46,8 +47,9 @@ function Review({ row }) {
 }
 
 function affectedSites(row, target) {
-  if (!target || row.status === 'UNCHANGED') return null;
-  const sites = row.hosts.filter(host => host.status !== 'OK' || host.sha !== target);
+  if (row.status === 'UNCHANGED' || (!target && row.status !== 'FAULT')) return null;
+  const sites = row.hosts.filter(host => row.status === 'FAULT'
+    ? ['ASSET', 'WRONG_APP'].includes(host.status) : host.status !== 'OK' || host.sha !== target);
   if (!sites.length) return null;
   return <strong>Check {sites.map(site => site.name).join(', ')}. </strong>;
 }
@@ -65,21 +67,24 @@ function nextStep(row) {
 
 export default function ReleaseEvidence({ evidence, me, act, loading }) {
   const [ask, setAsk] = useState(null);
-  if (!evidence) return <Notice>Publication details are unavailable. Ask Engineering to verify each site before announcing a release.</Notice>;
+  if (!evidence) return <div id="publication-heading" tabIndex={-1}>
+    <Notice>Publication details are unavailable. Ask Engineering to verify each site before announcing a release.</Notice>
+  </div>;
   const { target, rows, status, preview } = evidence;
   const engineer = ['OWNER', 'ENGINEER'].includes(me.role);
   const owner = me.role === 'OWNER';
-  const priority = rows.find(r => ['FAILED', 'FAULT'].includes(r.status)) || rows.find(r => r.review?.status === 'waiting' && !r.matched && r.status !== 'UNCHANGED')
-    || rows.find(r => r.status === 'MIXED') || rows.find(r => !r.matched && r.status !== 'UNCHANGED');
+  const waiting = rows.find(r => r.review?.status === 'waiting' && !r.matched && r.status !== 'UNCHANGED');
+  const priority = publicationAlerts(evidence)[0]?.row || waiting || rows.find(r => !r.matched && r.status !== 'UNCHANGED');
+  const summary = platformSummary(evidence);
   const recordingPlan = ask && ['INCLUDE', 'UNCHANGED'].includes(ask.result);
   const check = recordingPlan ? 'PLAN' : ask?.row.id === 'website' ? 'PUBLIC_SITE' : 'SIGNED_IN';
   return <section className="con-proof" aria-labelledby="publication-heading">
     <div className="con-proof-top">
-      <h2 id="publication-heading">What customers can use</h2>
+      <h2 id="publication-heading" tabIndex={-1}>What customers can use</h2>
       <Badge status={status} />
       {preview && <Pill>Practice data</Pill>}
     </div>
-    <p>Target version <Version sha={target} />.{' '}
+    <p>Target version <Version sha={target} />. {summary && <strong>{summary}</strong>}{' '}
       {status === 'PARTIAL' ? 'Only part of this release is confirmed. Keep the release open.' :
         status === 'FAILED' ? 'A check failed. Alert the engineer on duty before proceeding.' :
         status === 'CHECKED' ? 'The team has recorded checks for the planned changes.' :
@@ -89,6 +94,7 @@ export default function ReleaseEvidence({ evidence, me, act, loading }) {
     {priority && <div className="con-proof-next">
       {affectedSites(priority, target) || <strong>{AREAS[priority.id][0]} · </strong>}{nextStep(priority)}
       <Review row={priority} />
+      {waiting && waiting.review.url !== priority.review?.url && <Review row={waiting} />}
     </div>}
     <p className="con-proof-help">Open a row to check the live version and next step. A sign-in screen alone cannot confirm that a task works. <a href="/log" className="con-link">View recent decisions</a></p>
     {rows.map(row => {
@@ -99,11 +105,11 @@ export default function ReleaseEvidence({ evidence, me, act, loading }) {
           <span className="con-proof-name"><ChevronDown size={16} aria-hidden="true" />{name}</span>
           <span className="con-proof-live">Live · {row.status === 'MIXED' ? 'Multiple' : <Version sha={row.live} />}</span>
           <Badge status={row.status} />
-          <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : row.status === 'UNCHANGED' ? 'Outside this release' : 'Office check needed'}</span>
+          <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : row.status === 'UNCHANGED' ? 'Outside this release' : row.id === 'connector' ? 'Office check needed' : 'Check time unknown'}</span>
         </span></summary>
         <div className="con-proof-body">
           <p>{nextStep(row)}</p>
-          {row !== priority && <Review row={row} />}
+          {row !== priority && row !== waiting && <Review row={row} />}
           {row.hosts.length > 0 && <ul aria-label={name + ' addresses'}>{row.hosts.map(host => <li key={host.id}>
             <a className="con-link" target="_blank" rel="noreferrer" href={host.url}>{host.name} <ExternalLink size={14} aria-hidden="true" /></a>
             <span><Version sha={host.sha} /> · {HOST[host.status] || (target ? host.sha === target ? 'Matches target' : 'Different version' : 'Target unknown')}</span>

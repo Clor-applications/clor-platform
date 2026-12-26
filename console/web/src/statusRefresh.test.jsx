@@ -51,6 +51,43 @@ const show = ui => act(async () => { render(<GuardProvider>{ui}</GuardProvider>)
 const advance = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const click = name => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 
+const appCheck = (status, ops) => ({
+  target: 'a'.repeat(40),
+  rows: [{ id: 'platform', status, hosts: ['admin', 'attendance', 'payroll', 'people', 'ops'].map(id =>
+    ({ id, sha: 'a'.repeat(40), status: 'OK', ...(id === 'ops' && ops) })) }],
+});
+
+it('flags a broken app even when the HTML has the target version and removes stale counts', async () => {
+  api.releases.mockResolvedValue({ ...release, evidence: appCheck('FAULT', { status: 'ASSET' }) });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('A release check failed')).toBeVisible();
+  expect(screen.getByText(/failed for Ops Portal/)).toBeVisible();
+  expect(screen.getByText('4 of 5 platform apps match the target version. Could not verify Ops Portal.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See release checks' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No urgent issue reported')).toBeNull();
+  await advance(300000);
+  expect(screen.queryByText(/platform apps match/)).toBeNull();
+  expect(screen.queryByText('A release check failed')).toBeNull();
+});
+
+it('separates a missing app reading from a confirmed outage and never counts an unchecked app', async () => {
+  const evidence = appCheck('UNKNOWN');
+  evidence.rows[0].hosts.pop();
+  api.releases.mockResolvedValue({ ...release, evidence });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('Some app versions are unknown')).toBeVisible();
+  expect(screen.getByText(/4 of 5 .*Could not verify Ops Portal/)).toBeVisible();
+  expect(screen.queryByText('A release check failed')).toBeNull();
+});
+
+it('keeps an active service alarm ahead of a failed release task', async () => {
+  api.incidents.mockResolvedValueOnce(warning);
+  api.releases.mockResolvedValue({ ...release, evidence: appCheck('FAILED') });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByRole('link', { name: 'View warning' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'See release checks' })).toBeNull();
+});
+
 it('expires a quiet dashboard without making any automatic requests and restores it after a fresh read', async () => {
   await show(<DeveloperHome me={me} go={go} />);
   await advance(299999);
