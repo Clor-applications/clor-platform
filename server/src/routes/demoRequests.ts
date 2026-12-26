@@ -783,7 +783,9 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
   }),
 );
 
+const closedRequest = { error: 'This request is closed. Change its status and save before continuing.', code: 'REQUEST_CLOSED' };
 const createBody = z.object({
+  reviewedAt: z.string().datetime({ offset: true }).optional(),
   ownerEmail: z.string().trim().toLowerCase().max(200).email().optional(),
   /* The head office's state: it decides CGST + SGST or IGST on every invoice, and the form asks only for a city. */
   state: z.string().trim().min(2).max(60),
@@ -813,8 +815,11 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
     if (!r) return res.status(404).json({ error: 'No such request' });
     if (r.accountId) return res.json({ created: false, ...(await made(r)) });
 
+    if (r.status === 'NOT_A_FIT') return res.status(409).json(closedRequest);
+    const changed = () => res.status(409).json({ error: 'The request changed. Reload it and review the trial again.', code: 'REQUEST_CHANGED' });
     const parsed = createBody.safeParse(req.body);
     if (!parsed.success || !deriveStateCodeFromInput(parsed.data.state)) return res.status(400).json({ error: 'Choose the state of their head office.', code: 'STATE_REQUIRED' });
+    if (parsed.data.reviewedAt && Date.parse(parsed.data.reviewedAt) !== +r.updatedAt) return changed();
     const ownerEmail = r.email || parsed.data.ownerEmail;
     if (!ownerEmail) return res.status(400).json({ error: 'Enter the owner’s email to create the account.', code: 'EMAIL_REQUIRED' });
     const apps = withImplied(parsed.data.apps ? [...new Set(parsed.data.apps.map((a) => APP_OF[String(a).toLowerCase()]).filter(Boolean))] : r.apps);
@@ -827,12 +832,14 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
     /* Stale after ten minutes: a crash halfway does not lock the request for ever. */
     const stale = new Date(Date.now() - 10 * 60_000);
     const claim = await platformPrisma.demoRequest.updateMany({
-      where: { id, accountId: null, OR: [{ provisioningAt: null }, { provisioningAt: { lt: stale } }] },
+      where: { id, accountId: null, status: r.status, updatedAt: r.updatedAt, OR: [{ provisioningAt: null }, { provisioningAt: { lt: stale } }] },
       data: { provisioningAt: new Date() },
     });
     if (!claim.count) {
-      const now = await platformPrisma.demoRequest.findUnique({ where: { id }, select: { accountId: true, ownerUserId: true } });
+      const now = await platformPrisma.demoRequest.findUnique({ where: { id }, select: { accountId: true, ownerUserId: true, provisioningAt: true, status: true } });
       if (now?.accountId) return res.json({ created: false, ...(await made(now)) });
+      if (now?.status === 'NOT_A_FIT') return res.status(409).json(closedRequest);
+      if (!now?.provisioningAt) return changed();
       return res.status(409).json({ error: 'Somebody is creating this account right now. Look again in a minute.', code: 'IN_PROGRESS' });
     }
 
@@ -878,6 +885,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/explore/resend', requireOpera
     const id = String(req.params.id);
     const r = await platformPrisma.demoRequest.findUnique({ where: { id } });
     if (!r) return res.status(404).json({ error: 'No such request' });
+    if (r.status === 'NOT_A_FIT') return res.status(409).json(closedRequest);
     if (!r.email) return res.status(400).json({ error: 'An email is needed to send an Explore link.' });
     const existing = await platformPrisma.explorePass.findFirst({ where: { demoRequestId: id }, orderBy: { createdAt: 'desc' }, select: { id: true } });
     let pass;
