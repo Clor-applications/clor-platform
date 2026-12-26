@@ -1,3 +1,5 @@
+import { publicationAlerts, publicationPath } from './publicationStatus';
+
 // Explain potential impact without assuming that an alert proves a customer outage.
 const effects = {
   'clor-api-errors': 'More actions than usual are failing. Some clients may be unable to load or save their work.',
@@ -77,7 +79,7 @@ export function nextCheck(row) {
 }
 
 const releaseSteps = {
-  NOTHING: ['No release waiting', 'No shared service update is waiting. Check each changed site separately.'],
+  NOTHING: ['No shared service update waiting', 'Check each changed site separately.'],
   TESTS: ['Tests needed', 'An engineer needs to test the proposed update.'],
   TESTS_RUNNING: ['Tests running', 'Wait for the results before preparing a test copy.'],
   STAGE: ['Ready to prepare', 'An engineer can prepare this version. Customers stay on the current service, but the live database can change.'],
@@ -219,6 +221,8 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
   if (followUp) return advice('Follow up on an open incident', contactSummary(followUp.contact) + ' ' + contactAdvice(followUp.contact),
     '/monitoring?incident=' + encodeURIComponent(followUp.id), 'Open incident');
   if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
+  const alert = publicationAlerts(release?.evidence)[0];
+  if (alert) return advice(alert.title, alert.detail, publicationPath, 'See release checks', alert.tone);
   const failed = rows.find(r => r.tone === 'bad');
   if (failed) return advice(`${failed.name} needs attention`, failed.key === 'backup' ? nextCheck(failed) : checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
   if (!feed?.reachable || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {

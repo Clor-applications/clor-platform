@@ -2,6 +2,16 @@
 
 Use **Console → Releases → What customers can use**. A successful build, an approval and a published version answer different questions. A green public site check still needs someone to try the changed task. Use an approved test company. Never send a message, post an invoice or move customers during this check.
 
+## First shift exercise
+
+Use a Viewer and simulated results. Keep the service healthy and give Ops a different version from the other four platform apps. Leave an owner review waiting.
+
+1. From **Daily overview**, check that the first action names Ops. The release desk should count four matching apps. Open **Which apps are live?** with the keyboard. The help search for “is it live?” should reach the same heading, **What customers can use**.
+2. Check that the Ops warning and owner review are both visible. Open **Platform apps** and identify the different version. A successful version check still needs a signed-in task result.
+3. Simulate an unreachable Ops page, then an Ops page with a broken script and the right version number. Neither counts as a match. The first needs verification. The second needs an engineer. An active service alarm still comes first.
+4. On a local test fixture with handover enabled, verify that the handover keeps both the problem and the pending decision. Check that private notes, staff names and GitHub links stay out. Practice mode must keep copying disabled.
+5. Leave the overview open for five minutes. Check that the count disappears until you refresh.
+
 ## What to check
 
 1. Match the target with the reviewed commit. A main branch change limited to the release record uses the associated release tag. If the service and the release record disagree, ask Engineering to check the traffic and rollback history.

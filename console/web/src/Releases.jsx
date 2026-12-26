@@ -64,14 +64,15 @@ export default function Releases({ me, go }) {
   const requestedRun = params.getAll('run').length === 1 && /^[1-9]\d*$/.test(rawRun) && Number.isSafeInteger(Number(rawRun)) ? Number(rawRun) : null;
   const requestedTag = params.get('release');
   const showLive = params.get('live') === '1';
+  const publication = !hasRunLink && !requestedTag && !showLive && params.get('focus') === 'publication';
   const target = Number.isSafeInteger(requestedRun) && requestedRun > 0 ? `release-run-${requestedRun}`
-    : showLive ? 'release-live' : requestedTag ? `release-tag-${requestedTag}` : null;
+    : showLive ? 'release-live' : requestedTag ? `release-tag-${requestedTag}` : publication ? 'publication-heading' : null;
   const active = data?.runs.filter(r => r.status !== 'completed') || [];
   const linkedRun = data?.runs.find(r => r.id === requestedRun);
   // A link to an older, finished or missing run must never select another approval.
   const running = hasRunLink ? active.find(r => r.id === requestedRun) : active[0];
   const others = active.filter(r => r !== running);
-  useTargetFocus(target, Boolean(linkedRun || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
+  useTargetFocus(target, Boolean(linkedRun || ((showLive || publication) && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
 
   /* While something is running, look again every ten seconds. */
   const moving = !error && !loading && data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
