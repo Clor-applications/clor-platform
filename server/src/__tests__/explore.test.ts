@@ -286,6 +286,23 @@ describe('Explore on the operator console', () => {
     expect(logged?.detail).toEqual({ force: true });
   });
 
+  it('prevents sending a closed lead another link from either screen, even after access ends', async () => {
+    const h = await operator();
+    const a = await asked();
+    const demo = '/api/ops/demo-requests/' + a.request.id;
+    await request(app).patch(demo).set(h).send({ status: 'NOT_A_FIT' }).expect(200);
+    const list = (await request(app).get('/api/ops/explore/passes?state=active').set(h).expect(200)).body;
+    const row = list.passes.find((p: any) => p.demoRequest?.id === a.request.id);
+    expect(row.demoRequest.status).toBe('NOT_A_FIT');
+    const pass = '/api/ops/explore/passes/' + row.id;
+    await request(app).post(demo + '/explore/resend').set(h).expect(409);
+    await request(app).post(pass + '/resend').set(h).expect(409);
+    await request(app).post(pass + '/end').set(h).expect(200);
+    await request(app).post(pass + '/resend').set(h).expect(409);
+    const detail = (await request(app).get(demo).set(h).expect(200)).body;
+    expect(detail.explore).toMatchObject({ state: 'ended', sendCount: 1 });
+  }, 60_000);
+
   it('lists every link, and resends or ends one from the list', async () => {
     const h = await operator();
     const a = await asked();

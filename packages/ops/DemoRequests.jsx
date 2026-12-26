@@ -494,7 +494,8 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     }
   };
 
-  const preview = quote && (() => quote({ request: r.id }));
+  const declined = r.status === 'NOT_A_FIT';
+  const preview = !declined && quote && (() => quote({ request: r.id }));
   return (
     <>
       <div>
@@ -514,16 +515,19 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
             ) : d.trialAccount ? (
               <button type="button" className="ws-btn ws-btn--primary" onClick={() => openAccount(d.trialAccount.id)}>Review existing account</button>
-            ) : mayCreate && !closed ? (
+            ) : mayCreate && !closed && !declined ? (
               <button type="button" className="ws-btn ws-btn--primary" disabled={changed || locked} onClick={() => setCreating(true)}>Create account</button>
             ) : null}
           </div>
         }
       />
+      {declined && mayMove && <p className="ws-notice" role="status">
+        This request is closed. If the client wants to continue, change the status and save to reopen it.
+      </p>}
       {d.trialAccount && (
         <p className="ws-notice" role="status">
           This email started a trial for <strong>{d.trialAccount.name}</strong>. Check the company with the client before discussing account details. The demo request is still separate.
-          {mayCreate && r.status !== 'NOT_A_FIT' && <LinkTrial data={d} disabled={changed || locked} reload={load} />}
+          {mayCreate && !declined && <LinkTrial data={d} disabled={changed || locked} reload={load} />}
         </p>
       )}
       {closed && d.account ? (
@@ -611,7 +615,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                   : !team.length && <p role="status">No hosts available. Ask the owner to check Staff and roles.</p>}
                 <div className="grid gap-2">
                   {r.demoAt && <p><b>Booked demo</b><br />{appointmentTime(r.demoAt)} · {r.demoMinutes} min</p>}
-                  {remove || done ? (
+                  {declined && status === 'NOT_A_FIT' ? null : remove || done ? (
                     <p role="status" className="ws-notice">{status === 'NOT_A_FIT'
                       ? 'Saving closes the request and clears the demo and follow-up.'
                       : done ? 'Saving records the demo as held and frees the time.' : 'Saving removes the appointment. Tell the client about the cancellation.'}</p>
@@ -664,7 +668,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               </form>
             )}
           </Panel>
-          <ExplorePanel id={r.id} pass={d.explore} mayAct={mayMove && Boolean(r.email)} onChange={load} />
+          <ExplorePanel id={r.id} pass={d.explore} allowSend={!declined && status !== 'NOT_A_FIT'} mayAct={mayMove && Boolean(r.email)} onChange={load} />
           <Panel title="What the team did" labelledBy="demo-history-title">
             <div ref={history} tabIndex={-1} role="group" aria-labelledby="demo-history-title">
               {d.history.length ? (
@@ -720,11 +724,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
  * access stops the link and signs out whoever is using it.
  */
 const PASS_STATE = { active: ['Open', 'ws-pill ws-pill--ok'], expired: ['Ran out', 'ws-pill ws-pill--off'], ended: ['Ended', 'ws-pill ws-pill--off'] };
-function ExplorePanel({ id, pass, mayAct, onChange }) {
+function ExplorePanel({ id, pass, mayAct, allowSend, onChange }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const act = async (kind) => {
-    if (kind === 'end' && !(await confirmDialog({ title: 'End Explore access?', message: 'The link stops working and anyone using it now is signed out. Resend makes a new one.', confirmLabel: 'End access' }))) return;
+    if (kind === 'end' && !(await confirmDialog({ title: 'End Explore access?', message: 'The link stops working and anyone using it now is signed out.', confirmLabel: 'End access' }))) return;
     setBusy(kind);
     setError('');
     try {
@@ -765,9 +769,9 @@ function ExplorePanel({ id, pass, mayAct, onChange }) {
       <Err>{error}</Err>
       {mayAct ? (
         <div className="flex flex-wrap gap-2 mt-3">
-          <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy === 'resend'} disabled={Boolean(busy)} onClick={() => act('resend')}>
+          {allowSend && <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy === 'resend'} disabled={Boolean(busy)} onClick={() => act('resend')}>
             {pass ? 'Resend' : 'Send a link'}
-          </Button>
+          </Button>}
           {pass && pass.state === 'active' ? (
             <Button plain className="ws-btn ws-btn--danger ws-btn--small" loading={busy === 'end'} disabled={Boolean(busy)} onClick={() => act('end')}>
               End access
@@ -812,10 +816,19 @@ function CreateAccount({ open, request, quotedPlan, daysBySelection, onClose, on
     setBusy(true);
     setError('');
     try {
-      const r = await opsCreateDemoAccount(request.id, { ...(request.email ? {} : { ownerEmail }), state, apps: APPS.map(([k]) => k).filter((k) => apps.has(k)), trialDays: Number(trialDays) });
+      const r = await opsCreateDemoAccount(request.id, {
+        ...(request.updatedAt ? { reviewedAt: request.updatedAt } : {}),
+        ...(request.email ? {} : { ownerEmail }),
+        state, apps: APPS.map(([k]) => k).filter((k) => apps.has(k)), trialDays: Number(trialDays),
+      });
       notify.success(r.created ? 'Account made. Ask the owner to check for the setup email.' : 'This account was already made.');
       onDone();
     } catch (err) {
+      if (['REQUEST_CLOSED', 'REQUEST_CHANGED'].includes(err.code || err.data?.code)) {
+        notify.error('The request changed. No trial was created. Review the latest details.');
+        onDone();
+        return;
+      }
       setError(errorWords(err, 'create the account'));
     } finally {
       setBusy(false);

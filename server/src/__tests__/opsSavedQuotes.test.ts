@@ -27,10 +27,7 @@ afterAll(async () => {
   await new Promise((done) => app.close(done));
 });
 
-async function fixture(percent = 20) {
-  const { accountId } = await company('salesquote');
-  await db.subscription.upsert({ where: { accountId }, create: { accountId }, update: { status: 'trialing' } });
-  const { id } = await db.demoRequest.create({ data: { name: 'Asha', company: 'Sample', apps: ['accounting'], status: 'ACCOUNT_CREATED', accountId } });
+async function saveOfferQuote(id: string, percent: number) {
   const code = 'QUOTE' + rnd().toUpperCase();
   await request(app).post('/api/ops/offers').set(billing.h).send({ code, name: 'Welcome', kind: 'PERCENT', value: percent, durationPeriods: 2 }).expect(201);
   const ask = { ref: 'books-starter', quantity: 3, period: 'MONTHLY', offerCode: code };
@@ -41,6 +38,14 @@ async function fixture(percent = 20) {
     .send({ ...input, reviewed, reviewedRenewal, validThrough: '2099-01-01', previousId: null, ...extra });
   const { quoteId } = (await save().expect(201)).body;
   const params = { ...ask, source: 'book', quoteId };
+  return { code, preview, reviewed, save, quoteId, params };
+}
+
+async function fixture(percent = 20) {
+  const { accountId } = await company('salesquote');
+  await db.subscription.upsert({ where: { accountId }, create: { accountId }, update: { status: 'trialing' } });
+  const { id } = await db.demoRequest.create({ data: { name: 'Asha', company: 'Sample', apps: ['accounting'], status: 'ACCOUNT_CREATED', accountId } });
+  const { code, preview, reviewed, save, quoteId, params } = await saveOfferQuote(id, percent);
   const path = '/api/ops/accounts/' + accountId + '/deal';
   const review = async () => (await request(app).post(path + '/quote').set(billing.h).send(params).expect(200)).body;
   const seen = await review();
@@ -52,6 +57,40 @@ async function fixture(percent = 20) {
   const compare = (extra = {}, account = accountId) => request(app).post('/api/ops/accounts/' + account + '/deal/quote').set(billing.h).send({ ...params, ...extra });
   return { save, submit, compare, offer, lead, plan, reviewed, preview, review, seen, quoteId, code, accountId };
 }
+
+it('carries a public enquiry through Sales, an assisted trial, Billing and a separate approval', async () => {
+  const email = `trial.${rnd()}@example.com`;
+  await request(app).post('/api/public/demo-requests').send({
+    name: 'Asha Rao', company: 'Sample Textiles', email, phone: '98450 12345',
+    city: 'Mysuru', apps: ['books'], companySize: '11-20', users: 3,
+  }).expect(201);
+  const { id } = await db.demoRequest.findFirstOrThrow({ where: { email } });
+  const path = '/api/ops/demo-requests/' + id;
+  const { params, quoteId, code } = await saveOfferQuote(id, 40);
+  const lead = (await request(app).get(path).set(sales.h).expect(200)).body;
+  expect(lead.quote.id).toBe(quoteId);
+  const trial = { state: 'Karnataka', apps: ['accounting'], trialDays: 14, reviewedAt: lead.request.updatedAt };
+  const { account } = (await request(app).post(path + '/create-account').set(sales.h).send(trial).expect(201)).body;
+  const setup = async () => (await request(app).get(path + '/setup').set(sales.h).expect(200)).body;
+  const before = await setup();
+  expect(before).toMatchObject({ accountId: account.id, status: 'trialing', apps: ['accounting'] });
+  const deal = '/api/ops/accounts/' + account.id + '/deal';
+  const review = (await request(app).post(deal + '/quote').set(billing.h).send(params).expect(200)).body;
+  expect(review).toMatchObject({ matches: true, needsApproval: true });
+  const submitted = await request(app).post(deal).set(billing.h).send({
+    ...params, reviewedSubscription: review.current.updatedAt, reviewedApproval: true, reason: 'Customer accepted quote',
+  }).expect(202);
+  const approve = '/api/ops/approvals/' + submitted.body.approval.id + '/approve';
+  await request(app).post(approve).set(billing.h).send({}).expect(403);
+  expect(await setup()).toEqual(before);
+  await request(app).post(approve).set(reviewer.h).send({}).expect(200);
+  await request(app).post(approve).set(reviewer.h).send({}).expect(409);
+  expect(await setup()).toEqual({ ...before, status: 'active' });
+  expect((await db.offer.findUniqueOrThrow({ where: { code } })).redemptions).toBe(1);
+  expect((await request(app).get(path).set(sales.h).expect(200)).body.quote).toMatchObject({
+    id: quoteId, convertedAt: expect.any(String), decision: { status: 'APPROVED' },
+  });
+}, 60_000);
 
 it('keeps the reviewed terms and redeems a quote only once, even under concurrent submission', async () => {
   const q = await fixture();

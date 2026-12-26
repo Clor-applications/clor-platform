@@ -57,6 +57,43 @@ describe('Demo requests in the operator console', () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it('only offers trial creation once a closed enquiry has been reopened and saved', async () => {
+    const closed = { ...asha, status: 'NOT_A_FIT' };
+    api.one.mockResolvedValueOnce({ request: closed, history: [] })
+      .mockResolvedValue({ request: { ...asha, status: 'CONTACTED' }, history: [] });
+    api.set.mockResolvedValue({});
+    render(<DemoRequestDetail id="d1" role="SALES" quote={vi.fn()} />);
+    const status = await screen.findByRole('combobox', { name: 'Status' });
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Preview price' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send a link' })).toBeNull();
+    fireEvent.change(status, { target: { value: 'CONTACTED' } });
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save status and note' }));
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Preview price' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send a link' })).toBeEnabled();
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
+  it('reloads a request closed by another operator and keeps End access available', async () => {
+    const updatedAt = '2026-12-20T08:12:00.000Z';
+    const explore = { state: 'active', sendCount: 1, sentAt: updatedAt, expiresAt: '2027-01-03T08:12:00.000Z' };
+    api.one.mockResolvedValueOnce({ request: { ...asha, updatedAt }, history: [] })
+      .mockResolvedValue({ request: { ...asha, status: 'NOT_A_FIT' }, explore, history: [] });
+    api.create.mockRejectedValue({ status: 409, data: { code: 'REQUEST_CLOSED' } });
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create account' }));
+    await pickOption(await screen.findByLabelText('State of the head office'), 'Karnataka');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create account' }).at(-1));
+    expect(await screen.findByText(/save to reopen it/)).toBeVisible();
+    expect(api.create).toHaveBeenCalledWith('d1', expect.objectContaining({ reviewedAt: updatedAt }));
+    expect(api.create).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'End access' })).toBeEnabled();
+  });
+
   it('saves a status with a note, and creates the account with the state chosen', async () => {
     api.one.mockResolvedValue({ request: asha, account: null, history: [] });
     api.set.mockResolvedValue({});

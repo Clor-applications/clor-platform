@@ -208,6 +208,26 @@ describe('Demo requests in the operator console', () => {
     expect(one.history[0]).toMatchObject({ action: 'DEMO_REQUEST_STATUS', detail: { from: 'NEW', to: 'CONTACTED', note: 'Called, demo Thursday 11am' } });
   }, 90_000);
 
+  it('blocks closed and stale requests before creating a trial, then allows a reviewed reopening once', async () => {
+    const { h } = await operator();
+    const body = good({ apps: ['people'] });
+    await submit(body).expect(201);
+    const { id, updatedAt } = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email: body.email } });
+    const path = '/api/ops/demo-requests/' + id;
+    const create = (reviewedAt?: string) => request(app).post(path + '/create-account').set(h)
+      .send({ state: 'Karnataka', trialDays: 12, reviewedAt });
+    await request(app).patch(path).set(h).send({ status: 'NOT_A_FIT' }).expect(200);
+    await create().expect(409);
+    await request(app).post(path + '/explore/resend').set(h).send({}).expect(409);
+    const reopened = await request(app).patch(path).set(h).send({ status: 'CONTACTED' }).expect(200);
+    await create(updatedAt.toISOString()).expect(409);
+    expect(await platformPrisma.demoRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ accountId: null, provisioningAt: null });
+    expect(await platformPrisma.user.count({ where: { email: body.email } })).toBe(0);
+    const reviewed = reopened.body.request.updatedAt;
+    const result = await create(reviewed).expect(201);
+    expect((await create(reviewed).expect(200)).body).toMatchObject({ created: false, account: { id: result.body.account.id } });
+  }, 90_000);
+
   it('includes Attendance on an assisted People trial and keeps the staff-selected duration', async () => {
     const { h } = await operator();
     const body = good({ apps: ['people'] });
