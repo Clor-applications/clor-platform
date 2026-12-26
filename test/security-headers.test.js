@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const headers = readFileSync(join(root, 'public/_headers'), 'utf8');
 const index = readFileSync(join(root, 'index.html'), 'utf8');
+const downloadPage = readFileSync(join(root, 'public/download/index.html'), 'utf8');
 
 describe('web app response headers', () => {
   it('forbid framing and pin HTTPS', () => {
@@ -48,6 +49,16 @@ describe('web app response headers', () => {
     expect(headers).toMatch(/connect-src [^;]*https:\/\/api\.staging\.clor\.in/);
     expect(headers).toMatch(/object-src 'none'/);
     expect(headers).not.toMatch(/script-src [^;]*'unsafe-(inline|eval)'/);
+  });
+
+  it('loads the Android download script and only allows metadata requests to the download host', () => {
+    expect(downloadPage).toContain('<script type="module" src="/download/download.js"></script>');
+    expect(downloadPage).not.toMatch(/<script(?![^>]*src=)/);
+    const connectSrc = headers.match(/connect-src ([^;]+);/)[1];
+    const downloadSources = connectSrc.split(' ').filter((source) => source.includes('clor-downloads.pages.dev'));
+    expect(downloadSources).toEqual(['attendance', 'payroll', 'accounting'].map((app) => (
+      `https://clor-downloads.pages.dev/clor-${app}-latest.json`
+    )));
   });
 
   it('cache hashed build files for a year', () => {
