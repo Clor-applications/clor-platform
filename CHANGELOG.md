@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## Platform web update - 2026-12-26
+
+Web revision `06695005`. Previous platform web revision `9ed8ab32`.
+[Web approval](https://github.com/Clor-applications/clor-platform/actions/runs/51969640086). Standalone Books stayed on its existing version.
+
+- #726 People Home requests fewer records. It shows upcoming work anniversaries without downloading the full employee list.
+- #727 After an interrupted quote save or subscription change, Ops moves keyboard focus to the button that checks the result. Checking the result does not repeat the original change.
+
+## rel-1a1803d - 2026-12-26
+
+API revision `aws:1a1803d`. Previous release `rel-953aaff` (roll back there).
+[Server release](https://github.com/Clor-applications/clor-platform/actions/runs/51932028558).
+
+- #726 The People overview includes upcoming anniversaries. Repeated permission and plan checks within one read request share their results.
+
+## Platform layout update - 2026-12-26
+
+Web revision `9ed8ab32`. Previous platform web revision `c54406fc`.
+[Web approval](https://github.com/Clor-applications/clor-platform/actions/runs/51912724118).
+
+- #724 Admin Centre, People, Payroll, Attendance and Ops use the same page layout and omit repeated captions. Standalone Books stayed on its existing version.
+
 ## rel-953aaff - 2026-12-26
 
 API revision `aws:953aaff`. Previous release `rel-c54406f` (roll back there).
