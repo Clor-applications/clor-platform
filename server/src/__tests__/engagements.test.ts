@@ -1,0 +1,156 @@
+import { describe, it, expect, afterAll } from 'vitest';
+import request from 'supertest';
+import jwt from 'jsonwebtoken';
+
+/*
+ * Client-approved engagements (plan docs/plans/2026-12-08-1500-feat-client-engagements-plan.md, U1 to U3).
+ * A CA firm asks to work in a client company; the client's owner approves or
+ * declines. Approval lets the named firm people in with the Accountant role
+ * (never Owner), tied to the engagement; ending it or removing a person shuts
+ * them out; their changes in the client carry the engagement id.
+ */
+const { buildApp } = await import('../app.js');
+const { platformPrisma } = await import('../utils/platformPrisma.js');
+const { outsideTenant } = await import('../utils/tenantScope.js');
+
+const app = buildApp().listen(0, '127.0.0.1');
+afterAll(() => new Promise((done) => app.close(done)));
+const rnd = () => Math.random().toString(36).slice(2, 8);
+
+type Ctx = { token: string; orgId: string; branchId: string; accountId: string; userId: string; email: string; name: string };
+const at = (c: { token: string; orgId: string; branchId: string }) => ({ Authorization: `Bearer ${c.token}`, 'x-org-id': c.orgId, 'x-branch-id': c.branchId });
+async function company(label: string): Promise<Ctx> {
+  const email = `eng.${label}.${Date.now()}.${rnd()}@example.com`;
+  const name = `ENG ${label} ${Date.now()}-${rnd()}`;
+  const signup = await request(app).post('/api/auth/signup').send({ email, password: 'Passw0rd!23', name: `${label} owner` }).expect(200);
+  const setup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${signup.body.token}`).send({ companyName: name, state: 'Karnataka' }).expect(200);
+  const claims = jwt.decode(signup.body.token) as any;
+  const c = { token: signup.body.token, orgId: setup.body.company.orgId, branchId: setup.body.branch.id, accountId: claims.accountId, userId: claims.userId, email, name };
+  await request(app).put(`/api/orgs/${c.orgId}/features`).set(at(c)).send({ features: { people: true, attendance: true, payroll: true } }).expect(200);
+  return c;
+}
+const login = async (email: string) => (await request(app).post('/api/auth/login').send({ email, password: 'Passw0rd!23' }).expect(200)).body.token as string;
+const books = (who: { token: string; orgId: string; branchId: string }) => request(app).get(`/api/orgs/${who.orgId}/ledger/accounts`).set(at(who));
+const asFirm = async (client: Ctx, firm: Ctx) => ({ token: await login(firm.email), orgId: client.orgId, branchId: client.branchId });
+
+const ask = (firm: Ctx, body: Record<string, unknown>) => request(app).post(`/api/orgs/${firm.orgId}/firm-engagements`).set(at(firm)).send(body);
+const owner = (client: Ctx) => ({
+  list: () => request(app).get(`/api/orgs/${client.orgId}/engagements`).set(at(client)),
+  post: (path: string, b: unknown = {}) => request(app).post(`/api/orgs/${client.orgId}/engagements/${path}`).set(at(client)).send(b as any),
+});
+const rolesOf = (client: Ctx, userId: string) =>
+  outsideTenant('test: roles of the firm person', async () => {
+    const rows = await platformPrisma.userRoleAssignment.findMany({ where: { orgId: client.orgId, userId }, select: { roleId: true } });
+    const roles = await platformPrisma.role.findMany({ where: { id: { in: rows.map((r) => r.roleId) } }, select: { name: true } });
+    return roles.map((r) => r.name).sort();
+  });
+
+async function requestAndApprove(client: Ctx, firm: Ctx, extra: Record<string, unknown> = {}) {
+  const r = await ask(firm, { ownerEmail: client.email, userIds: [firm.userId], apps: ['accounting'], documents: ['Bank statement'], ...extra }).expect(200);
+  await owner(client).post(`${r.body.id}/approve`).expect(200);
+  return r.body.id as string;
+}
+
+describe('a CA asks, the client approves', () => {
+  it('nothing opens before approval; approval gives the Accountant role only', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const r = await ask(firm, { ownerEmail: client.email, userIds: [firm.userId], apps: ['accounting'], documents: ['Bank statement', 'Sales register'] }).expect(200);
+
+    const listed = (await owner(client).list().expect(200)).body.engagements;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ id: r.body.id, status: 'REQUESTED', apps: ['accounting'], firm: { name: firm.name }, people: [{ id: firm.userId }] });
+    expect(listed[0].documents.map((d: any) => d.name).sort()).toEqual(['Bank statement', 'Sales register']);
+    expect((await books(await asFirm(client, firm))).status).toBe(403);
+
+    await owner(client).post(`${r.body.id}/approve`).expect(200);
+    await books(await asFirm(client, firm)).expect(200);
+    expect(await rolesOf(client, firm.userId)).toEqual(['Accountant']);
+    const oa = await outsideTenant('test', () => platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: client.orgId, userId: firm.userId } } }));
+    expect(oa).toMatchObject({ status: 'ACTIVE', apps: 'accounting', engagementId: r.body.id, homeAccountId: firm.accountId });
+
+    const mine = (await request(app).get(`/api/orgs/${firm.orgId}/firm-engagements`).set(at(firm)).expect(200)).body.engagements;
+    expect(mine[0]).toMatchObject({ status: 'ACTIVE', client: { name: client.name } });
+  }, 120_000);
+
+  it('a decline lets nobody in and cannot then be approved', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const r = await ask(firm, { ownerEmail: client.email, userIds: [firm.userId] }).expect(200);
+    await owner(client).post(`${r.body.id}/decline`, { reason: 'Not now' }).expect(200);
+    expect((await owner(client).post(`${r.body.id}/approve`)).status).toBe(409);
+    expect((await books(await asFirm(client, firm))).status).toBe(403);
+  }, 120_000);
+
+  it('an email with no CLOR sign-in points the CA to client start', async () => {
+    const firm = await company('firm');
+    const r = await ask(firm, { ownerEmail: `nobody.${rnd()}@example.com`, userIds: [firm.userId] });
+    expect(r.status).toBe(404);
+    expect(r.body.code).toBe('NO_CLIENT_SIGN_IN');
+  }, 60_000);
+
+  it('only the firm\'s own people can be named', async () => {
+    const [client, firm, stranger] = await Promise.all([company('client'), company('firm'), company('stranger')]);
+    const r = await ask(firm, { ownerEmail: client.email, userIds: [stranger.userId] });
+    expect(r.status).toBe(400);
+  }, 90_000);
+
+  it('a second request from the same firm becomes a change the owner decides', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const id = await requestAndApprove(client, firm);
+    const again = await ask(firm, { ownerEmail: client.email, userIds: [firm.userId], apps: ['accounting', 'payroll'], documents: ['TDS challans'] }).expect(200);
+    expect(again.body).toMatchObject({ id, changeId: expect.any(String) });
+    let e = (await owner(client).list().expect(200)).body.engagements[0];
+    expect(e.pendingChanges).toHaveLength(1);
+    await owner(client).post(`${id}/changes/${again.body.changeId}/approve`).expect(200);
+    e = (await owner(client).list().expect(200)).body.engagements[0];
+    expect(e.apps).toEqual(['accounting', 'payroll']);
+    expect(e.documents.map((d: any) => d.name).sort()).toEqual(['Bank statement', 'TDS challans']);
+    const oa = await outsideTenant('test', () => platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: client.orgId, userId: firm.userId } } }));
+    expect(oa?.apps).toBe('accounting,payroll');
+  }, 120_000);
+});
+
+describe('the client stays in control', () => {
+  it('ending the engagement shuts every firm person out', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const id = await requestAndApprove(client, firm);
+    await books(await asFirm(client, firm)).expect(200);
+    await owner(client).post(`${id}/end`, { reason: 'Work done' }).expect(200);
+    expect((await books(await asFirm(client, firm))).status).toBe(403);
+    expect((await owner(client).list().expect(200)).body.engagements[0].status).toBe('ENDED');
+  }, 120_000);
+
+  it('removing one person shuts only them out', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const id = await requestAndApprove(client, firm);
+    await owner(client).post(`${id}/people/${firm.userId}/remove`).expect(200);
+    expect((await books(await asFirm(client, firm))).status).toBe(403);
+    expect((await owner(client).list().expect(200)).body.engagements[0]).toMatchObject({ status: 'ACTIVE', people: [] });
+  }, 120_000);
+
+  it('a firm person in the client company cannot act for a firm there', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await requestAndApprove(client, firm);
+    const inside = await asFirm(client, firm);
+    const r = await request(app).post(`/api/orgs/${client.orgId}/firm-engagements`).set(at(inside)).send({ ownerEmail: client.email, userIds: [firm.userId] });
+    expect(r.status).toBe(403);
+  }, 120_000);
+});
+
+describe('changes by firm people are tied to the engagement', () => {
+  it('their audit lines carry the engagement id; the owner\'s do not', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const id = await requestAndApprove(client, firm, { apps: null });
+    /* Widen the person here only to reach a route that writes a change; the tie is what is under test. */
+    const admin = await outsideTenant('test', () => platformPrisma.role.findFirst({ where: { orgId: client.orgId, name: { not: 'Accountant' } }, orderBy: { createdAt: 'asc' }, select: { id: true } }));
+    await request(app).post(`/api/orgs/${client.orgId}/users/${firm.userId}/roles`).set(at(client)).send({ roleId: admin!.id }).expect(201);
+    const inside = await asFirm(client, firm);
+    await request(app).post(`/api/orgs/${client.orgId}/attendance/leave/types`).set(at(inside)).send({ name: 'Casual', annualDays: 12 }).expect((r) => expect(r.status).toBeLessThan(300));
+    await request(app).post(`/api/orgs/${client.orgId}/attendance/leave/types`).set(at(client)).send({ name: 'Sick', annualDays: 6 }).expect((r) => expect(r.status).toBeLessThan(300));
+    /* The change log is written just after the response. */
+    await new Promise((r) => setTimeout(r, 300));
+    const lines = await outsideTenant('test', () => platformPrisma.auditLog.findMany({ where: { orgId: client.orgId, createdByUserId: { in: [firm.userId, client.userId] } }, select: { createdByUserId: true, engagementId: true, entity: true } }));
+    expect(lines.filter((l) => l.createdByUserId === firm.userId).every((l) => l.engagementId === id)).toBe(true);
+    expect(lines.some((l) => l.createdByUserId === firm.userId)).toBe(true);
+    expect(lines.filter((l) => l.createdByUserId === client.userId).every((l) => l.engagementId === null)).toBe(true);
+  }, 120_000);
+});
