@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-1a1803d - 2026-12-26
+
+API revision `aws:1a1803d`. Previous release `rel-953aaff` (roll back there).
+
+- #726 Open People Home with fewer requests and database reads
+- #724 Give every app the Books page frame and drop repeated captions
+- #725 Release record: rel-953aaff
+
 ## rel-953aaff - 2026-12-26
 
 API revision `aws:953aaff`. Previous release `rel-c54406f` (roll back there).
