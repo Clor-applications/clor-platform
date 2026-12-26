@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-953aaff - 2026-12-26
+
+API revision `aws:953aaff`. Previous release `rel-c54406f` (roll back there).
+
+- #723 Let the sample company's build approve its own pay run
+- #722 Release record: rel-c54406f
+
+## rel-c54406f - 2026-12-26
+
+API revision `aws:c54406f`. Previous release `rel-c7c6764` (roll back there).
+
+- #721 Open People links for joiners and candidates on the API's address
+- #720 Record the move to the faster API server
+- #719 Read the live release past the blank line AWS adds
+- #718 Keep the AWS label when moving the API server
+- #717 Prepare the move to a faster API server
+- #716 Release record: rel-c7c6764
+
+## rel-c7c6764 - 2026-12-25
+
+API revision `aws:c7c6764`. Previous release `rel-f1b68e5` (roll back there).
+
+- #715 Let Ops switch the Compliance add-on on for a customer
+- #714 Release record: rel-f1b68e5
+
+## rel-f1b68e5 - 2026-12-25
+
+API revision `aws:f1b68e5`. Previous release `rel-d7153fd` (roll back there).
+
+- #713 Record filed GST returns with proof in the Compliance add-on
+- #712 Stop Books redrawing itself when an update changed nothing
+
 ## rel-c5f4968 - 2026-12-09
 
 API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).

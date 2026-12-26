@@ -21,6 +21,7 @@ import { ALREADY_WAITING, approvalSettings, askApproval, lockApprovalAccount, sa
 import { expectPlanUnchanged } from '../services/ops/grants.js';
 import { buyerFor, createDraft } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
+import { isPlugin, pluginHostIn } from '../constants/pluginCatalog.js';
 import { audit, customerTitle } from './ops.js';
 
 /**
@@ -720,11 +721,18 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
       }
 
       const keep = new Map((before?.items || []).map((i) => [i.appCode, i]));
+      /*
+       * A deal prices apps, never add-ons. One staff put on a running plan stays
+       * beside an app it works with. One given on a trial ends with the trial:
+       * keeping it free for good is asked for again under Change apps.
+       */
+      const addOns = ['active', 'past_due'].includes(before?.status || '') ? (before?.items || []).filter((i) => isPlugin(i.appCode) && pluginHostIn(i.appCode, plan.apps)) : [];
       await setSubscription(
         id,
         {
           /* People carries Attendance, as everywhere else a plan is set. */
-          apps: [...new Set([...plan.apps, ...(plan.apps.includes('people') ? ['attendance'] : [])])].map((appCode) => ({ appCode, tier: keep.get(appCode)?.tier ?? null, seats: deal.quantity, priceModel: 'plan', unitAmount: null })),
+          apps: [...new Set([...plan.apps, ...(plan.apps.includes('people') ? ['attendance'] : [])])].map((appCode) => ({ appCode, tier: keep.get(appCode)?.tier ?? null, seats: deal.quantity, priceModel: 'plan', unitAmount: null as number | null }))
+            .concat(addOns.map((i) => ({ appCode: i.appCode, tier: i.tier, seats: i.seats as number, priceModel: i.priceModel as string, unitAmount: i.unitAmount }))),
           status: v.status,
           billingInterval: deal.period === 'YEARLY' ? 'year' : 'month',
           trialEndsAt: v.status === 'trialing' ? firstDay : null,

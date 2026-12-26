@@ -3,6 +3,7 @@ import { ListSkeleton } from '@ui/components/ui/ListFeedback';
 import React from 'react';
 import { PageIconContext } from './pageIcon';
 import { CountLine } from '@ui/components/ui/CountLine';
+import { PageHelpSlot } from '@ui/components/list/PeoplePageLayout';
 import { ArrowLeft, ArrowUpRight, ChevronRight, Globe, Smartphone } from '@ui/components/ui/lineIcons';
 
 
@@ -44,6 +45,7 @@ const takeTab = (key) => {
 export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description, meta, counts = null, actions, scope, icon: ownIcon = null, tools = null, hiddenTabs = [] }) {
   const menuIcon = React.useContext(PageIconContext);
   const group = React.useContext(PageTabsContext);
+  const helpSlot = React.useContext(PageHelpSlot);
   const crumbs = group?.crumbs || ownCrumbs;
   const title = group?.title || ownTitle;
   const titleIcon = ownIcon || group?.icon || menuIcon;
@@ -102,9 +104,10 @@ export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description,
             side for a page's state ("Unsaved changes"). */}
         {Array.isArray(counts) ? <CountLine items={counts} className="ws-head-count" /> : counts ? <p className="ui-count-line ws-head-count">{counts}</p> : null}
       </div>
-      {meta || actions || tools ? (
+      {meta || actions || tools || helpSlot ? (
         <div className="ws-head-side">
           {meta ? <span className="ws-head-meta">{meta}</span> : null}
+          {helpSlot ? <span className="people-help-slot" ref={helpSlot} /> : null}
           {tools}
           {actions ? <div className="ws-actions">{actions}</div> : null}
         </div>

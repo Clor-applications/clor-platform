@@ -389,6 +389,10 @@ describe('birthdays, anniversaries and the holiday heads-up (4.8)', () => {
     expect(o.upcomingBirthdays.some((b: any) => b.id === shy.id)).toBe(false);
     expect(o.upcomingBirthdays.some((b: any) => b.id === bday.id)).toBe(true);
     expect(o.celebrationOptOuts).toContain(shy.id);
+    /* Work anniversaries come worked out: 2 years (4 on a leap day) today, and nobody who opted out. */
+    expect(o.upcomingAnniversaries.find((p: any) => p.id === bday.id)).toMatchObject({ name: 'Ravi Kumar', years: yearsHere, days: 0, date: today });
+    expect(o.upcomingAnniversaries.some((p: any) => p.id === shy.id)).toBe(false);
+    expect(o.upcomingAnniversaries.every((p: any) => p.years >= 1 && p.days >= 0 && p.days <= 30)).toBe(true);
   });
 
   it('nothing is posted while the recipes are off (the default)', async () => {

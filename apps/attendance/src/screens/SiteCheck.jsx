@@ -77,7 +77,6 @@ export default function SiteCheck() {
       <PageHeader
         entity="location"
         title="Punch area check"
-        introduction="Stand where staff will punch and see whether this spot is inside a punch area."
         description="Nothing is recorded."
         actions={
           <button type="button" className="ui-btn ui-btn-primary" onClick={start} disabled={locating}>

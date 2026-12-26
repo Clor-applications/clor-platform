@@ -31,23 +31,26 @@ Learnt in the rehearsal and the cutover:
 Cloud Run was set to sleep when idle (first request after a quiet spell waited
 for a cold start) and the database was Cloud SQL's smallest tier (shared CPU,
 0.6 GB, 25 connections). Here the server never sleeps and the database has
-2 vCPU, 1 GB and room for about 100 connections.
+2 vCPU, 2 GB (1 GB until 26 Dec 2026).
 
 ## What runs
 
 | Part | What | About, per month |
 |---|---|---|
-| API server | EC2 `t3a.small` (2 vCPU, 2 GB), Docker: Caddy + the API image + the jobs wake call | $9 |
-| Database | RDS PostgreSQL `db.t4g.micro`, 20 GB, nightly backup kept 7 days, restore to any minute | $18 |
+| API server | EC2 `c8g.large` (2 vCPU, 4 GB, ARM), Docker: Caddy + the API image + the jobs wake call | $39 |
+| First server, stopped serving | EC2 `t3a.small`, kept as the way back until `retire` (below), with its disk and address | $13 |
+| Database | RDS PostgreSQL `db.t4g.small` (2 GB, since 26 Dec 2026), 20 GB, nightly backup kept 7 days, restore to any minute | $33 |
 | Disk, public address | 30 GB, one IPv4 | $7 |
 | Image store, snapshots, one secret | ECR, RDS snapshots, Secrets Manager | $2 |
-| **Total** | | **about $35** |
+| **Total** | | **about $94, then $81 after `retire`** |
 
-$1,000 of credits last about 29 months. Hourly prices read from the AWS price
-list on 23 Nov 2026 ($0.021 database, about $0.012 server). The server is `t3a` (x86)
-because Mumbai had no `t4g` (ARM) capacity in any zone that day; `t4g.small` is
-a one-setting change later and the release script builds for whichever it is; set a budget alert (step 2). The bill is by the hour the machines exist, not by use. When real customers
-arrive, set `DbInstanceClass=db.t4g.small` (2 GB, about $15 more a month).
+$1,000 of credits last about 12 months at $81. Prices read from the AWS price
+list on 23 Nov 2026, the live server's on 25 Dec 2026 ($0.054 an hour);
+set a budget alert (step 2). The bill is by the hour the machines exist, not by use.
+
+The database went from 1 GB to 2 GB on 26 Dec 2026 (2 min 23 s offline): at 1 GB
+it had about 90 MB free and used swap, and the ten-minute jobs took 10 s; at
+2 GB they took 0.4 s.
 
 Request path: browser, Cloudflare Worker `clor-api-proxy` (`api.clor.in`),
 `https://origin.clor.in` (Caddy on the server), the API container, RDS.
@@ -79,7 +82,7 @@ alerts on the server and the database are on AWS (Alerts, below).
 3. **Create everything:**
 
    ```bash
-   aws cloudformation deploy --region ap-south-1 --stack-name clor --template-file deploy/aws/clor.cloudformation.yaml --capabilities CAPABILITY_NAMED_IAM
+   aws cloudformation deploy --region ap-south-1 --stack-name clor --template-file deploy/aws/clor.cloudformation.yaml --capabilities CAPABILITY_NAMED_IAM --tags app=clor
    ```
 
    About 15 minutes (the database is the slow part). Then read what it made:
@@ -150,8 +153,9 @@ and time it. Then for real, in a quiet hour:
 ## Releases from GitHub
 
 `.github/workflows/release.yml` and `rollback.yml` run `scripts/release-aws.sh`
-on GitHub's machines, which are x86 like the server, so the image is built
-there natively and no Mac is needed. They sign in to AWS as the role
+on GitHub's machines, so no Mac is needed. The release runs on x86, or on ARM
+once the repository variable `API_RUNNER` is `ubuntu-24.04-arm`; it must match
+the live server, and the script stops before touching anything if it does not. They sign in to AWS as the role
 `clor-release` (the template's `ReleaseRole`), which only a run in this
 repository's `production` environment can take. A rollback runs in that
 environment too, so it needs the same approval.
@@ -195,7 +199,8 @@ instance, under its own user; its settings are in Parameter Store under
 image store, the serving one and the last migration from `/opt/clor/state`
 (written by `clor-server.sh`), backups from RDS.
 
-- New Console API image: build `console/api` for `linux/amd64`, push it to
+- New Console API image: build `console/api` for the live server's processor
+  (the stack's `ApiArchitecture` output), push it to
   the `clor/console` repository, then on the server
   `./clor-server.sh console <image>`. An API release does not touch it.
 - New Console page: `npm run console:build`, then `wrangler pages deploy
@@ -264,6 +269,76 @@ Optional dashboard links are read from `/clor/console/CONSOLE_GRAFANA_DASHBOARD_
 Use the private HTTPS dashboard addresses without credentials, query strings, or
 fragments. The tools use their own sign-in and telemetry setup.
 
+## Moving to the faster server
+
+**Status: customers moved 26 Dec 2026, 00:54 IST; 68 seconds offline.** Steps 1
+to 5 are done, `API_RUNNER` is set, and the stack is at `both-second-live`. The
+first server is stopped and kept as the way back. Left: `retire`, on the owner's
+word, after a good week (from 2 Jan 2027).
+
+Why: one People Home load fills both processors of the `t3a.small` for 2 to 3
+seconds (measured on the live server, 25 Dec 2026). The processor averages about
+1%, so the busy alarm never sees it. The database is also in the other zone,
+which matters less. The next server is a `c8g.large`: faster
+processors, 4 GB, in the database's zone (b).
+
+The two servers stand side by side and share the one database, so no data moves
+and going back loses nothing. `ApiServers` in the template says which exist and
+which holds the public address; `scripts/move-api-server.sh` takes it one step
+at a time, says what it would do until `--go` is added, and before each change
+asks AWS for the plan and refuses it if the database, the network or the live
+server would be changed.
+
+| Measured 25 and 26 Dec 2026 | `t3a.small`, zone a | `c8g.large`, zone b |
+|---|---|---|
+| The same work (`clor-server.sh measure`) | 141 ms | 47 ms |
+| A new connection to the database | 1.4 ms | 0.4 ms |
+| People Home's own request, in the browser, server warm | 2.1 to 3.1 s | 0.7 s |
+
+The first minute after a start is slower (6 s and 2.5 s were seen): judge the
+speed after a few page loads.
+
+| Extra cost per month | |
+|---|---|
+| While both servers exist | about $43 (server $39, second public address $4) |
+| After the first is deleted | about $30 more than today |
+
+Do no release between steps 2 and 4.
+
+1. `add`: makes the next server. Customers notice nothing.
+2. Give the live releases an ARM build: GitHub, Actions, **ARM image**, once for
+   `api` with the serving release and once for `console` with its own. Do the
+   API release before it too, so a rollback still has somewhere to go.
+3. `prepare`: starts the live release on the next server, stops it again, and
+   times both servers with the same work. **Go on only if the next one is
+   clearly faster**; otherwise delete it (below) and nothing was lost.
+4. `switch`, in a quiet hour: customers are offline while the first server
+   stops, the address moves and the next one starts and gets its certificate.
+   It took 68 seconds on 26 Dec 2026; allow 3 to 6 minutes. Pages show an error meanwhile. The script ends when
+   `https://api.clor.in/ready` answers, and points the two server alarms at the
+   new server.
+5. Set the repository variable `API_RUNNER` to `ubuntu-24.04-arm`. Sign in on
+   each app, open People Home, and compare with the figures above. Look at the
+   log for "Can't reach database server", which appeared 260 to 455 times a day.
+6. After a week without trouble, `retire` deletes the first server.
+
+**The way back**, any time before step 6: `back`. The same few minutes offline,
+and nothing written meanwhile is lost. The first server starts the release it
+had before the move, so delete `API_RUNNER` and release again if there were
+newer ones.
+
+**Giving up after step 1, 2 or 3:** deploy the stack with `ApiServers=first-only`
+(and `--tags app=clor`, or AWS takes that label off everything);
+the next server is deleted and its cost stops.
+
+What does not come along: the last 12 Ops platform check summaries, kept on the
+server's disk. After `retire`, a rollback works to releases that have an ARM
+build only.
+
+The system images in the template are exact on purpose. Until this change the
+template asked for the newest one, so any update of the stack, even an unrelated
+one, would have replaced the live server with an empty one.
+
 ## Alerts
 
 `deploy/aws/alerts.cloudformation.yaml` is a stack of its own, `clor-alerts`,
@@ -307,7 +382,8 @@ outside checks and their policies.
   `cd /opt/clor && docker compose logs --tail 200 app`.
 - Restore the database: RDS console, `clor-pg`, Actions, "Restore to point in
   time" makes a second database; point `DB_HOST` at it.
-- Bigger server or database: change `ApiInstanceType` or `DbInstanceClass`
+- Bigger server: "Moving to the faster server", above.
+- Bigger database: change `DbInstanceClass`
   with the same `cloudformation deploy` command plus
   `--parameter-overrides DbInstanceClass=db.t4g.medium`. A few minutes of
   downtime. Raise the `DB_POOL_*` numbers in `api.env` with it.

@@ -5,7 +5,7 @@ import { dayText } from '@ui/utils/errorWords';
 import { notify } from '@ui/components/ui/notify';
 
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
-import { APP_NAMES, Empty, Err, Loading, Pager, ReasonDrawer, Tabs, day, errorWords } from './kit';
+import { ADD_ONS, APP_NAMES, Empty, Err, Loading, Pager, ReasonDrawer, Tabs, appWord, day, errorWords, hostedIn } from './kit';
 import { inr } from './money';
 import './lists.css';
 import { unitName, units } from './CustomPlans';
@@ -183,7 +183,9 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   const fresh = Boolean(quote) && quoteKey === key;
   const apps = fresh ? quote.plan.apps : plan?.apps;
   const current = fresh ? preview.current : opts?.current;
-  const closing = (current?.apps || []).filter(a => apps && !apps.includes(a) && !(a === 'attendance' && apps.includes('people')));
+  /* An add-on on a running plan stays beside an app it works with; one given on a trial ends with it (server: routes/opsDeals.ts). */
+  const stays = (a) => ADD_ONS.some((x) => x.code === a) && ['active', 'past_due'].includes(current?.status) && hostedIn(a, apps);
+  const closing = (current?.apps || []).filter(a => apps && !apps.includes(a) && !(a === 'attendance' && apps.includes('people')) && !stays(a));
   const pending = Boolean(body) && !fresh && !quoteError;
   const validTrial = status === 'active' || (/^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365);
   const ready = fresh && validTrial && Boolean(startsOn);
@@ -313,7 +315,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
           </fieldset>
           {closing.length ? (
             <p className="ws-notice" role="status">
-              {new Intl.ListFormat('en-IN').format(closing.map(a => APP_NAMES[a] || a))} will close for {account.name}. Their data stays.
+              {new Intl.ListFormat('en-IN').format(closing.map(appWord))} will close for {account.name}. Their data stays.
             </p>
           ) : null}
           {!validQuantity && <p role="alert">Enter a quantity from 1 to 100,000 in whole units.</p>}
@@ -384,7 +386,7 @@ const subscriptionTabs = [
 const subscriptionColumns = [
   ['Account', 'name'], ['Account ID', 'code'], ['Plan', 'planName'],
   ['Billed', s => s.interval === 'year' ? 'Yearly' : s.interval === 'month' ? 'Monthly' : ''],
-  ['Apps', s => s.apps.map(a => APP_NAMES[a] || a).join('; ')],
+  ['Apps', s => s.apps.map(appWord).join('; ')],
   ['Amount (₹, before GST)', s => s.amount == null ? '' : (s.amount / 100).toFixed(2)],
   ['Next date (IST)', s => dayText(s.status === 'trialing' ? s.trialEndsAt : s.renewsAt)],
   ['Status', s => STATUS[s.status]?.[0] || s.status],
@@ -468,7 +470,7 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
                     {s.planName ? `${s.planName}${s.interval ? ` · ${s.interval === 'year' ? 'yearly' : 'monthly'}` : ''}` : s.status === 'trialing' ? 'Trial' : <span className="ws-item-sub">No price set</span>}
                     {s.quantity && s.unit ? <div className="ws-item-sub">{units(s.unit, s.quantity)}</div> : null}
                   </td>
-                  <td data-label="Apps" style={{ whiteSpace: 'normal' }}>{s.apps.map((a) => APP_NAMES[a] || a).join(', ') || '—'}</td>
+                  <td data-label="Apps" style={{ whiteSpace: 'normal' }}>{s.apps.map(appWord).join(', ') || '—'}</td>
                   <td data-label="Amount" className="num">
                     {s.amount != null ? inr(s.amount) : '—'}
                     {s.offerCode && s.amount !== s.listAmount ? <div className="ws-item-sub">{s.offerCode} until {day(s.offerEndsAt) === '—' ? 'they stop' : day(s.offerEndsAt)}</div> : null}

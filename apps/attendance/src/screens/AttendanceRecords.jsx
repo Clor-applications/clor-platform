@@ -319,7 +319,7 @@ export default function AttendanceRecords({ peopleTimePage, params, openScreen, 
                   <tr>
                     <td colSpan={readerTrust ? 15 : 14}>
                       {all.length ? (
-                        <EmptyState kind="filtered" totalCount={inTab.length || all.length} title="No days match" description="Nothing in this tab matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={inTab.length || all.length} title="No days match" />
                       ) : (
                         <EmptyState
                           icon={CalendarCheck}

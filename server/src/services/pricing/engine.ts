@@ -1,4 +1,5 @@
 import { APP_CATALOG } from '../../constants/appCatalog.js';
+import { pluginByCode } from '../../constants/pluginCatalog.js';
 
 /**
  * The pricing engine (roadmap item 9): what a set of CLOR plans costs, from a
@@ -33,7 +34,7 @@ export type PriceUnit = (typeof PRICE_UNITS)[number];
 const SITE_NAMES: Record<string, string> = { accounting: 'Books' };
 /** Every app a plan may carry: the platform's catalogue, available or coming. */
 export const PRICEABLE_APPS = APP_CATALOG.map((a) => ({ code: a.code, name: SITE_NAMES[a.code] || a.name, available: a.available }));
-export const appName = (code: string) => PRICEABLE_APPS.find((a) => a.code === code)?.name || code;
+export const appName = (code: string) => PRICEABLE_APPS.find((a) => a.code === code)?.name || pluginByCode(code)?.name || code;
 export const appAvailable = (code: string) => Boolean(PRICEABLE_APPS.find((a) => a.code === code)?.available);
 
 export const DEFAULT_GST_RATE = 18;

@@ -299,7 +299,6 @@ export default function AccountActivity() {
           </div>
           <details>
             <summary>Default view and export columns{pinned ? ' · Saved' : ''}</summary>
-            <p>Save dates, action, result and columns on this device. Person and search stay private. Rolling dates update daily.</p>
             <fieldset>
               <legend>CSV columns · Action is always included</legend>
               {auditColumns.map(c => <label key={c.key}>
@@ -407,7 +406,6 @@ export default function AccountActivity() {
               Show older
             </Button>
           ) : null}
-          <p className="ws-foot-note">What CLOR support asks to see, and every look it is let in for, is recorded under Activity with who approved it.</p>
         </div>
       </div>
     </div>

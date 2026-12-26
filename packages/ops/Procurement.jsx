@@ -243,7 +243,6 @@ export function VendorDocuments({ role }) {
           ) : null
         }
       />
-      <p className="ws-card-blurb r67-lede">CLOR’s own papers that a customer’s purchase team asks for before they can pay a new vendor. Every customer’s billing people can download these from the Admin center, Billing.</p>
       <Err onRetry={() => setAgain((n) => n + 1)}>{error}</Err>
       {!rows ? (
         error ? null : <Loading />

@@ -132,7 +132,7 @@ export default function PhonePunches({ menuLabel } = {}) {
     <tr>
       <td colSpan={colSpan}>
         {inTab.length ? (
-          <EmptyState kind="filtered" totalCount={inTab.length} title="No punches match" description="Nothing in this tab matches the search or the column filters." />
+          <EmptyState kind="filtered" totalCount={inTab.length} title="No punches match" />
         ) : (
           <EmptyState icon={icon} title={title} description={description} />
         )}
@@ -149,7 +149,6 @@ export default function PhonePunches({ menuLabel } = {}) {
         const format = exportFormatFromKey(k);
         if (format) runListExport({ format, title: 'Phone punches', fileName: 'Phone punches', label: 'punch/punches', columns: EXPORT_COLUMNS, rows: rows });
       }}
-      introduction="Punches made from phones, where they were made, and the attempts that were refused."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search phone punches…', label: 'Search phone punches' }}

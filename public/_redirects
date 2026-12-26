@@ -1,0 +1,6 @@
+# People links sent before 26 Dec 2026 named app.clor.in; the API draws these pages.
+/api/people/join/* https://api.clor.in/api/people/join/:splat 302
+/api/people/offer/* https://api.clor.in/api/people/offer/:splat 302
+/api/people/apply/* https://api.clor.in/api/people/apply/:splat 302
+/api/people/refer/* https://api.clor.in/api/people/refer/:splat 302
+/api/people/task-links/* https://api.clor.in/api/people/task-links/:splat 302

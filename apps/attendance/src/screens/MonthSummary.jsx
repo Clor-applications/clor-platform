@@ -173,7 +173,7 @@ export default function MonthSummary({ openScreen } = {}) {
               {!rows.length ? (
                 <tr>
                   <td colSpan={columns.length}>
-                    <EmptyState kind="filtered" totalCount={data.rows.length} title="Nobody matches" description="Nobody matches the search or the column filters." />
+                    <EmptyState kind="filtered" totalCount={data.rows.length} title="Nobody matches" />
                   </td>
                 </tr>
               ) : (

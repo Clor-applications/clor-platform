@@ -106,9 +106,6 @@ export default function MinimumWagesSection() {
       <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3" style={{ borderBottom: '1px solid rgb(var(--border))' }}>
         <div className="min-w-0">
           <h3 id="minimum-wages-title" className="ui-t-sec">Minimum wages</h3>
-          <p className="ui-caption max-w-2xl">
-            A month’s minimum wage per state and skill level, by zone where the state sets zones. Pay runs and salaries are checked against the rate for each person’s state, zone and skill level.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a className="ui-link ui-caption" href={templateHref} download="minimum-wages.csv">CSV template</a>

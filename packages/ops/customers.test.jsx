@@ -248,6 +248,32 @@ describe('a customer’s page', () => {
     expect(await screen.findByText('Your role can look at this subscription but not change it.')).toBeInTheDocument();
   });
 
+  it('switches the Compliance add-on on, and holds it off without an app it works with', async () => {
+    api.opsAccount.mockResolvedValue(detail());
+    api.opsChangeApps.mockResolvedValue({ apps: ['accounting', 'compliance'] });
+    render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change apps' }));
+    const addOn = () => screen.getByRole('checkbox', { name: /Compliance/ });
+    fireEvent.click(addOn());
+    expect(addOn()).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Books' }));
+    expect(addOn()).toBeDisabled();
+    expect(addOn()).not.toBeChecked();
+    expect(screen.getByText('Needs Books, Payroll or People.')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: 'Trying GST returns' } });
+    const submit = () => screen.getAllByRole('button', { name: 'Change apps' }).at(-1);
+    expect(submit()).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Books' }));
+    fireEvent.click(submit());
+    await waitFor(() => expect(api.opsChangeApps).toHaveBeenCalledWith('a1', expect.arrayContaining(['accounting', 'compliance']), 'Trying GST returns'));
+  });
+
+  it('names an add-on already on the plan', async () => {
+    api.opsAccount.mockResolvedValue(detail({ subscription: { ...detail().subscription, apps: ['accounting', 'compliance'] } }));
+    render(<CustomerPage id="a1" tab="subscription" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    expect((await screen.findAllByText('Books, Compliance')).length).toBeGreaterThan(0);
+  });
+
   it('sends apps given free for approval, and says on the page that a change is waiting', async () => {
     api.opsAccount.mockResolvedValue(detail());
     api.opsChangeApps.mockResolvedValue({ needsApproval: true, approval: { id: 'r1', status: 'PENDING' }, limit: 20 });

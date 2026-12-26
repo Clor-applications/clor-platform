@@ -128,6 +128,12 @@ export function enterTenant(orgId: string) {
 /** The company in scope, or '' when none. */
 export const currentOrg = (): string => store.getStore()?.orgId || '';
 
+/** The company in scope and whether the reader may cross companies, as one string: what a remembered read is kept under. */
+export const scopeKey = (): string => {
+  const s = store.getStore();
+  return `${s?.orgId || ''}|${s?.bypass ? 'across' : ''}`;
+};
+
 const strict = () => String(process.env.TENANT_STRICT ?? 'on').toLowerCase() !== 'off';
 
 /**

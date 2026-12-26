@@ -27,7 +27,6 @@ export default function ActivityOptions({ filters, span, columns, setColumns, re
   }
   return <details className="ws-report-options">
     <summary>Saved view and CSV columns{pinned ? ' · Default saved' : ''}</summary>
-    <p>Save these filters as your starting view. Rolling dates update daily. Copy a link for one branch to open the same filters with current data. A link never grants access.</p>
     {personal && <p>Clear the search and person filters before saving or sharing.</p>}
     {report.canExport && <fieldset disabled={disabled}>
       <legend>Export columns · Action is always included</legend>

@@ -131,7 +131,6 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
                 </ul>
                 {seats ? (
                   <div className="ws-app-usage-note">
-                    <p className="ws-cell-sub">Usage counts people with access across all companies in this account.</p>
                     {may.has('members') && openScreen ? (
                       <button type="button" className="ws-row-link" onClick={() => openScreen('members')}>
                         See members <ArrowRight size={14} aria-hidden="true" />

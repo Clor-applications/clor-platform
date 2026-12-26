@@ -2647,6 +2647,53 @@ model CmpReopenRequest {
   @@index([orgId, kind, subjectId])
 }
 
+/// Compliance plugin, proof of filing: a GST return the company says it filed on
+/// the GST portal, with the portal's reference number (ARN) and its receipt.
+/// CLOR does not file it. Never edited or deleted: a wrong record is withdrawn
+/// with a reason and entered again, so an auditor sees both.
+model CmpReturnFiling {
+  id             String    @id @default(cuid())
+  accountId      String
+  orgId          String
+  gstin          String
+  /// GSTR1 | GSTR3B
+  kind           String
+  /// The return's last month, YYYY-MM: a quarter is named by its third month, as on the portal.
+  period         String
+  arn            String
+  filedOn        String
+  proofName      String?
+  proofMime      String?
+  proofSize      Int?
+  /// SHA-256 of the file as it was uploaded, checked again when it is opened.
+  proofHash      String?
+  proofData      Bytes?
+  recordedById   String
+  recordedAt     DateTime  @default(now())
+  withdrawnById  String?
+  withdrawnAt    DateTime?
+  withdrawReason String?
+
+  @@index([orgId, gstin, period])
+}
+
+/// Compliance plugin: how often a GSTIN files, from a quarter's first month.
+/// No row means monthly.
+model CmpGstFrequency {
+  id            String   @id @default(cuid())
+  accountId     String
+  orgId         String
+  gstin         String
+  /// The first month of the quarter it applies from, YYYY-MM.
+  effectiveFrom String
+  /// MONTHLY | QUARTERLY
+  frequency     String
+  setById       String
+  setAt         DateTime @default(now())
+
+  @@unique([orgId, gstin, effectiveFrom])
+}
+
 /// Analytics plugin, Workforce (docs/platform/PLUGINS-PLAN.md): one row per
 /// company and month, rebuilt from People's employee records. Headcount is at
 /// the month's end; joiners and leavers are the stints that began and ended in

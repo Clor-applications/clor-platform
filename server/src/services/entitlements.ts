@@ -1,6 +1,7 @@
 import { prisma } from '../utils/prisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { oncePerRead } from '../utils/accessCache.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { FEATURE_CATALOG } from '../constants/featureCatalog.js';
 import { DEFAULT_PLAN_KEY, lowestPlanWith, planFor } from '../constants/planCatalog.js';
@@ -75,7 +76,11 @@ export function needsAny(key: string, gone: string[]): boolean {
   return walk(key);
 }
 
-export async function entitlementFor(accountId: string): Promise<Entitlement> {
+export function entitlementFor(accountId: string): Promise<Entitlement> {
+  return oncePerRead(`entitlement|${accountId}`, () => readEntitlement(accountId));
+}
+
+async function readEntitlement(accountId: string): Promise<Entitlement> {
   const [row, access, sub] = await Promise.all([platformPrisma.accountEntitlement.findUnique({ where: { accountId } }), appAccess(accountId), getSubscription(accountId)]);
   const plan = planFor(row?.planKey ?? DEFAULT_PLAN_KEY);
 

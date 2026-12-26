@@ -163,7 +163,6 @@ export default function PayrollPayments({ menuLabel } = {}) {
     <DocumentListShell
       entity="payment"
       title={menuLabel || 'Payments'}
-      description="The money going out for an approved payroll, what the bank did with each line, and the entry that clears it."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search payments…', label: 'Search salary payments' }}
@@ -191,7 +190,7 @@ export default function PayrollPayments({ menuLabel } = {}) {
       tabsLabel="Payment status"
     >
       {/* Started in a drawer, so the list page keeps one primary button. */}
-      <Drawer open={starting} onClose={() => setStarting(false)} title="New payment" description="Who is owed on an approved payroll, previewed before anything goes to the bank.">
+      <Drawer open={starting} onClose={() => setStarting(false)} title="New payment">
         {starting ? (
           <StartPayment
             runs={runs}
@@ -227,7 +226,7 @@ export default function PayrollPayments({ menuLabel } = {}) {
                 <tr>
                   <td colSpan={8}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No payments match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No payments match" />
                     ) : !runs.length && !payments.length ? (
                       <EmptyState
                         icon={Wallet}
@@ -561,7 +560,7 @@ const PaymentDetail = ({ paymentId, onBack }) => {
             </button>
           }
         />
-        <div className="px-5 lg:px-7 pb-8">
+        <div className="pb-8">
           <LoadFailed message={loadError || 'That payment could not be found.'} onRetry={load} />
         </div>
       </div>
@@ -590,7 +589,7 @@ const PaymentDetail = ({ paymentId, onBack }) => {
         }
       />
 
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
       <Figures
         label="Payment totals"
         items={[

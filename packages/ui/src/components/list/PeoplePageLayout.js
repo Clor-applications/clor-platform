@@ -3,6 +3,9 @@ import { useOverlayLayer } from '../ui/overlayLayer';
 
 export const PeoplePageLayout = createContext(null);
 
+/* Outside People: where a page's own heading takes "How this works", so it sits in the bar and not on a line above it. */
+export const PageHelpSlot = createContext(null);
+
 // Only pair a single register with a single toolbar. Multiple independent tables
 // (for example in reports) keep their controls with their own records.
 export function usePeoplePageLayout() {

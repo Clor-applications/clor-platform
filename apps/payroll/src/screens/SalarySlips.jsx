@@ -102,7 +102,6 @@ export default function SalarySlips() {
     <DocumentListShell
       entity="payslip"
       title="Payslips"
-      description="Every payslip produced, and how each figure on it was reached."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search payslips…', label: 'Search payslips' }}
@@ -145,7 +144,7 @@ export default function SalarySlips() {
                 <tr>
                   <td colSpan={7}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No payslips match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No payslips match" />
                     ) : (
                       <EmptyState
                         icon={FileText}
@@ -194,7 +193,6 @@ export default function SalarySlips() {
         open={Boolean(openId)}
         onClose={() => setOpenId(null)}
         title="Payslip"
-        description="As it was calculated, with the reasoning behind each figure."
         widthClass="w-[min(46rem,96vw)] ui-touch-44"
       >
         {openId ? <SlipDocument slipId={openId} /> : null}
@@ -305,7 +303,6 @@ const SlipDocument = ({ slipId }) => {
         open={Boolean(explaining)}
         onClose={() => setExplaining(null)}
         title={explaining ? `How ${explaining.name} was worked out` : ''}
-        description="The base it started from, the rule applied, and anything that changed it."
       >
         {explaining ? <Explanation line={explaining} trace={trace(explaining.code)} slip={slip} /> : null}
       </Drawer>
@@ -418,10 +415,6 @@ const Explanation = ({ line, trace, slip }) => {
         <Row label="Paid" value={trace.computedAmount} strong />
       </section>
 
-      <p className="ui-caption">
-        Calculated with the statutory rates in force for this month. The same figures always give the same result, so
-        this payslip can be produced again exactly.
-      </p>
     </div>
   );
 };

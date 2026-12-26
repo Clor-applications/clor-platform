@@ -1,5 +1,6 @@
 import { punchedBreakFor } from './breaks.js';
 import { peoplePrisma, peopleWrite, afterPeopleCommit } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { computeDay, isOvernight, isWeeklyOff, istDate, istInstant, istTime, monthSummary, nightShiftLabel } from './compute.js';
 import { nightShiftsOn } from './nightShift.js';
@@ -546,7 +547,7 @@ export async function periodContext(accountId: string, orgId: string, from: stri
   /* Only the days someone was employed. */
   const spanOf = (p: { dateOfJoining: string | null; dateOfLeaving: string | null }) =>
     days.filter((d) => (!p.dateOfJoining || d >= p.dateOfJoining) && (!p.dateOfLeaving || d <= p.dateOfLeaving));
-  const settings = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId } });
+  const settings = await attendanceSettingsOf(orgId);
   /*
    * The first day the company kept attendance on CLOR (audit 7 Nov 2026, #5). A day before it with no
    * record was never tracked: it is not absent, not loss of pay and not "no record". A day before it

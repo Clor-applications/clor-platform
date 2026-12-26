@@ -1,3 +1,4 @@
+import { publicPageUrl } from '../../utils/publicPageUrl.js';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
@@ -36,7 +37,6 @@ export class OfferError extends Error {
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const APP_URL = () => process.env.APP_URL || 'http://localhost:5173';
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 /** The end of a day in India, as an instant. */
 const endOfDayIst = (d: string) => new Date(Date.parse(`${d}T23:59:59+05:30`));
@@ -175,7 +175,7 @@ export async function createOffer(actor: Actor, input: CreateInput) {
     }
     return tx.offer.create({ data: { accountId, orgId, ...target, name, email, designation, joiningDate, acceptBy, annualCtc, lines: lines as any, linesFrom: from, structureId, letterText: text, documentId, tokenHash: sha256(token), expiresAt, sentByUserId: actor.userId } });
   });
-  const link = `${APP_URL()}/api/people/offer/${token}`;
+  const link = publicPageUrl(`offer/${token}`);
   await sendTemplate({
     templateKey: 'people.offer', to: email, toName: name, accountId, orgId, relatedType: 'Offer', relatedId: offer.id,
     data: { name, orgName: org?.name || '', designation, ctc: rupees(annualCtc), link, acceptBy: words(acceptBy), message: message ? `\n${message}\n` : '' },

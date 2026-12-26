@@ -148,7 +148,7 @@ export default function SalaryRevisions({ params, ListShell = DocumentListShell,
   const start = () => setStarting(true);
 
   const empty = inTab.length ? (
-    <EmptyState kind="filtered" totalCount={inTab.length} title="No revisions match" description="Nothing in this tab matches the search or the column filters." />
+    <EmptyState kind="filtered" totalCount={inTab.length} title="No revisions match" />
   ) : !canStart && !(all || []).length ? (
     <EmptyState icon={TrendingUp} title="Nothing to revise yet" description="A revision moves somebody from one salary to another. Add people and an active salary structure first." />
   ) : (
@@ -598,7 +598,7 @@ const RevisionDetail = ({ revisionId, onBack }) => {
         }
       />
 
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
       <div className="flex items-center gap-2">
         <span className={`ui-pill ${STATUS[revision.status]?.tone || 'ui-pill-neutral'}`}>
           {STATUS[revision.status]?.label || revision.status}

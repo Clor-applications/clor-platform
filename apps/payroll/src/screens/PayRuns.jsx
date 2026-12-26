@@ -279,7 +279,6 @@ export default function PayRuns({ params, updateParams } = {}) {
     <DocumentListShell
       entity="payRun"
       title="Pay runs"
-      description="Pay for one period and one group of people, checked and approved before anybody is paid."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: "Search pay runs…", label: "Search pay runs" }}
@@ -341,7 +340,7 @@ export default function PayRuns({ params, updateParams } = {}) {
                 <tr>
                   <td colSpan={8}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No pay runs match" onClearFilters={() => { search.setQuery(""); filters.clearAll(); }} description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No pay runs match" onClearFilters={() => { search.setQuery(""); filters.clearAll(); }} />
                     ) : !periods.length && !runs.length && !periodsFailed ? (
                       <EmptyState
                         icon={CalendarClock}

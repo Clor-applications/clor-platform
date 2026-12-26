@@ -577,7 +577,6 @@ export function InvoiceForm({ invoice = null, onClose, onSaved }) {
             </Field>
           </>
         ) : null}
-        <p className="ws-card-blurb">Saving asks for a code from your authenticator app.</p>
       </div>
     </WsDrawer>
   );
@@ -1071,7 +1070,6 @@ function MarkPaid({ inv, onClose, onDone, onUncertain }) {
           <textarea id="paid-note" className="ui-input mb-5" rows={3} maxLength={500} value={f.note} onChange={set('note')} {...fieldErr(problems, 'note', 'paid')} />
           <FieldMsg errors={problems} k="note" idBase="paid" />
         </Field>}
-        <p className="ws-card-blurb">Saving asks for a code from your authenticator app. It goes in the Staff audit log.</p>
         <Err>{error}</Err>
       </div>
     </WsDrawer>

@@ -1,3 +1,4 @@
+import { publicPageUrl } from '../../../utils/publicPageUrl.js';
 import { createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 
 import { peoplePrisma } from '../../../utils/peoplePrisma.js';
@@ -272,7 +273,6 @@ const linkKey = () => {
   return Buffer.from(hkdfSync('sha256', ikm, '', 'clor/referral-link/v1', 32));
 };
 const tokenOf = (id: string) => createHmac('sha256', linkKey()).update(`referral-link:${id}`).digest('hex').slice(0, 48);
-const appUrl = () => process.env.APP_URL || 'http://localhost:5173';
 
 /** My link for one job, made the first time I ask, and the words to send with it on WhatsApp. */
 export async function linkFor(e: Referrer, openingId: string) {
@@ -291,7 +291,7 @@ export async function linkFor(e: Referrer, openingId: string) {
   const hash = sha256(tokenOf(row.id));
   if (row.tokenHash !== hash) row = await peoplePrisma.referralLink.update({ where: { id: row.id }, data: { tokenHash: hash } });
   const org = await platformPrisma.org.findUnique({ where: { id: o.orgId }, select: { name: true } });
-  const link = `${appUrl()}/api/people/refer/${tokenOf(row.id)}`;
+  const link = publicPageUrl(`refer/${tokenOf(row.id)}`);
   const shareText = `${org?.name || 'We'} ${org?.name ? 'is' : 'are'} hiring: ${o.title}. I think you would be good for it. Apply here: ${link}`;
   return { link, shareText };
 }

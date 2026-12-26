@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { clearAccessCacheOnWrite, cachedAccess, clearAccessCache, accessCacheTtlMs } from '../utils/accessCache.js';
+import { clearAccessCacheOnWrite, cachedAccess, clearAccessCache, accessCacheTtlMs, forgetRequestReads, oncePerRead, withFreshAccess } from '../utils/accessCache.js';
+import { runInTenant } from '../utils/tenantScope.js';
 
 describe('accessCache', () => {
   beforeEach(() => {
@@ -74,5 +75,48 @@ describe('accessCache', () => {
     await cachedAccess('t', load);
     await new Promise((r) => setTimeout(r, 25));
     expect(await cachedAccess('t', load)).toBe(2);
+  });
+
+  describe('a company setting read once for a page request', () => {
+    const run = (method: string, check: () => Promise<void>) => new Promise<void>((resolve, reject) =>
+      clearAccessCacheOnWrite({ method } as any, { on: () => {} } as any, () => { check().then(resolve, reject); }));
+    let reads = 0;
+    const setting = () => oncePerRead('plan|a', async () => ++reads);
+    beforeEach(() => { reads = 0; });
+
+    it('is read once in a GET, however many ask at the same time, and again in the next one', async () => {
+      await run('GET', async () => {
+        expect(await Promise.all([setting(), setting(), setting()])).toEqual([1, 1, 1]);
+        expect(await setting()).toBe(1);
+      });
+      await run('GET', async () => { expect(await setting()).toBe(2); });
+    });
+
+    it('is read afresh every time in a write, in a background job and where fresh access is asked for', async () => {
+      await run('POST', async () => { expect([await setting(), await setting()]).toEqual([1, 2]); });
+      expect([await setting(), await setting()]).toEqual([3, 4]);
+      await run('GET', async () => {
+        expect(await setting()).toBe(5);
+        await withFreshAccess(async () => { expect(await setting()).toBe(6); });
+      });
+    });
+
+    it('never gives one company the answer read inside another', async () => {
+      await run('GET', async () => {
+        expect(await runInTenant('org-one', setting)).toBe(1);
+        expect(await runInTenant('org-two', setting)).toBe(2);
+        expect(await runInTenant('org-one', setting)).toBe(1);
+      });
+    });
+
+    it('is read again after the request settles it on the way, and after a failed read', async () => {
+      await run('GET', async () => {
+        expect(await setting()).toBe(1);
+        forgetRequestReads();
+        expect(await setting()).toBe(2);
+        await expect(oncePerRead('broken', async () => { throw new Error('no database'); })).rejects.toThrow('no database');
+        expect(await oncePerRead('broken', async () => 'back')).toBe('back');
+      });
+    });
   });
 });
