@@ -70,7 +70,7 @@ const questions = [
     title: 'Why is the change still a draft?',
     match: /\b(draft|pull request|pr|merge|merged)\b/,
     path: '/pulls',
-    first: 'A draft is a proposed change the author is preparing. Look up the proposal number and check the test results.',
+    first: 'A draft is a proposed change the author is preparing. Search by number. Check the destination, earlier proposals and test results. Passing tests do not remove draft status.',
     contact: 'Ask the author what remains before review. Leave closing or merging the proposal to the person responsible.',
     verify: 'Check that review has started. Even after acceptance, use Releases to confirm what reached clients.',
   },

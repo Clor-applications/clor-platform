@@ -103,9 +103,9 @@ export const guides = {
     goal: 'Review a proposed software change',
     purpose: 'A pull request is a proposal to change CLOR. The number identifies it on GitHub, where the team stores code.',
     steps: [
-      'Find the proposal number and open its title. Check the author, affected area and testing result.',
-      'A draft is still being prepared. If a check fails, send the number and failed check to the author.',
-      'Merging adds the change to the shared code. Closing ends the proposal without adding it.',
+      'Search by number, title or author. Open the title and read What happens next.',
+      'A draft is still being prepared. If it depends on another proposal, check that one first. Send failed checks to the author.',
+      'Merging here adds a reviewed change to main, the team’s shared code. Closing ends the proposal and posts your reason on GitHub.',
     ],
     verify: 'Use Releases to see whether accepted work has reached customers. Passing tests alone cannot prove that.',
     help: 'Ask the author about unexpected files. Leave merging to the owner and avoid closing someone else’s work without agreement.',

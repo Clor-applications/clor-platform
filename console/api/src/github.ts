@@ -11,6 +11,11 @@ export interface Pull {
   body: string;
   draft: boolean;
   branch: string;
+  base: string;
+  baseSha: string;
+  crossRepository: boolean;
+  review: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null;
+  mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
   headSha: string;
   author: string;
   authorIsBot: boolean;
@@ -122,8 +127,10 @@ export class GitHubError extends Error {
 const API = 'https://api.github.com';
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
-const PULLS_QUERY = `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){pullRequests(states:OPEN,first:60,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
-  number title url bodyText isDraft headRefName headRefOid additions deletions changedFiles createdAt
+const PULLS_QUERY = `query($owner:String!,$repo:String!,$after:String){repository(owner:$owner,name:$repo){pullRequests(states:OPEN,first:60,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){
+  totalCount pageInfo{hasNextPage endCursor}
+  nodes{
+  number title url bodyText isDraft baseRefName baseRefOid headRefName headRefOid isCrossRepository reviewDecision mergeable additions deletions changedFiles createdAt
   author{login __typename}
   labels(first:20){nodes{name}}
   files(first:100){totalCount nodes{path}}
@@ -136,6 +143,30 @@ const TAGS_QUERY = `query($owner:String!,$repo:String!){repository(owner:$owner,
 
 const rollup = (state: string | undefined): Checks =>
   state === 'SUCCESS' ? 'GREEN' : state === 'FAILURE' || state === 'ERROR' ? 'RED' : state === 'PENDING' || state === 'EXPECTED' ? 'RUNNING' : 'NONE';
+
+// A changing list must never be mistaken for a complete set of open proposals.
+type ProposalPage<T> = { totalCount: number; nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+export async function readOpenProposals<T extends { number: number }>(read: (after?: string) => Promise<ProposalPage<T>>) {
+  const result = new Map<number, T>();
+  const cursors = new Set<string>();
+  let after: string | undefined;
+  let total: number | undefined;
+  for (;;) {
+    const { nodes, totalCount, pageInfo } = await read(after);
+    total ??= totalCount;
+    for (const item of nodes) {
+      if (result.has(item.number)) throw new GitHubError(502, 'The open proposal list changed while loading. Check again.');
+      result.set(item.number, item);
+    }
+    const cursor = pageInfo.endCursor;
+    if (total !== totalCount || (pageInfo.hasNextPage
+      ? !cursor || cursors.has(cursor) || !nodes.length || result.size >= total
+      : result.size !== total)) throw new GitHubError(502, 'The open proposal list changed while loading. Check again.');
+    if (!pageInfo.hasNextPage || !cursor) return [...result.values()];
+    cursors.add(cursor);
+    after = cursor;
+  }
+}
 
 export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHub {
   const g = config.github;
@@ -175,8 +206,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
     return installation.token;
   }
   const read = async (url: string) => call(await appToken(), 'GET', url);
-  const graph = async (query: string) => {
-    const j = (await call(await appToken(), 'POST', `${API}/graphql`, { query, variables: { owner: g.owner, repo: g.repo } })) as { data?: any; errors?: Array<{ message: string }> };
+  const graph = async (query: string, after?: string) => {
+    const j = (await call(await appToken(), 'POST', `${API}/graphql`, { query, variables: { owner: g.owner, repo: g.repo, after } })) as { data?: any; errors?: Array<{ message: string }> };
     if (j.errors?.length || !j.data) throw new GitHubError(502, `GitHub answered: ${j.errors?.[0]?.message || 'no data'}`);
     return j.data.repository;
   };
@@ -252,8 +283,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
     },
 
     async openPulls() {
-      const r = await graph(PULLS_QUERY);
-      return r.pullRequests.nodes.map((p: any): Pull => {
+      const nodes = await readOpenProposals(async after => (await graph(PULLS_QUERY, after)).pullRequests);
+      return nodes.map((p: any): Pull => {
         const last = p.commits.nodes[0]?.commit;
         return {
           number: p.number,
@@ -262,6 +293,11 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
           body: String(p.bodyText || '').slice(0, 4000),
           draft: p.isDraft,
           branch: p.headRefName,
+          base: p.baseRefName,
+          baseSha: p.baseRefOid,
+          crossRepository: p.isCrossRepository,
+          review: p.reviewDecision,
+          mergeable: p.mergeable,
           headSha: p.headRefOid,
           author: p.author?.login || 'ghost',
           authorIsBot: p.author?.__typename === 'Bot',
@@ -330,7 +366,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
       await call(userToken, 'POST', `${repo}/issues/${pull}/labels`, { labels: [label] });
     },
     async merge(userToken, pull, headSha) {
-      await call(userToken, 'PUT', `${repo}/pulls/${pull}/merge`, { sha: headSha, merge_method: 'merge' });
+      const result = await call(userToken, 'PUT', `${repo}/pulls/${pull}/merge`, { sha: headSha, merge_method: 'merge' }) as { merged?: boolean } | null;
+      if (result?.merged !== true) throw new GitHubError(409, 'GitHub did not confirm the merge. Check the proposal before trying again.');
     },
     async close(userToken, pull, comment) {
       await call(userToken, 'POST', `${repo}/issues/${pull}/comments`, { body: comment });
