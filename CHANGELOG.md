@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-953aaff - 2026-12-26
+
+API revision `aws:953aaff`. Previous release `rel-c54406f` (roll back there).
+
+- #723 Let the sample company's build approve its own pay run
+- #722 Release record: rel-c54406f
+
 ## rel-c54406f - 2026-12-26
 
 API revision `aws:c54406f`. Previous release `rel-c7c6764` (roll back there).
