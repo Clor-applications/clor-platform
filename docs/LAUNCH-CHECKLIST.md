@@ -60,7 +60,7 @@ found changed; those marks come from reading the code, not from the live app.
 ## Stage 0 — stop the bleeding (audit: about 2 weeks)
 
 - [x] Timed jobs see no data when Cloud Scheduler wakes them (recurring invoices, reminders, digests, purges) — PR #218, live (`server/src/routes/internalJobs.ts`)
-- [x] `/signup` gives every app free forever — PR #218, live: a dated trial (published trial length, 14 days default), test `signupTrial.test.ts`
+- [x] `/signup` gives every app free forever — PR #218, live: a dated trial (published trial length, 30 days default), test `signupTrial.test.ts`
 - [x] "Start free trial" lands on Sign in — fixed: `app.clor.in/start` answers 200 on the live app (checked 12 Nov)
 - [x] Production behind main — released through #215 on 12 Nov. Still missing: scripted release with notes and a CHANGELOG entry
 - [~] Release record: a script that builds, tags and writes release notes (audit P0 8) — `scripts/release.sh` and `scripts/release-notes.mjs` merged (PR #225). **Still not used for a real release**: every release so far, including 13 Nov, was built and deployed by hand
@@ -211,11 +211,11 @@ secret in the repository. Its findings are all medium or low.
 
 ### Medium: billing and operations
 
-- [ ] A payment event from the gateway makes a subscription active without checking the amount, the invoice or the period — `billing/events.ts:156-164`, `billing/razorpay.ts:155`
+- [x] A payment event from the gateway makes a subscription active without checking the amount, the invoice or the period (fixed: a payment that names no invoice is kept and changes nothing, test `billingStanding.test.ts`)
 - [x] `/auth/signup` gives a full trial to an email nobody proved, and ignores the switch that pauses sign-ups — `routes/auth.ts:621-655` (fixed: trial and first company wait for email proof, feat/start-from-setup)
 - [x] A lapsed People, Payroll or Attendance app refuses reading too, so employees lose their payslips, though the message says everything can still be read — `services/people/guards.ts:43`, `services/payroll/guards.ts:46` (fixed: appGate reads on lapse, fix/ops-medium)
-- [ ] A trial that turns paid keeps its old trial end as the expiry of extras — `services/subscriptions.ts:276`
-- [ ] Nothing moves a subscription to past due when its period ends, so "stop at period end" never stops — `services/subscriptions.ts:107`, `routes/billing.ts:293`
+- [x] A trial that turns paid keeps its old trial end as the expiry of extras (fixed: test `billingStanding.test.ts`)
+- [x] Nothing moves a subscription to past due when its period ends, so "stop at period end" never stops (fixed: standing is worked out from the dates. An unpaid renewal keeps working until 7 days after its due date, a plan set to stop ends on its day, `billing/standing.ts`)
 - [~] Company export builds one answer from 36 unbounded reads — `routes/dataExport.ts:234` (tables read one at a time, 5,000 rows a query; still one answer in memory, fix/ops-medium)
 - [ ] With no instance kept warm and a wake every 10 minutes, jobs meant for every few seconds or every minute wait up to 10 minutes — `deploy/cloudrun.service.yaml:44`
 - [ ] Migrations for the four databases run one after another with no way back, and no index is built with CONCURRENTLY — `server/package.json:18`

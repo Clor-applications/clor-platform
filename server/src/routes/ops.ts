@@ -18,6 +18,7 @@ import { clearAccessCache } from '../utils/accessCache.js';
 import { clientIp, recordAuthEvent } from '../services/auth.js';
 import { issueOperatorStepUp, requireOperatorStepUp } from '../services/stepUp.js';
 import { getSubscription, inGoodStanding, syncAccountEntitlement } from '../services/subscriptions.js';
+import { graceFor } from '../billing/standing.js';
 import { useSecondFactor } from './security.js';
 import { ensureLiveLineIndex, liveLineHealth } from '../services/payroll/liveLineIndex.js';
 import { sendTemplate } from '../services/mailer.js';
@@ -530,7 +531,7 @@ opsRouter.get('/ops/accounts/:id', (req, res) =>
         ? {
             status: sub.status,
             updatedAt: sub.updatedAt,
-            inGoodStanding: inGoodStanding(sub),
+            inGoodStanding: inGoodStanding(sub) || (await graceFor([sub])).has(id),
             trialEndsAt: sub.trialEndsAt,
             trialVersion: sub.status === 'trialing' ? sub.updatedAt : undefined,
             currentPeriodStart: sub.currentPeriodStart,

@@ -182,6 +182,21 @@ Already paid? Reply with the payment reference and we will mark it paid.`,
     transactional: true,
   },
   {
+    key: 'billing.payment_failed',
+    label: 'Online payment failed (to the customer)',
+    description: 'Sent when a customer tried to pay a CLOR invoice online and the payment did not go through, at most once a day for an invoice. Goes out only while automatic reminders are on (Money, Invoice settings; billing/paymentFailed.ts).',
+    subject: 'Your payment for CLOR invoice {{number}} did not go through',
+    body: `Hello {{userName}},
+
+Your online payment of {{amount}} for CLOR invoice {{number}} did not go through. The invoice is still open.
+
+Open it to try again, or to pay by UPI or bank transfer: {{invoiceUrl}}
+
+If money left your account, do not pay again. Reply with the payment reference and we will check it.`,
+    fields: ['userName', 'number', 'amount', 'invoiceUrl'],
+    transactional: true,
+  },
+  {
     key: 'billing.invoice_overdue',
     label: 'Invoice overdue (to the customer)',
     description: 'Sent when CLOR staff remind a customer of an invoice that is past its due date (Money, Invoices; billing/invoiceEmail.ts).',

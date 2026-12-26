@@ -1605,7 +1605,7 @@ function ShellScreens() {
 
         <ExploreNotice explore={explore} demoUrl={DEMO_URL} onStartOwn={signOut} />
         {explore ? null : <StartedFromNotice orgId={tenant.id} />}
-        <SubscriptionBanner billing={tenant.billing} />
+        <SubscriptionBanner billing={tenant.billing} onOpen={explore ? null : (screen, params) => openApp(ADMIN_APP_ID, screen, params)} />
         <AnnouncementBar app={activeAppId} />
         {tenant.supportGrant ? (
           <div role="status" className="flex flex-wrap items-center gap-3 px-6 py-2 text-sm" style={{ backgroundColor: 'rgb(var(--warn-soft))', color: 'rgb(var(--warn-ink))', borderBottom: '1px solid rgb(var(--border))' }}>
@@ -2140,10 +2140,32 @@ function PlanCard({ billing }) {
 
 /**
  * A lapsed subscription warns; it does not lock anybody out of their data.
- * Shown under the platform bar on every screen until it is resolved.
+ * Shown under the platform bar on every screen until it is resolved. While
+ * everything still works it carries the server's `notice` instead (a trial's
+ * last days, or an unpaid renewal), which only the people who look after the
+ * plan are sent.
  */
-function SubscriptionBanner({ billing }) {
-  if (!billing?.restricted || billing.inGoodStanding) return null;
+export function SubscriptionBanner({ billing, onOpen }) {
+  if (!billing?.restricted) return null;
+  if (billing.inGoodStanding) {
+    const notice = billing.notice;
+    if (!notice) return null;
+    const unpaid = notice.kind === 'unpaid';
+    return (
+      <div
+        role="status"
+        className={`${notice.late ? 'ui-billing-strip ' : ''}flex flex-wrap items-center gap-3 px-6 py-2 text-sm`}
+        style={{ ...(notice.late ? { backgroundColor: 'rgb(var(--warn-soft))', color: 'rgb(var(--warn-ink))' } : {}), borderBottom: '1px solid rgb(var(--border))' }}
+      >
+        <span className="min-w-0 flex-1">{notice.text}</span>
+        {onOpen ? (
+          <button type="button" className="ui-btn ui-btn-secondary" onClick={() => (unpaid ? onOpen('invoices', { invoice: notice.invoiceId }) : onOpen('billing', {}))}>
+            {unpaid ? 'Open invoice' : 'See plans'}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div
       role="status"

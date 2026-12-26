@@ -92,6 +92,7 @@ export default function EInvoiceWorkflow({ invoice, company, customer, onRegiste
 
   const registered = details?.status === 'REGISTERED';
   const cancelledIrn = details?.status === 'CANCELLED';
+  const unconfirmed = details?.status === 'UNKNOWN' || details?.status === 'REGISTERING';
 
   useEffect(() => {
     const qrSource = details?.signedQr;
@@ -118,6 +119,8 @@ export default function EInvoiceWorkflow({ invoice, company, customer, onRegiste
       notify.success(`IRN generated: ${d.irn}`);
     } catch (err) {
       notify.error(String(err?.message || 'IRP registration failed.'));
+      /* The portal may have registered it all the same: show what the record says now. */
+      await getEInvoiceDetailsApi(invoice.backendInvoiceId).then(setDetails).catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -184,6 +187,15 @@ export default function EInvoiceWorkflow({ invoice, company, customer, onRegiste
           ) : (
             <div className="ui-muted text-sm">Validation passed — the INV-01 payload is ready.</div>
           )}
+          {unconfirmed ? (
+            <div role="status" className="flex items-start gap-2 rounded-lg border p-3 text-sm">
+              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[rgb(var(--warn-ink))]" aria-hidden="true" />
+              <div>
+                <div className="font-semibold">The e-invoice portal has not confirmed this invoice</div>
+                <div className="ui-muted text-xs">It may already be registered. Wait a few minutes, then select Generate IRN again to check. The portal never registers the same number twice.</div>
+              </div>
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2">
             {payload ? (
               <button type="button" onClick={() => download(`EINV_${invoice.number}.json`, payload)} className="ui-btn ui-btn-secondary">

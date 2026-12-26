@@ -289,3 +289,98 @@ describe('reviewing accountant access in Admin Centre', () => {
     expect(await current()).toMatchObject({ effective: 'ACTIVE', apps: ['people'], expiresAt });
   }, 90000);
 });
+
+describe('what a grant leaves out stays shut, however it is reached', () => {
+  const approvals = (who: { token: string; orgId: string; branchId: string }) => request(app).get(`/api/orgs/${who.orgId}/approvals`).set(at(who));
+
+  it('a payroll-only accountant reaches no Books approvals, reports, company copy or access changes', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await invite(client, firm, { apps: ['payroll'] });
+    const acc = await asAccountant(client, firm);
+    await payroll(acc).expect(200);
+    for (const r of [
+      await approvals(acc),
+      await request(app).post(`/api/orgs/${acc.orgId}/approvals/none/decide`).set(at(acc)).send({ approve: true }),
+      await request(app).post(`/api/orgs/${acc.orgId}/approvals/none/retry-post`).set(at(acc)).send({}),
+      await request(app).get(`/api/orgs/${acc.orgId}/approvals/none/history`).set(at(acc)),
+    ]) {
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe('APP_NOT_IN_ENGAGEMENT');
+    }
+    const add = await request(app).post('/api/users').set(at(acc)).send({ email: `new.${rnd()}@example.com`, fullName: 'New login', password: 'Passw0rd!23' });
+    expect(add.status).toBe(403);
+    expect(add.body.code).toBe('own_access');
+    /* The company's own people are not held to any of it. */
+    await approvals(client).expect(200);
+  }, 90_000);
+
+  it('an accountant let into Books still sees Books approvals', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await invite(client, firm, { apps: ['accounting'] });
+    await approvals(await asAccountant(client, firm)).expect(200);
+  }, 90_000);
+
+  it('somebody from outside cannot let in anybody else from outside', async () => {
+    const [client, firm, third] = await Promise.all([company('client'), company('firm'), company('third')]);
+    await invite(client, firm);
+    const acc = await asAccountant(client, firm);
+    const r = await invite({ ...client, token: acc.token }, third);
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('own_access');
+    expect(await engagementOf(client, third)).toBeNull();
+  }, 90_000);
+
+  it('only an administrator brings back somebody who still holds roles', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await invite(client, firm);
+    const id = (await engagementOf(client, firm))!.id;
+    await admin(client).post(id, 'revoke').expect(200);
+    /* A member of staff who may add users, and is not an administrator. */
+    const email = `clerk.${rnd()}@example.com`;
+    const made = await request(app).post('/api/users').set(at(client)).send({ email, fullName: 'Clerk', password: 'Passw0rd!23' }).expect(201);
+    await outsideTenant('test: a role that may add users', async () => {
+      await platformPrisma.user.update({ where: { id: made.body.user.id }, data: { emailVerifiedAt: new Date() } });
+      const perms = await platformPrisma.permission.findMany({ where: { module: 'SETTINGS', subModule: 'Users' }, select: { id: true } });
+      const role = await platformPrisma.role.create({ data: { accountId: client.accountId, orgId: client.orgId, name: `Adds users ${rnd()}`, roleType: 'CUSTOM', createdByUserId: client.userId } as any });
+      await platformPrisma.rolePermission.createMany({ data: perms.map((p) => ({ accountId: client.accountId, orgId: client.orgId, roleId: role.id, permissionId: p.id, allowed: true })) as any });
+      await platformPrisma.userRoleAssignment.create({ data: { accountId: client.accountId, orgId: client.orgId, branchId: null, userId: made.body.user.id, roleId: role.id, createdByUserId: client.userId } });
+    });
+    const clerk = { ...client, token: await login(email) };
+    const r = await request(app).post('/api/users').set(at(clerk)).send({ email: firm.email, fullName: 'Again', password: 'Irrelevant!23' });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('admin_only');
+    expect((await engagementOf(client, firm))!.status).toBe('REVOKED');
+  }, 90_000);
+
+  it('suspended at their own firm: no client opens, and none is listed', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await invite(client, firm);
+    const acc = await asAccountant(client, firm);
+    await books(acc).expect(200);
+    const set = (status: string) => outsideTenant('test: the firm suspends them', () =>
+      platformPrisma.accountMembership.update({ where: { accountId_userId: { accountId: firm.accountId, userId: firm.userId } }, data: { status } as any }));
+    await set('SUSPENDED');
+    const r = await books(acc);
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('OUTSIDE_ACCESS_HOME_SUSPENDED');
+    expect(await meOrgs(acc.token)).not.toContain(client.orgId);
+    await set('ACTIVE');
+    await books(acc).expect(200);
+  }, 90_000);
+
+  it('notices stop with the engagement, and keep to its apps', async () => {
+    const { sendNotice, usersHoldingRoles } = await import('../services/notifications.js');
+    const { runInTenant } = await import('../utils/tenantScope.js');
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await invite(client, firm, { apps: ['accounting'] });
+    const role = await outsideTenant('test', () => platformPrisma.userRoleAssignment.findFirst({ where: { orgId: client.orgId, userId: firm.userId }, select: { roleId: true } }));
+    const tell = (kind: string) => runInTenant(client.orgId, () => sendNotice(client.accountId, client.orgId, [client.userId, firm.userId], { kind, title: 'Something' } as any));
+    const holders = () => runInTenant(client.orgId, () => usersHoldingRoles(client.accountId, client.orgId, [role!.roleId]));
+    expect(await tell('approval.requested')).toBe(2);
+    expect(await tell('payroll.run')).toBe(1);
+    expect(await holders()).toContain(firm.userId);
+    await admin(client).post((await engagementOf(client, firm))!.id, 'revoke').expect(200);
+    expect(await tell('approval.requested')).toBe(1);
+    expect(await holders()).not.toContain(firm.userId);
+  }, 90_000);
+});

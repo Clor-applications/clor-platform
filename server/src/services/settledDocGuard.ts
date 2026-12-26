@@ -1,5 +1,6 @@
 import { prisma } from '../utils/prisma.js';
 import { validAllocatedPaise } from './settlement.js';
+import { irnUnsettled } from './irnRegistration.js';
 
 /**
  * Whether a posted document can be cancelled or removed, given what else in
@@ -63,13 +64,22 @@ export async function assertPurchaseDocRemovable(opts: {
   accountId: string;
   orgId: string;
   kind: 'BILL' | 'EXPENSE' | 'CREDIT_NOTE' | 'DEBIT_NOTE';
-  doc: { id: string; settledAmount?: unknown; extrasJson?: string | null };
+  doc: { id: string; settledAmount?: unknown; extrasJson?: string | null; irn?: string | null; irnStatus?: string | null; irnAttemptAt?: Date | null };
   /** What is being refused, for the message: removing or changing. */
   verb?: 'delete' | 'change' | 'cancel';
 }) {
   const { accountId, orgId, kind, doc } = opts;
   const verb = opts.verb || 'delete';
   const noun = { BILL: 'bill', EXPENSE: 'expense', CREDIT_NOTE: 'credit note', DEBIT_NOTE: 'debit note' }[kind];
+
+  /* A credit note on the GST network: the IRN goes first, as for an invoice. */
+  if (kind === 'CREDIT_NOTE') {
+    const held = irnUnsettled(doc);
+    if (held) throw new SettledDocument(held);
+    if (doc.irn && doc.irnStatus === 'REGISTERED') {
+      throw new SettledDocument(`This credit note has a live IRN. Cancel the IRN first (within 24 hours of registering), then ${verb} it.`);
+    }
+  }
 
   if (kind === 'BILL') {
     const allocated = await validAllocatedPaise(prisma, { accountId, orgId, docType: 'BILL', docId: doc.id });

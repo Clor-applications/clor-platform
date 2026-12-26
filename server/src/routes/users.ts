@@ -958,6 +958,23 @@ const createUserSchema = z.object({
   path: ['username'], message: 'Enter an email or a username of 3 to 40 letters, digits, dots, underscores or hyphens.',
 });
 
+/**
+ * Who may let in a person from another account. Never somebody who is from
+ * outside themselves: that is the company's own consent to give. And where the
+ * person still holds roles from before, letting them in brings those roles
+ * back, so an administrator does it, as on the Accountants page.
+ */
+async function outsiderNotAddable(req: ExpressRequest, userId: string) {
+  const { accountId, orgId, outsideApps } = req.tenant!;
+  if (outsideApps !== undefined) return { status: 403, payload: { error: 'Ask a company administrator to change outside access.', code: 'own_access' } };
+  const kept = await assignedAccess(platformPrisma, accountId, orgId, userId);
+  const holds = kept.direct.length || kept.profiles.length || kept.warehouseRoles.length;
+  if (holds && !(await userIsAdmin(accountId, orgId, req.auth!.userId))) {
+    return { status: 403, payload: { error: 'Ask a company administrator to review the previous roles and grant access again.', code: 'admin_only' } };
+  }
+  return null;
+}
+
 usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE, 'Users'), async (req, res) => {
   const accountId = req.tenant!.accountId;
   const createdByUserId = req.auth!.userId;
@@ -1061,6 +1078,8 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
         if (existing.accountId !== accountId) {
           const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: req.tenant!.orgId, userId: existing.id } } });
           if (refusalOf(row)) {
+            const refused = await outsiderNotAddable(req, existing.id);
+            if (refused) return refused;
             try {
               await grantOutsideAccess({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt });
             } catch (e) {
@@ -1073,6 +1092,10 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
           }
         }
         return { status: 409, payload: { error: 'That person already has access to this company.' } };
+      }
+      if (existing.accountId !== accountId) {
+        const refused = await outsiderNotAddable(req, existing.id);
+        if (refused) return refused;
       }
       invited = {
         id: existing.id,

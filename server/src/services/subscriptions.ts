@@ -1,5 +1,6 @@
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { keepAddOnsIn } from '../billing/addOns.js';
+import { graceFor, type Grace } from '../billing/standing.js';
 import { APP_CATALOG, APP_CODES, SELLABLE_APP_CODES, appByCode, appForFeature, isSellableApp } from '../constants/appCatalog.js';
 import { isPlugin, pluginByCode, pluginHostIn, requiresWords, withPluginHosts } from '../constants/pluginCatalog.js';
 import { statusWords } from '../utils/statusWords.js';
@@ -46,6 +47,8 @@ export type AppAccess = {
   entitledApps: string[];
   trialEndsAt: Date | null;
   currentPeriodEnd: Date | null;
+  /** Set while the paid period is over but the unpaid renewal still has time (billing/standing.ts). */
+  grace?: Grace | null;
 };
 
 /**
@@ -84,7 +87,8 @@ export async function appAccess(accountId: string): Promise<AppAccess> {
       currentPeriodEnd: null,
     };
   }
-  const good = inGoodStanding(sub);
+  const grace = (await graceFor([sub])).get(accountId) ?? null;
+  const good = inGoodStanding(sub) || Boolean(grace);
   const owned = sub.items.map((i) => i.appCode);
   /* A plugin is usable only beside an app it works with (constants/pluginCatalog.ts). */
   const usable = withPluginHosts(owned);
@@ -96,6 +100,7 @@ export async function appAccess(accountId: string): Promise<AppAccess> {
     entitledApps: good ? usable : [],
     trialEndsAt: sub.trialEndsAt,
     currentPeriodEnd: sub.currentPeriodEnd,
+    grace,
   };
 }
 
@@ -112,6 +117,7 @@ export function lapseReason(sub: { status: string; trialEndsAt: Date | null; cur
   if (!sub || inGoodStanding(sub)) return null;
   if (sub.status === 'trialing') return `Your free trial ended${sub.trialEndsAt ? ` on ${onDay(sub.trialEndsAt)}` : ''}. Everything is still here to read. To keep working, choose a plan or write to sales@clor.in.`;
   if (sub.status === 'past_due') return 'A payment for your CLOR subscription is overdue. Everything is still here to read; to keep working, settle it or write to sales@clor.in.';
+  if (sub.status === 'active' && sub.currentPeriodEnd) return `Your paid period ended on ${onDay(sub.currentPeriodEnd)}. Everything is still here to read. To keep working, pay any open invoice under Admin center → Billing or write to sales@clor.in.`;
   return `Your CLOR subscription is ${statusWords(sub.status)}. Everything is still here to read; to keep working, write to sales@clor.in.`;
 }
 
@@ -149,7 +155,7 @@ export async function appOwnershipReason(accountId: string, featureKey: string):
   if (!app) return null;
   const access = await appAccess(accountId);
   if (access.entitledApps.includes(app.code)) return null;
-  if (access.ownedApps.includes(app.code)) return `This subscription is ${statusWords(access.status)}, so ${app.name} is paused. An owner can renew it under Admin center → Billing.`;
+  if (access.ownedApps.includes(app.code)) return `This subscription ${access.status === 'active' ? 'has reached the end of its paid period' : `is ${statusWords(access.status)}`}, so ${app.name} is paused. An owner can renew it under Admin center → Billing.`;
   return `${app.name} is not on this account's subscription.`;
 }
 
@@ -290,7 +296,8 @@ export async function syncAccountEntitlement(accountId: string, db: PlatformDb =
   if (!acct) return; // no accounting item -> leave entitlement at its default (FULL)
   const planKey = acct.tier || 'FULL';
   const status = sub && inGoodStanding(sub) ? (sub.status === 'trialing' ? 'TRIAL' : 'ACTIVE') : 'PAST_DUE';
-  const validUntil = sub?.trialEndsAt ?? sub?.currentPeriodEnd ?? null;
+  /* The trial's end counts only during the trial: a paid subscription keeps the date as history. */
+  const validUntil = (sub?.status === 'trialing' ? sub.trialEndsAt : null) ?? sub?.currentPeriodEnd ?? null;
   await db.accountEntitlement.upsert({
     where: { accountId },
     create: { accountId, planKey, status, validUntil },
