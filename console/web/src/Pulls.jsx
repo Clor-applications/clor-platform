@@ -128,7 +128,7 @@ export default function Pulls({ me }) {
                       <td data-caption="Written by"><span>{WRITER[p.writtenBy]}<span className="con-quiet"> {p.author}</span></span></td>
                       <td data-caption="Checks"><span><Pill tone={tone}>{word}</Pill>{current && p.fullTests && <span className="con-quiet"> Full tests requested</span>}</span></td>
                       <td data-caption="Size" className="con-num-col"><span>{p.changedFiles} {p.changedFiles === 1 ? 'file' : 'files'}<span className="con-quiet"> +{p.additions} −{p.deletions}</span></span></td>
-                      <td data-caption="Touches"><span>{p.filesTruncated && <Pill tone="warn">Partial list</Pill>}{p.marks.length ? <span className="con-marks">{p.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</span> : !p.filesTruncated && <span className="con-quiet">Nothing marked</span>}</span></td>
+                      <td data-caption="Touches"><span>{p.filesTruncated && <Pill tone="warn">Partial list</Pill>}{p.marks.length ? <span className="con-marks">{p.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</span> : !p.filesTruncated && <span className="con-quiet">Nothing marked</span>}</span>{p.marks.includes('AI_WORKSPACE') && <p className="con-quiet">Check company opt-in, the Ops switch and draft review before release.</p>}</td>
                       <td data-caption="Last push"><span><When at={p.pushedAt} /></span></td>
                     </tr>
                     {isOpen ? (

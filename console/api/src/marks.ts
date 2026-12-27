@@ -4,7 +4,7 @@
  * merged from the Console: a change to the release path is not approved by
  * the tool that depends on it.
  */
-export type Mark = 'MIGRATION' | 'WORKFLOW' | 'RELEASE' | 'ACCESS' | 'BOOKS';
+export type Mark = 'MIGRATION' | 'WORKFLOW' | 'RELEASE' | 'ACCESS' | 'BOOKS' | 'AI_WORKSPACE';
 
 const RULES: Array<[Mark, RegExp]> = [
   ['MIGRATION', /^server\/prisma\/(.+\/)?migrations\//],
@@ -12,6 +12,9 @@ const RULES: Array<[Mark, RegExp]> = [
   ['WORKFLOW', /^\.github\//],
   ['RELEASE', /^(scripts\/((release(-aws)?|migrate)\.sh|releaseStamp\.mjs)|deploy\/|cloudbuild[^/]*\.yaml$|console\/api\/Dockerfile$)/],
   ['ACCESS', /^(server\/src\/middleware\/|server\/src\/routes\/auth|console\/api\/)/],
+  ['AI_WORKSPACE', /^server\/src\/(routes\/aiWorkspace\.ts|services\/(aiWorkspace\/|platformSwitches\.ts))/],
+  ['AI_WORKSPACE', /^(apps\/admin\/src\/screens\/AiWorkspace|packages\/ops\/(AiWorkspace|SupportDraft))\.jsx$/],
+  ['AI_WORKSPACE', /^server\/prisma\/platform\/migrations\/\d+_ai_workspace/],
   ['BOOKS', /^apps\/accounting\//],
 ];
 
