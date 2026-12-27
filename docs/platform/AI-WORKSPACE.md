@@ -57,6 +57,19 @@ Each staff member has 30 internal previews per IST day across both queues. A pre
 - The latest preparation stores record references, versions, generic questions and check results. The server ignores preparations older than 30 minutes, from another IST day or from an earlier switch revision. The next paused run removes the preparation. Background work uses no operator preview allowance. Local model attempts appear in Monitoring.
 - The team cannot send messages, change prices, record payment, resolve incidents or close tickets. These actions remain in the existing Ops workflows.
 
+### AI manager
+
+Open **Ops → Platform → AI Workspace → My AI team** as an owner with internal assistants enabled. The manager combines current queue counts, the morning comparison and today's task activity. It interprets English requests in the browser using a fixed set of topics. It does not send the question to a model, keep a transcript or search by customer name. The report shows which queues matched and when they were checked.
+
+| Request | What to expect |
+| --- | --- |
+| “What needs my attention?” | Look first at critical alerts, urgent tickets and payment reviews. Open the source from the report. |
+| “What changed since morning?” | Compare the five queue counts against the latest morning snapshot. Onboarding, trials and renewals show activity for the IST day. |
+| “Check trial follow-ups and renewals” | Review the selected categories. **Run selected checks** updates tasks for the listed, enabled agents only. Follow up with “check those again” to reuse the scope. |
+| “Prepare a draft for the next lead and check overdue invoices” | Preview the next eligible Sales or Finance draft using the existing review workflow and daily allowance. A held item has no preview shortcut here. |
+
+Asking a question only builds a report from the loaded workspace. **Run selected checks** requires owner step-up and checks both the internal switch and the permission revisions before writing. It records the selected checks in the operator audit log. A partial check leaves other agents' work and the last full check time unchanged. Use **Delegate work** to change recurring permissions. Previewing or copying a draft never sends it. Deploy the API before the Ops UI. This feature uses the existing task migration.
+
 ### Delegate work
 
 Apply the platform task migration before deploying the API and Ops. In **Ops → Platform → AI Workspace → My AI team**, an owner can enable internal assistants and choose **Delegate work**. Each permission starts off. Saving runs the selected checks immediately. The job `ops.ai.assignments` then checks every 15 minutes when the API is active or woken by the scheduler. Use **Run checks now** after downtime.

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
+import { TeamManager } from './TeamManager';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsAssignments, opsAssignmentCommand } from './api';
 import { Err, Loading, errorWords, when } from './kit';
@@ -27,7 +28,7 @@ function checkFreshness(data) {
 }
 const loadAssignments = () => opsAssignments().then(checkFreshness);
 
-export function Assignments({ go, expanded, expand }) {
+export function Assignments({ go, expanded, expand, inbox }) {
   const { data, setData, error, reload, refreshing } = useRequest(loadAssignments, []);
   const [edits, setEdits] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -60,6 +61,7 @@ export function Assignments({ go, expanded, expand }) {
       const result = await opsAssignmentCommand({ ...body, revision: data.revision });
       setData(checkFreshness(result));
       setEdits(null);
+      if (body.action === 'dispatch') return result;
       setNotice(body.action === 'review' ? 'Review recorded. No contact was logged.' :
         body.action === 'delegate' ? 'Assignments saved. The task list is up to date.' : 'Checks complete. ' + result.open.length + ' open tasks.');
     } catch (e) {
@@ -91,10 +93,19 @@ export function Assignments({ go, expanded, expand }) {
   }
 
   const delayed = active && data.delayed;
-  if (!expanded) return <div className="flex flex-wrap gap-2 items-center justify-between">
-    <span className="ws-item-sub">{delayed ? 'Team checks are overdue. Review tasks to run a fresh check.' : active ? data.open.length + ' open follow-up tasks' : 'Delegate onboarding, trial and renewal checks to your team.'}</span>
-    <button type="button" className={quiet} onClick={expand}>{active ? 'Review tasks' : 'Choose assignments'}</button>
-  </div>;
+  const retry = conflict && <button type="button" className={quiet} onClick={() => {
+    setEdits(null); setProblem(''); setConflict(false); reload();
+  }}>Discard edits and reload</button>;
+  if (!expanded) return <Panel title="AI manager">
+    {inbox?.data.team && <TeamManager key={data.switchRevision + ':' + data.revision}
+      inbox={inbox} assignments={data} steps={steps} go={go} locked={locked} command={command} />}
+    <Err>{problem}</Err>
+    {retry}
+    <div className="flex flex-wrap gap-2 items-center justify-between">
+      <span className="ws-item-sub">{delayed ? 'Team checks are overdue. Review tasks to run a fresh check.' : active ? data.open.length + ' open follow-up tasks' : 'Delegate onboarding, trial and renewal checks to your team.'}</span>
+      <button type="button" className={quiet} onClick={expand}>{active ? 'Review tasks' : 'Choose assignments'}</button>
+    </div>
+  </Panel>;
 
   return <>
     <Panel title="Delegate work">
@@ -116,9 +127,7 @@ export function Assignments({ go, expanded, expand }) {
       </div>
       {delayed && <p role="alert">No successful check in the last 30 minutes. Run checks now to find new tasks.</p>}
       <Err>{problem}</Err>
-      {conflict && <button type="button" className={quiet} onClick={() => {
-        setEdits(null); setProblem(''); setConflict(false); reload();
-      }}>Discard edits and reload</button>}
+      {retry}
       {busy && <p role="status">Checking current records…</p>}
       {notice && !active && <p role="status">{notice}</p>}
     </Panel>

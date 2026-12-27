@@ -70,14 +70,13 @@ export function AiWorkspace({ me, go }) {
     </div>}
     {owner && active === 'Monitoring' && <Monitoring />}
     {owner && active === 'Assistants' && <MonitorNotice open={() => setSection('Monitoring')} />}
-    {delegate && (active === 'Assistants' || active === 'Delegate work') && <Assignments
-      key={settings.internal.updatedAt} go={go} expanded={active === 'Delegate work'} expand={() => setSection('Delegate work')} />}
+    {active === 'Delegate work' && <Assignments key={settings.internal.updatedAt} go={go} expanded />}
     {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
     {active === 'Customer success' && settings && (settings.internal?.open
       ? <CustomerSuccess go={go} />
       : <Panel title="Customer success"><p className="ws-card-blurb">An Ops owner can enable internal assistants in the Assistants section.</p></Panel>)}
     {active === 'Assistants' && <>
-    <OpsAssistants me={me} setting={settings?.internal} go={go} onSaved={result => setSetting(workspace(result))} />
+    <OpsAssistants me={me} setting={settings?.internal} go={go} expand={delegate ? () => setSection('Delegate work') : undefined} onSaved={result => setSetting(workspace(result))} />
     {setting && <Panel title="Support reply assistant">
       <div className="grid gap-3">
         <div role="status">

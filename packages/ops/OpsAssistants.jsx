@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
+import { Assignments } from './Assignments';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsAssistants, opsPreviewDraft, opsReviewDraft, opsSetSwitch } from './api';
 import { Err, Loading, errorWords } from './kit';
@@ -127,7 +128,7 @@ function TeamInbox({ data, go, disabled, preview }) {
   </>;
 }
 
-function Assistants({ go }) {
+function Assistants({ go, expand }) {
   const { data, loading, refreshing, reload, error } = useRequest(opsAssistants, []);
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -192,6 +193,7 @@ function Assistants({ go }) {
     {loading && <Loading />}
     {error && <Err onRetry={reload}>{errorWords(error, 'load the assistants')}</Err>}
     {data && !error && <>
+      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled }} />}
       {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
         : data.brief && <Brief brief={data.brief} go={go} />}
       <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
@@ -220,7 +222,7 @@ function Assistants({ go }) {
   </div>;
 }
 
-export function OpsAssistants({ me, setting, go, onSaved }) {
+export function OpsAssistants({ me, setting, go, onSaved, expand }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!setting || !['SUPER_ADMIN', 'SALES', 'BILLING'].includes(me?.role)) return null;
@@ -236,7 +238,7 @@ export function OpsAssistants({ me, setting, go, onSaved }) {
     }
   }
   return <>
-    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} />}
+    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} expand={me.role === 'SUPER_ADMIN' ? expand : undefined} />}
     <Panel title="Internal Ops assistants">
       <div className="grid gap-2">
         <p className="ws-card-blurb">The team flags urgent work and prepares Sales and Finance wording every 15 minutes. You review drafts and decide who to contact. Nothing is sent automatically.</p>

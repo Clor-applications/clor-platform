@@ -47,7 +47,7 @@ it('saves only the selected work from My AI team', async () => {
   render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} />);
   fireEvent.click(await screen.findByText('Choose assignments'));
   expect(screen.queryByText('Run checks now')).toBeNull();
-  expect(screen.getByText('Save assignments')).toBeDisabled();
+  expect(await screen.findByText('Save assignments')).toBeDisabled();
   fireEvent.click(screen.getByLabelText('Trial follow-up'));
   click('Save assignments');
   expect(await screen.findByText('Sample Co')).toBeVisible();
