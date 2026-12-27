@@ -346,6 +346,20 @@ describe('the trial itself', () => {
 });
 
 describe('Trials in the operator console', () => {
+  it('does not revive an earlier trial link after another request or account creation', async () => {
+    const { h } = await operator();
+    const original = await started();
+    const expired = await platformPrisma.trialSignup.update({ where: { id: original.row.id }, data: { status: 'EXPIRED' } });
+    const latest = await started({ email: original.email, app: 'people' });
+    const resend = () => request(app).post(`/api/ops/signups/${expired.id}/resend`).set(h).send({ reviewedAt: expired.updatedAt.toISOString() });
+    expect((await resend().expect(409)).body.code).toBe('SIGNUP_CHANGED');
+    await request(app).get('/api/public/signup/pending').query({ t: latest.token }).expect(200);
+    await setup(latest.token).expect(201);
+    expect((await resend().expect(409)).body.code).toBe('CONFIRMED');
+    expect(await platformPrisma.emailOutbox.count({ where: { relatedId: expired.id, templateKey: 'signup.confirm' } })).toBe(1);
+    expect((await platformPrisma.trialSignup.findUniqueOrThrow({ where: { id: expired.id } })).status).toBe('EXPIRED');
+  }, 120_000);
+
   it('lists sign-ups for operators only, newest first by status, with the offer; resend mails a new link and ends the old', async () => {
     const c = await company();
     const a = await started();
@@ -368,11 +382,25 @@ describe('Trials in the operator console', () => {
     expect(expired).toMatchObject({ total: 1, counts: { PENDING: 0, EXPIRED: 1, CONFIRMED: 0 }, signups: [{ id: a.row.id, status: 'EXPIRED' }] });
     expect(expired.signups[0]).not.toHaveProperty('tokenHash');
     expect((await search('PENDING', a.email)).body.total).toBe(0);
-    await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).expect(409);
+    const claimed = await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).send({ reviewedAt: expired.signups[0].updatedAt }).expect(409);
+    expect(claimed.body.code).toBe('IN_PROGRESS');
     expect((await platformPrisma.trialSignup.findUniqueOrThrow({ where: { id: a.row.id } })).tokenHash).toBe(a.row.tokenHash);
     await platformPrisma.trialSignup.update({ where: { id: a.row.id }, data: { provisioningAt: null } });
-    const sent = (await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).expect(200)).body.signup;
+    const resend = (reviewedAt: string) => request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).send({ reviewedAt });
+    const reviewed = (await search('EXPIRED', a.email)).body.signups[0];
+    expect(reviewed.updatedAt).toEqual(expect.any(String));
+    await resend(list.signups.find((s: any) => s.id === a.row.id).updatedAt).expect(409);
+    await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).expect(409);
+    const attempts = await Promise.all([resend(reviewed.updatedAt), resend(reviewed.updatedAt)]);
+    expect(attempts.map(r => r.status).sort()).toEqual([200, 409]);
+    const receipt = attempts.find(r => r.status === 200)!.body;
+    expect(receipt.delivery).toBe('SENT');
+    const sent = receipt.signup;
     expect(sent.sendCount).toBe(2);
+    expect(sent.updatedAt).not.toBe(reviewed.updatedAt);
+    expect(sent).not.toHaveProperty('tokenHash');
+    await resend(reviewed.updatedAt).expect(409);
+    expect((await search('PENDING', a.email)).body.signups[0]).toEqual(sent);
     expect((await search('PENDING', a.email)).body.counts).toMatchObject({ PENDING: 1, EXPIRED: 0 });
     await request(app).get('/api/public/signup/pending').query({ t: a.token }).expect(410);
     const mails = await platformPrisma.emailOutbox.findMany({ where: { templateKey: 'signup.confirm', relatedId: a.row.id } });

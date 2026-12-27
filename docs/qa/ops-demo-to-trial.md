@@ -16,3 +16,12 @@ Use a disposable company and a test mail outbox. Run the server checks in `demoR
 3. Have another reviewer approve it. Check that the same company is active, the original quote shows the decision and the offer was used once. A repeated approval must leave those results unchanged.
 
 Release the server before the web update. No database migration is needed. If a trial was created before the fix, check the existing account and setup email history before taking further action.
+
+## Replace a trial setup link
+
+Use **Trials** with a disposable sign-up and intercepted mail. Run `signup.test.ts` and `trials.test.jsx`. Deploy the server first and reload any open Ops tabs. An older tab without the reviewed sign-up version must be refused until refreshed.
+
+1. As Support or Billing, open the same pending sign-up in two tabs. Verify the email, expiry and last attempt in India time. A read-only operator must have no resend action. Check that a send requires fresh identity verification.
+2. Choose **Send link again** using the keyboard. Check the address and the warning about the previous link. Focus starts on **Cancel**. Cancel and verify that the original link still opens setup and the mail count is unchanged.
+3. Confirm **Replace and send** from both tabs against the same version. Only one replacement should reach the test outbox. The original link should stop working. The other tab must ask for a refresh. Verify that an older sign-up for the same email, an account already made and a setup in progress cannot be replaced.
+4. Simulate mail failure and then a lost response after the server records the attempt. Neither should claim delivery. Choose **Refresh sign-ups**. Expect a read with no second send. Focus should move to the updated status, or to search if the row is gone. Check mail history for a retry before taking any further action.
