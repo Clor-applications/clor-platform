@@ -615,3 +615,27 @@ it('opens the particular grant that is ending soon, without putting the email in
   fireEvent.click(item.closest('button') || screen.getByText('Review access'));
   expect(openScreen).toHaveBeenCalledWith('outsideAccess', { grant: 'first' });
 });
+
+it('reviews an existing disabled sign-in from Home and the setup drawer without inviting again', async () => {
+  const openScreen = vi.fn();
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting'] });
+  api.memberDirectory.mockResolvedValue({ members: [
+    { userId: 'owner', status: 'ACTIVE', canSignIn: true, companies: [{ orgId: 'c1', isAdmin: true, apps: ['accounting'] }] },
+    { userId: 'existing', status: 'ACTIVE', canSignIn: false, companies: [{ orgId: 'c1', apps: ['accounting'] }] },
+    { userId: 'elsewhere', status: 'ACTIVE', canSignIn: false, companies: [{ orgId: 'c2', apps: [] }] },
+  ] });
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work')
+    ? { orgId: 'c1', me: 'owner', members: [{ id: 'owner', name: 'Owner' }], issues: {}, steps: [{ step: 'access', ownerId: 'owner' }] } : {});
+  render(<AdminHome tenant={{ ...tenant, subscriptions: ['accounting'] }} catalog={CATALOG}
+    navItems={[{ key: 'home' }, { key: 'members' }]} openScreen={openScreen} />);
+  const panel = await screen.findByRole('region', { name: 'Workspace setup' });
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Check app access for active members' }));
+  expect(openScreen).toHaveBeenCalledWith('members', { member: 'existing' });
+  fireEvent.click(screen.getByRole('button', { name: /Company setup/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(drawer.getByText(/Sign-in is off for 1 member/)).toBeVisible();
+  expect(drawer.queryByText(/Active members have access/)).toBeNull();
+  expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
+  fireEvent.click(drawer.getByRole('button', { name: /Continue · Check app access/ }));
+  expect(openScreen.mock.calls).toEqual([['members', { member: 'existing' }], ['members', { member: 'existing' }]]);
+});
