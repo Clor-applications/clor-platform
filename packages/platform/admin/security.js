@@ -26,5 +26,6 @@ export const revokeMySessions = () => apiFetch(`${base()}/my-sessions/revoke-all
 export const changePassword = (currentPassword, newPassword) =>
   apiFetch(`${base()}/change-password`, { method: 'POST', body: { currentPassword, newPassword }, ...opts });
 
+export const getSignInReport = () => apiFetch(`${base()}/sign-in-report`, opts);
 export const getAuthEvents = (params = '') => apiFetch(`${base()}/events${params}`, opts);
 

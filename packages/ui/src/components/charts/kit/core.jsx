@@ -125,18 +125,21 @@ export function ChartFrame({ title, figure, note, table, children, className = '
 /** Visually hidden table: the chart's figures for assistive tech. */
 export function DataTable({ caption, columns, rows }) {
   return (
-    <table className="ck-sr">
-      {/* Named apart from any table of the same report on the page. */}
-      {caption ? <caption>{`Chart figures: ${caption}`}</caption> : null}
-      <thead>
-        <tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
-      </thead>
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>{r.map((cell, j) => (j === 0 ? <th key={j} scope="row">{cell}</th> : <td key={j}>{cell}</td>))}</tr>
-        ))}
-      </tbody>
-    </table>
+    // Clip a block so a table's intrinsic minimum width cannot widen the page.
+    <div className="ck-sr">
+      <table>
+        {/* Named apart from any table of the same report on the page. */}
+        {caption ? <caption>{`Chart figures: ${caption}`}</caption> : null}
+        <thead>
+          <tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>{r.map((cell, j) => (j === 0 ? <th key={j} scope="row">{cell}</th> : <td key={j}>{cell}</td>))}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 import { getAccountMe, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
-import { getAuthEvents } from '@platform/admin/security';
-import useRequest from '@ui/components/ui/useRequest';
+import SignInReport from './SignInReport';
 import { BarChart } from '@ui/components/charts/kit';
 import { LoadError, Loading, PageHead } from './wsKit';
 import { IDLE_DAYS, allowances, idleMembers, seatHolders, seatRows } from './usageModel';
@@ -23,32 +22,12 @@ const appNames = (ids) => ids.map((a) => APP_NAME[a] || a).join(', ');
 const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
-function WeeklySignIns() {
-  const history = useRequest(() => getAuthEvents('?type=LOGIN_SUCCESS&limit=200'), []);
-  const events = history.data?.events;
-  if (!Array.isArray(events)) return null;
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - 27);
-  const weeks = Array.from({ length: 4 }, (_, i) => {
-    const first = new Date(start);
-    first.setDate(first.getDate() + 7 * i);
-    const end = new Date(first);
-    end.setDate(end.getDate() + 7);
-    const users = new Set(events.filter(e => e.userId && Date.parse(e.createdAt) >= first && Date.parse(e.createdAt) < end).map(e => e.userId));
-    return { first, total: users.size };
-  });
-  const incomplete = events.length >= 200 && Date.parse(events.at(-1).createdAt) >= start;
-  return <section className="ws-usage-chart" aria-labelledby="us-weekly">
-    <h2 className="ws-h2" id="us-weekly">People signed in each week</h2>
-    {incomplete ? <p>The latest 200 sign-ins cover only part of the last four weeks.</p>
-      : <BarChart label="Distinct members by week starting" height={170}
-          categories={weeks.map(w => w.first.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}
-          series={[{ name: 'Members signed in', values: weeks.map(w => w.total), focus: true }]} />}
-  </section>;
+export default function Usage(props) {
+  const { tenant, user } = props;
+  return <CompanyUsage key={JSON.stringify([tenant?.id, tenant?.branchId, user?.id])} {...props} />;
 }
 
-export default function Usage({ tenant, catalog = [], navItems = [], openScreen }) {
+function CompanyUsage({ catalog = [], navItems = [], openScreen }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(undefined);
   const [directory, setDirectory] = useState(undefined);
@@ -72,7 +51,7 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
     return () => {
       live = false;
     };
-  }, [tenant?.id, tries]);
+  }, [tries]);
 
   const may = new Set(navItems.map((n) => n.key));
   const role = me?.role;
@@ -132,7 +111,7 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
               ))}
             </div>
             <div className="ws-usage-charts">
-            {may.has('security') && <WeeklySignIns />}
+            {role !== 'BILLING_ADMIN' && may.has('security') && <SignInReport weekly />}
             {seats?.length > 0 && <section className="ws-usage-chart" aria-labelledby="us-app-access">
               <h2 className="ws-h2" id="us-app-access">People with access by app</h2>
               <BarChart categories={seats.map(s => APP_NAME[s.app] || s.app)} series={[{ name: 'People with access', values: seats.map(s => s.used), focus: true }]} height={170} label="People with access by app" />
