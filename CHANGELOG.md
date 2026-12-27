@@ -6,16 +6,14 @@ All notable changes to this project will be documented in this file.
 
 API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
 
-- #735 Report complete India-day sign-in trends and clear Admin Usage on account changes
-- #738 Check invoice delivery before sending another payment request in Ops
-- #737 Keep setup confirmation focus and match search dates to Admin invoices
-- #736 Prevent duplicate branches across manual entry and spreadsheet imports
-- #733 Give Console staff page-specific permissions, client impact and sign-in recovery
-- #711 Correct GST returns, e-invoice registration and subscription standing
-- #734 Recheck Ops staff access on return and retire the previous workspace on account or role changes
-- #732 Guide Console staff when a release is only partly confirmed and track portal verification
-- #730 Show Console operators failed app checks and mixed versions before handover
-- #731 Record the Ops server and platform web releases for #729
+[Server release](https://github.com/Clor-applications/clor-platform/actions/runs/52158541533) · [Full test run](https://github.com/Clor-applications/clor-platform/actions/runs/52148741066). AWS verified the release backup, applied the accounting and platform migrations, and switched the API to `fa60063`. The public readiness check passed for accounting, payroll, people and platform.
+
+- #735 Admin Centre sign-in totals cover the full account history within the selected India dates.
+- #736 Concurrent manual and spreadsheet saves cannot create two branches with the same code.
+- #738 Payment emails recheck the invoice and recipient before delivery. Staff cannot send a second request while a retry is scheduled or in progress.
+- #711 Updated GST returns, e-invoice registration and subscription standing.
+
+The server job skipped the web app and website. Console has its own service and web release. This record does not establish publication of the Console work in #730, #732 or #733.
 
 ## Platform web update - 2026-12-27
 
