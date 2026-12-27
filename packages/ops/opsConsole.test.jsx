@@ -262,6 +262,36 @@ describe('the operator console', () => {
     expect(window.location.hash).toBe(expected);
   });
 
+  it.each([
+    'from=my-work',
+    'from=account&account=a1&via=my-work',
+    'view=mineOverdue&status=CONTACTED&source=Website&dateBy=followUp&from=2026-12-01&to=2026-12-31&hide=users&page=2',
+  ])('restores the right demo after reloading pricing with %s', async filters => {
+    api.opsMe.mockResolvedValue({ user: { id: 'u1', fullName: 'Ravi' }, role: 'SALES' });
+    window.history.replaceState(null, '', '/ops#/demos/d1?' + filters + '&search=private&note=private');
+    const first = render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check price' }));
+    expect(window.location.hash).toBe('#/demoPricing?request=d1');
+    expect(JSON.stringify(window.history.state)).not.toContain('private');
+    first.unmount();
+    render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to demo' }));
+    expect(window.location.hash).toBe('#/demos/d1?' + filters);
+  });
+
+  it.each([['u2', 'SALES'], ['u1', 'SUPPORT']])('does not restore the pricing return path when staff identity or role changes to %s %s', async (id, role) => {
+    api.opsMe.mockResolvedValue({ user: { id: 'u1', fullName: 'Ravi' }, role: 'SALES' });
+    window.history.replaceState(null, '', '/ops#/demos/d1?from=account&account=a1');
+    const first = render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check price' }));
+    first.unmount();
+    session.value.user.id = id;
+    api.opsMe.mockResolvedValue({ user: { id, fullName: 'Kavi' }, role });
+    render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to demo' }));
+    expect(window.location.hash).toBe('#/demos/d1');
+  });
+
   it('reads and writes addresses', () => {
     expect(parseRoute('#/customers/a1/users?x=1')).toEqual({ page: 'customers', id: 'a1', tab: 'users', params: { x: '1' } });
     expect(parseRoute('')).toEqual({ page: 'home', id: '', tab: '', params: {} });

@@ -1,3 +1,4 @@
+import { demoReturnPath } from './trialQuoteRoute';
 import { ShieldCheck } from '@ui/components/ui/navEmoji';
 import { ProductIconProvider } from '@ui/components/ui/product-icons/ProductIcons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -321,16 +322,17 @@ function StaffWorkspace({ me, signOut }) {
   const go = useCallback((page, params = {}, id = '', tab = '', replace = false) => {
     const move = () => {
       const from = parseRoute(window.location.hash);
-      // Keep a request's list filters or customer return path across a pricing visit.
-      if (page === 'demoPricing' && from.page === 'demos' && from.id) views.set('demoOrigin', from);
-      const origin = views.get('demoOrigin');
-      const returning = page === 'demos' && id && from.page === 'demoPricing' && from.params.request === id && origin?.id === id;
+      const origin = window.history.state?.demoOrigin;
+      const returning = page === 'demos' && id && from.page === 'demoPricing' && from.params.request === id
+        && origin?.id === id && origin.user === me.user.id && origin.role === me.role;
+      const state = page === 'demoPricing' && from.page === 'demos' && from.id && params.request === from.id
+        ? { demoOrigin: { user: me.user.id, role: me.role, id: from.id, params: demoReturnPath(from.params) } } : null;
       const hash = routeHash({ page, id, tab, params: returning ? { ...origin.params, ...params } : params });
       // A dashboard count or service alert opens its own results. Back from a record restores the list.
       if (!id && !from.id && (params.status || params.tag || from.page === 'home')) views.delete(page);
       if (menu.current?.contains(document.activeElement)) mainRef.current?.focus({ preventScroll: true });
-      if (replace || hash === window.location.hash) window.history.replaceState(null, '', hash);
-      else window.history.pushState(null, '', hash);
+      if (replace || hash === window.location.hash) window.history.replaceState(state, '', hash);
+      else window.history.pushState(state, '', hash);
       setRoute(parseRoute(hash));
       setMenuOpen(false);
       if (!replace) window.scrollTo(0, 0);
@@ -338,7 +340,7 @@ function StaffWorkspace({ me, signOut }) {
     /* Over unsaved edits (a price-book draft) the menu, search and links ask first. */
     if (!hasUnsaved()) return move();
     return confirmLeave(askLeave).then((ok) => (ok ? move() : undefined));
-  }, [views]);
+  }, [views, me.user.id, me.role]);
 
   const allowed = ([key, , , only]) => Boolean(SCREENS[key]) && (!only || me?.role === only);
   const groups = NAV.map((g) => ({ ...g, items: g.items.filter(allowed) })).filter((g) => g.items.length);

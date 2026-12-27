@@ -547,3 +547,14 @@ it('keeps the original client request distinct from a saved plan when staff crea
   expect(screen.getByText(/Quoted but missing/)).toHaveTextContent('Books');
   expect(api.create).not.toHaveBeenCalled();
 });
+
+it('allows a safe return when the request is missing or the response names another client', async () => {
+  api.one.mockResolvedValue({ request: { ...asha, id: 'd2' }, history: [] });
+  const back = vi.fn();
+  render(<DemoRequestDetail id="d1" role="SALES" back={back} backLabel="My work" quote={vi.fn()} />);
+  expect(await screen.findByText(/could not confirm this demo request/i)).toBeVisible();
+  expect(screen.queryByText(asha.company)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Preview price' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'My work' }));
+  expect(back).toHaveBeenCalledOnce();
+});
