@@ -53,6 +53,7 @@ export default function BillingPreview() {
   const [planState, setPlanState] = useState('loading');
   const [tries, setTries] = useState(0);
   const viewer = useInvoices();
+  const revision = tries + viewer.paymentRevision;
   const { invoices, failed: invoicesFailed, restricted, reload: reloadInvoices, payOnline, openInvoice } = viewer;
 
   useEffect(() => {
@@ -72,7 +73,7 @@ export default function BillingPreview() {
     return () => {
       cancelled = true;
     };
-  }, [tries]);
+  }, [revision]);
 
   const unpaid = (invoices || []).filter((i) => i.status === 'ISSUED' && !i.checkingPayment);
   const pending = unpaid.some(i => i.paymentStarted);
@@ -156,7 +157,7 @@ export default function BillingPreview() {
           </div>
         </section>
 
-        {!restricted && <RenewalPanel refresh={tries} openInvoice={openInvoice} />}
+        {!restricted && <RenewalPanel refresh={revision} openInvoice={openInvoice} />}
 
         {seats ? (
           <section className="ws-section" aria-labelledby="ws-seats-title">

@@ -18,6 +18,7 @@ const states = { SENT: 'Sent', SUPPRESSED: 'Stopped', QUEUED: 'Queued', FAILED: 
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const date = v => v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—';
 const time = v => new Date(v).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+const checkPayment = item => item.invoice?.status === 'ISSUED' && item.invoice.paymentStarted && !item.invoice.held;
 const blocked = item => item.paused || item.invoice?.held || item.invoice?.status === 'VOID';
 
 function instruction(item) {
@@ -26,6 +27,7 @@ function instruction(item) {
   if (item.invoice?.held) return 'Finance is checking payment. Do not ask the customer to pay again.';
   if (item.paused) return 'Access is paused. Check the account with Support before contacting the customer.';
   if (item.invoice?.status === 'VOID') return 'Invoice cancelled. Ask Finance to check the next period.';
+  if (checkPayment(item)) return 'A payment link exists. Ask Finance to check the invoice and payment record before contacting the customer. Do not ask for a second payment.';
   if (item.status === 'past_due') return 'Check the overdue balance with Finance before following up.';
   if (item.total === 0 && !item.invoice) return 'The offer covers this period. Do not request payment. If the renewal date has passed, ask Billing to check access.';
   if (item.priceChanged || item.attention) return 'Compare the previous price with the next bill before contacting the customer.';
@@ -221,7 +223,9 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
             {r.total != null && <div className="ws-item-sub">{r.invoice ? 'Invoiced' : 'Estimate'} incl. GST</div>}</td>
           <td data-label="Owner">{r.owner || 'Unassigned'}<div className="ws-item-sub">{r.contactAt ? 'Last contact ' + date(r.contactAt) : 'No contact yet'}</div></td>
           <td data-label="Next step">
-            {r.declined ? 'Declined' : r.attention ? <span className="ws-pill ws-pill--warn">Needs review</span> : r.next ? (r.next < today() ? 'Overdue · ' : 'Follow up ') + date(r.next) : 'Check with customer'}
+            {r.declined ? 'Declined' : r.attention || checkPayment(r) || r.invoice?.held ? <span className="ws-pill ws-pill--warn">
+              {r.invoice?.held ? 'Payment under review' : checkPayment(r) ? 'Check payment' : 'Needs review'}
+            </span> : r.next ? (r.next < today() ? 'Overdue · ' : 'Follow up ') + date(r.next) : 'Check with customer'}
             <div><button className="ws-link" onClick={() => setItem(r)}>View follow-up</button></div>
           </td>
         </tr>)}</tbody>

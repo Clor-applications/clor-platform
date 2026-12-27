@@ -5,7 +5,7 @@ import { CopyHandover } from './IncidentBrief';
 
 const invoiceAdvice = {
   'Payment under review': 'Finance is checking a possible payment. Leave this invoice out of reminders. Ask the client to open the invoice and choose Check payment status. If it stays under review, ask Billing for an update.',
-  'Check payment': 'A payment link was created. That alone does not prove that money moved. Ask the client to open the invoice and choose Check payment status. If it is unclear, wait for Billing.',
+  'Check payment': 'A payment link was created. That alone does not prove that money moved. Ask the client to open the invoice in Admin Centre → Billing → Invoices or the renewal invoice in Plan & seats. Choose Check payment status. If money left the account or the result is unclear, ask Billing to check the same invoice before another request.',
   'Paid': 'CLOR recorded a payment. Ask the client to check the receipt. If they see a second charge, keep the case open for Billing to check both charges.',
   'Due, unpaid or overdue': 'CLOR still shows an amount due. A bank update may be late. If the client says they paid, ask Billing to check the original payment before sending a reminder.',
   'Cancelled': 'Do not pay a cancelled invoice. Ask Billing whether a replacement exists and what happened to any money already taken.',

@@ -32,6 +32,10 @@ function Period({ period: p, openInvoice }) {
       <p>Includes current add-ons and GST. This amount is for a later period.</p>
     </div>}
     {p.stopping && inv && inv.status === 'ISSUED' && <p>Turning renewal off leaves this invoice in place. Check with Billing before paying if you expected it to be cancelled.</p>}
+    {inv?.status === 'ISSUED' && inv.paymentStarted && !inv.held && <div className="ws-notice">
+      <p>A payment link was created. Open this invoice and choose Check payment status.</p>
+      <p>Do not pay again if money left your account or payment is pending. Ask Billing if you are unsure.</p>
+    </div>}
     {inv?.held ? <p className="ws-notice">Finance is checking this payment. Please do not pay again.</p> :
       inv?.status === 'ISSUED' && inv.due ? <p>Due {day(inv.due)}</p> : inv?.status === 'PAID' ? <p>Paid</p> : null}
     {inv && <button className="ws-name-link justify-self-start" onClick={() => openInvoice(inv.id)}>Open invoice {inv.number}</button>}

@@ -41,6 +41,14 @@ Under **Change reminder settings**, choose trial and renewal emails separately. 
 
 The earliest date is an estimate. Trial emails use seven, three and one day before expiry and one final step after expiry. Payment reminders follow the Finance schedule and cap. These choices concern reminders. Issued invoices are separate billing documents. No text or WhatsApp messages are sent by this workflow.
 
+## When a renewal says Check payment
+
+A link means the client could start paying. Only a confirmed payment settles the invoice. A Finance hold is a separate result. A link alone leaves the reminder schedule and the client’s contact choices unchanged.
+
+1. Use an issued renewal on a disposable account. Open **My work** and **Renewals** as Sales. Create a test payment link before opening the follow-up. Reopen the row to check the current invoice. After refresh, find **Check payment** in both lists and in **Needs review**. Ask Finance to check that invoice before contacting the customer. Keep any refusal in place.
+2. As the account owner, open **Admin Centre → Billing → Plan & seats**. Make an unsaved reminder edit. Open the same renewal invoice and choose **Check payment status**. If money left the account or the result is uncertain, wait for Billing. A Console Viewer can find these steps under the payment question and **Check payment**.
+3. Simulate successful settlement. Check one receipt, the new billing period, the unchanged reminder draft and removal of the old work. Confirm there was no new payment request. Repeat with a Finance hold and a cancelled invoice. Neither should suggest collecting payment. Verify a different account cannot open the invoice.
+
 ## Checks before release
 
 Use a disposable account, captured email and simulated payments. Keep customer delivery disabled.

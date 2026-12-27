@@ -258,3 +258,31 @@ describe('the Invoices page’s figures (WS-10)', () => {
   });
 });
 
+
+it('refreshes the next period after a payment check without resetting reminder edits or asking for another payment', async () => {
+  fetches.call.mockReset();
+  let settled = false;
+  fetches.call.mockImplementation(async path => {
+    if (path.endsWith('/pay/check')) { settled = true; return { paid: true }; }
+    const row = settled ? { ...invoice, status: 'PAID', receipt: 'RCPT-8', paidAmount: invoice.total }
+      : { ...invoice, paymentStarted: true, payOnline: true };
+    if (path === '/billing/invoices') return { invoices: [row] };
+    if (path === '/billing/renewal') return { mayEdit: true, preferences: { version: 1, fromHour: 9, untilHour: 17, trials: true, renewals: true },
+      period: { plan: 'Growth', interval: 'month', date: settled ? '2030-02-01' : '2030-01-01', invoice: settled ? null : row,
+        subtotal: invoice.total, tax: 0, total: invoice.total } };
+    return row;
+  });
+  render(<BillingPreview />);
+  fireEvent.click(await screen.findByText('Change reminder settings'));
+  fireEvent.click(screen.getByLabelText('Renewal payment reminders'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open invoice ' + invoice.number }));
+  const drawer = within(await screen.findByRole('dialog'));
+  fireEvent.click(await drawer.findByRole('button', { name: 'Check payment status' }));
+  expect(await drawer.findByText(/Payment receipt · RCPT-8/)).toBeVisible();
+  fireEvent.click(drawer.getByText('Close'));
+  expect(await screen.findByText(/Period starts 1 Feb 2030/)).toBeVisible();
+  expect(screen.queryByText(/A payment link was created/)).toBeNull();
+  expect(screen.getByLabelText('Renewal payment reminders')).not.toBeChecked();
+  expect(fetches.call.mock.calls.filter(([p]) => p.endsWith('/pay/check'))).toHaveLength(1);
+  expect(fetches.call.mock.calls.some(([p]) => p.endsWith('/pay'))).toBe(false);
+});
