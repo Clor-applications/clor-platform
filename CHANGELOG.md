@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-19a9313 - 2026-12-27
+
+API revision `aws:19a9313`. Previous release `rel-1a1803d` (roll back there).
+
+- #729 Keep closed demo requests out of trial setup and Explore resends
+- #727 Focus the Ops recovery button before the first paint after an interrupted save
+
 ## Platform web update - 2026-12-26
 
 Web revision `06695005`. Previous platform web revision `9ed8ab32`.
