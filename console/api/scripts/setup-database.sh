@@ -73,17 +73,10 @@ REVOKE ALL ON DATABASE clor_console FROM PUBLIC;
 GRANT CONNECT ON DATABASE clor_console TO clor_console_app;
 SQL
 (cd "$HERE" && npm run -s build && CONSOLE_DATABASE_URL="postgresql://clor_console_owner:$(cat "$WORK/owner")@127.0.0.1:$PORT/clor_console" node dist/migrate.js)
-q clor_console_owner "$WORK/owner" clor_console <<'SQL'
-GRANT SELECT, INSERT, UPDATE ON console_member TO clor_console_app;
-GRANT SELECT, INSERT ON console_audit_event TO clor_console_app;
-GRANT USAGE ON SEQUENCE console_audit_event_id_seq TO clor_console_app;
-SQL
+q clor_console_owner "$WORK/owner" clor_console -f "$HERE/scripts/grant-runtime.sql"
 
 echo "== Checks, as the role the service runs as"
-q clor_console_app "$WORK/app" clor_console -At -c "SELECT 'console tables readable: ' || count(*) FROM console_member"
-q clor_console_app "$WORK/app" clor_console -At -c "SELECT 'role: super=' || rolsuper || ' createrole=' || rolcreaterole || ' createdb=' || rolcreatedb || ' bypassrls=' || rolbypassrls || ' memberships=' || (SELECT count(*) FROM pg_auth_members m WHERE m.member = r.oid) FROM pg_roles r WHERE rolname = current_user"
-if q clor_console_app "$WORK/app" clor_console -c "UPDATE console_audit_event SET reason = 'x'" 2>/dev/null; then echo "!! the app role can change the log"; exit 1; else echo "log cannot be changed by the app role: ok"; fi
-if q clor_console_app "$WORK/app" clor_console -c "DROP TABLE console_member" 2>/dev/null; then echo "!! the app role can drop tables"; exit 1; else echo "tables cannot be dropped by the app role: ok"; fi
+q clor_console_app "$WORK/app" clor_console -f "$HERE/scripts/check-database.sql"
 # Criterion 6: nothing of a customer's is readable.
 READABLE=$(q clor_console_app "$WORK/app" "$PROBE_DB" -At -c "SELECT count(*) FROM information_schema.tables t WHERE table_schema NOT IN ('pg_catalog','information_schema') AND has_table_privilege(current_user, quote_ident(table_schema)||'.'||quote_ident(table_name), 'SELECT')" 2>&1 || true)
 echo "tables in $PROBE_DB the Console role can read: $READABLE (must be 0, or a refused connection)"

@@ -199,6 +199,12 @@ instance, under its own user; its settings are in Parameter Store under
 image store, the serving one and the last migration from `/opt/clor/state`
 (written by `clor-server.sh`), backups from RDS.
 
+- Before replacing the Console service, have the database owner verify migration
+  `003_member_review.sql` on `clor_console`. Run the [read-only database check](../../console/api/scripts/check-database.sql)
+  through the approved PostgreSQL connection as `clor_console_app`. Follow the
+  [verification steps](../../docs/console/SETUP.md) and stop on any error. This
+  checks the member revision and required permissions. It does not run migrations,
+  replace a backup or prove that the new service is healthy.
 - New Console API image: build `console/api` for the live server's processor
   (the stack's `ApiArchitecture` output), push it to
   the `clor/console` repository, then on the server
