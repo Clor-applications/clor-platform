@@ -18,6 +18,7 @@ export function directReply(question) {
   if (privateQuestion(question)) {
     return privacyNotice;
   }
+  if (/\btrial balance\b/i.test(question)) return null;
   const article = findArticle(question);
   if (!article) return null;
   // Keep detailed questions about a named product for the full site index.

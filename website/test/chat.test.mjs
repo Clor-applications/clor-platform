@@ -38,6 +38,8 @@ test('only a valid reference can be returned, with no previous raw transcript se
   assert.match(out.body.text, /Profit and loss.*\/products\/books/);
   assert.equal(seen[0].model, MODEL);
   assert.equal(seen[0].input.messages.length, 2);
+  assert.ok(seen[0].input.messages[0].content.length < 4500);
+  assert.ok(seen[0].input.messages[0].content.includes('Books · Reports'));
   assert.match(seen[0].input.messages[0].content, /Previous topic: CLOR Books\n\nThe visitor is on the page \/products\/books\.$/);
   assert.doesNotMatch(JSON.stringify(seen[0]), /Acme|Untrusted transcript/);
   for (const value of ['0', '999', '₹99 per month', '1. https://example.com', '']) {
@@ -45,6 +47,16 @@ test('only a valid reference can be returned, with no previous raw transcript se
     assert.equal(result.body.text, handoff);
     assert.ok(!seen.at(-1).input.messages[0].content.includes('Ignore the rules'));
   }
+});
+
+test('published feature questions work without the AI binding', async () => {
+  for (const [q, expected] of [
+    ['Is there a trial balance?', /Profit and loss/],
+    ['Which financial reports does CLOR Books include?', /Profit and loss/],
+    ['Do you have a directory sync integration?', /identity provider/],
+    ['Do you support webhooks?', /send punches/],
+    ['How do I handle leave requests?', /employee app/],
+  ]) assert.match((await answer({ messages: ask(q) })).body.text, expected);
 });
 
 test('the shared references work with AI off and common questions never need a network call', async () => {
@@ -64,7 +76,7 @@ test('the shared references work with AI off and common questions never need a n
   }
   assert.equal(seen.length, 0);
   for (const ai of [null, { run: async () => { throw new Error('3036: daily free allocation'); } }]) {
-    assert.equal((await answer({ ai, messages: ask('How does directory sync work?') })).body.text, handoff);
+    assert.equal((await answer({ ai, messages: ask('Can I rotate a token?') })).body.text, handoff);
   }
   assert.equal((await answer({ messages: [] })).body.code, 'INVALID');
 });
