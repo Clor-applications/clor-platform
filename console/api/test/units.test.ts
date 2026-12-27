@@ -15,6 +15,12 @@ describe('marks', () => {
     expect(marksFor(['scripts/release.sh', 'deploy/cloudrun.service.yaml', 'cloudbuild.cloudrun.yaml'])).toEqual(['RELEASE']);
     expect(marksFor(['server/src/middleware/operator.ts', 'server/src/routes/auth.ts'])).toEqual(['ACCESS']);
     expect(marksFor(['console/api/src/app.ts'])).toEqual(['ACCESS']);
+    for (const file of ['server/src/routes/opsCommunications.ts', 'packages/ops/Communications.jsx', 'packages/ops/CallReplay.jsx', 'packages/ops/CustomerSuccess.jsx']) {
+      expect(marksFor([file])).toEqual(['AI_WORKSPACE']);
+    }
+    for (const name of ['ops_communications', 'ops_replay_rls']) {
+      expect(marksFor(['server/prisma/platform/migrations/20270120090000_' + name + '/migration.sql'])).toEqual(['AI_WORKSPACE', 'MIGRATION']);
+    }
     expect(marksFor(['server/src/routes/opsAssistants.ts', 'packages/ops/OpsAssistants.jsx'])).toEqual(['AI_WORKSPACE']);
     expect(marksFor(['server/src/routes/aiWorkspace.ts', 'packages/ops/SupportDraft.jsx'])).toEqual(['AI_WORKSPACE']);
     expect(marksFor(['server/prisma/platform/migrations/20270119090000_ai_workspace/migration.sql'])).toEqual(['AI_WORKSPACE', 'MIGRATION']);

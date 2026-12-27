@@ -12,9 +12,9 @@ const RULES: Array<[Mark, RegExp]> = [
   ['WORKFLOW', /^\.github\//],
   ['RELEASE', /^(scripts\/((release(-aws)?|migrate)\.sh|releaseStamp\.mjs)|deploy\/|cloudbuild[^/]*\.yaml$|console\/api\/Dockerfile$)/],
   ['ACCESS', /^(server\/src\/middleware\/|server\/src\/routes\/auth|console\/api\/)/],
-  ['AI_WORKSPACE', /^server\/src\/(routes\/(aiWorkspace|opsAssistants)\.ts|services\/(aiWorkspace\/|platformSwitches\.ts))/],
-  ['AI_WORKSPACE', /^(apps\/admin\/src\/screens\/AiWorkspace|packages\/ops\/(AiWorkspace|SupportDraft|OpsAssistants))\.jsx$/],
-  ['AI_WORKSPACE', /^server\/prisma\/platform\/migrations\/\d+_ai_workspace/],
+  ['AI_WORKSPACE', /^server\/src\/(routes\/(aiWorkspace|opsAssistants|opsCommunications)\.ts|services\/(aiWorkspace\/|platformSwitches\.ts))/],
+  ['AI_WORKSPACE', /^(apps\/admin\/src\/screens\/AiWorkspace|packages\/ops\/(AiWorkspace|SupportDraft|OpsAssistants|CustomerSuccess|CallReplay|Communications))\.jsx$/],
+  ['AI_WORKSPACE', /^server\/prisma\/platform\/migrations\/\d+_(ai_workspace|ops_communications|ops_replay_rls)/],
   ['BOOKS', /^apps\/accounting\//],
 ];
 
