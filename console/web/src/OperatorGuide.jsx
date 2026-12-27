@@ -8,6 +8,8 @@ import './operator-guide.css';
 
 export default function OperatorGuide({ current, screens, role, go }) {
   const guide = guides[current.path];
+  const currentRole = Object.hasOwn(roleNotes, role) ? role : 'VIEWER';
+  const accessFor = ({ access }) => typeof access === 'string' ? access : access[currentRole];
   const summary = useRef(null);
   const search = useRef(null);
   const closeGuide = () => {
@@ -30,7 +32,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
   };
   const items = screens.filter(({ path, label }) => {
     const { goal, purpose, steps, verify, help } = guides[path];
-    return matches([label, goal, purpose, ...steps, verify, help].join(' '));
+    return matches([label, goal, purpose, ...steps, verify, help, accessFor(guides[path]), guides[path].impact].join(' '));
   });
   const definitions = terms.filter(entry => matches(entry.join(' ')));
   const follow = path => event => {
@@ -60,7 +62,12 @@ export default function OperatorGuide({ current, screens, role, go }) {
         <h3>When to ask for help</h3><p>{guide.help}</p>
       </div>
       <div>
-        <h3>Your access</h3><p>{roleNotes[role] || roleNotes.VIEWER}</p>
+        <h3>What you can do here</h3><p>{accessFor(guide)}</p>
+        <h3>How this affects clients</h3><p>{guide.impact}</p>
+        <details className="con-guide-role">
+          <summary>About your {currentRole[0] + currentRole.slice(1).toLowerCase()} role</summary>
+          <p>{roleNotes[currentRole]}</p>
+        </details>
         <label htmlFor="con-find-task">Find a task or explain a word</label>
         <div className="con-guide-search">
           <Search size={16} aria-hidden="true" />
