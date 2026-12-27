@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { Assignments } from './Assignments';
 import { Monitoring, MonitorNotice } from './Monitoring';
 import { CustomerSuccess } from './CustomerSuccess';
 import { Communications } from './Communications';
@@ -35,7 +36,8 @@ export function AiWorkspace({ me, go }) {
   const [section, setSection] = useState('Assistants');
   const support = owner || me?.role === 'SUPPORT';
   const success = support || me?.role === 'SALES';
-  const sections = ['Assistants', ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
+  const delegate = owner && settings?.internal?.open;
+  const sections = ['Assistants', ...(delegate ? ['Delegate work'] : []), ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
   const active = sections.includes(section) ? section : 'Assistants';
   const load = useCallback(() => {
     setError('');
@@ -68,6 +70,8 @@ export function AiWorkspace({ me, go }) {
     </div>}
     {owner && active === 'Monitoring' && <Monitoring />}
     {owner && active === 'Assistants' && <MonitorNotice open={() => setSection('Monitoring')} />}
+    {delegate && (active === 'Assistants' || active === 'Delegate work') && <Assignments
+      key={settings.internal.updatedAt} go={go} expanded={active === 'Delegate work'} expand={() => setSection('Delegate work')} />}
     {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
     {active === 'Customer success' && settings && (settings.internal?.open
       ? <CustomerSuccess go={go} />

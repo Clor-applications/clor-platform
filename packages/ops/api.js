@@ -251,6 +251,8 @@ export const opsCalls = ticket => apiFetch(callsPath(ticket), o);
 export const opsAttachCall = (ticket, body) => apiFetch(callsPath(ticket), { ...o, method: 'POST', body });
 export const opsAccessCall = (ticket, id, remove) => apiFetch(callsPath(ticket) + '/' + enc(id) + (remove ? '' : '/replay'), { ...o, method: remove ? 'DELETE' : 'POST', body: {} });
 
+export const opsAssignments = () => apiFetch('/ops/assistants/assignments', o);
+export const opsAssignmentCommand = body => apiFetch('/ops/assistants/assignments', { ...o, method: 'POST', body });
 export const opsAiUsage = days => apiFetch('/ops/assistants/usage' + q({ days }), o);
 export const opsAiHealth = () => apiFetch('/ops/assistants/health', o);
 export const opsAiCosts = body => apiFetch('/ops/assistants/costs', { ...o, method: 'PUT', body });

@@ -4,7 +4,7 @@ Support drafts are off by default. The pilot runs inside the existing platform s
 
 ## Enable for one test company
 
-1. Apply the pending platform migrations in order, through `20270123090000_ai_workspace_ticket_limit`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
+1. Apply the pending platform migrations in order, through `20270124090000_ai_workspace_tasks`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
 2. An Ops owner opens **Platform → AI Workspace** and chooses **Allow support drafts**. The existing operator verification applies.
 3. A company Owner or AI Workspace editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. Leave the per-ticket limit blank for this test. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
 4. On an open company ticket whose last public message came from a customer, a Support operator opens **Suggest reply**. The reply field must be empty. Try **Discard**, then request a new suggestion and choose **Use in reply**. Confirm the reply is editable and no message has been sent.
@@ -56,6 +56,22 @@ Each staff member has 30 internal previews per IST day across both queues. A pre
 - **Review next draft** opens the earliest prepared follow-up first. When the job has yet to run or a record has changed, an eligible draft can be prepared on demand. The server checks the current record before inserting invoice details. **Approve and copy** and **Discard** remove that record version from the owner's queue for the rest of the IST day. A source edit brings it back. The visible review count includes staff decisions and does not measure delivery.
 - The latest preparation stores record references, versions, generic questions and check results. The server ignores preparations older than 30 minutes, from another IST day or from an earlier switch revision. The next paused run removes the preparation. Background work uses no operator preview allowance. Local model attempts appear in Monitoring.
 - The team cannot send messages, change prices, record payment, resolve incidents or close tickets. These actions remain in the existing Ops workflows.
+
+### Delegate work
+
+Apply the platform task migration before deploying the API and Ops. In **Ops → Platform → AI Workspace → My AI team**, an owner can enable internal assistants and choose **Delegate work**. Each permission starts off. Saving runs the selected checks immediately. The job `ops.ai.assignments` then checks every 15 minutes when the API is active or woken by the scheduler. Use **Run checks now** after downtime.
+
+| Permission | Work the team tracks |
+| --- | --- |
+| Onboarding | Current trials in the renewal queue opened 7–30 days ago without an active company or a sign-in at least 24 hours after the start |
+| Trial follow-up | Trials due within seven days, ended within the last week or with an agreed follow-up now due |
+| Renewals | Active subscriptions with renewals or offer deadlines due within seven days, overdue renewals and billing exceptions in the renewal queue |
+
+The team skips suspended accounts, cancellations, paid renewals, declined follow-ups, disabled reminder categories, future appointments and contacts recorded within the last 24 hours. It uses platform records only. No accounting documents or customer messages are read. Saving, running and marking reviewed require owner step-up and create an audit entry.
+
+**Daily report** shows open work now and today's creations, owner reviews and automatic closures in IST. **Ask the team** accepts fixed commands such as `show trials`, `show renewals`, `onboarding`, `all tasks`, `daily report` and `run checks`. Text stays in the browser. Only the last command requests a new check.
+
+**Mark reviewed** dismisses that reason for that account and subscription cycle. A trial ending and a trial that has ended are different reasons. No contact, payment or plan change is recorded. Unreviewed tasks close when no longer eligible and can reopen if eligibility returns. Active checks prune closed tasks after 90 days and older reviews once they no longer match. Disabling a category closes its outstanding work. Pausing internal assistants stops checks and hides the list while preserving the selections for the next enable.
 
 ### Optional local generation
 
