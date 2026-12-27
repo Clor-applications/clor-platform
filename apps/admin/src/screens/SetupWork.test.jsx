@@ -80,7 +80,10 @@ it('keeps a completed check in follow-up until the saved problem is cleared', as
   await screen.findByText(/This check passed/);
   expect(button('My open steps (1)')).toBeEnabled();
   fireEvent.click(screen.getByText(/Responsible · Sam/));
-  fireEvent.click(button('Clear problem'));
+  const clear = button('Clear problem');
+  clear.focus();
+  expect(clear).toHaveFocus();
+  fireEvent.click(clear);
   expect(await screen.findByText('Problem cleared.')).toHaveFocus();
   expect(screen.getByText(/No setup steps need follow-up/)).toBeVisible();
   expect(button('My open steps (0)')).toBeEnabled();
