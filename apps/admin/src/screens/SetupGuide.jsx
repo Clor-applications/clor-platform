@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight } from '@ui/components/ui/lineIcons';
 
 import { getAccountMe, listInvitations, memberDirectory } from '@platform/admin/account';
@@ -143,7 +143,7 @@ function OpenChecklist({ orgId, steps, open, onClose, goTo, openApp, retry, comp
   const shown = view === 'all' ? steps : filters[view][1];
   const feedback = useRef(null);
   const removed = work.notice && !shown.some(step => step.key === work.notice.step);
-  useEffect(() => {
+  useLayoutEffect(() => {
     feedback.current?.focus();
   }, [work.notice]);
   return (
