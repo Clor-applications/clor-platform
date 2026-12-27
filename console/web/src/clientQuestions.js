@@ -127,6 +127,16 @@ export const clientQuestions = [
     note: 'Please check the last sign-in and the current contact choice before taking any action. No plan change or call is requested.',
   },
   {
+    title: 'Did Sales receive my plan change request?',
+    match: /\b(move to people|ask for another change|plan (?:change )?requests?|plan change tickets?|retry same request|change (?:my |our |the )?plan)\b/,
+    id: 'client-plan-request', label: 'Plan request', team: 'Support', workspace: 'Tickets', destination: 'tickets',
+    caller: 'Can you see a ticket number or a retry button? Please keep the form open while we check. Asking for a price leaves your plan unchanged.',
+    first: 'For a new price, the account owner or an authorised administrator opens Billing → Plan & seats → Change plan → Ask for another change. If they already sent the request, choose Retry same request only if shown. If they see Check Support or the form is closed, check Support → All before starting again.',
+    contact: 'Ask Support to find the ticket in Ops and confirm who will reply. Sales checks the price. No change to the plan or invoice is needed to answer this question. Adding seats or an app directly can create an invoice.',
+    verify: 'Confirm one ticket for the request. Ask the client to open it in Support and reply there to add details. If it is missing, ask Support to check the account and access before anyone tries again.',
+    note: 'Please look for the existing plan request before opening another ticket. Confirm who will respond and when. No change to access, charges or renewal is requested.',
+  },
+  {
     title: 'A free trial is ending or will not open',
     match: /\b(trial|trials|try for free|try it free|free access|extra free days|more free days|extend (?:my |our |the )?free period)\b/,
     id: 'client-trial', label: 'Free trial', team: 'Sales', workspace: 'Trials', destination: 'trials',
@@ -378,6 +388,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-invoice-email' && !booksWords.test(words))
     || matches.find(q => q.id === 'client-first-invoice')
     || matches.find(q => q.id === 'client-check')
+    || matches.find(q => q.id === 'client-plan-request')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
     || matches.find(q => q.id === 'client-invite-change')

@@ -192,6 +192,13 @@ it.each([
   ['Check your answer', 'client-check', 'tickets'],
   ['Waiting for you', 'client-ticket', 'tickets'],
   ['Check owner', 'client-ticket', 'tickets'],
+  ['Move to People', 'client-plan-request', 'tickets'],
+  ['Ask for another change', 'client-plan-request', 'tickets'],
+  ['plan change ticket missing', 'client-plan-request', 'tickets'],
+  ['Retry same request', 'client-plan-request', 'tickets'],
+  ['plan request saved', 'client-plan-request', 'tickets'],
+  ['plan change request charged twice', 'client-payment', 'payments'],
+  ['wrong company on plan request', 'client-privacy', 'tickets'],
   ['Work disappeared', 'client-ticket', 'tickets'],
   ['With CLOR', 'client-ticket', 'tickets'],
   ['Retry same reply', 'client-ticket', 'tickets'],
@@ -439,6 +446,20 @@ it('expands the specific setup answer even when a general sign-in answer also ma
   await user.type(screen.getByRole('searchbox'), 'setup link shows another company');
   expect(screen.queryByText(/The link opens a checklist/)).toBeNull();
   expect(screen.getByText(/Alert the security lead/)).toBeVisible();
+});
+
+it('guides a Viewer through an uncertain plan request without sharing client information', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-plan-request" />);
+  expect(screen.getByText(/Retry same request/)).toHaveTextContent('Check Support');
+  expect(screen.getByText(/No change to the plan or invoice/)).toBeVisible();
+  expect(screen.getByText(/Before you finish/).parentElement).toHaveTextContent('one ticket');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('existing plan request');
+  expect(note).not.toMatch(/T-\d|@|₹/);
 });
 
 it('copies only the fixed staff note and leaves the search private', async () => {
