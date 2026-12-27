@@ -1,3 +1,4 @@
+import { signInReport } from '../services/signInReport.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcrypt';
@@ -728,6 +729,13 @@ securityRouter.post('/orgs/:orgId/security/step-up', ...codeLimiter, async (req,
 // ---------------------------------------------------------------------------
 // Audit
 // ---------------------------------------------------------------------------
+
+securityRouter.get('/orgs/:orgId/security/sign-in-report', VIEW, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const accountId = req.tenant!.accountId;
+  if (!accountId) return otherCompany(res);
+  res.set('Cache-Control', 'private, no-store').json(await signInReport(accountId));
+});
 
 securityRouter.get('/orgs/:orgId/security/events', VIEW, async (req, res) => {
   if (!orgOk(req, res)) return;
