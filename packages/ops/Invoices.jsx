@@ -63,10 +63,14 @@ export const daysLate = (dueDate, now = Date.now()) => {
   return Math.max(0, istDay(now) - istDay(dueDate));
 };
 
+const checkHistory = Symbol('Check email history');
+const awaitingDelivery = send => send.delivery === 'QUEUED' || send.delivery === 'PENDING' ||
+  (send.delivery === 'FAILED' && Boolean(send.nextAttemptAt || send.retryInProgress));
+
 /**
  * Ask, naming who gets it, then send. Shared by the invoice page and the
  * Overdue list so both say the same thing. Answers the server's reply, or
- * null when the person said no or it was refused (the refusal is shown).
+ * null on cancellation or refusal, or checkHistory for an uncertain send.
  */
 async function emailInvoice(inv, kind, to) {
   const reminder = kind === 'remind';
@@ -79,13 +83,17 @@ async function emailInvoice(inv, kind, to) {
   if (!ok) return null;
   try {
     const r = await (reminder ? opsRemindInvoice : opsSendInvoiceAgain)(inv.id, to);
-    if (r.emailed && r.send?.delivery && r.send.delivery !== 'SENT') notify.info('The message is queued. Check Email history before sending again.');
+    if (r?.id !== inv.id || typeof r.emailed !== 'boolean') return checkHistory;
+    if (r.send?.delivery === 'SUPPRESSED') notify.error('Email stopped. Check Email history before contacting the customer.');
+    else if (r.send?.delivery === 'FAILED') notify.error('Delivery failed. Check Email history for a retry before sending another message.');
+    else if (r.emailed && r.send?.delivery && r.send.delivery !== 'SENT') notify.info('The message is queued. Check Email history before sending again.');
     else if (r.emailed) notify.success(reminder ? `Reminder sent to ${r.emailedTo}.` : `Sent again to ${r.emailedTo}.`);
     else notify.error(`The email did not go: ${r.emailError || 'try again in a minute.'}`);
     return r;
   } catch (e) {
-    notify.error(errorWords(e, 'send the email'));
-    return null;
+    const uncertain = !e?.status || e.status === 408 || e.status >= 500;
+    notify.error(errorWords(e, 'send the email') + (uncertain ? ' Check Email history before sending again.' : ''));
+    return uncertain || e?.status === 409 ? checkHistory : null;
   }
 }
 
@@ -191,12 +199,14 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
     try {
       // A previous send can name an owner who no longer receives invoices.
       const current = await opsInvoice(r.id);
-      if (!current.emailTo || current.status !== 'ISSUED' || current.checkingPayment || current.paymentStarted || current.payLinkId || !current.overdue) {
+      if (current.id !== r.id || !current.emailTo || current.status !== 'ISSUED' || current.checkingPayment || current.paymentStarted || current.payLinkId || !current.overdue) {
         setAgain(n => n + 1);
         openInvoice(r.id);
         return;
       }
-      if (await emailInvoice(current, 'remind', current.emailTo)) setAgain(n => n + 1);
+      const result = await emailInvoice(current, 'remind', current.emailTo);
+      if (result) setAgain(n => n + 1);
+      if (result === checkHistory || (result?.send && result.send.delivery !== 'SENT')) openInvoice(r.id);
     } catch (e) {
       notify.error(errorWords(e, 'check the current recipient'));
     } finally {
@@ -304,7 +314,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
                       {r.paymentStarted || r.checkingPayment ? (
                         <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openInvoice(r.id)}>Check payment</button>
                       ) : (
-                        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label={`Send reminder for ${r.number}`} disabled={reminding === r.id} onClick={() => remind(r)}>
+                        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label={`Send reminder for ${r.number}`} disabled={Boolean(reminding) || loading || Boolean(error)} onClick={() => remind(r)}>
                           Send reminder
                         </button>
                       )}
@@ -590,13 +600,20 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
   const [emailIt, setEmailIt] = useState(true);
   const [sends, setSends] = useState(null);
   const [sendError, setSendError] = useState(false);
+  const [uncertainEmail, setUncertainEmail] = useState(false);
   const sendRead = useRef(0);
+  const emailCheck = useRef(null);
+  useEffect(() => { if (uncertainEmail) emailCheck.current?.focus(); }, [uncertainEmail]);
   const [recovery, setRecovery] = useState(null);
   const checkButton = useRef(null);
   useEffect(() => { if (recovery) checkButton.current?.focus(); }, [recovery]);
   const load = useCallback(() => {
     opsInvoice(id)
-      .then((r) => (setInv(r), setError('')))
+      .then(r => {
+        if (r?.id !== id) throw new Error('The invoice did not match. Check the invoice number and try again.');
+        setInv(r);
+        setError('');
+      })
       .catch((e) => setError(errorWords(e, 'load the invoice')));
   }, [id]);
   useEffect(load, [load]);
@@ -607,7 +624,10 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
     opsInvoiceSends(id)
       .then(r => {
         if (!Array.isArray(r?.sends)) throw new Error();
-        if (request === sendRead.current) setSends(r.sends);
+        if (request === sendRead.current) {
+          setSends(r.sends);
+          setUncertainEmail(false);
+        }
       })
       .catch(() => { if (request === sendRead.current) setSendError(true); });
   }, [id]);
@@ -659,12 +679,18 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
     </section>
   );
   const mayChange = may(role, 'BILLING');
-  const mayEmail = mayChange && !sendError && sends !== null && !inv.checkingPayment && inv.status === 'ISSUED' && Boolean(inv.emailTo);
+  const waitingEmail = sends?.some(awaitingDelivery);
+  const mayEmail = mayChange && !uncertainEmail && !waitingEmail && !sendError && sends !== null && !inv.checkingPayment && inv.status === 'ISSUED' && Boolean(inv.emailTo);
   const email = async (kind) => {
     setDoing(kind);
     const r = await emailInvoice(inv, kind, inv.emailTo);
     setDoing(null);
     if (!r) return;
+    if (r === checkHistory) {
+      sendRead.current++;
+      setUncertainEmail(true);
+      return;
+    }
     setInv(r);
     loadSends();
   };
@@ -755,7 +781,7 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
         </p>}
         {numbered ? (
           <p className="ws-item-sub" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }}>
-            <span>{sendError ? 'Email history unavailable' : sends === null ? 'Checking email history…' : sends.length || inv.sentTo ? 'Last email attempt to ' + (sends[0]?.toEmail || inv.sentTo) + ' on ' + day(sends[0]?.createdAt || inv.lastSentAt) : 'No email recorded'}</span>
+            <span>{uncertainEmail ? 'Check email history below' : sendError ? 'Email history unavailable' : sends === null ? 'Checking email history…' : sends.length || inv.sentTo ? 'Last email attempt to ' + (sends[0]?.toEmail || inv.sentTo) + ' on ' + day(sends[0]?.createdAt || inv.lastSentAt) : 'No email recorded'}</span>
             {inv.reminderCount ? (
               <span>
                 Reminded {times(inv.reminderCount)}, last on {day(inv.lastRemindedAt)}
@@ -786,10 +812,10 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
             ) : null}
             {mayEmail ? (
               <>
-                <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={doing === 'send'} onClick={() => email('send')}>
+                <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={Boolean(doing)} onClick={() => email('send')}>
                   Send again
                 </button>
-                <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={doing === 'remind'} onClick={() => email('remind')}>
+                <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={Boolean(doing)} onClick={() => email('remind')}>
                   Send reminder
                 </button>
               </>
@@ -849,7 +875,14 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
         {inv.checkingPayment && openReviews && <button className="ws-btn ws-btn--quiet" onClick={openReviews}>Open Finance reviews</button>}
         <InvoiceDocument invoice={inv} />
 
-        {numbered ? <EmailsSent sends={sends} failed={sendError} retry={loadSends} /> : null}
+        {numbered && (uncertainEmail || waitingEmail) && !sendError && sends !== null ? (
+          <div className="ws-notice flex flex-wrap gap-2 items-center" role="status">
+            <p>{uncertainEmail ? 'Check the latest email attempt before contacting the customer.' :
+              'An email is waiting for delivery. Let it finish before sending another.'}</p>
+            <button type="button" className="ws-btn ws-btn--quiet" ref={emailCheck} onClick={loadSends}>Check email history</button>
+          </div>
+        ) : null}
+        {numbered && (!uncertainEmail || sends === null) ? <EmailsSent sends={sends} failed={sendError} retry={loadSends} /> : null}
       </div>
 
       <ReasonDrawer
@@ -933,6 +966,7 @@ export function sendWords(s) {
   if (s.kind === 'ISSUED') return 'Invoice';
   if (s.kind === 'RESEND') return 'Sent again';
   const step = String(s.step || '').toLowerCase();
+  if (s.template === 'billing.payment_failed' || step.startsWith('failed:')) return 'Payment failed notice';
   if (!s.auto || step === 'manual') return 'Reminder: by hand';
   const n = Number((step.match(/\d+/) || [])[0] || 0);
   const days = `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -959,7 +993,8 @@ function EmailsSent({ sends, failed, retry }) {
                 <span className="ws-item-sub">
                   To {s.toEmail}
                   {s.auto ? ' · automatic' : s.sentByName ? ` · ${s.sentByName}` : ''}
-                  {' · '}{({ SENT: 'Sent', QUEUED: 'Queued', PENDING: 'Waiting to send', SUPPRESSED: 'Stopped', FAILED: 'Failed. Check the email log for a retry before sending again.' })[s.delivery] || 'Delivery unconfirmed'}
+                  {' · '}{s.retryInProgress ? 'Retry in progress' : s.delivery === 'FAILED' && Number.isFinite(Date.parse(s.nextAttemptAt)) ?
+                    'Next try ' + when(s.nextAttemptAt) + ' IST' : ({ SENT: 'Sent', QUEUED: 'Queued', PENDING: 'Waiting to send', SUPPRESSED: 'Stopped. Check the payment, billing address and contact preferences.', FAILED: 'Failed. Check the email log for a retry before sending again.' })[s.delivery] || 'Delivery unconfirmed'}
                 </span>
               </span>
               <span className="ws-item-sub">{when(s.createdAt)}</span>

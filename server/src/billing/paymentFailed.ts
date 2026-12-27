@@ -46,6 +46,6 @@ export async function tellPaymentFailed(ev: NormalizedEvent): Promise<boolean> {
         },
       }),
     );
-    return !sent.skipped;
+    return !sent.skipped && sent.delivery !== 'SUPPRESSED';
   });
 }

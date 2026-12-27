@@ -12,7 +12,7 @@ const views = [
 ];
 const mail = {
   'billing.trial_ending': 'Trial ending', 'billing.trial_ended': 'Trial ended', 'billing.renewal_invoice': 'Renewal invoice',
-  'billing.invoice_reminder': 'Payment reminder', 'billing.invoice_overdue': 'Overdue reminder',
+  'billing.payment_failed': 'Payment failed notice', 'billing.invoice_reminder': 'Payment reminder', 'billing.invoice_overdue': 'Overdue reminder',
 };
 const states = { SENT: 'Sent', SUPPRESSED: 'Stopped', QUEUED: 'Queued', FAILED: 'Failed' };
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);

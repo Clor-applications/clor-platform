@@ -67,6 +67,8 @@ it('quotes the exact renewal including an add-on, opens the issued invoice and d
   expect((await preview()).period.total).toBe(bill.total);
   const queued = await db.emailOutbox.create({ data: { accountId, relatedType: 'BillingInvoice', relatedId: id,
     templateKey: 'billing.invoice_reminder', toEmail: c.email, subject: 'Due', bodyText: 'Due', status: 'FAILED', nextAttemptAt: end } });
+  await db.billingInvoiceSend.create({ data: { invoiceId: id, accountId, kind: 'REMINDER', auto: false,
+    sentByUserId: fin.userId, toEmail: c.email, outboxId: queued.id, dedupeKey: 'manual-' + queued.id } });
   expect(await beforeReminder({ ...queued, toEmail: other.email }, noon)).toMatch(/recipient changed/);
   expect(await beforeReminder(queued, noon)).toBeNull();
   await markInvoicePaid(id, { reference: 'UTR' + rnd(), paidOn: noon }, fin.userId);

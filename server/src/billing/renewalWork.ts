@@ -49,7 +49,7 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
       SELECT r.* FROM unnest(${ids}::text[]) AS a(id)
       CROSS JOIN LATERAL (
         SELECT "accountId",status,"sentAt","createdAt",attempts,"nextAttemptAt","templateKey" FROM "EmailOutbox"
-        WHERE "accountId"=a.id AND "templateKey" IN ('billing.trial_ending','billing.trial_ended','billing.renewal_invoice','billing.invoice_reminder','billing.invoice_overdue')
+        WHERE "accountId"=a.id AND "templateKey" IN ('billing.trial_ending','billing.trial_ended','billing.renewal_invoice','billing.invoice_reminder','billing.invoice_overdue','billing.payment_failed')
         ORDER BY "createdAt" DESC LIMIT 5
       ) r`,
   ]);
