@@ -1,3 +1,4 @@
+import { invitationCheck } from './setupInvitations';
 import { indiaTime } from './outsideAccessModel';
 import { appState, todayLines, renewalNotice, areaOf, dateWords, trialEndLabel } from './adminHomeData';
 import { CountLine } from '@ui/components/ui/CountLine';
@@ -276,6 +277,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
 
   const localSync = health?.alerts?.find((alert) => alert.orgId === tenant?.id);
   /* Needs your attention: only what is true and actionable, the most urgent first. */
+  const mail = invitationCheck(tenant?.id, inviteSummary || {});
   const attention = [
     planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: checkPayment ? 'Check the plan and payment status before paying again.' : planSentence(plan.status), go: go('billing') || go('account') } : null,
     checkPayment ? {
@@ -292,12 +294,15 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
     health?.status === 'attention' ? { key: 'sync', tag: 'Sync', icon: ICON.data, tone: 'warn', title: `${plural(health.issues, 'sync problem')}`, sub: localSync?.title || health.alerts?.[0]?.title || health.sources.filter((x) => x.issues).map((x) => x.label).join(', '), action: 'Review integrations', go: localSync ? go('integrations') : null } : null,
     privilegedNo2fa ? { key: '2fa', tag: 'Security', action: 'Review members', icon: ICON.warning, tone: 'warn', title: `${privilegedNo2fa} administrator${privilegedNo2fa === 1 ? '' : 's'} without an authenticator`, sub: 'They can change who has access; ask them to switch it on.', go: go('members', { risk: 'no2fa' }) } : null,
     seesPlan && bills?.unpaid && !bills.overdue && !bills.paymentStarted ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('invoices') || go('billing') } : null,
-    pending ? { key: 'inv', tag: 'Invited', action: 'View invitations', icon: ICON.invite, tone: null, title: `${pending} pending invitation${pending === 1 ? '' : 's'}`, sub: 'Waiting for people to accept.', go: go('invitations') } : null,
+    pending && mail.params ? {
+      key: 'inv', tag: 'Invited', action: 'Check emails', icon: ICON.invite, tone: mail.tone, title: mail.title,
+      sub: [tenant?.name, mail.text].filter(Boolean).join(' · '), go: go('invitations', mail.params),
+    } : pending ? { key: 'inv', tag: 'Invited', action: 'View invitations', icon: ICON.invite, tone: null, title: `${pending} pending invitation${pending === 1 ? '' : 's'}`, sub: 'Across this account. Check email status before following up.', go: go('invitations', { status: 'PENDING' }) } : null,
     notAssigned.length ? { key: 'na', tag: 'Access', icon: ICON.person, tone: null, title: `You can’t open ${notAssigned.map((s) => s.app.name).join(', ')} yet`, sub: 'An administrator gives access with a role.', go: null } : null,
     noGstin.length ? { key: 'gstin', tag: 'Missing', pill: 'danger', action: 'Add GSTIN', icon: ICON.company, tone: null, title: noGstin.length === 1 ? `${noGstin[0].name} has no GSTIN` : `${noGstin.length} companies have no GSTIN`, sub: noGstin.length === 1 ? 'Invoices from this company cannot be e-invoiced until it is added.' : `${noGstin.map((c) => c.name).join(', ')}: invoices cannot be e-invoiced until each is added.`, go: go('companies') } : null,
   ].filter(Boolean);
   const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
-    ? setupSteps({ tenantId: tenant?.id, overview, ...setupFacts, directory: { members: directory }, pendingHere: inviteSummary?.pendingHere, invitations: inviteSummary?.invitations, subscriptions: tenant?.subscriptions, checks: appResults })
+    ? setupSteps({ tenantId: tenant?.id, overview, ...setupFacts, directory: { members: directory }, pendingHere: inviteSummary?.pendingHere, pendingDeliveryHere: inviteSummary?.pendingDeliveryHere, invitations: inviteSummary?.invitations, subscriptions: tenant?.subscriptions, checks: appResults })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
   const { next, follow, replies, mine } = setupFollowUp(steps, assignments.data, key => may.has(key), openApp);
@@ -371,7 +376,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
   });
   const showAccess = isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' && seats?.length > 0;
   const hasSummary = !loading && !meFailed && ((isAdmin && memberCount != null) || built.length > 0 || plan || security);
-  const workCount = actions.length + (nextStep ? 1 : 0);
+  const workCount = actions.length + (nextStep && !(nextStep.key === 'invite' && mail.params) ? 1 : 0);
   const invite = isAdmin ? go('invitations') : null;
   const showSignIns = isAdmin && may.has('security');
   const showMembers = isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' &&

@@ -46,7 +46,7 @@ export default function Invitations(props) {
 function InvitationList({ tenant, companies = [], params }) {
   const companyNames = new Map([...(tenant ? [tenant] : []), ...companies].map((company) => [company.id, company.name]));
   const [filters, setFilters] = useState(() => ({
-    view: params?.status === 'PENDING' ? 'pending' : 'all',
+    view: params?.status === 'DELIVERY' ? 'delivery' : params?.status === 'PENDING' ? 'pending' : 'all',
     email: typeof params?.email === 'string' ? params.email.toLowerCase() : '',
     q: '', page: 1, pageSize: 25,
   }));
@@ -55,7 +55,8 @@ function InvitationList({ tenant, companies = [], params }) {
   const [denied, setDenied] = useState(false);
   const rows = data?.invitations ?? null;
   const onlyWaiting = filters.view === 'open';
-  const pendingOnly = filters.view === 'pending';
+  const delivery = filters.view === 'delivery';
+  const pendingOnly = delivery || filters.view === 'pending';
   const onlyEmail = filters.email;
   const editing = filters.q !== query.trim().toLowerCase();
   const [error, setError] = useState('');
@@ -155,6 +156,7 @@ function InvitationList({ tenant, companies = [], params }) {
   // Keep exact-address drills and old service responses scoped on the client too.
   const shown = (rows || []).filter(r => (!onlyEmail || r.email.toLowerCase() === onlyEmail)
     && (!filters.q || r.email.toLowerCase().includes(filters.q))
+    && (!delivery || (r.delivery !== 'sent' && (r.companies || r.grants || []).some(c => c.orgId === tenant?.id)))
     && (!pendingOnly || r.status === 'PENDING') && (!onlyWaiting || ['PENDING', 'EXPIRED'].includes(r.status)));
   const total = data?.total ?? shown.length;
   const page = data?.page ?? filters.page;
@@ -184,10 +186,10 @@ function InvitationList({ tenant, companies = [], params }) {
           description="People invited to this account choose their own password. Each link lasts 7 days."
           actions={!denied && <>
             {rows && <button className="ws-btn ws-btn--quiet" disabled={loading || !!rowBusy} onClick={load}>Refresh invitations</button>}
-            {tenant?.id && rows && !loadError && <button className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import invitations</button>}
-            <button type="button" className="ws-btn ws-btn--primary" onClick={() => { setInviting(true); setNotice(''); setError(''); }}>
+            {!delivery && tenant?.id && rows && !loadError && <button className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import invitations</button>}
+            {!delivery && <button type="button" className="ws-btn ws-btn--primary" onClick={() => { setInviting(true); setNotice(''); setError(''); }}>
               <Plus size={16} aria-hidden="true" /> Invite people
-            </button>
+            </button>}
           </>}
         />
         {importing && tenant?.id && <AdminImport key={tenant.id} kind="invitations" orgId={tenant.id} companyName={tenant.name} onClose={() => setImporting(false)} onChange={load} />}
@@ -200,7 +202,7 @@ function InvitationList({ tenant, companies = [], params }) {
           {(query || filters.q) && <button type="button" className="ws-row-link" disabled={loading || !!rowBusy} onClick={() => search('')}>Clear search</button>}
         </form>}
         {!denied && editing && <p className="ws-item-sub" role="status">Choose Search to update the list before making changes.</p>}
-        {rows && allCount > 0 ? (
+        {!delivery && rows && allCount > 0 ? (
           <CountLine label="Invitation figures" items={[
             { key: 'waiting', label: 'waiting', value: count('PENDING') },
             { key: 'joined', label: 'joined', value: count('ACCEPTED') },
@@ -225,7 +227,10 @@ function InvitationList({ tenant, companies = [], params }) {
         ) : null}
 
         {pendingOnly && rows && <p className="ws-item-sub" role="status">
-          {shown.length ? 'Showing pending invitations.' : filters.q ? 'No matching pending invitations.' : 'No pending invitations.'}{' '}
+          {delivery ? <><strong>{tenant?.name || 'This company'}</strong> · {shown.length
+            ? 'Refresh to check delivery. Resending cancels the old link.'
+            : filters.q ? 'No matching invitation emails.' : 'No invitation emails need checking for this company.'}</>
+            : shown.length ? 'Showing pending invitations.' : filters.q ? 'No matching pending invitations.' : 'No pending invitations.'}{' '}
           <button type="button" className="ws-row-link" onClick={() => change({ view: 'all' })}>Show all invitations</button>
         </p>}
         {onlyEmail && rows ? (
@@ -293,9 +298,9 @@ function InvitationList({ tenant, companies = [], params }) {
                       <td className="num">
                         {open ? (
                           <span className="inline-flex flex-wrap gap-x-4">
-                            <button type="button" className="ws-row-link" disabled={disabled} onClick={() => begin([r])}>
+                            {(!delivery || r.delivery !== 'waiting') && <button type="button" className="ws-row-link" disabled={disabled} onClick={() => begin([r])}>
                               <RotateCw size={14} aria-hidden="true" /> Resend
-                            </button>
+                            </button>}
                             <button type="button" className="ws-row-link ws-row-link--danger" disabled={disabled} aria-busy={rowBusy === r.id || undefined} onClick={() => withdraw(r)}>
                               <XCircle size={14} aria-hidden="true" /> {rowBusy === r.id ? 'Withdrawing…' : 'Withdraw'}
                             </button>
