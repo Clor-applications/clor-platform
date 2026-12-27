@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { useQueueView } from './useQueue';
@@ -26,16 +26,41 @@ const RULE_FIELDS = [
   ['apiErrorsPerQuarterHour', 'Failed API requests in 15 minutes', 1, 100],
 ];
 
-function AlertRules({ rules, onSaved }) {
-  const [edits, setEdits] = useState({});
-  const draft = { ...rules, ...edits };
+const sameThresholds = (a, b) => RULE_FIELDS.every(([key]) => String(a?.[key]) === String(b?.[key]));
+
+function AlertRules({ rules, fresh, unavailable, reload, onSaved }) {
+  const [edit, setEdit] = useState(null);
+  const draft = edit?.draft ?? rules;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
-  const dirty = RULE_FIELDS.some(([key]) => String(draft[key]) !== String(rules[key]));
+  const [uncertain, setUncertain] = useState(false);
+  const recovery = useRef(null);
+  const focusAfterCheck = useRef(false);
+  const first = useRef(null);
+  const dirty = Boolean(edit);
+  const changed = dirty && !sameThresholds(edit.reviewed, rules);
+  const review = changed || uncertain;
   useUnsavedChanges(dirty);
+  useEffect(() => {
+    if (!focusAfterCheck.current || (!fresh && !unavailable)) return;
+    focusAfterCheck.current = false;
+    recovery.current?.focus();
+  }, [fresh, unavailable]);
+  function checkCurrent() {
+    focusAfterCheck.current = true;
+    reload();
+  }
+
   const valid = ([key, , min, max]) => /^\d+$/.test(draft[key]) && Number(draft[key]) >= min && Number(draft[key]) <= max;
-  const ready = !busy && dirty && RULE_FIELDS.every(valid);
+  const ready = fresh && !review && !busy && dirty && RULE_FIELDS.every(valid) &&
+    RULE_FIELDS.some(([key]) => Number(draft[key]) !== rules[key]);
+  function update(key, value) {
+    const next = { ...draft, [key]: value };
+    setFeedback('');
+    setError('');
+    setEdit(sameThresholds(next, rules) ? null : { reviewed: edit?.reviewed ?? rules, draft: next });
+  }
   async function save(event) {
     event.preventDefault();
     if (!ready) return;
@@ -44,12 +69,20 @@ function AlertRules({ rules, onSaved }) {
     setFeedback('');
     try {
       const changes = Object.fromEntries(RULE_FIELDS.map(([key]) => [key, Number(draft[key])]));
-      await opsSaveAlertRules(changes);
+      const result = await opsSaveAlertRules({ reviewed: edit.reviewed, rules: changes });
+      if (!sameThresholds(result?.rules, changes)) {
+        setUncertain(true);
+        checkCurrent();
+        return;
+      }
       setFeedback('Saved. The new thresholds apply on the next alert check.');
-      setEdits({});
-      onSaved(changes);
+      setEdit(null);
+      onSaved(result.rules);
     } catch (failure) {
-      setError(errorWords(failure, 'save the alert rules'));
+      if (failure?.status === 409 || failure?.status === 408 || !failure?.status || failure.status >= 500) {
+        setUncertain(true);
+        checkCurrent();
+      } else setError(errorWords(failure, 'save the alert rules'));
     } finally {
       setBusy(false);
     }
@@ -57,16 +90,21 @@ function AlertRules({ rules, onSaved }) {
   return <details className="ops-more">
     <summary>Configure alert thresholds</summary>
     <form className="ops-rule-form" onSubmit={save}>
+      {!fresh ? <p role="status">{unavailable ? 'Current thresholds are unavailable. Check them before saving.' : 'Checking current thresholds…'}</p>
+        : review && <p role="alert">{sameThresholds(draft, rules) ? 'Your values are now in use. No further save is needed.'
+          : changed ? 'The active thresholds changed. Compare your draft with the current values before starting again.'
+          : 'We could not confirm the save. Review the current values before editing again.'}</p>}
       <div className="ops-rule-grid">
         {RULE_FIELDS.map(field => {
           const [key, label, min, max] = field;
           const invalid = !valid(field);
           return <div key={key}>
             <label htmlFor={key}>{label}</label>
-            <input id={key} className="ui-input" type="text" inputMode="numeric" disabled={busy}
+            <input id={key} className="ui-input" type="text" inputMode="numeric" ref={key === RULE_FIELDS[0][0] ? first : null} readOnly={review || !fresh} disabled={busy}
               aria-invalid={invalid} aria-describedby={key + '-range'} value={draft[key] ?? ''}
-              onChange={event => { setFeedback(''); setError(''); setEdits({ ...edits, [key]: event.target.value }); }} />
+              onChange={event => update(key, event.target.value)} />
             <span id={key + '-range'} role={invalid ? 'alert' : undefined} className="ws-card-blurb">
+              {review && fresh && String(draft[key]) !== String(rules[key]) && <strong className="block">In use now: {rules[key]}</strong>}
               {invalid ? 'Enter a whole number from ' : ''}{min} to {max}
             </span>
           </div>;
@@ -74,8 +112,13 @@ function AlertRules({ rules, onSaved }) {
       </div>
       <Err>{error}</Err>
       {feedback ? <p role="status">{feedback}</p> : null}
-      <div><button type="submit" className="ws-btn ws-btn--primary" disabled={!ready}>Save alert thresholds</button>
-        {dirty && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => { setEdits({}); setError(''); }}>Discard changes</button>}
+      <div className="ops-check-actions">
+        <button type="submit" className="ws-btn ws-btn--primary" disabled={!ready}>Save alert thresholds</button>
+        {unavailable && <button type="button" ref={recovery} className="ws-btn ws-btn--quiet" onClick={checkCurrent}>Check current thresholds</button>}
+        {dirty && fresh && <button type="button" ref={recovery} className="ws-btn ws-btn--quiet" disabled={busy}
+          onClick={() => { setEdit(null); setUncertain(false); setError(''); first.current?.focus(); }}>
+          {review ? 'Use current thresholds' : 'Discard changes'}
+        </button>}
       </div>
     </form>
   </details>;
@@ -204,7 +247,7 @@ export function Alerts({ go, me, views, showChecks }) {
           </ul>
         ) : null}
         {d && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView({ tab, page, q })} />}
-        {rules && me?.role === 'SUPER_ADMIN' ? <AlertRules rules={rules} onSaved={saved => { setRules(saved); load(); }} /> : null}
+        {rules && me?.role === 'SUPER_ADMIN' ? <AlertRules rules={rules} fresh={Boolean(d)} unavailable={Boolean(error)} reload={load} onSaved={saved => { setRules(saved); load(); }} /> : null}
         {d ? (
           <details className="ops-more"><summary>When alerts are raised</summary><p className="ws-card-blurb">
             Staff get alerts when a job fails or runs late, a reader goes offline for over 30 minutes, a company deletion stops or an invoice is overdue.

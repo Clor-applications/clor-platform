@@ -29,3 +29,14 @@ Use approved disposable records for the following checks.
 3. Simulate a failed read and two retries. Confirm one successful retry and one conflict. Verify pause, resume, actor history and no changes to unrelated alerts.
 4. Test Console as a viewer with alarm access missing, practice data, clipboard denied and a shared incident. Check that changing the observation resets the confirmations. Inspect keyboard navigation, mobile layout and handover contents.
 5. Before live acceptance, check the scheduled worker at expected volume, real connector reporting and the customer register with authorised staff. Verify the deployed API, web app and Console versions and sign in to each. Keep real employee data out of screenshots and tickets.
+
+## Check concurrent threshold changes
+
+Use an isolated environment. Alert thresholds affect all companies. Release the service first and reload old Ops tabs. The server refuses a save from an older tab that cannot identify the settings an owner reviewed. No database migration is needed.
+
+1. Open **Alerts → Configure alert thresholds** as two different platform owners. Keep both tabs on the same starting values. Verify that Support can read the rules but cannot change thresholds.
+2. Change the email count in one tab and the trial reminder window in the other. Save both at once. One change should take effect with a single history entry. The other owner should see their draft alongside the current values. **Use current thresholds** should load the saved settings without sending a change.
+3. Simulate a lost save response followed by an unavailable alert list. Confirm that saving stays disabled. Select **Check current thresholds**. If the saved values match the draft, the page should explain that no further save is needed. Otherwise compare the values before editing again. Neither outcome should send a second save.
+4. Use the keyboard at 320, 390 and 1440 pixels. Check the recovery button takes focus, fields stay within their columns and the page fits without horizontal scrolling.
+
+The automated checks are in `packages/ops/alerts.test.jsx` and `server/src/__tests__/opsAlerts.test.ts`.
