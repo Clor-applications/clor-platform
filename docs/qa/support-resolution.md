@@ -17,6 +17,13 @@ Open one incident in two signed-in sessions. Use an Engineer and an Owner. With 
 - Check the second task, update the result and submit after the service recovers. A Viewer should see both checked tickets in the history with no controls for closing the incident.
 - Confirm Console sends no client reply. Support checks each case with its own client in Ops. A successful engineering check alone cannot close the client’s ticket.
 
+## When the link confirmation is missing
+
+1. In **Monitoring & fixes**, choose **Check incident**. This reads the record without submitting anything. A support ticket must match the ticket number on the selected incident. For a request, both its ID and the time of the matching operation must agree.
+2. If the link is confirmed, use **Open incident** to check the entry. Linking a report does not resolve the incident or notify the client.
+3. If the check fails or the entry is missing, ask the engineer on duty to confirm the record before trying again. **Leave unconfirmed** clears this review without undoing any link. Request a fresh code from Support if needed.
+4. In a practice environment, interrupt each confirmation, make the first read fail and check again. Confirm one link attempt per item. A different incident, ticket or request time must never confirm the link. Change the search range or request ID and check that the previous evidence disappears. Repeat using the keyboard at phone width.
+
 ## A promised call and a client reply
 
 Use an approved trial company, a Support operator and a read-only colleague. Keep real clients and contact details out of the test.
