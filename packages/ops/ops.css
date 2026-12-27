@@ -1052,8 +1052,10 @@ html[data-portal='ops'] .ws-stat-value {
   .ops-need {
     grid-template-columns: minmax(0, 1fr) auto;
   }
+  .ops-need--action > .ops-need-detail,
   .ops-need > .ws-pill {
     grid-column: 1 / -1;
+    justify-self: start;
   }
 }
 .ops-recent {

@@ -1,3 +1,4 @@
+import { demoPricingStatus } from '../services/ops/demoPricing.js';
 import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
 import { Router } from 'express';
@@ -832,7 +833,7 @@ opsRouter.get('/ops/home', (req, res) =>
     const startOfDay = new Date(`${new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`);
     const weekAgo = new Date(now - 7 * DAY);
     const endOfDay = new Date(startOfDay.getTime() + DAY);
-    const [newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen] = await Promise.all([
+    const [newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, pricing] = await Promise.all([
       platformPrisma.demoRequest.count({ where: { status: 'NEW' } }),
       platformPrisma.demoRequest.count({ where: { createdAt: { gte: startOfDay } } }),
       /* Promised calls stay due when the demo becomes a trial. */
@@ -846,6 +847,7 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.opsAlert.count({ where: { resolvedAt: null } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, severity: 'critical' } }),
       platformPrisma.supportTicket.count({ where: { status: 'OPEN' } }),
+      canReviewTrialQuote(res.locals.operatorRole) ? demoPricingStatus() : undefined,
     ]);
     const at = new Date(now);
     const trialsWhere = { status: 'trialing', trialEndsAt: { gte: at, lte: new Date(now + 7 * DAY) } };
@@ -967,7 +969,7 @@ opsRouter.get('/ops/home', (req, res) =>
         items: stalledRows.map((x) => ({ trialDeclined: declined.has(x.accountId), accountId: x.accountId, customer: customer(x.accountId), signedUpAt: x.createdAt, trialEndsAt: x.trialEndsAt, lastActiveAt: x.lastActiveAt })),
       },
     };
-    res.json({ marks, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });
+    res.json({ marks, demoPricingStatus: pricing, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });
   }),
 );
 
