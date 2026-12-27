@@ -68,6 +68,22 @@ const nav = [{ key: 'billing' }, { key: 'members' }];
 describe('Workspace → Usage', () => {
   beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
 
+  it('clears the old company and viewer immediately and withholds sign-ins for billing access', async () => {
+    api.getAccountMe.mockResolvedValueOnce({ role: 'OWNER' }).mockResolvedValueOnce({ role: 'BILLING_ADMIN' });
+    api.getAccountOverview.mockResolvedValueOnce(overview).mockResolvedValueOnce({
+      ...overview, companies: [{ ...overview.companies[0], name: 'Second company' }],
+    });
+    api.memberDirectory.mockResolvedValue(directory);
+    const { rerender } = render(<Usage tenant={{ id: 'o1' }} user={{ id: 'first' }} navItems={nav} />);
+    expect(await screen.findByText('Meera Iyer')).toBeVisible();
+    rerender(<Usage tenant={{ id: 'o2' }} user={{ id: 'second' }} navItems={[...nav, { key: 'security' }]} />);
+    expect(screen.queryByText('Meera Iyer')).toBeNull();
+    expect(screen.queryByText('Kaveri Traders')).toBeNull();
+    expect(await screen.findByText('Second company')).toBeVisible();
+    expect(screen.queryByText('People signed in each week')).toBeNull();
+    expect(api.memberDirectory).toHaveBeenCalledTimes(1);
+  });
+
   it('shows seats by app, who is not signing in, each open company and the plan allowance', async () => {
     api.getAccountMe.mockResolvedValue({ role: 'OWNER' });
     api.getAccountOverview.mockResolvedValue(overview);

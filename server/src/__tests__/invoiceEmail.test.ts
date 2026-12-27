@@ -16,6 +16,7 @@ const { __setGateway } = await import('../billing/gateway.js');
 const { RazorpayGateway } = await import('../billing/razorpay.js');
 const { clearProviderCache } = await import('../billing/providers.js');
 const { sendInvoiceEmail, recipientFor } = await import('../billing/invoiceEmail.js');
+const { saveInvoicing } = await import('../billing/invoicing.js');
 const { runRenewals } = await import('../billing/renewals.js');
 const { opsKit, lastAudit, bearer } = await import('./opsTestKit.js');
 
@@ -261,8 +262,13 @@ describe('sending again and reminding', () => {
     expect(hist.sends[0]).toMatchObject({ kind: 'REMINDER', template: 'billing.invoice_overdue', sentByUserId: fin.userId });
 
     /* An automatic step goes once; with reminders off for the invoice it does not go at all. */
-    expect(await sendInvoiceEmail(d.id, { kind: 'REMINDER', step: 'after:7', auto: true })).toMatchObject({ sent: true });
-    expect(await sendInvoiceEmail(d.id, { kind: 'REMINDER', step: 'after:7', auto: true })).toMatchObject({ sent: false, skipped: 'ALREADY_SENT' });
+    await saveInvoicing({ remindersOn: true }, 'test');
+    try {
+      expect(await sendInvoiceEmail(d.id, { kind: 'REMINDER', step: 'after:7', auto: true })).toMatchObject({ sent: true });
+      expect(await sendInvoiceEmail(d.id, { kind: 'REMINDER', step: 'after:7', auto: true })).toMatchObject({ sent: false, skipped: 'ALREADY_SENT' });
+    } finally {
+      await saveInvoicing({ remindersOn: false }, 'test');
+    }
     await db(() => platformPrisma.billingInvoice.update({ where: { id: d.id }, data: { remindersOff: true } }));
     expect(await sendInvoiceEmail(d.id, { kind: 'REMINDER', step: 'after:14', auto: true })).toMatchObject({ sent: false, skipped: 'REMINDERS_OFF' });
     expect(await mails(d.id)).toHaveLength(5);
@@ -329,4 +335,90 @@ describe('renewal invoices', () => {
     await request(app).post(`/api/ops/invoices/${inv.id}/send`).set(fin.h).send({}).expect(200);
     expect((await mails(inv.id)).map((m) => m.templateKey)).toEqual(['billing.renewal_invoice', 'billing.invoice_issued']);
   }, 120_000);
+});
+
+describe('queued payment requests', () => {
+  const pending = (accountId: string, relatedId: string, toEmail: string, templateKey: string) =>
+    db(() => platformPrisma.emailOutbox.create({ data: {
+      accountId, relatedId, toEmail, templateKey, relatedType: 'BillingInvoice',
+      subject: 'Test only', bodyText: 'Test only', status: 'FAILED', attempts: 1,
+    } }));
+
+  it('stops queued copies and reminders when the confirmed billing address changes', async () => {
+    const { deliver } = await import('../services/mailer.js');
+    const customer = await company('mailchanged');
+    const d = await draft(customer.accountId);
+    await issue(d.id, { email: false });
+    for (const template of ['billing.invoice_issued', 'billing.invoice_reminder', 'billing.invoice_overdue', 'billing.payment_failed']) {
+      const row = await pending(customer.accountId, d.id, 'previous@example.invalid', template);
+      const checked = await db(() => deliver(row.id));
+      expect(checked).toMatchObject({ status: 'SUPPRESSED', sentAt: null, nextAttemptAt: null, attempts: 1 });
+      expect(checked?.lastError).toMatch(/recipient changed/);
+      expect((await db(() => deliver(row.id)))?.status).toBe('SUPPRESSED');
+    }
+  });
+
+  it('rechecks payment review, settlement and cancellation for unsent copies even if queue cleanup was missed', async () => {
+    const { deliver } = await import('../services/mailer.js');
+    const customer = await company('mailpaid');
+    const d = await draft(customer.accountId);
+    await issue(d.id, { email: false });
+    for (const state of [{ status: 'ISSUED', paymentReviewId: 'pending' }, { status: 'PAID', paymentReviewId: null }, { status: 'VOID', paymentReviewId: null }]) {
+      await db(() => platformPrisma.billingInvoice.update({ where: { id: d.id }, data: state }));
+      for (const template of ['billing.invoice_issued', 'billing.payment_failed']) {
+        const row = await pending(customer.accountId, d.id, customer.email, template);
+        expect(await db(() => deliver(row.id))).toMatchObject({
+          status: 'SUPPRESSED', sentAt: null, nextAttemptAt: null, lastError: expect.stringMatching(/no longer requires/),
+        });
+      }
+    }
+  });
+
+  it('reserves only one concurrent reminder and waits for any outstanding retry before another send', async () => {
+    const customer = await company('mailrace');
+    const d = await draft(customer.accountId);
+    await issue(d.id, { email: false });
+    const post = (action: string) => request(app).post(`/api/ops/invoices/${d.id}/${action}`).set(fin.h).send({ expectedEmail: customer.email });
+    const pair = await Promise.all([post('remind'), post('remind')]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await mails(d.id)).toHaveLength(1);
+    await aMinuteLater(d.id);
+    const mail = (await mails(d.id))[0];
+    const nextAttemptAt = new Date(Date.now() + 600_000);
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: mail.id }, data: { status: 'FAILED', sentAt: null, nextAttemptAt } }));
+    for (const action of ['remind', 'send']) {
+      expect((await post(action).expect(409)).body.error).toMatch(/email history/i);
+    }
+    const history = await request(app).get(`/api/ops/invoices/${d.id}/sends`).set(fin.h).expect(200);
+    expect(history.body.sends).toMatchObject([{ delivery: 'FAILED', nextAttemptAt: nextAttemptAt.toISOString() }]);
+    expect(await mails(d.id)).toHaveLength(1);
+    // Support can also be retrying a failed message that had no automatic retry left.
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: mail.id }, data: { nextAttemptAt: null, claimedAt: new Date() } }));
+    await post('remind').expect(409);
+    const active = await request(app).get(`/api/ops/invoices/${d.id}/sends`).set(fin.h).expect(200);
+    expect(active.body.sends).toMatchObject([{ retryInProgress: true, nextAttemptAt: null }]);
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: mail.id }, data: { claimedAt: null } }));
+    await post('send').expect(200);
+  });
+
+  it('honours new reminder stops on ordinary invoices without blocking an explicitly requested copy', async () => {
+    const { deliver } = await import('../services/mailer.js');
+    const customer = await company('mailstopped');
+    const d = await draft(customer.accountId);
+    await issue(d.id, { email: false });
+    const row = await pending(customer.accountId, d.id, customer.email, 'billing.invoice_reminder');
+    await db(() => platformPrisma.billingInvoice.update({ where: { id: d.id }, data: { remindersOff: true } }));
+    expect(await db(() => deliver(row.id))).toMatchObject({ status: 'SUPPRESSED', sentAt: null });
+    const manual = await sendInvoiceEmail(d.id, { kind: 'REMINDER', userId: fin.userId });
+    expect(manual).toMatchObject({ sent: true, delivery: 'SENT' });
+    const confirmed = (await mails(d.id)).find(m => m.id !== row.id)!;
+    const { beforeReminder } = await import('../billing/reminderPolicy.js');
+    expect(await beforeReminder(confirmed, new Date())).toBeNull();
+    await db(() => platformPrisma.emailOptOut.create({ data: { email: customer.email, templateKey: confirmed.templateKey } }));
+    expect(await beforeReminder(confirmed, new Date())).toMatch(/recipient stopped/);
+    await aMinuteLater(d.id);
+    const refused = await request(app).post('/api/ops/invoices/' + d.id + '/remind').set(fin.h).send({ expectedEmail: customer.email }).expect(409);
+    expect(refused.body.error).toMatch(/stopped/i);
+    expect(await sendInvoiceEmail(d.id, { kind: 'RESEND', userId: fin.userId })).toMatchObject({ sent: true, delivery: 'SENT' });
+  });
 });

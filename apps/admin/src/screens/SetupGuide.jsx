@@ -143,6 +143,8 @@ function OpenChecklist({ orgId, steps, open, onClose, goTo, openApp, retry, comp
   const shown = view === 'all' ? steps : filters[view][1];
   const feedback = useRef(null);
   const removed = work.notice && !shown.some(step => step.key === work.notice.step);
+  // Clearing a problem can remove the focused row. Move focus before the
+  // drawer sees the removal and restores focus to its outer container.
   useLayoutEffect(() => {
     feedback.current?.focus();
   }, [work.notice]);

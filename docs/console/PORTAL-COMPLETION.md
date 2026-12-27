@@ -42,7 +42,15 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 - [x] 443 Console web tests across 16 files and 938 Admin Centre and Ops web tests across 90 files passed. The Console build, separation from the customer bundle and lint on changed JavaScript passed.
 - [x] 206 service tests across 19 files passed on disposable local PostgreSQL. Coverage included Ops quote and demo scheduling, grant approvals, ownership and ticket handover, renewal, invitations, branch report delivery, access changes, support, setup, automation, billing reminders and connector queues. Provider delivery and TallyPrime replay remain open.
 - [x] In the built local Console, a simulated Viewer saw the warning with zero of five matching apps. Enter moved focus to **What customers can use**. The handover withheld the note when the service omitted the preview flag. With complete responses it included the pending apps and omitted excluded destinations. No horizontal page overflow at 320, 390 or 1440 pixels on Daily overview, the expanded handover or Releases.
-- [ ] Review and publish the follow-up. Verify both Console versions, sign in as authorised staff and repeat the exercise against real status. Use a test environment for deliberate faults.
+- [x] The partial release warning and inventory merged in #732 at b8d9b5d5.
+- [ ] Publish the Console follow-up. Verify both Console versions, sign in as authorised staff and repeat the exercise against real status. Use a test environment for deliberate faults.
+
+### Portal checks on 27 December 2026 UTC
+
+- [x] **Console #733.** Tested role-specific help, account confirmation and recovery in 461 local tests. Local browser checks covered all 16 Owner routes and the 15 routes each for Viewer and Engineer at 320, 390 and 1440 pixels using simulated responses. Repeat the [first shift](../qa/console-first-shift.md) with a new operator and assistive technology.
+- [x] **Ops #734.** Tested refusal, account mismatch, rechecking permissions and preserving drafts during a temporary outage. Local results include 945 Admin Centre and Ops tests, 26 service tests and a simulated browser exercise at the same three widths. Repeat [workload handover](../qa/ops-workload.md) with approved staff.
+- [x] **Admin Centre.** Added the [account sign-in report checks](../qa/admin-audit-reports.md). On a separate branch, 943 Admin Centre and Ops tests passed, including clearing Usage on a company or viewer change. The 16 security tests covered India midnight, more than 200 events, repeated members and permission denials. A fresh platform migration matched the schema. Both charts exposed accessible tables and keyboard values in the local browser. Moving the clipping boundary outside the table removed 26 pixels of page overflow at 320 pixels. Also checked 390 and 1440 pixels.
+- [ ] **Hosted verification.** Record GitHub results and the release versions separately. Verify the platform service and database before the customer web release. Console requires its own service, membership migration and web publication. No local exercise establishes production behaviour or closes a journey below.
 
 ## Acceptance checklist
 

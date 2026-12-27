@@ -52,7 +52,7 @@ describe('Workspace search', () => {
     api.apiFetch.mockResolvedValue({
       invoices: [
         { id: 'i1', number: 'CLOR/INV-0042', status: 'PAID', overdue: false, total: 1179882, issueDate: '2026-11-01T00:00:00Z' },
-        { id: 'i2', number: 'CLOR/INV-0057', status: 'ISSUED', overdue: true, total: 59000, issueDate: '2026-10-01T00:00:00Z' },
+        { id: 'i2', number: 'CLOR/INV-0057', status: 'ISSUED', overdue: true, total: 59000, issueDate: '2026-09-30T18:30:00Z' },
       ],
     });
     const found = await findInWorkspace('inv 0042');

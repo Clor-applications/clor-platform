@@ -21,7 +21,7 @@ vi.mock('@platform/admin/account', () => ({
   memberDirectory: (...a) => api.memberDirectory(...a),
   listTickets: (...a) => api.listTickets(...a),
 }));
-vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getAuthEvents: async () => ({ events: [] }) }));
+vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getSignInReport: async () => null }));
 vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: () => api.listOutsideAccess() }));
 vi.mock('@platform/admin/admin', () => ({ getAccountOverview: (...a) => api.getAccountOverview(...a) }));
 vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' } }));

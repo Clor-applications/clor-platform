@@ -675,6 +675,7 @@ model AuthEvent {
 
   createdAt DateTime @default(now())
 
+  @@index([accountId, eventType, createdAt])
   @@index([userId, createdAt])
   @@index([email, eventType, createdAt])
 }
