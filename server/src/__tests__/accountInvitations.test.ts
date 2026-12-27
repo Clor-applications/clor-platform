@@ -299,7 +299,7 @@ describe('invitations', () => {
     await accept(tokenFor(email)).expect(200);
     const token = (await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body.token;
     const m = { token, orgId: o.orgId, branchId: o.branchId };
-    for (const view of ['all', 'search', 'summary']) {
+    for (const view of ['all', 'search', 'summary', 'delivery']) {
       await request(app).get('/api/account/invitations').query({ view, ...(view === 'search' ? { q: 'ab' } : {}) }).set(at(m)).expect(403);
     }
     expect((await request(app).post('/api/account/invitations').set(at(m)).send({ email: mail('x'), grants: [{ orgId: o.orgId }] }).expect(403)).body.code).toBe('ACCOUNT_ROLE_REQUIRED');
