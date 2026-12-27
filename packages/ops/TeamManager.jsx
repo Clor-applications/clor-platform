@@ -4,7 +4,7 @@ import { interpretRequest, names } from './teamRequest';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const primary = 'ws-btn ws-btn--primary ws-btn--small';
-const examples = ['What needs my attention?', 'Check trials and renewals', 'Prepare a sales follow-up', 'What changed since morning?'];
+const examples = ['What needs my attention?', 'Check trials and renewals', 'Prepare a sales follow-up', 'What changed since morning?', 'What are agents monitoring?'];
 const desks = {
   incidents: ['incidents', 'alerts', 'Check alerts'],
   support: ['support', 'tickets', 'Open oldest ticket'],
@@ -39,7 +39,9 @@ function managerRow(key, { data, preview, disabled }, assignments, steps, go) {
   const totals = assignments.report.find(r => r.agent === key);
   const task = assignments.open.find(t => t.agent === key);
   const [reason, , tab] = task ? steps[task.reason] : [];
-  const stats = totals.created + ' created, ' + totals.reviewed + ' reviewed, ' + totals.closed + ' auto-closed today';
+  const stats = (totals.escalated ? totals.escalated + ' escalated · ' : '') +
+    (totals.watching ? totals.watching + ' with the agent · ' : '') +
+    (totals.completed ? totals.completed + ' verified today · ' : '') + totals.created + ' created, ' + totals.reviewed + ' reviewed, ' + totals.closed + ' auto-closed today';
   return { count: totals.open, delegated: true,
     detail: task ? (task.name || 'Customer') + ' · ' + reason + ' · ' + day(task.dueAt) + ' · ' + stats : stats,
     action: task && 'Open customer', run: () => go('customers', {}, task.accountId, tab) };
@@ -53,6 +55,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   const busy = running || locked;
   const rows = (plan?.queues || []).map(key => ({ key, ...managerRow(key, inbox, assignments, steps, go) }));
   const selected = rows.filter(r => r.delegated).map(r => r.key);
+  const monitoring = rows.reduce((n, r) => n + (assignments.report.find(a => a.agent === r.key)?.watching || 0), 0);
   const first = rows.find(r => r.count > 0 && r.action) || rows.find(r => r.count > 0);
   const { brief } = inbox.data;
   const hasMetrics = rows.some(r => r.count !== undefined && !r.delegated);
@@ -70,7 +73,9 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
       const result = await command({ action: 'dispatch', agents: selected, switchRevision: assignments.switchRevision });
       if (result) {
         const total = result.open.filter(t => selected.includes(t.agent)).length;
-        setDone('Checked ' + selected.map(k => names[k]).join(', ') + '. ' + total + ' open tasks. No customer contacted.');
+        const watched = result.watching?.filter(t => selected.includes(t.agent)).length ?? 0;
+        setDone('Checked ' + selected.map(k => names[k]).join(', ') + '. ' +
+          (watched ? watched + ' with agents. ' : '') + total + ' open tasks. No customer contacted.');
       }
     } finally { setRunning(false); }
   }
@@ -90,7 +95,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
     {rows.length > 0 && <div className="grid gap-2" aria-label="Manager report" role="region">
       <div className="flex flex-wrap gap-2 justify-between items-center">
         <strong role="status">{first ? 'Start with ' + names[first.key] + ' · ' + first.count + ' open' :
-          rows.every(r => r.count === undefined) ? 'These checks are off.' : 'No open items in the enabled queues shown.'}</strong>
+          rows.every(r => r.count === undefined) ? 'These checks are off.' : selected.length && assignments.delayed ? 'Team checks overdue. Run a fresh check.' : monitoring ? monitoring + ' with agents. Nothing for you to review.' : 'No open items in the enabled queues shown.'}</strong>
         <button className={quiet} type="button" disabled={busy} onClick={() => { setPlan(null); setDone(''); setQuery(''); }}>Clear report</button>
       </div>
       {hasMetrics && <p className="ws-item-sub">Queue counts at {when(brief.current.at)} IST

@@ -4,7 +4,7 @@ Support drafts are off by default. The pilot runs inside the existing platform s
 
 ## Enable for one test company
 
-1. Apply the pending platform migrations in order, through `20270124090000_ai_workspace_tasks`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
+1. Apply the pending platform migrations in order, through `20270125090000_ai_workspace_responsibilities`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
 2. An Ops owner opens **Platform → AI Workspace** and chooses **Allow support drafts**. The existing operator verification applies.
 3. A company Owner or AI Workspace editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. Leave the per-ticket limit blank for this test. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
 4. On an open company ticket whose last public message came from a customer, a Support operator opens **Suggest reply**. The reply field must be empty. Try **Discard**, then request a new suggestion and choose **Use in reply**. Confirm the reply is editable and no message has been sent.
@@ -68,7 +68,7 @@ Open **Ops → Platform → AI Workspace → My AI team** as an owner with inter
 | “Check trial follow-ups and renewals” | Review the selected categories. **Run selected checks** updates tasks for the listed, enabled agents only. Follow up with “check those again” to reuse the scope. |
 | “Prepare a draft for the next lead and check overdue invoices” | Preview the next eligible Sales or Finance draft using the existing review workflow and daily allowance. A held item has no preview shortcut here. |
 
-Asking a question only builds a report from the loaded workspace. **Run selected checks** requires owner step-up and checks both the internal switch and the permission revisions before writing. It records the selected checks in the operator audit log. A partial check leaves other agents' work and the last full check time unchanged. Use **Delegate work** to change recurring permissions. Previewing or copying a draft never sends it. Deploy the API before the Ops UI. This feature uses the existing task migration.
+Asking a question only builds a report from the loaded workspace. **Run selected checks** requires owner step-up and checks both the internal switch and the permission revisions before writing. It records the selected checks in the operator audit log. A partial check leaves other agents' work and the last full check time unchanged. Use **Delegate work** to change recurring permissions. Previewing or copying a draft never sends it. Deploy the API before the Ops UI. Apply the platform migrations through the recurring responsibilities migration first.
 
 ### Delegate work
 
@@ -85,6 +85,20 @@ The team skips suspended accounts, cancellations, paid renewals, declined follow
 **Daily report** shows open work now and today's creations, owner reviews and automatic closures in IST. **Ask the team** accepts fixed commands such as `show trials`, `show renewals`, `onboarding`, `all tasks`, `daily report` and `run checks`. Text stays in the browser. Only the last command requests a new check.
 
 **Mark reviewed** dismisses that reason for that account and subscription cycle. A trial ending and a trial that has ended are different reasons. No contact, payment or plan change is recorded. Unreviewed tasks close when no longer eligible and can reopen if eligibility returns. Active checks prune closed tasks after 90 days and older reviews once they no longer match. Disabling a category closes its outstanding work. Pausing internal assistants stops checks and hides the list while preserving the selections for the next enable.
+
+### Recurring responsibilities
+
+After saving assignments, choose which agents can take routine cases in **Delegate work → Recurring responsibilities** and select **Save responsibilities**. This requires owner verification. The default is off for every category, including existing assignments. You can remove a responsibility without removing the underlying queue. The next successful save immediately returns outstanding cases to your review. Removing the assignment also removes its approval.
+
+The same 15-minute worker remembers the start of supervision, escalation deadline, actual escalation time and verified outcome per task. It stores these in the platform database. It does not need an open browser or store chat transcripts. A pause stops the worker. Deadlines use elapsed time and the first successful check after a pause catches up.
+
+| Agent | What brings work back to the owner | What counts as verified |
+| --- | --- | --- |
+| Onboarding | 24 hours without progress, or one day before trial expiry if sooner | An active company appears for a setup task or a user signs in after monitoring starts for an access task |
+| Trial follow-up | One day before the trial ends, including any trial already inside that window | Subscription status becomes active |
+| Renewals | One day before the due date, or a billing exception at any time | A paid invoice matches the same account and renewal cycle |
+
+An agreed follow-up that is due goes directly to the owner. Escalations appear at the top of **My AI team** on the next check. There is no outbound notification. Use **Review tasks** to see the full queue. **Agent activity** lists cases under supervision and up to ten recent verified outcomes from the last seven days. Holds, cancellations and lost eligibility alone never count as verified progress. The team closes internal tasks only. It cannot change customer records, record contact or process payments.
 
 ### Optional local generation
 

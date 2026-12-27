@@ -31,6 +31,9 @@ export function interpretRequest(text, previous = []) {
   }
   let queues = all.filter(key => topics[key].test(words));
   if (!queues.length && /\b(?:those|them|these|that|again|same|both|their)\b/.test(words)) queues = previous;
+  if (!queues.length && /\b(?:escalat(?:ed|ions?)|watching|monitoring|completed|verified outcomes|agent activity|finish(?:ed)?|handled)\b/.test(words)) {
+    queues = ['onboarding', 'trial', 'renewal'];
+  }
   if (!queues.length && summary.test(words)) queues = all;
   if (/\b(?:draft|compose|write)\b/.test(words) && !queues.some(q => q === 'sales' || q === 'finance')) {
     return { error: 'I can draft replies for sales enquiries or payment reminders for overdue invoices. Which one do you need?' };

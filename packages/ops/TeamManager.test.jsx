@@ -124,3 +124,16 @@ it('requires a fresh plan after a conflict and never executes the disabled categ
   await screen.findByText('What needs my attention?');
   expect(opsAssignmentCommand).toHaveBeenCalledTimes(1);
 });
+
+it('distinguishes cases with agents from the owner queue and reports verified work', async () => {
+  opsAssignments.mockResolvedValue({
+    ...assignments, managed: ['trial'], open: [], watching: [trial],
+    report: assignments.report.map(r => ({ ...r, open: 0, watching: r.agent === 'trial' ? 1 : 0, completed: 1 })),
+  });
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  fireEvent.click(await screen.findByText('What are agents monitoring?'));
+  expect(report().getByText(/1 with agents. Nothing for you/)).toBeVisible();
+  expect(report().getByText(/1 with the agent · 1 verified today/)).toBeVisible();
+  expect(report().queryByText('Open customer')).toBeNull();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
