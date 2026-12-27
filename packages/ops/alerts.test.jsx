@@ -1,6 +1,6 @@
 import { Profiler, useLayoutEffect } from 'react';
 import StaffChecks from './StaffChecks';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ opsAlerts: vi.fn(), opsPreviewStaffCheck: vi.fn(), opsPublishStaffCheck: vi.fn(), opsRetryStaffCheck: vi.fn(), opsAcknowledgeAlert: vi.fn(), opsSaveAlertRules: vi.fn() }));
@@ -147,11 +147,35 @@ it('opens the requested rules and checks a lost pause response without replaying
   fireEvent.click(screen.getByText('Pause'));
   fireEvent.click(screen.getByText('Confirm pause'));
   await screen.findByText(/could not confirm the result/);
-  expect(await screen.findByText(/last known settings/)).toBeVisible();
+  // Last known settings also appears while the read is still scheduled.
+  // Wait for the failed read before asking for the next one.
+  expect(await screen.findByText('Could not load the alerts. Try again.')).toBeVisible();
+  expect(screen.getByText(/last known settings/)).toBeVisible();
   expect(screen.getByText('Pause')).toBeDisabled();
   fireEvent.click(screen.getByText('Refresh'));
   expect(await screen.findByText('Review and resume')).toBeEnabled();
   expect(api.opsPublishStaffCheck).toHaveBeenCalledTimes(1);
+  expect(api.opsRetryStaffCheck).not.toHaveBeenCalled();
+});
+
+it('keeps the confirmed pause when an earlier read fails after a manual refresh', async () => {
+  let fail;
+  api.opsAlerts.mockResolvedValueOnce(queue(failed))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValue(queue({ ...failed, current: { ...failed.current, version: 5, enabled: false } }));
+  api.opsPublishStaffCheck.mockRejectedValue({ status: 503 });
+  render(<Alerts showChecks me={{ role: 'SUPER_ADMIN' }} />);
+  fireEvent.click(await screen.findByText('Pause'));
+  fireEvent.click(screen.getByText('Confirm pause'));
+  await waitFor(() => expect(fail).toBeTypeOf('function'));
+  expect(screen.getByText('Pause')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh'));
+  expect(await screen.findByText('Review and resume')).toBeEnabled();
+  await act(async () => { fail(new Error('offline')); });
+  expect(screen.getByText('Review and resume')).toBeEnabled();
+  expect(screen.queryByText(/Could not load the alerts/)).toBeNull();
+  expect(api.opsAlerts).toHaveBeenCalledTimes(3);
+  expect(api.opsPublishStaffCheck).toHaveBeenCalledOnce();
   expect(api.opsRetryStaffCheck).not.toHaveBeenCalled();
 });
 
