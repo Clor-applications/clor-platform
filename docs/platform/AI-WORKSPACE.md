@@ -65,10 +65,10 @@ platform signals and do not read company records from Books, process import file
 
 ## Support channels pilot
 
-Apply the platform migrations `20270120090000_ops_communications` and
-`20270120090100_ops_replay_rls` in order before deploying the API. Production uses the existing
+Apply the platform migrations `20270120090000_ops_communications`,
+`20270120090100_ops_replay_rls` and `20270121090000_ops_whatsapp_replies` in order before deploying the API. Production uses the existing
 `MAIL_SECRET_KEY` for storage. Keep previous keys available through the retention window when
-rotating. Neither channel sends content to a model. Each has an independent owner switch under
+rotating. Only the optional local transcription service processes audio with a model. Each has an independent owner switch under
 **Ops → Platform → AI Workspace → Communications**, initially off. Only Support and owners
 can open these channels. Content access and changes require operator verification and are audited.
 
@@ -78,10 +78,26 @@ can open these channels. Content access and changes require operator verificatio
    company before uploading. The pilot accepts staff uploads only. It has no telephony integration.
 2. Use **Attach a consented recording**. Choose a WAV, MP3 or Ogg audio file up to 4 MiB, enter
    the call time in IST and a reference to the consent record, then attest to consent. The operator
-   verifies the consent record independently. A redacted transcript is optional and supplied by staff.
+   verifies the consent record independently. Staff may supply a redacted transcript or generate a draft locally.
 3. Verify that opening the list returns only metadata. Use **Replay** to load the audio. The player
    is removed on close. Pausing blocks new uploads and replay requests. Previously loaded copies
    cannot be recalled. To withdraw consent, remove the recording from the ticket even if paused.
+
+### Optional local transcription
+
+Install FFmpeg and whisper.cpp on the API host. Set absolute paths in `OPS_FFMPEG_PATH`,
+`OPS_WHISPER_PATH` (whisper-cli) and `OPS_WHISPER_MODEL` (a trusted multilingual ggml model).
+Restart and test with a synthetic clip. Blank paths disable transcript generation. To exercise
+the full route in the server test suite, set `OPS_TEST_SPEECH` to a synthetic WAV containing
+the phrase “support call” along with those three paths and run the Ops communications tests.
+
+With Calls Replay enabled, select a recording of up to five minutes, enter the consent reference
+and confirm permission for both replay and transcription. Choose **Generate transcript**.
+Review and redact the editable text, then check the review box before attaching it.
+The preview records an audit event but saves no recording or text to the database.
+The server converts audio in a private temporary directory and removes it when the request
+finishes. Use protected ephemeral storage and clear abandoned temporary files after a crash.
+Each API process runs one conversion at a time. Changing the file clears consent and review.
 
 ### WhatsApp inbox
 
@@ -93,11 +109,29 @@ POST delivery. Pausing responds with HTTP 503, so previously attempted deliverie
 after reopening. Configuration status checks local values only.
 
 Use a test number to verify a signed text appears once, even after a retry. Non-text events and
-messages for other phone IDs are ignored. The inbox shows the oldest 30 unhandled texts. Only
-the last four sender digits are stored. Contact masking in text and transcripts is partial. Treat
+messages for other phone IDs are ignored. The inbox shows the oldest 30 unhandled texts. The list shows only
+the last four sender digits. With replies disabled, new texts retain no full routing number. Contact masking in text and transcripts is partial. Treat
 all content as sensitive. Never infer a customer identity from the suffix. **Mark handled** clears
-the stored message body and retains a duplicate check until expiry. There is no outbound send,
+the stored body and reply destination and retains a duplicate check until expiry. There is no
 customer matching, attachment intake or automatic ticket creation.
+
+### Reviewed WhatsApp replies
+
+1. Keep **WhatsApp replies** off during inbox setup. Store a separate `OPS_WHATSAPP_ACCESS_TOKEN`
+   in the server secret store and set `OPS_WHATSAPP_GRAPH_VERSION` to the version configured for
+   your Meta app (format `vNN.0`). Restart the API. Test with a dedicated test number first.
+2. An owner enables replies separately. Eligible texts received while both switches are on store
+   the original sender number, business phone ID and message ID together in an encrypted field.
+   Earlier inbox-only texts cannot be upgraded. The reply window closes 24 hours after the
+   incoming message timestamp. The hourly cleanup removes expired routing data.
+3. Support opens the text and selects **Review reply**. Check the full wording and sender suffix
+   before **Send WhatsApp reply**. The server chooses the original destination and consumes the
+   reply attempt before calling Meta. There is no arbitrary recipient field or automatic retry.
+4. Acceptance does not establish delivery. For a rejected or uncertain result check the provider
+   before following up. Mark handled only after review. Audit entries contain the internal message
+   ID and outcome. The application does not save the outgoing text.
+5. Pause replies to stop new attempts. Pausing the inbox also stops replies. A request already
+   submitted to Meta cannot be recalled. Reopening can restore unused, unexpired reply windows.
 
 Both channels reject access to expired records after 30 days from the call or message timestamp.
 The hourly `ops.communications.expiry` job deletes expired rows, including handled message

@@ -1,13 +1,14 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { confirmDialog } from '@ui/components/ui/notify';
 import { AiWorkspace } from './AiWorkspace';
 import { CallReplay } from './CallReplay';
 import { Communications } from './Communications';
-import { opsAccounts, opsSwitches, opsCalls, opsAccessCall, opsInbox, opsMessage, opsChannelStatus, opsSetSwitch } from './api';
+import { opsTranscribeCall, opsAccounts, opsSwitches, opsCalls, opsAccessCall, opsInbox, opsMessage, opsChannelStatus, opsSetSwitch } from './api';
 
 vi.mock('./api', () => ({
-  opsAccounts: vi.fn(), opsSwitches: vi.fn(), opsCalls: vi.fn(), opsAccessCall: vi.fn(),
+  opsTranscribeCall: vi.fn(), opsAccounts: vi.fn(), opsSwitches: vi.fn(), opsCalls: vi.fn(), opsAccessCall: vi.fn(),
   opsChannelStatus: vi.fn(), opsInbox: vi.fn(), opsMessage: vi.fn(), opsSetSwitch: vi.fn(),
   opsDraftActivity: vi.fn().mockResolvedValue({ created: 0, used: 0, discarded: 0 }),
 }));
@@ -111,4 +112,50 @@ it('allows deletion while replay and upload are paused', async () => {
   expect(screen.queryByText('Attach recording')).toBeNull();
   click('Remove recording');
   await waitFor(() => expect(opsAccessCall).toHaveBeenCalledWith('t', 'call', true));
+});
+
+it('reviews a sender-bound WhatsApp reply, allows cancellation and shows provider acceptance separately', async () => {
+  opsChannelStatus.mockResolvedValue({ configured: true, calls: false, whatsapp: true, replies: true, repliesConfigured: true });
+  opsInbox.mockResolvedValue([{ id: 'm', receivedAt: at, senderHint: '2020' }]);
+  opsMessage.mockResolvedValueOnce({ text: 'Help please', replyUntil: new Date(Date.now() + 60000).toISOString() })
+    .mockResolvedValueOnce({ replyStatus: 'ACCEPTED' });
+  render(<Communications owner={false} />);
+  fireEvent.click(await screen.findByText('Read message'));
+  const draft = await screen.findByLabelText(/Reply to sender ending in 2020/);
+  expect(screen.getByText('Review reply')).toBeDisabled();
+  fireEvent.change(draft, { target: { value: ' Which step? ' } });
+  confirmDialog.mockResolvedValueOnce(false);
+  click('Review reply');
+  await waitFor(() => expect(screen.getByText('Review reply')).toBeEnabled());
+  expect(opsMessage).toHaveBeenCalledTimes(1);
+  expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: 'Which step?' }));
+  click('Review reply');
+  expect(await screen.findByText(/Delivery is unverified/)).toBeVisible();
+  expect(opsMessage).toHaveBeenCalledWith('m', 'reply', { text: 'Which step?', confirmed: true });
+  expect(screen.queryByText('Review reply')).toBeNull();
+});
+
+it('requires separate transcription consent and fresh review after edits, and clears the draft on file change', async () => {
+  opsTranscribeCall.mockResolvedValue({ transcript: 'A sample call' });
+  render(<CallReplay ticket={{ id: 't', calls: 'enabled', transcription: true }} />);
+  click('Calls Replay');
+  fireEvent.click(await screen.findByText('Attach a consented recording'));
+  const file = screen.getByLabelText(/WAV, MP3/);
+  const selectFile = () => fireEvent.change(file, { target: { files: [new File(['test'], 'sample.wav', { type: 'audio/wav' })] } });
+  selectFile();
+  fireEvent.change(screen.getByLabelText('Consent reference'), { target: { value: 'verified-1' } });
+  fireEvent.click(screen.getByLabelText(/I verified consent to record/));
+  expect(screen.getByText('Generate transcript')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/consent for local transcription/));
+  click('Generate transcript');
+  const draft = await screen.findByDisplayValue('A sample call');
+  expect(opsTranscribeCall).toHaveBeenCalledWith('t', { audio: 'dGVzdA==', consent: true, transcriptionConsent: true, reference: 'verified-1' });
+  expect(screen.getByText('Attach recording')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText(/I checked the transcript/));
+  expect(screen.getByText('Attach recording')).toBeEnabled();
+  fireEvent.change(draft, { target: { value: 'Revised' } });
+  expect(screen.getByText('Attach recording')).toBeDisabled();
+  selectFile();
+  expect(screen.getByLabelText(/Redacted transcript/)).toHaveValue('');
+  expect(screen.getByLabelText(/consent for local transcription/)).not.toBeChecked();
 });
