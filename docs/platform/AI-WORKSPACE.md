@@ -4,11 +4,21 @@ Support drafts are off by default. The pilot runs inside the existing platform s
 
 ## Enable for one test company
 
-1. Apply the pending platform migrations in order, including the AI Workspace row-level policies and `20270122090000_ai_workspace_usage`. Deploy the API before enabling either control.
+1. Apply the pending platform migrations in order, through `20270123090000_ai_workspace_ticket_limit`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
 2. An Ops owner opens **Platform → AI Workspace** and chooses **Allow support drafts**. The existing operator verification applies.
-3. A company profile editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
+3. A company Owner or AI Workspace editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. Leave the per-ticket limit blank for this test. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
 4. On an open company ticket whose last public message came from a customer, a Support operator opens **Suggest reply**. The reply field must be empty. Try **Discard**, then request a new suggestion and choose **Use in reply**. Confirm the reply is editable and no message has been sent.
-5. Review the activity counters in Ops and the last ten outcomes in Admin Centre. Check another company without consent has no suggestion button.
+5. Review the activity counters in Ops and the draft outcomes and settings history in Admin Centre. Check another company without consent has no suggestion button.
+
+## Company permissions and history
+
+Under **Roles → Permissions → Settings → AI Workspace**, assign **View** to see company usage, draft outcomes and settings. Add **Edit** to manage consent and limits. Both must come from company-wide assignments. The Owner role receives both through the normal permission sync. Custom roles that previously relied on Company Profile need an explicit grant. Branch-only assignments, temporary support sessions and outside access restricted to selected apps cannot administer this company-wide feature.
+
+- **Daily limit per ticket** is optional. It applies to one ticket across all support operators and must be between 1 and the company limit. Leaving it blank keeps the company limit as the only cap. Existing companies retain their previous consent and limits on upgrade.
+- Saving changes invalidates pending previews. Usage remains counted until midnight IST, even after disabling and re-enabling suggestions. Lowering the daily limit below current usage leaves zero remaining. Manual replies stay available.
+- The settings API requires the revision from the latest read, including a null revision for the first save. If another editor saves first, discard the outdated edits and review the new settings. Each change and its audit record are written together.
+- **Draft history** covers today, seven days or 30 days by creation date in India. Use the outcome filter to check pending, expired, chosen and discarded drafts. **Settings history** shows up to ten recent changes. These views omit ticket content and operator identifiers. People with the appropriate audit permissions can review the actor in Company activity.
+- These controls cover support reply suggestions for this company. Internal Ops assistants and their costs remain under Ops control.
 
 ## Limits and review
 

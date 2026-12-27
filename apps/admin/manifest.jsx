@@ -213,7 +213,7 @@ export const adminApp = {
     /* Workspace plan P2: readers, connectors, webhooks, sign-on, keys and mail, and whether they work; the server's gate is the company profile's (routes/workspaceWaiting.ts). */
     { key: 'integrations', label: 'Integrations', icon: NAV.integrations, permission: 'SETTINGS::Company Profile::VIEW' },
     /* What Workspace sends on its own for this company; the server's gate is the company profile's (routes/automations.ts). */
-    { key: 'aiWorkspace', label: 'AI Workspace', icon: NAV.aiWorkspace, permission: 'SETTINGS::Company Profile::VIEW' },
+    { key: 'aiWorkspace', label: 'AI Workspace', icon: NAV.aiWorkspace, permission: 'SETTINGS::AI Workspace::VIEW' },
     { key: 'automations', label: 'Automations', icon: NAV.automations, permission: 'SETTINGS::Company Profile::VIEW' },
     /* B5: every app's switchable emails, for the apps the company has on; the server's own gate (routes/email.ts). */
     { key: 'notifications', label: 'Email notifications', icon: NAV.notifications, permission: 'SETTINGS::Company Profile::VIEW' },
