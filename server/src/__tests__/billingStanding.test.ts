@@ -143,6 +143,10 @@ describe('a failed online payment', () => {
     expect(await tellPaymentFailed(ev())).toBe(true);
     expect(await tellPaymentFailed(ev())).toBe(false);
     expect(await mails()).toBe(1);
+    const notice = await platformPrisma.emailOutbox.findFirstOrThrow({ where: { relatedId: inv.id, templateKey: 'billing.payment_failed' } });
+    const { beforeReminder } = await import('../billing/reminderPolicy.js');
+    await saveInvoicing({ remindersOn: false }, 'test');
+    expect(await beforeReminder(notice, new Date())).toMatch(/switched off/);
   }, 60_000);
 
   it('raises a staff alert, and so does a refused webhook', async () => {

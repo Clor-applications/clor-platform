@@ -50,7 +50,7 @@ vi.mock('./api', () => ({
   opsRenewals: () => Promise.resolve({ renewals: { on: true, daysBefore: 7 }, upcoming: [] }),
   opsRunRenewals: () => Promise.resolve({ issued: 0, skipped: 0, failed: [] }),
 }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: toast, confirmDialog: (o) => api.confirm(o) }));
 
 import { InvoicePage, Invoices, daysLate, sendWords } from './Invoices';
@@ -302,6 +302,56 @@ describe('emailing an invoice', () => {
     expect(api.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ confirmLabel: 'Send reminder', message: expect.stringContaining('owner@kaveri.in') }));
     expect(await screen.findByText('Reminded once, last on 17 Nov 2026')).toBeTruthy();
     await waitFor(() => expect(api.sends).toHaveBeenCalledTimes(3));
+  });
+
+  it('keeps both send actions off while a retry is scheduled and refreshes without sending', async () => {
+    api.one.mockResolvedValue({ ...issued, emailTo: draft.emailTo });
+    const mail = { id: 'r1', kind: 'REMINDER', toEmail: draft.emailTo, createdAt: issued.issueDate };
+    api.sends.mockResolvedValueOnce({ sends: [{ ...mail, delivery: 'FAILED', nextAttemptAt: '2026-11-20T18:30:00Z' }] })
+      .mockResolvedValueOnce({ sends: [{ ...mail, delivery: 'FAILED', template: 'billing.payment_failed', retryInProgress: true }] })
+      .mockResolvedValueOnce({ sends: [{ ...mail, delivery: 'SENT' }] });
+    page();
+    expect(await screen.findByText(/21 Nov 2026.*IST/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send reminder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check email history' }));
+    expect(await screen.findByText(/Retry in progress/)).toBeVisible();
+    expect(screen.getByText('Payment failed notice')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check email history' }));
+    expect(await screen.findByRole('button', { name: 'Send reminder' })).toBeEnabled();
+    expect(api.sends).toHaveBeenCalledTimes(3);
+    expect(api.remind).not.toHaveBeenCalled();
+    expect(api.sendAgain).not.toHaveBeenCalled();
+  });
+
+  it('checks history after a lost reply and does not repeat a send', async () => {
+    api.one.mockResolvedValue({ ...issued, emailTo: draft.emailTo });
+    api.remind.mockRejectedValue(new Error('Connection lost'));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Send reminder' }));
+    const check = await screen.findByRole('button', { name: 'Check email history' });
+    expect(check).toHaveFocus();
+    expect(screen.getByText(/Check the latest email attempt/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
+    api.sends.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ sends: [{ id: 'mail', delivery: 'QUEUED', createdAt: issued.issueDate, toEmail: draft.emailTo, kind: 'REMINDER' }] });
+    fireEvent.click(check);
+    expect(await screen.findByText(/Email history could not be loaded/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send reminder' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/waiting for delivery/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send reminder' })).toBeNull();
+    expect(api.remind).toHaveBeenCalledTimes(1);
+    expect(api.sendAgain).not.toHaveBeenCalled();
+  });
+
+  it('does not display or email a different invoice returned by mistake', async () => {
+    api.one.mockResolvedValue({ ...issued, id: 'other', emailTo: draft.emailTo });
+    page();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByText(issued.number)).toBeNull();
+    expect(api.sends).not.toHaveBeenCalled();
+    expect(api.remind).not.toHaveBeenCalled();
   });
 
   it('a refusal from the server is shown as it is', async () => {

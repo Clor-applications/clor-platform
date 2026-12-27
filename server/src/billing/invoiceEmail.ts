@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
+import { ASKING_TEMPLATES } from './paymentRequestTemplates.js';
 import { reminderGate } from './reminderPolicy.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
-import { sendTemplate } from '../services/mailer.js';
+import { CLAIM_MS, sendTemplate } from '../services/mailer.js';
 import { rupees } from '../services/pricing/engine.js';
 import { SYSTEM_OPERATOR } from '../routes/ops.js';
 import { getInvoice, type Buyer } from './invoices.js';
@@ -90,11 +91,32 @@ export async function recordedSend(row: SendRow, send: () => Promise<Outbox>): P
   const id = randomUUID();
   const dedupeKey = row.kind === 'ISSUED' ? `${row.invoiceId}:issued` : row.auto ? `${row.invoiceId}:auto:${row.step}` : id;
   try {
-    await db(() =>
-      platformPrisma.billingInvoiceSend.create({
+    // Reserve a manual send in the same transaction as the duplicate check.
+    // Release the lock before creating a payment link or talking to the mailer.
+    await db(() => platformPrisma.$transaction(async tx => {
+      if (!row.auto && row.kind !== 'ISSUED') {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'invoice-email:' + row.invoiceId}, 0))`;
+        const pending = await tx.emailOutbox.findFirst({ where: {
+          accountId: row.accountId, relatedType: 'BillingInvoice', relatedId: row.invoiceId,
+          templateKey: { in: ASKING_TEMPLATES },
+          OR: [
+            { status: 'QUEUED' },
+            { status: 'FAILED', nextAttemptAt: { not: null } },
+            { status: 'FAILED', claimedAt: { gte: new Date(Date.now() - CLAIM_MS) } },
+          ],
+        }, select: { id: true } });
+        if (pending) throw new PaymentsError('An email is waiting for delivery. Check Email history before sending another.', 409);
+        const recent = await tx.billingInvoiceSend.findFirst({ where: {
+          invoiceId: row.invoiceId, accountId: row.accountId,
+          OR: [{ kind: row.kind }, { outboxId: null }],
+          createdAt: { gt: new Date(Date.now() - SAME_AGAIN_MS) },
+        }, select: { id: true } });
+        if (recent) throw new PaymentsError('An email was requested a moment ago. Check Email history before trying again.', 409);
+      }
+      await tx.billingInvoiceSend.create({
         data: { id, invoiceId: row.invoiceId, accountId: row.accountId, kind: row.kind, step: row.step.slice(0, 40), auto: row.auto, toEmail: row.toEmail, sentByUserId: row.userId ?? null, dedupeKey },
-      }),
-    );
+      });
+    }));
   } catch (e) {
     if (isUnique(e)) return { skipped: true };
     throw e;
@@ -164,11 +186,6 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
   if (!to) throw new PaymentsError('Add the customer’s email to the invoice first.', 409);
   const changedRecipient = () => new PaymentsError('The recipient changed. Review the current email address before sending.', 409);
   if (opts.expectedEmail !== undefined && to.email !== opts.expectedEmail) throw changedRecipient();
-  if (!auto && kind !== 'ISSUED') {
-    const justNow = await db(() => platformPrisma.billingInvoiceSend.count({ where: { invoiceId, kind, createdAt: { gt: new Date(Date.now() - SAME_AGAIN_MS) } } }));
-    if (justNow) throw new PaymentsError('This was sent a moment ago. Wait a minute before sending it again.', 409);
-  }
-
   let template = 'billing.invoice_issued';
   const r = await recordedSend({ invoiceId, accountId: inv.accountId, kind, step, auto, toEmail: to.email, userId }, async () => {
     /* A link to pay online when a gateway is on. No link is no reason to hold the email: the UPI and bank details go instead. */
@@ -191,6 +208,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
     template = kind === 'REMINDER' ? (overdue ? 'billing.invoice_overdue' : 'billing.invoice_reminder') : 'billing.invoice_issued';
     return sendTemplate({
       reminderAt: opts.reminderAt,
+      invoiceReminderSource: kind === 'REMINDER' ? (auto ? 'automatic' : 'manual') : undefined,
       templateKey: template,
       to: to.email,
       toName: to.name,
@@ -212,7 +230,10 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
       },
     });
   });
-  if (!r.skipped && r.delivery === 'SUPPRESSED') return { sent: false, skipped: 'REMINDERS_OFF', to: to.email };
+  if (!r.skipped && r.delivery === 'SUPPRESSED') {
+    if (!auto) throw new PaymentsError('Email stopped before delivery. Check the recipient, payment and contact preferences in the email log before trying again.', 409);
+    return { sent: false, skipped: 'REMINDERS_OFF', to: to.email };
+  }
   if (r.skipped) return { sent: false, skipped: 'ALREADY_SENT', to: to.email };
 
   /* The mail is with the mailer: what follows is bookkeeping and never undoes it. */
@@ -237,7 +258,7 @@ export async function invoiceSends(invoiceId: string) {
     const outboxIds = rows.map((r) => r.outboxId).filter((x): x is string => Boolean(x));
     const userIds = [...new Set(rows.map((r) => r.sentByUserId).filter((x): x is string => Boolean(x)))];
     const [mails, users] = await Promise.all([
-      outboxIds.length ? platformPrisma.emailOutbox.findMany({ where: { id: { in: outboxIds } }, select: { id: true, status: true, sentAt: true, lastError: true, templateKey: true, subject: true } }) : [],
+      outboxIds.length ? platformPrisma.emailOutbox.findMany({ where: { id: { in: outboxIds } }, select: { id: true, status: true, sentAt: true, nextAttemptAt: true, claimedAt: true, lastError: true, templateKey: true, subject: true } }) : [],
       userIds.length ? platformPrisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true, email: true } }) : [],
     ]);
     const mail = new Map(mails.map((m) => [m.id, m]));
@@ -256,6 +277,8 @@ export async function invoiceSends(invoiceId: string) {
         outboxId: r.outboxId,
         delivery: m?.status || null,
         deliveredAt: m?.sentAt || null,
+        nextAttemptAt: m?.nextAttemptAt || null,
+        retryInProgress: Boolean(m?.status === 'FAILED' && m.claimedAt && +m.claimedAt >= Date.now() - CLAIM_MS),
         deliveryError: m?.lastError || null,
         template: m?.templateKey || null,
         subject: m?.subject || null,

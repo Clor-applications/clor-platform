@@ -245,6 +245,8 @@ export type SendOptions = {
   /** Set for messages the recipient cannot opt out of. */
   transactional?: boolean;
   reminderAt?: Date;
+  /** Initial send only. A retry reads the recorded invoice send instead. */
+  invoiceReminderSource?: 'manual' | 'automatic';
   /** An HTML rendering to send alongside the text (a report table); the text stays the fallback. */
   html?: string;
   /** Small files to send with it (a report CSV). Stored with the message so a retry carries them. */
@@ -375,7 +377,7 @@ export async function sendTemplate(opts: SendOptions) {
     },
   });
 
-  return attempt(row, opts.accountId, opts.orgId, opts.reminderAt);
+  return attempt(row, opts.accountId, opts.orgId, opts);
 }
 
 /**
@@ -483,13 +485,13 @@ export async function deliverReviewedFailure(expected: Pick<OutboxRow, 'id' | 'a
 type OutboxRow = NonNullable<Awaited<ReturnType<typeof platformPrisma.emailOutbox.findUnique>>>;
 
 /** One try of a row the caller has claimed. Never throws for a send that failed: the outcome is on the row. */
-async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string | null, reminderAt?: Date) {
+async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string | null, initial?: Pick<SendOptions, 'reminderAt' | 'invoiceReminderSource'>) {
 
   const resolved = await resolveTransport(accountId ?? row.accountId, orgId ?? row.orgId);
   const transport = resolved.source === 'system' ? { ...resolved, ...(await platformSender(row, resolved.from)) } : resolved;
 
   try {
-    const gate = await beforeInvitation(row) ?? await beforeReminder(row, reminderAt ?? new Date());
+    const gate = await beforeInvitation(row) ?? await beforeReminder(row, initial?.reminderAt ?? new Date(), initial?.invoiceReminderSource);
     if (gate) {
       const deferred = gate instanceof Date;
       return await platformPrisma.emailOutbox.update({ where: { id: row.id }, data: {

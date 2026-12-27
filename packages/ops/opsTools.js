@@ -23,9 +23,10 @@ export const ROLE_CAN = {
 /** May this role do something open to these roles? The owner may do everything. */
 export const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 
-export const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-
-export const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
+// Ops queues, payment dates and callback windows use the same India calendar.
+const calendar = { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' };
+export const day = d => d ? new Date(d).toLocaleDateString('en-IN', calendar) : '—';
+export const when = d => d ? new Date(d).toLocaleString('en-IN', { ...calendar, hour: 'numeric', minute: '2-digit' }) : '—';
 
 /* clor.in's names for the apps a plan carries. */
 export const APP_NAMES = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', projects: 'Projects' };
