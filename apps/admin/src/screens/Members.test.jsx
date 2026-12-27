@@ -126,6 +126,25 @@ describe('Workspace → Members', () => {
   });
 
   /* Links arrive with what to show: Home's line about administrators, or one person picked in search. */
+  it('explains a disabled sign-in on the existing member without changing access', async () => {
+    api.accountPeople.mockResolvedValueOnce({ ...DIR, people: [{ ...DIR.people[1], status: 'SUSPENDED' }] });
+    render(<Members params={{ member: 'u2' }} tenant={{ id: 'c2' }} />);
+    expect(await screen.findByText(/the directory shows their sign-in is off/)).toBeVisible();
+    expect(api.memberAccess).toHaveBeenCalledWith('u2');
+    expect(api.createInvitation).not.toHaveBeenCalled();
+    expect(api.reinstateMember).not.toHaveBeenCalled();
+    expect(companyApi.reactivateUser).not.toHaveBeenCalled();
+  });
+
+  it('keeps a multi-person setup review on the selected company and leaves invitations closed', async () => {
+    render(<Members params={{ companyId: 'c2' }} tenant={{ id: 'c2' }} />);
+    expect(await screen.findByText('Kavya')).toBeVisible();
+    expect(screen.queryByText('Rohit')).toBeNull();
+    expect(screen.queryByText('Meera')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.createInvitation).not.toHaveBeenCalled();
+  });
+
   it('opens filtered to what a link asked for, and opens one person from search', async () => {
     const { unmount } = render(<Members params={{ risk: 'no2fa' }} />);
     expect(await screen.findByText('Rohit')).toBeInTheDocument();

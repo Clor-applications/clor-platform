@@ -28,7 +28,15 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
   const privileged = members.filter((m) => m.status === 'ACTIVE' && isPrivileged(m));
   const pending = pendingHere ?? (invitations || []).some(i => i.status === 'PENDING'
     && (i.grants || i.companies || []).some(grant => grant.orgId === tenantId));
-  const missingAccess = here.filter(m => !m.place.isAdmin && !m.place.apps?.length);
+  // Membership can stay active when the person's sign-in has been switched
+  // off. Keep them on the team and review the existing record before inviting.
+  const disabled = here.filter(m => m.canSignIn === false);
+  const missingAccess = here.filter(m => m.canSignIn !== false && !m.place.isAdmin && !m.place.apps?.length);
+  const review = [...disabled, ...missingAccess];
+  const accessHelp = [
+    disabled.length && `Sign-in is off for ${disabled.length} ${disabled.length === 1 ? 'member' : 'members'}. Check their status in Members. Keep intentional restrictions in place.`,
+    missingAccess.length && `${missingAccess.length} active ${missingAccess.length === 1 ? 'person needs' : 'people need'} an app role in this company. Review their branch access in Members.`,
+  ].filter(Boolean).join(' ');
   const details = [!profile?.pan && 'PAN', !profile?.addressLine && 'registered address'].filter(Boolean);
   return [
     {
@@ -53,11 +61,10 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
       key: 'access',
       title: 'Check app access for active members',
       result: pending ? 'Active members have access. Check new members again after they accept.' : 'Active members have access.',
-      text: missingAccess.length
-        ? `${missingAccess.length} active ${missingAccess.length === 1 ? 'person needs' : 'people need'} an app role in this company. Review their branch access in Members.`
-        : 'Check company membership and assign a role that opens an app.',
+      text: accessHelp || 'Check company membership and assign a role that opens an app.',
       screen: 'members',
-      done: here.length > 0 && missingAccess.length === 0,
+      params: review.length === 1 && review[0].userId ? { member: review[0].userId } : { companyId: tenantId },
+      done: here.length > 0 && review.length === 0,
     },
     ...appSteps(subscriptions, checks),
     {
