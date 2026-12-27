@@ -2,11 +2,12 @@ import { TrialExtension } from './TrialExtension';
 import { quoteOrigin } from './trialQuoteRoute';
 import { TrialQuote } from './TrialQuote';
 import { daysLeft } from './trialDays';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Search } from 'lucide-react';
 import { useQueue, useQueueView } from './useQueue';
-import { notify } from '@ui/components/ui/notify';
+import { confirmDialog, notify } from '@ui/components/ui/notify';
+import { dayTimeText } from '@ui/utils/errorWords';
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { Err, Loading, Pager, errorWords } from './kit';
 import { opsAccounts, opsResendSignup, opsSignups } from './api';
@@ -39,7 +40,7 @@ const appName = (code) => APPS.find(([k]) => k === code)?.[1] || code;
 const appsText = (codes = []) => APPS.filter(([k]) => codes.includes(k)).map(([, n]) => n).join(', ') || '—';
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
-const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
+const SIGNUP_STATE = { PENDING: ['Awaiting setup', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
 const QUOTES = { all: 'All trials', saved: 'Saved quote', pending: 'Decision pending', expired: 'Expired quote', none: 'No saved quote' };
 const FILTERS = { all: 'All sign-ups', PENDING: 'Pending', CONFIRMED: 'Activated', EXPIRED: 'Expired' };
 export function Trials({ role, openAccount, openSubscription = openAccount, ending = '', activity, views, go }) {
@@ -69,6 +70,18 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
     if (page && accounts && !accounts.accounts.length) change({ page: page - 1 });
     if (signupPage && signups && !signups.signups.length) change({ signupPage: signupPage - 1 });
   }, [page, accounts, signupPage, signups, change]);
+  // The row disappears while loading. Return to the outcome, never to the
+  // replacement button where a second press of Enter could start a new send.
+  const reviewId = useRef(null);
+  const signupList = useRef(null);
+  const signupSearch = useRef(null);
+  useLayoutEffect(() => {
+    if (!reviewId.current || (!signups && !signupError)) return;
+    const cells = signupList.current?.querySelectorAll('[data-signup-status]') || [];
+    const target = Array.from(cells).find(cell => cell.dataset.signupStatus === reviewId.current);
+    if (document.activeElement === document.body) (target || signupSearch.current)?.focus();
+    if (signups) reviewId.current = null;
+  }, [signups, signupError]);
   const counts = signups?.counts;
   const count = key => key === 'all' ? Object.values(counts).reduce((sum, value) => sum + value, 0) : counts[key] || 0;
   const billing = may(role, 'BILLING');
@@ -171,7 +184,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
         <div className="ops-task-tools mb-4" role="search" aria-label="Filter sign-ups">
           <label>
             <Search size={17} aria-hidden="true" />
-            <input className="ui-input" type="search" aria-label="Search sign-ups" placeholder="Email or company" maxLength={100} value={q} onChange={e => change({ q: e.target.value, signupPage: 0 })} />
+            <input className="ui-input" type="search" ref={signupSearch} aria-label="Search sign-ups" placeholder="Email or company" maxLength={100} value={q} onChange={e => change({ q: e.target.value, signupPage: 0 })} />
           </label>
           <select className="ui-select" aria-label="Sign-up status" value={status} onChange={e => change({ status: e.target.value, signupPage: 0 })}>
             {Object.entries(FILTERS).map(([key, label]) => <option key={key} value={key}>{label}{counts ? ` (${count(key)})` : ''}</option>)}
@@ -200,7 +213,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                   <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody ref={signupList}>
                 {signups.signups.map((s) => {
                   const [label, tone] = SIGNUP_STATE[s.status] || [s.status, 'ws-pill'];
                   return (
@@ -219,13 +232,13 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                         )}
                         {s.status === 'CONFIRMED' ? <div className="ws-item-sub">{appsText(s.apps)}{s.trialDays ? ` · ${s.trialDays} days` : ''}</div> : null}
                       </td>
-                      <td data-label="Status">
+                      <td data-label="Status" data-signup-status={s.id} tabIndex={-1}>
                         <span className={tone}>{label}</span>
-                        {s.status !== 'CONFIRMED' && s.expiresAt && <div className="ws-item-sub">{s.status === 'PENDING' ? 'Expires ' : ''}{new Date(s.expiresAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div>}
-                        {s.sendCount > 1 && <div className="ws-item-sub">Sent {s.sendCount} times</div>}
+                        {s.status !== 'CONFIRMED' && s.expiresAt && <div className="ws-item-sub">{s.status === 'PENDING' ? 'Expires ' : 'Expired '}{dayTimeText(s.expiresAt)} IST</div>}
+                        {s.lastSentAt && s.status !== 'CONFIRMED' && <div className="ws-item-sub">Last attempt {dayTimeText(s.lastSentAt)} IST · {s.sendCount} total</div>}
                       </td>
                       <td className="ops-stack-actions num">
-                        {support && s.status !== 'CONFIRMED' ? <ResendButton id={s.id} onDone={loadSignups} /> : null}
+                        {support && s.status !== 'CONFIRMED' ? <ResendButton key={s.updatedAt} signup={s} onDone={() => { reviewId.current = s.id; loadSignups(); }} /> : null}
                       </td>
                     </tr>
                   );
@@ -242,20 +255,45 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
   );
 }
 
-function ResendButton({ id, onDone }) {
+function ResendButton({ signup, onDone }) {
   const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState('');
+  const refresh = useRef(null);
+  useLayoutEffect(() => { if (check) refresh.current?.focus(); }, [check]);
+
   const send = async () => {
+    if (busy || check) return;
     setBusy(true);
     try {
-      await opsResendSignup(id);
-      notify.success('A new link is on its way. The old one no longer works.');
-      onDone();
+      if (!await confirmDialog({
+        title: 'Replace the trial link?',
+        message: `Send a new setup link to ${signup.email}? The previous link will stop working immediately. Check whether the customer is still using it.`,
+        confirmLabel: 'Replace and send',
+      })) return;
+      const result = await opsResendSignup(signup.id, signup.updatedAt);
+      const row = result?.signup;
+      if (row?.id !== signup.id || row.email !== signup.email || row.status !== 'PENDING' || row.sendCount !== signup.sendCount + 1) {
+        setCheck('We could not confirm the new link. Check the latest attempt before sending another.');
+      } else if (result.delivery === 'SENT') {
+        notify.success('The mail service accepted the new link. The previous link no longer works.');
+        onDone();
+      } else {
+        setCheck('The previous link is no longer valid. Check the email log for delivery or a retry before sending again.');
+      }
     } catch (e) {
-      notify.error(errorWords(e, 'send the link'));
+      if (e?.status === 409) setCheck(errorWords(e, 'replace the trial link'));
+      else if (!e?.status || e.status === 408 || e.status >= 500) {
+        setCheck('We could not confirm the change. Check the latest attempt before sending another link.');
+      } else notify.error(errorWords(e, 'send the link'));
     } finally {
       setBusy(false);
     }
   };
+
+  if (check || !signup.updatedAt) return <div>
+    <p className="ws-item-sub" role="status">{check || 'Refresh for the latest sign-up details.'}</p>
+    <button type="button" ref={refresh} className="ws-btn ws-btn--quiet ws-btn--small" onClick={onDone}>Refresh sign-ups</button>
+  </div>;
   return (
     <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy} onClick={send}>Send link again</Button>
   );
