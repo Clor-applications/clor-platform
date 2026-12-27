@@ -13,7 +13,7 @@ const RULES: Array<[Mark, RegExp]> = [
   ['RELEASE', /^(scripts\/((release(-aws)?|migrate)\.sh|releaseStamp\.mjs)|deploy\/|cloudbuild[^/]*\.yaml$|console\/api\/Dockerfile$)/],
   ['ACCESS', /^(server\/src\/middleware\/|server\/src\/routes\/auth|console\/api\/)/],
   ['AI_WORKSPACE', /^server\/src\/(routes\/(aiWorkspace|opsAssistants|opsCommunications)\.ts|services\/(aiWorkspace\/|platformSwitches\.ts))/],
-  ['AI_WORKSPACE', /^(apps\/admin\/src\/screens\/AiWorkspace|packages\/ops\/(AiWorkspace|SupportDraft|OpsAssistants|CustomerSuccess|CallReplay|Communications|Monitoring|Assignments|TeamManager|Responsibilities))\.jsx$/],
+  ['AI_WORKSPACE', /^(apps\/admin\/src\/screens\/AiWorkspace|packages\/ops\/(AiWorkspace|SupportDraft|OpsAssistants|CustomerSuccess|CallReplay|Communications|Monitoring|Assignments|TeamManager|Responsibilities|Enquiries))\.jsx$/],
   ['AI_WORKSPACE', /^packages\/ops\/teamRequest\.js$/],
   ['AI_WORKSPACE', /^server\/prisma\/platform\/migrations\/\d+_(ai_workspace|ops_communications|ops_replay_rls|ops_whatsapp_replies)/],
   ['BOOKS', /^apps\/accounting\//],
