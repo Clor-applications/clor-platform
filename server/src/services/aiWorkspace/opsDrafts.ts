@@ -69,7 +69,7 @@ export async function preview(operator: string, input: Input) {
   const inv = item.invoice;
   const amount = inv && (inv.total / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
   const line = inv ? 'Our records show invoice ' + inv.number + ' for ' + amount + ', due on ' + istDate(inv.dueDate!) + ', as unpaid.'
-    : item.afterDemo ? 'Thank you for taking the time to explore CLOR.' : 'Thank you for your interest in CLOR.';
+    : item.opening;
   const text = ['Hello,', line + ' ' + question.text + (inv ? ' If you have already paid, please disregard this reminder.' : ''), 'CLOR team'].join('\n\n');
   // Keep the exact preview bound to this operator without persisting its text.
   const audit = await db.$transaction(async tx => {

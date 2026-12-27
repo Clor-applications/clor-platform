@@ -2,6 +2,7 @@ import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../../utils/tenantScope.js';
 import { istDate } from '../../utils/istDate.js';
 import { emitEvent } from '../events/bus.js';
+import { supportOpening } from './replyContext.js';
 import { matchSupportReply } from './matchSupportReply.js';
 
 export const agentKey = 'support-reply';
@@ -58,8 +59,8 @@ export async function supportDraft(ticketId: string, operator: string, reviewedA
   const company = { orgId: ticket.orgId, accountId: ticket.accountId };
   return runInTenant(company.orgId, () => platformPrisma.$transaction(async tx => {
     const agent = await lockSettings(tx, company);
-    const [current] = await tx.$queryRaw<{ updatedAt: Date }[]>`
-      SELECT "updatedAt" FROM "SupportTicket" WHERE id = ${ticketId}
+    const [current] = await tx.$queryRaw<{ updatedAt: Date; number: number; app: string | null }[]>`
+      SELECT "updatedAt", number, app FROM "SupportTicket" WHERE id = ${ticketId}
         AND "orgId" = ${company.orgId} AND "accountId" = ${company.accountId} AND status = 'OPEN' FOR SHARE`;
     if (!current || +current.updatedAt !== Date.parse(reviewedAt)) throw new DraftError(409, 'Reload and review the latest ticket.');
     const last = await tx.supportMessage.findFirst({
@@ -67,7 +68,8 @@ export async function supportDraft(ticketId: string, operator: string, reviewedA
       select: { id: true, body: true, fromStaff: true },
     });
     if (!last || last.fromStaff) throw new DraftError(409, 'Wait for a customer message.');
-    const { key, text } = matchSupportReply(last.body);
+    const { key, text: question } = matchSupportReply(last.body);
+    const text = supportOpening(current.number, current.app) + '\n\n' + question;
     const now = new Date();
     const source = { ...company, agentId: agent.id, subjectId: ticketId, subjectUpdatedAt: current.updatedAt,
       sourceMessageId: last.id, createdByUserId: operator, templateKey: key };

@@ -38,7 +38,7 @@ it('isolates opt-in, serializes quota and lets only the original operator review
       .expect(res => { if (res.status === 200) revision = res.body.revision; });
   const toggle = (open: boolean) => request(app).put(global).set(owner.h).send({ open }).expect(200);
   const ticket = () => db.supportTicket.create({ data: {
-    accountId: c.accountId, orgId: c.orgId, openedByUserId: c.userId, subject: 'Private title',
+    accountId: c.accountId, orgId: c.orgId, openedByUserId: c.userId, subject: 'Private title', app: 'people',
     messages: { create: [
       { authorUserId: c.userId, body: 'I cannot log in SECRET_493', createdAt: new Date(Date.now() - 1000) },
       { authorUserId: support.userId, body: 'payment charged twice', fromStaff: true, internal: true },
@@ -70,6 +70,9 @@ it('isolates opt-in, serializes quota and lets only the original operator review
     const [first, second] = await Promise.all([draft().expect(200), draft().expect(200)]);
     expect(first.body.runId).toBe(second.body.runId);
     expect(first.body.topic).toBe('login');
+    expect(first.body.text).toContain('CLOR People');
+    expect(first.body.text).toContain('T-' + a.number);
+    expect(first.body.text).not.toMatch(/payment|Private title/i);
     expect(first.text).not.toContain('SECRET_493');
     const reviewPath = path(a.id) + '/' + first.body.runId;
     const use = { ...version, decision: 'USED', preview: first.body.text };

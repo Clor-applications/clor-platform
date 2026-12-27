@@ -8,6 +8,7 @@ import { registerJob } from '../jobRegistry.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 import { DraftError, todayIST } from './support.js';
 import { overdue, salesDue } from './brief.js';
+import { salesOpening } from './replyContext.js';
 import { localModel, suggest, validWording } from './localModel.js';
 
 type Input = { id: string; kind: 'sales' | 'finance'; updatedAt: string };
@@ -18,9 +19,9 @@ export const changed = () => new DraftError(409, 'The record or settings changed
 export async function source(input: Input, now: Date) {
   const where = { id: input.id, updatedAt: new Date(input.updatedAt) };
   if (input.kind === 'sales') {
-    const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true } });
+    const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true, apps: true } });
     if (!lead) throw changed();
-    return { accountId: null, afterDemo: lead.status === 'DEMO_DONE', invoice: null };
+    return { opening: salesOpening(lead.status, lead.apps), accountId: null, afterDemo: lead.status === 'DEMO_DONE', invoice: null };
   }
   const inv = await db.billingInvoice.findFirst({
     where: { ...where, ...overdue(now), remindersOff: false },
@@ -77,7 +78,7 @@ export async function preparedQuestion(input: Input, revision: string, task: 'in
 
 // Do not present a second copy of the same work after a human decision.
 // A changed enquiry or bill is new work, even on the same Indian calendar day.
-async function decisions(now: Date) {
+export async function decisions(now: Date) {
   return db.$queryRaw<Input[]>`
     SELECT DISTINCT p.detail->>'kind' AS kind, p.detail->>'id' AS id, p.detail->>'updatedAt' AS "updatedAt"
     FROM "OperatorAuditEvent" r JOIN "OperatorAuditEvent" p ON p.id = r.detail->>'previewId'

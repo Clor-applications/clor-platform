@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { outsideTenant } from '../utils/tenantScope.js';
+import { enquiries, enquiryQuery } from '../services/aiWorkspace/enquiries.js';
 import { assignmentCommand, assignmentReport, runAssignmentCommand } from '../services/aiWorkspace/assignments.js';
 import { costsRequest, saveCosts } from '../services/aiWorkspace/meter.js';
 import { lastCheck, period, usageReport } from '../services/aiWorkspace/monitor.js';
@@ -16,7 +17,7 @@ function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
   return async (req: Request, res: Response) => {
     res.set('Cache-Control', 'private, no-store');
     try {
-      const result = await outsideTenant('ops: internal assistants for CLOR leads and billing', () => load(req, res.locals.operatorRole));
+      const result = await outsideTenant('ops: internal assistants for CLOR sales, support and billing', () => load(req, res.locals.operatorRole));
       res.json(result);
     } catch (error) {
       if (error instanceof DraftError) return res.status(error.status).json({ error: error.message });
@@ -24,6 +25,12 @@ function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
     }
   };
 }
+
+opsAssistantsRouter.get('/ops/assistants/enquiries', requireOperatorRole('SALES', 'SUPPORT'), staffOnly((req, role) => {
+  const query = enquiryQuery.safeParse(req.query);
+  if (!query.success) throw new DraftError(400, 'Choose a valid enquiry queue and page.');
+  return enquiries(req.auth!.userId, role, query.data);
+}));
 
 opsAssistantsRouter.get('/ops/assistants/assignments', requireOperatorRole(), staffOnly(() => assignmentReport()));
 
