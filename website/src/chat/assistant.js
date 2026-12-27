@@ -54,6 +54,9 @@ const entries = index();
 // These passages are already published by the site. Resolve unambiguous terms
 // directly so an unavailable model does not turn a feature question into a lead.
 const features = [
+  [/\b(firm accounts?|firm workspace|staff assignments)\b/i, 'Firm accounts'],
+  [/\b(api keys?|rotate (?:a |my |the )?tokens?|connector tokens?)\b/i, 'Keys and tokens'],
+  [/\b(steps in a sale|sales workflow|sale to the ledger)\b/i, 'From a sale to the ledger'],
   [/\b(financial reports?|books reports?|profit and loss|balance sheet|trial balance|day book)\b/i, 'Books · Reports'],
   [/\b(scim|directory sync|sync (our |my )?directory)\b/i, 'Directory sync (SCIM)'],
   [/\b(webhooks?|attendance api)\b/i, 'API and webhooks'],
@@ -69,12 +72,14 @@ const features = [
 // Give the selector a short list with stable IDs and a small context window.
 function candidates(question, prior) {
   const words = [...new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g))].filter(
-    word => !/^(the|for|and|can|will|are|with|does|your|how|what|which|clor|have|from|that|you)$/.test(word));
+    word => !/^(the|for|and|can|will|are|with|does|your|how|what|which|clor|have|from|that|you|set|who|where|there|way|our|about|not|this|their|these|those|its|was|why|when|use|see|into|has|any|myself)$/.test(word));
   return entries.map((item, i) => {
     const title = item.title.toLowerCase();
     const body = item.text.toLowerCase();
-    const score = words.reduce((n, word) => n + (title.includes(word) ? 3 : body.includes(word) ? 1 : 0), 0);
-    return { id: i + 1, item, score: score + (prior?.path === item.path ? 0.5 : 0) };
+    const tokens = new Set(title.split(/[^a-z0-9]+/));
+    const terms = new Set(body.split(/[^a-z0-9]+/));
+    const score = words.reduce((n, word) => n + (tokens.has(word) ? 3 : terms.has(word) ? 1 : 0), 0);
+    return { id: i + 1, item, score: score && prior?.path === item.path ? score + 0.5 : score };
   }).filter(row => row.score > 0).sort((a, b) => b.score - a.score).slice(0, 8);
 }
 
@@ -128,7 +133,7 @@ export async function answer({ ai, messages, page }) {
       max_tokens: 16,
       temperature: 0,
     });
-    const id = String(out?.response ?? '').trim();
+    const id = String(out?.response ?? '').trim().replace(/\.$/, '');
     const entry = /^[1-9]\d{0,2}$/.test(id) && rows.find(row => row.id === Number(id))?.item;
     return entry ? fromEntry(entry) : respond(handoff);
   } catch {

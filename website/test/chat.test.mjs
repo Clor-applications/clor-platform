@@ -51,6 +51,9 @@ test('only a valid reference can be returned, with no previous raw transcript se
 
 test('published feature questions work without the AI binding', async () => {
   for (const [q, expected] of [
+    ['Can I set up a dedicated firm account?', /individual client invitations/],
+    ['Can I rotate a token?', /revoked/],
+    ['What are the steps in a sale?', /Raise the invoice/],
     ['Is there a trial balance?', /Profit and loss/],
     ['Which financial reports does CLOR Books include?', /Profit and loss/],
     ['Do you have a directory sync integration?', /identity provider/],
@@ -76,7 +79,7 @@ test('the shared references work with AI off and common questions never need a n
   }
   assert.equal(seen.length, 0);
   for (const ai of [null, { run: async () => { throw new Error('3036: daily free allocation'); } }]) {
-    assert.equal((await answer({ ai, messages: ask('Can I rotate a token?') })).body.text, handoff);
+    assert.equal((await answer({ ai, messages: ask('How do changes to records work?') })).body.text, handoff);
   }
   assert.equal((await answer({ messages: [] })).body.code, 'INVALID');
 });
