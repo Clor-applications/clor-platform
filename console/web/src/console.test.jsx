@@ -504,9 +504,12 @@ describe('signing in', () => {
     api.signInOptions.mockResolvedValue(options);
     render(<App />);
     await screen.findByRole('heading', { name: 'Sign in to the Console' });
-    await waitFor(() => expect(screen.queryAllByRole('link').map((a) => a.textContent)).toEqual(links));
-    expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
-    expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
+    // An empty link list also matches while the sign-in options are loading.
+    await waitFor(() => {
+      expect(screen.queryAllByRole('link').map(a => a.textContent)).toEqual(links);
+      expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
+      expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
+    });
   });
 
   // protects=a password sign-in sends the address and password typed, and a setup sends the code too; fails_when=the wrong call is made or a field is dropped; no_claim=the API checks them
