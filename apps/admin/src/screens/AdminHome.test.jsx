@@ -160,7 +160,7 @@ describe('Home', () => {
     render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} />);
     const seats = await screen.findByRole('region', { name: 'Seats in use' });
     expect(within(seats).getByText('1')).toBeVisible();
-    const week = await screen.findByRole('region', { name: 'Signed in this week' });
+    const week = await screen.findByRole('region', { name: 'Signed in · last 7 days' });
     expect(week.querySelector('strong')).toHaveTextContent('1 of 2');
     const security = within(screen.getByRole('region', { name: 'Two-step sign-in' }));
     expect(security.getByRole('img', { name: '50% of active members have an authenticator' })).toBeVisible();
@@ -638,4 +638,39 @@ it('reviews an existing disabled sign-in from Home and the setup drawer without 
   expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
   fireEvent.click(drawer.getByRole('button', { name: /Continue · Check app access/ }));
   expect(openScreen.mock.calls).toEqual([['members', { member: 'existing' }], ['members', { member: 'existing' }]]);
+});
+
+it('takes an admin from weekly seat exceptions to the matching Usage review', async () => {
+  const person = { status: 'ACTIVE', canSignIn: true, lastSignInAt: null, companies: [{ apps: ['people', 'payroll'] }] };
+  api.memberDirectory.mockResolvedValue({ members: [
+    { ...person, userId: 'new' },
+    { ...person, userId: 'away', lastSignInAt: new Date(Date.now() - 31 * 86400000).toISOString() },
+    { ...person, userId: 'blocked', canSignIn: false },
+    { ...person, userId: 'none', companies: [] },
+  ] });
+  const openScreen = vi.fn();
+  render(<AdminHome tenant={tenant} navItems={[...NAV, { key: 'usage' }]} openScreen={openScreen} />);
+  const seats = within(await screen.findByRole('region', { name: 'Seats in use' }));
+  expect(seats.getByText('2')).toBeVisible();
+  expect(seats.getByText(/1 never signed in.*1 away for 30\+ days/)).toBeVisible();
+  fireEvent.click(seats.getByRole('button', { name: 'Review access' }));
+  expect(openScreen).toHaveBeenCalledWith('usage', { review: 'access' });
+});
+
+it('groups the last seven dates in India even on a device abroad', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-12-27T18:40:00Z'));
+    const member = { status: 'ACTIVE', canSignIn: true, companies: [] };
+    api.memberDirectory.mockResolvedValue({ members: [
+      { ...member, userId: 'before', lastSignInAt: '2026-12-21T18:29:59Z' },
+      { ...member, userId: 'start', lastSignInAt: '2026-12-21T18:30:00Z' },
+      { ...member, userId: 'today', lastSignInAt: '2026-12-27T18:30:00Z' },
+    ] });
+    render(<AdminHome tenant={tenant} navItems={NAV} />);
+    const report = await screen.findByRole('region', { name: 'Signed in · last 7 days' });
+    expect(report.querySelector('strong')).toHaveTextContent('2 of 3');
+    expect(within(report).getByRole('img', { name: /22 Dec, 1.*28 Dec, 1/ })).toBeVisible();
+    expect(within(report).queryByRole('button')).toBeNull();
+  } finally { vi.useRealTimers(); }
 });

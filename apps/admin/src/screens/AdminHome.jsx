@@ -22,6 +22,7 @@ import './ws-home.css';
 import './ws-overview.css';
 import './ws-glance.css';
 import { AccessReports, HomeShortcuts, MembersByCompany, RecentActivity, SignIns } from './HomeReports';
+import { checkedDirectory } from './usageModel';
 import HomeKpis from './HomeKpis';
 import HomeSetupGauge from './HomeSetupGauge';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
@@ -147,7 +148,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
           });
           const org = tenant?.id;
           read('setup checks', () => setupDetails(org), setSetupFacts);
-          read('member access', memberDirectory, (result) => setDirectory(result?.members || []));
+          read('member access', memberDirectory, (result) => setDirectory(checkedDirectory(result)));
           read('outside access', listOutsideAccess, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
         }
         read('support tickets', () => listTickets({ view: 'waiting' }), setTickets);
