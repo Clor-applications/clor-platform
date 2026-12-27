@@ -64,7 +64,7 @@ export function AiWorkspace({ me, go }) {
     {sections.length > 1 && <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace sections">
       {sections.map(name => <button key={name} type="button" aria-pressed={active === name}
         className={'ws-btn ws-btn--small ' + (active === name ? 'ws-btn--primary' : 'ws-btn--quiet')}
-        disabled={busy} onClick={() => setSection(name)}>{name}</button>)}
+        disabled={busy} onClick={() => setSection(name)}>{owner && name === 'Assistants' ? 'My AI team' : name}</button>)}
     </div>}
     {owner && active === 'Monitoring' && <Monitoring />}
     {owner && active === 'Assistants' && <MonitorNotice open={() => setSection('Monitoring')} />}
