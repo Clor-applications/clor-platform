@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+import StaffChecks from './StaffChecks';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -113,6 +115,25 @@ it('targets one failed check and confirms the consequences before pausing', asyn
   fireEvent.click(screen.getByText('Confirm pause'));
   await screen.findByText(/Alerts closed here only/);
   expect(api.opsPublishStaffCheck).toHaveBeenCalledWith({ enabled: false, draft: { key: 'lead', version: 4, rule: { team: 'SALES', minutes: 240, scope: 'all' } } });
+});
+
+it('shows the requested automation panel on first paint and respects a manual collapse on refresh', () => {
+  const firstPaint = [];
+  function CheckPanel({ expanded, fresh }) {
+    useLayoutEffect(() => {
+      firstPaint.push(screen.getByText(/Staff automations/).closest('details').open);
+    }, []);
+    return <StaffChecks rows={[failed]} expanded={expanded} fresh={fresh} />;
+  }
+  const view = render(<CheckPanel expanded fresh />);
+  expect(firstPaint[0]).toBe(true);
+  const summary = screen.getByText(/Staff automations/);
+  fireEvent.click(summary);
+  view.rerender(<CheckPanel expanded fresh={false} />);
+  expect(summary.closest('details').open).toBe(false);
+  view.rerender(<CheckPanel expanded={false} fresh />);
+  view.rerender(<CheckPanel expanded fresh />);
+  expect(summary.closest('details').open).toBe(true);
 });
 
 it('opens the requested rules and checks a lost pause response without replaying it', async () => {
