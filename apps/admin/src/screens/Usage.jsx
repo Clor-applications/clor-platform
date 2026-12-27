@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { getAccountMe, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
 import SignInReport from './SignInReport';
 import { BarChart } from '@ui/components/charts/kit';
 import { LoadError, Loading, PageHead } from './wsKit';
-import { IDLE_DAYS, allowances, idleMembers, seatHolders, seatRows } from './usageModel';
+import { IDLE_DAYS, allowances, checkedDirectory, idleMembers, seatHolders, seatRows } from './usageModel';
 import './workspace.css';
 
 /**
@@ -19,15 +19,14 @@ import './workspace.css';
  */
 const APP_NAME = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', projects: 'Projects' };
 const appNames = (ids) => ids.map((a) => APP_NAME[a] || a).join(', ');
-const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 export default function Usage(props) {
   const { tenant, user } = props;
   return <CompanyUsage key={JSON.stringify([tenant?.id, tenant?.branchId, user?.id])} {...props} />;
 }
 
-function CompanyUsage({ catalog = [], navItems = [], openScreen }) {
+function CompanyUsage({ params, catalog = [], navItems = [], openScreen }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(undefined);
   const [directory, setDirectory] = useState(undefined);
@@ -44,7 +43,7 @@ function CompanyUsage({ catalog = [], navItems = [], openScreen }) {
         const seesPeople = role === 'OWNER' || role === 'ADMIN';
         if (seesPlan) getAccountOverview().then((o) => live && setOverview(o || null)).catch(() => live && setOverview(null));
         else setOverview(null);
-        if (seesPeople) memberDirectory().then((d) => live && setDirectory(d?.members || [])).catch(() => live && setDirectory(null));
+        if (seesPeople) memberDirectory().then((d) => live && setDirectory(checkedDirectory(d))).catch(() => live && setDirectory(null));
         else setDirectory(null);
       })
       .catch(() => live && setMe(null));
@@ -74,6 +73,10 @@ function CompanyUsage({ catalog = [], navItems = [], openScreen }) {
   const seats = directory ? seatRows(directory, overview?.seats, appIds) : null;
   const idle = directory ? idleMembers(directory) : null;
   const holders = directory ? seatHolders(directory) : null;
+  const reviewHeading = useRef(null);
+  useEffect(() => {
+    if (params?.review === 'access' && !loading) reviewHeading.current?.focus();
+  }, [params?.review, loading]);
   const caps = allowances(overview);
   const companies = (overview?.companies || []).filter((c) => !c.archived);
   const short = (seats || []).filter((s) => s.state === 'over' || s.state === 'full').length;
@@ -230,12 +233,12 @@ function CompanyUsage({ catalog = [], navItems = [], openScreen }) {
 
             {idle ? (
               <section aria-labelledby="us-idle" className="grid gap-2">
-                <h2 id="us-idle" className="ws-h2">Not signing in</h2>
+                <h2 id="us-idle" ref={reviewHeading} tabIndex={-1} className="ws-h2">Not signing in</h2>
                 {idle.length ? (
                   <>
                     <p className="ws-item-sub ws-usage-note">
-                      {people(idle.length)} {idle.length === 1 ? 'holds' : 'hold'} a seat and {idle.length === 1 ? 'has' : 'have'} not signed in for {IDLE_DAYS} days, or ever. Taking away an app they do not use frees the seat.{' '}
-                      {may.has('members') ? <button type="button" className="ws-row-link" onClick={() => openScreen?.('members')}>Open Members</button> : null}
+                      These members have app access and either never signed in or last signed in at least {IDLE_DAYS} days ago. Check with each person before changing access. New members may need setup help. Removing an app may leave the plan cost unchanged.{' '}
+                      {may.has('members') ? <button type="button" className="ws-row-link" onClick={() => openScreen?.('members')}>Open Members</button> : 'Ask an account owner to review access.'}
                     </p>
                     <div className="ws-table-wrap">
                       <table className="ws-table ws-usage-table">
@@ -251,7 +254,10 @@ function CompanyUsage({ catalog = [], navItems = [], openScreen }) {
                           {idle.map((m) => (
                             <tr key={m.userId}>
                               <td>
-                                <strong>{m.name}</strong>
+                                {may.has('members') && m.userId ? (
+                                  <button type="button" className="ws-row-link" aria-label={`Review access for ${m.name}`}
+                                    onClick={() => openScreen?.('members', { member: m.userId })}>{m.name}</button>
+                                ) : <strong>{m.name}</strong>}
                                 {m.email && m.email !== m.name ? <div className="ws-item-sub">{m.email}</div> : null}
                                 <span className="ws-usage-compact">{appNames(m.apps)}</span>
                               </td>

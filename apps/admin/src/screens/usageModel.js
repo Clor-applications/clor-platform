@@ -10,6 +10,16 @@ const DAY = 86_400_000;
 /** Somebody who holds a seat and has not signed in for this long is listed as not using it. */
 export const IDLE_DAYS = 30;
 
+// A missing directory is not an empty account. An unreadable date must
+// never become either "Never signed in" or a reason to remove access.
+export function checkedDirectory(result) {
+  if (!Array.isArray(result?.members) || result.members.some(m => !m ||
+    (m.lastSignInAt != null && !Number.isFinite(Date.parse(m.lastSignInAt))))) {
+    throw new Error('Could not check member access.');
+  }
+  return result.members;
+}
+
 /** Seats per app: in use, bought, and what is left. `state`: over | full | ok | open (not metered). */
 export function seatRows(directory, bought, appIds) {
   return seatsByApp(directory, bought, appIds).map((s) => {
