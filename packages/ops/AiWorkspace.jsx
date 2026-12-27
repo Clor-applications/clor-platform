@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { Enquiries } from './Enquiries';
 import { Assignments } from './Assignments';
 import { Monitoring, MonitorNotice } from './Monitoring';
 import { CustomerSuccess } from './CustomerSuccess';
@@ -33,11 +34,12 @@ export function AiWorkspace({ me, go }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const owner = me?.role === 'SUPER_ADMIN';
+  const [desk, setDesk] = useState('sales');
   const [section, setSection] = useState('Assistants');
   const support = owner || me?.role === 'SUPPORT';
   const success = support || me?.role === 'SALES';
   const delegate = owner && settings?.internal?.open;
-  const sections = ['Assistants', ...(delegate ? ['Delegate work'] : []), ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
+  const sections = ['Assistants', ...(success && settings?.internal?.open ? ['Enquiries'] : []), ...(delegate ? ['Delegate work'] : []), ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
   const active = sections.includes(section) ? section : 'Assistants';
   const load = useCallback(() => {
     setError('');
@@ -70,13 +72,15 @@ export function AiWorkspace({ me, go }) {
     </div>}
     {owner && active === 'Monitoring' && <Monitoring />}
     {owner && active === 'Assistants' && <MonitorNotice open={() => setSection('Monitoring')} />}
+    {active === 'Enquiries' && <Enquiries initial={desk} key={me.role + ':' + me.user?.id} me={me} go={go} />}
     {active === 'Delegate work' && <Assignments key={settings.internal.updatedAt} go={go} expanded />}
     {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
     {active === 'Customer success' && settings && (settings.internal?.open
       ? <CustomerSuccess go={go} />
       : <Panel title="Customer success"><p className="ws-card-blurb">An Ops owner can enable internal assistants in the Assistants section.</p></Panel>)}
     {active === 'Assistants' && <>
-    <OpsAssistants me={me} setting={settings?.internal} go={go} expand={delegate ? () => setSection('Delegate work') : undefined} onSaved={result => setSetting(workspace(result))} />
+    <OpsAssistants me={me} setting={settings?.internal} go={go}
+      onEnquiries={kind => { setDesk(kind); setSection('Enquiries'); }} expand={delegate ? () => setSection('Delegate work') : undefined} onSaved={result => setSetting(workspace(result))} />
     {setting && <Panel title="Support reply assistant">
       <div className="grid gap-3">
         <div role="status">

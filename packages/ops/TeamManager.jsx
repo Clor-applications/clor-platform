@@ -108,6 +108,10 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
             (row.count > row.morning ? 'Up ' : 'Down ') + Math.abs(row.count - row.morning)} since morning</span>}
           {row.detail && <p className="ws-item-sub break-words">{row.detail}</p>}
         </div>
+        {inbox.onEnquiries && ['sales', 'support'].includes(row.key) && <button className={quiet} type="button"
+          disabled={busy || Boolean(query.trim())} onClick={() => inbox.onEnquiries(row.key)}>
+          {row.key === 'support' ? 'Review support enquiries' : 'Plan sales follow-ups'}
+        </button>}
         {row.action && <button className={quiet} type="button" disabled={busy || Boolean(query.trim()) || row.disabled} onClick={row.run}>{row.action}</button>}
       </li>)}</ul>
       {selected.length > 0 && <div className="flex flex-wrap gap-2 items-center">

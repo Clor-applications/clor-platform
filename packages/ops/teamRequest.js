@@ -35,8 +35,8 @@ export function interpretRequest(text, previous = []) {
     queues = ['onboarding', 'trial', 'renewal'];
   }
   if (!queues.length && summary.test(words)) queues = all;
-  if (/\b(?:draft|compose|write)\b/.test(words) && !queues.some(q => q === 'sales' || q === 'finance')) {
-    return { error: 'I can draft replies for sales enquiries or payment reminders for overdue invoices. Which one do you need?' };
+  if (/\b(?:draft|compose|write)\b/.test(words) && !queues.some(q => q === 'sales' || q === 'support' || q === 'finance')) {
+    return { error: 'I can prepare sales follow-ups, support replies or payment reminders. Which one do you need?' };
   }
   if (!queues.length) return { error: clarify };
   return { queues, compare: /\b(?:changed|difference|since|morning|compare)\b/.test(words) };

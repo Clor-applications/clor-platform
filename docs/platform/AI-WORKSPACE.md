@@ -38,7 +38,8 @@ An Ops owner can enable **Internal Ops assistants** under **Platform → AI Work
 | Role | Available in AI Workspace |
 | --- | --- |
 | Owner | My AI team, daily briefing, both queues and the enable or pause control |
-| Sales | Demo follow-ups |
+| Sales | Demo follow-ups and sales enquiries |
+| Support | Support enquiries and ticket follow-ups |
 | Billing | Overdue invoice reminders |
 
 The briefing compares live counts with the first successful scheduled snapshot on or after 08:30 IST. The existing job runner wakes `ops.morningBrief` on a five-minute interval when the server is active. On a sleeping instance the next scheduler wake can be later. Only the latest snapshot is retained. There is no outbound digest. Priority is determined by the first non-empty queue in the order shown on screen.
@@ -56,6 +57,16 @@ Each staff member has 30 internal previews per IST day across both queues. A pre
 - **Review next draft** opens the earliest prepared follow-up first. When the job has yet to run or a record has changed, an eligible draft can be prepared on demand. The server checks the current record before inserting invoice details. **Approve and copy** and **Discard** remove that record version from the owner's queue for the rest of the IST day. A source edit brings it back. The visible review count includes staff decisions and does not measure delivery.
 - The latest preparation stores record references, versions, generic questions and check results. The server ignores preparations older than 30 minutes, from another IST day or from an earlier switch revision. The next paused run removes the preparation. Background work uses no operator preview allowance. Local model attempts appear in Monitoring.
 - The team cannot send messages, change prices, record payment, resolve incidents or close tickets. These actions remain in the existing Ops workflows.
+
+### Sales and support enquiries
+
+When **Internal Ops assistants** is on, open **Ops → Platform → AI Workspace → Enquiries**. Owners can switch between Sales and Support. Each specialist sees their own queue. Both lists include work assigned to the signed-in operator and unassigned items. They refresh every minute while idle and show six items at a time. Opening a list does not spend a draft allowance.
+
+- **Sales** lists new leads and due callbacks, excluding closed, booked, quoted or provisioning requests. **Preview sales draft** uses the demo stage and recognised CLOR products. Free-text enquiries and contact details stay out of the wording. **Approve and copy** copies a draft for editing. A reviewed lead stays available for callback planning.
+- **Support** lists open tickets awaiting a reply and scheduled tasks that are due, urgent first. Tickets with future follow-ups stay in My work. **Suggest reply** requires company consent and the separate support switch. It uses the latest public customer message to select a template and includes the ticket number and recognised product. **Continue in ticket** opens the conversation. Select **Suggest reply** in the empty editor to reuse a current preview, then **Use in reply**. Sending remains a separate decision.
+- **Plan follow-up** or **Reschedule** proposes a time you can edit. Sales defaults to the next calendar day in India. Support suggests 30 minutes for urgent, two hours for high and four hours for normal priority. **Save in My work** assigns the item to you and updates its deadline using the existing reviewed record version. A due support task keeps its action. No contact is recorded. Check My work before retrying an unconfirmed save.
+
+The manager links to both queues. Its urgent ticket count covers the whole team. The Support list also includes ordinary tickets and due staff tasks, limited to your own and unassigned work.
 
 ### AI manager
 

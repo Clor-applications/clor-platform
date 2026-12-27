@@ -128,8 +128,26 @@ function TeamInbox({ data, go, disabled, preview }) {
   </>;
 }
 
-function Assistants({ go, expand }) {
+function Assistants({ go, expand, onEnquiries }) {
   const { data, loading, refreshing, reload, error } = useRequest(opsAssistants, []);
+  if (error) return <Err onRetry={reload}>{errorWords(error, 'load the assistants')}</Err>;
+  if (loading || !data) return <Loading />;
+  return <DraftReview data={data} refreshing={refreshing} reload={reload}>
+    {({ preview, disabled, panel }) => <>
+      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled, onEnquiries }} />}
+      {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
+        : data.brief && <Brief brief={data.brief} go={go} />}
+      {panel}
+      {data.team && <details><summary className="cursor-pointer font-semibold">Daily briefing and queue totals</summary><Brief brief={data.brief} go={go} /></details>}
+      {!data.team && data.sales && <Queue kind="sales" rows={data.sales} go={go} disabled={disabled} preview={preview} />}
+      {!data.team && data.finance && <Queue kind="finance" rows={data.finance} go={go} disabled={disabled} preview={preview} />}
+    </>}
+  </DraftReview>;
+}
+
+// Enquiries and the owner inbox share the same versioned preview, approval
+// and clipboard path. Only a successful review makes text available to copy.
+export function DraftReview({ data, refreshing, reload, children }) {
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -141,10 +159,10 @@ function Assistants({ go, expand }) {
     if (pending || problem || notice) reviewArea.current?.focus();
   }, [pending, problem, notice]);
   useEffect(() => {
-    if (!data?.team || busy || pending || refreshing || error) return;
+    if (!data.team || busy || pending || refreshing) return;
     const timer = setInterval(reload, 15 * 60_000);
     return () => clearInterval(timer);
-  }, [data, busy, pending, refreshing, error, reload]);
+  }, [data, busy, pending, refreshing, reload]);
   const disabled = busy || refreshing || Boolean(pending) || data?.used >= data?.limit;
   async function preview(kind, row) {
     if (disabled) return;
@@ -189,40 +207,31 @@ function Assistants({ go, expand }) {
     }
   }
 
-  return <div ref={active} className="grid gap-3">
-    {loading && <Loading />}
-    {error && <Err onRetry={reload}>{errorWords(error, 'load the assistants')}</Err>}
-    {data && !error && <>
-      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled }} />}
-      {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
-        : data.brief && <Brief brief={data.brief} go={go} />}
-      <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
-        <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
-          <p className="ws-item-sub">{data.used} of {data.limit} previews used today · Resets at midnight IST · {data.modelConfigured ? 'Local model configured with template fallback' : 'Templates only'}</p>
-          {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
-          {problem && <Err>{problem}</Err>}
-          {notice && <p role="status">{notice}</p>}
-          {manual && <textarea aria-label="Approved draft" className="ui-input" readOnly rows={6} value={manual} onFocus={e => e.target.select()} />}
-          {busy && <p role="status">Checking the latest record…</p>}
-          {pending && <>
-            <strong role="status">{pending.title} · {provider(pending.source)}</strong>
-            <p className="whitespace-pre-wrap">{pending.text}</p>
-            <p className="ws-item-sub">Check the wording and source. Approval expires in 15 minutes. This never sends a message.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={primary} disabled={busy} onClick={() => review('COPY')}>Approve and copy</button>
-              <button type="button" className={quiet} disabled={busy} onClick={() => review('DISCARD')}>Discard</button>
-            </div>
-          </>}
-        </div>
-      </Panel>
-      {data.team && <details><summary className="cursor-pointer font-semibold">Daily briefing and queue totals</summary><Brief brief={data.brief} go={go} /></details>}
-      {!data.team && data.sales && <Queue kind="sales" rows={data.sales} go={go} disabled={disabled} preview={preview} />}
-      {!data.team && data.finance && <Queue kind="finance" rows={data.finance} go={go} disabled={disabled} preview={preview} />}
-    </>}
-  </div>;
+  const panel = data.limit == null && !busy && !pending && !problem && !notice && !manual ? null : (
+    <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
+      <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
+        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews used today · Resets at midnight IST · {data.modelConfigured ? 'Local model configured with template fallback' : 'Templates only'}</p>}
+        {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
+        {problem && <Err>{problem}</Err>}
+        {notice && <p role="status">{notice}</p>}
+        {manual && <textarea aria-label="Approved draft" className="ui-input" readOnly rows={6} value={manual} onFocus={e => e.target.select()} />}
+        {busy && <p role="status">Checking the latest record…</p>}
+        {pending && <>
+          <strong role="status">{pending.title} · {provider(pending.source)}</strong>
+          <p className="whitespace-pre-wrap">{pending.text}</p>
+          <p className="ws-item-sub">Check the wording and source. Approval expires in 15 minutes. This never sends a message.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} disabled={busy} onClick={() => review('COPY')}>Approve and copy</button>
+            <button type="button" className={quiet} disabled={busy} onClick={() => review('DISCARD')}>Discard</button>
+          </div>
+        </>}
+      </div>
+    </Panel>
+  );
+  return <div ref={active} className="grid gap-3">{children({ preview, disabled, panel })}</div>;
 }
 
-export function OpsAssistants({ me, setting, go, onSaved, expand }) {
+export function OpsAssistants({ me, setting, go, onSaved, expand, onEnquiries }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!setting || !['SUPER_ADMIN', 'SALES', 'BILLING'].includes(me?.role)) return null;
@@ -238,7 +247,7 @@ export function OpsAssistants({ me, setting, go, onSaved, expand }) {
     }
   }
   return <>
-    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} expand={me.role === 'SUPER_ADMIN' ? expand : undefined} />}
+    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} onEnquiries={onEnquiries} expand={me.role === 'SUPER_ADMIN' ? expand : undefined} />}
     <Panel title="Internal Ops assistants">
       <div className="grid gap-2">
         <p className="ws-card-blurb">The team flags urgent work and prepares Sales and Finance wording every 15 minutes. You review drafts and decide who to contact. Nothing is sent automatically.</p>

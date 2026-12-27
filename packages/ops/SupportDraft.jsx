@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { opsSupportDraft } from './api';
 import { errorWords } from './kit';
 
-export function SupportDraft({ ticket, onUse }) {
+export function SupportDraft({ ticket, onUse, continueInTicket, disabled, onActive }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -15,7 +15,8 @@ export function SupportDraft({ ticket, onUse }) {
   }, []);
 
   async function request(decision) {
-    if (busy) return;
+    if (busy || disabled) return;
+    onActive?.(true);
     setBusy(true);
     setError('');
     try {
@@ -27,10 +28,12 @@ export function SupportDraft({ ticket, onUse }) {
       if (!decision) setDraft(result);
       else {
         setDraft(null);
+        onActive?.(false);
         if (decision === 'USED' && result.decision === 'USED' && result.text === draft.text) onUse(result.text);
       }
     } catch (e) {
       setDraft(null);
+      onActive?.(false);
       setError(errorWords(e, 'review the support draft'));
     } finally {
       setBusy(false);
@@ -40,13 +43,16 @@ export function SupportDraft({ ticket, onUse }) {
   return <section aria-label="Support reply assistant" className="grid gap-2">
     {draft ? <>
       <strong>Suggested reply · {draft.topic}</strong>
-      <p>{draft.text}</p>
+      <p className="whitespace-pre-wrap">{draft.text}</p>
       <p className="ws-item-sub">Matched locally to the latest customer message. Review before use. The preview expires after 15 minutes.</p>
+      {continueInTicket && <p className="ws-item-sub">Check the conversation in Tickets. Select Suggest reply there to reopen this preview while it’s current.</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={() => request('USED')}>Use in reply</button>
+        {continueInTicket
+          ? <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={continueInTicket}>Continue in ticket</button>
+          : <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={() => request('USED')}>Use in reply</button>}
         <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => request('DISCARDED')}>Discard</button>
       </div>
-    </> : <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={busy} onClick={() => request()}>
+    </> : <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={busy || disabled} onClick={() => request()}>
       {busy ? 'Preparing…' : 'Suggest reply'}
     </button>}
     {error && <p role="alert">{error}</p>}
