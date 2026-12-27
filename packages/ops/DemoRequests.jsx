@@ -274,7 +274,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
                   <td data-label="Next dates">
                     {r.demoAt && <div><b>Demo</b> {appointmentTime(r.demoAt)} · {r.demoMinutes} min</div>}
                     {r.followUpAt && r.status !== 'NOT_A_FIT'
-                      ? <div>{callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
+                      ? <div>{r.trialContact?.declined ? 'Demo callback' : callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
                       : !r.demoAt && '—'}
                     {trialNotice(r.trialContact) && <div className="ws-item-sub"><strong>{trialNotice(r.trialContact)}</strong></div>}
                   </td>

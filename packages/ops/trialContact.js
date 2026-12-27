@@ -11,7 +11,7 @@ export function demoNotice(check) {
 }
 
 export function callbackAdvice(check) {
-  if (check?.declined) return 'Only return a call the client specifically requested. Keep trial follow-ups off. If no call is needed, choose Record call result → No call needed.';
+  if (check?.declined) return 'Only return a call the client specifically requested. Keep trial follow-ups off. Ask Sales to close any unneeded callback.';
   if (check?.next) return 'Check with the person responsible in Renewals. Agree who will call before contacting the client.';
   return 'Check the latest call result and the contact choice in Renewals before calling. A booking is separate from trial reminders.';
 }

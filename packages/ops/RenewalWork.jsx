@@ -198,7 +198,7 @@ export function RenewalWork({ role, views: savedViews, openCustomer, openInvoice
       })
       .catch(err => { if (live) setError(errorWords(err, 'load follow-ups')); });
     return () => { live = false; };
-  }, [filter]);
+  }, [filter, setFilter]);
   return <>
     <PageHead title="Renewals" description="Trials, expiring offers and renewals in the next 30 days, plus overdue and paused accounts. Dates use India time."
       actions={<button className="ws-btn ws-btn--quiet" onClick={() => reload({})}>Refresh</button>} />
