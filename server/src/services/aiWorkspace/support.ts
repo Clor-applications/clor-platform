@@ -77,7 +77,7 @@ export async function supportDraft(ticketId: string, operator: string, reviewedA
       select: { id: true, approval: { select: { expiresAt: true } } },
     });
     const audit = (action: string, runId: string) => tx.operatorAuditEvent.create({ data: {
-      operatorUserId: operator, action, targetAccountId: company.accountId, detail: { ticketId, runId },
+      at: now, operatorUserId: operator, action, targetAccountId: company.accountId, detail: { ticketId, runId },
     } });
     if (review) {
       if (!pending || review.preview !== text) throw new DraftError(409, 'This draft changed or expired. Request a new one.');

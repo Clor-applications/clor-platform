@@ -37,7 +37,7 @@ An Ops owner can enable **Internal Ops assistants** under **Platform → AI Work
 
 | Role | Available in AI Workspace |
 | --- | --- |
-| Owner | Daily briefing, both queues and the enable or pause control |
+| Owner | My AI team, daily briefing, both queues and the enable or pause control |
 | Sales | Demo follow-ups |
 | Billing | Overdue invoice reminders |
 
@@ -46,6 +46,16 @@ The briefing compares live counts with the first successful scheduled snapshot o
 Sales shows up to eight new or due enquiries without a booked demo, saved quote or provisioning activity. Drafts never include price terms. Finance shows up to eight overdue invoices without a payment review, a reminder hold or a reminder already recorded today. It checks the recipient, opt-outs and applicable renewal policies on preview and approval. The list can include records that become ineligible at review time. The founder count includes overdue invoices even if reminders are paused.
 
 Each staff member has 30 internal previews per IST day across both queues. A preview expires after 15 minutes. Approval rechecks the operator, source revision, switch and exact text. A decision can succeed only once. Copy approval records permission to copy, not delivery. Staff should confirm the recipient and latest payment status before contacting a customer. Neither assistant sends messages, marks invoices paid, records reminders or changes follow-up dates.
+
+### My AI team
+
+**Ops → Platform → AI Workspace → My AI team** is the owner's daily inbox. **Enable internal assistants** starts background preparation when the API job runner is active. Pausing the assistants blocks previews and approvals immediately. Support reply permissions and communication channels remain separate.
+
+- Every 15 minutes, `ops.ai.team` checks for critical alerts, urgent open tickets and subscription invoices awaiting payment review. The inbox links to current records and shows up to three exceptions per queue. The daily briefing contains the full counts.
+- Sales checks up to eight due leads and prepares a demo invitation or a post-demo question. Finance checks up to eight overdue invoices against payment state, recipient preferences and applicable renewal rules. Ineligible reminders go on hold. Open **All follow-ups** to inspect a source or recheck eligibility.
+- **Review next draft** opens the earliest prepared follow-up first. When the job has yet to run or a record has changed, an eligible draft can be prepared on demand. The server checks the current record before inserting invoice details. **Approve and copy** and **Discard** remove that record version from the owner's queue for the rest of the IST day. A source edit brings it back. The visible review count includes staff decisions and does not measure delivery.
+- The latest preparation stores record references, versions, generic questions and check results. The server ignores preparations older than 30 minutes, from another IST day or from an earlier switch revision. The next paused run removes the preparation. Background work uses no operator preview allowance. Local model attempts appear in Monitoring.
+- The team cannot send messages, change prices, record payment, resolve incidents or close tickets. These actions remain in the existing Ops workflows.
 
 ### Optional local generation
 

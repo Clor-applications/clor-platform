@@ -6,10 +6,10 @@ const tasks = {
   intro: ['ask what time works for a product demo', 'What time would work for a short demo?', /\b(demo|demonstration)\b/i],
   follow: ['ask if there are questions after a product demo', 'Do you have any questions after the demo?', /\b(questions?|feedback)\b/i],
   payment: ['ask if you could confirm the status of your payment', 'Could you please confirm the payment status?', /^(?=.*\byou\b)(?=.*\bstatus\b).*\bpayment\b/i],
-  incidents: ['review critical alerts first', 'Check critical alerts and assign each incident to an owner.', /\balerts?\b/i],
-  support: ['assign urgent support tickets', 'Assign urgent support tickets and check who is waiting.', /\btickets?\b/i],
+  incidents: ['review critical alerts first', 'Check the oldest unresolved critical alert first.', /\balerts?\b/i],
+  support: ['review urgent support tickets', 'Check which urgent support ticket has waited the longest.', /\btickets?\b/i],
   reviews: ['resolve payment reviews before collection', 'Resolve payment reviews before following up on invoices.', /\bpayment reviews?\b/i],
-  leads: ['assign sales enquiries for follow-up', 'Assign sales follow-ups and check the oldest requests first.', /\b(sales|leads|enquiries)\b/i],
+  leads: ['review due sales enquiries', 'Check the oldest sales follow-ups first.', /\b(sales|leads|enquiries)\b/i],
   invoices: ['review overdue invoices before reminders', 'Check overdue invoices before requesting payment.', /\binvoices?\b/i],
 } as const;
 
@@ -60,10 +60,15 @@ async function generate(model: string, task: Task, attempt: Attempt): Promise<Su
   attempt.tokens = reportedTokens(body.usage);
   const choice = body.choices?.[0];
   const text = choice?.message?.content?.trim() || '';
-  if (choice?.finish_reason !== 'stop' || !/^[A-Z][A-Za-z ,’'-]{14,145}[.?]$/.test(text) || text.endsWith('?') !== question ||
-      !tasks[task][2].test(text) || /\b(not|never|ignore|skip|owner|customer|password|credentials?|otp|pins?|bank|card|account|link|click|transfer|pay|discount|price|cost|fee|free|offer|guarantee|send|share|provide|call|immediately|today|tomorrow|will|must|overcharge|refund|cancel|penalty|suspend|legal)\b/i.test(text)) {
+  if (choice?.finish_reason !== 'stop' || !validWording(task, text)) {
     attempt.outcome = 'rejected';
     throw new Error('Use the reviewed wording');
   }
   return { text, source: 'local-model' };
+}
+
+export function validWording(task: Task, text: string) {
+  const question = ['intro', 'follow', 'payment'].includes(task);
+  return /^[A-Z][A-Za-z ,’'-]{14,145}[.?]$/.test(text) && text.endsWith('?') === question &&
+    tasks[task][2].test(text) && !/\b(not|never|ignore|skip|owner|customer|password|credentials?|otp|pins?|bank|card|account|link|click|transfer|pay|discount|price|cost|fee|free|offer|guarantee|send|share|provide|call|immediately|today|tomorrow|will|must|overcharge|refund|cancel|penalty|suspend|legal)\b/i.test(text);
 }

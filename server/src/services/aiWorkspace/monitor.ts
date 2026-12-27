@@ -30,7 +30,7 @@ async function draftTotals(start: Date, now: Date) {
         CASE WHEN action = 'SUPPORT_DRAFT_CREATED' THEN 'support' ELSE detail->>'kind' END agent,
         CASE WHEN action = 'SUPPORT_DRAFT_CREATED' THEN detail->>'runId' ELSE id END ref
       FROM "OperatorAuditEvent"
-      WHERE action IN ('SUPPORT_DRAFT_CREATED','OPS_ASSISTANT_PREVIEW') AND "at" BETWEEN ${start} AND ${now}
+      WHERE action IN ('SUPPORT_DRAFT_CREATED','OPS_ASSISTANT_PREVIEW') AND "at" BETWEEN (${start}::timestamptz AT TIME ZONE 'UTC') AND (${now}::timestamptz AT TIME ZONE 'UTC')
     ), reviews AS (
       SELECT "operatorUserId",
         CASE WHEN action IN ('SUPPORT_DRAFT_USED','SUPPORT_DRAFT_DISCARDED') THEN 'support' ELSE detail->>'kind' END agent,
@@ -38,7 +38,7 @@ async function draftTotals(start: Date, now: Date) {
         bool_or(action IN ('SUPPORT_DRAFT_USED','OPS_ASSISTANT_COPY_APPROVED')) chosen
       FROM "OperatorAuditEvent"
       WHERE action IN ('SUPPORT_DRAFT_USED','SUPPORT_DRAFT_DISCARDED','OPS_ASSISTANT_COPY_APPROVED','OPS_ASSISTANT_DISCARDED')
-        AND "at" BETWEEN ${start} AND ${now}
+        AND "at" BETWEEN (${start}::timestamptz AT TIME ZONE 'UTC') AND (${now}::timestamptz AT TIME ZONE 'UTC')
       GROUP BY 1,2,3
     )
     SELECT to_char("at" + interval '330 minutes', 'YYYY-MM-DD') AS date, agent,
@@ -60,7 +60,7 @@ async function modelTotals(start: Date, now: Date) {
       (count(*) FILTER (WHERE tokens IS NULL OR "ratePaise" IS NULL))::int "missingCost",
       COALESCE(sum(tokens::numeric * "ratePaise"),0)::float8 "milliPaise",
       sum("durationMs")::float8 "durationMs"
-    FROM "OpsAiUsage" WHERE "at" BETWEEN ${start} AND ${now}
+    FROM "OpsAiUsage" WHERE "at" BETWEEN (${start}::timestamptz AT TIME ZONE 'UTC') AND (${now}::timestamptz AT TIME ZONE 'UTC')
       AND agent IN ('sales','finance','founder') GROUP BY 1,2 ORDER BY 1,2`;
 }
 

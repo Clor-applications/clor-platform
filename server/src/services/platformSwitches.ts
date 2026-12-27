@@ -25,7 +25,7 @@ export const SWITCHES = {
   },
   opsCopilots: {
     label: 'Internal Ops assistants',
-    help: 'Allow the founder briefing, customer success queue, Sales follow-ups and Finance reminder drafts.',
+    help: 'Check priorities and prepare Sales and Finance wording every 15 minutes. Includes the founder briefing and customer success queue. No automatic sends.',
     pausedDefault: 'Internal Ops assistants are off.',
   },
   aiWorkspace: {
