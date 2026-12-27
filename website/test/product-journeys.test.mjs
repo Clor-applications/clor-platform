@@ -145,3 +145,10 @@ test('a withdrawn price list clears old prices while a missing route or invalid 
   await assert.rejects(readPublicPricing(Response.json({ ...body, plans: [{ ...plan, monthly: {} }] })));
   await assert.rejects(readPublicPricing(new Response('<html>offline</html>')));
 });
+
+test('all shared knowledge sources have a published page', async () => {
+  const { articles } = await import('../../packages/platform/clorKnowledge.js');
+  for (const path of new Set(articles.map(article => article.path))) {
+    assert.ok((await page(path.slice(1) || 'index')).includes('<main'), path);
+  }
+});
