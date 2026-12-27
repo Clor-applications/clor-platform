@@ -28,6 +28,7 @@ import { startActivityDeliveries } from './services/workspace/activityDelivery.j
 import { startNotificationPruning } from './services/notifications.js';
 import { startCommunicationExpiry } from './services/aiWorkspace/communications.js';
 import { startUsageMonitor } from './services/aiWorkspace/monitor.js';
+import { startAssignments } from './services/aiWorkspace/assignments.js';
 import { startTeam } from './services/aiWorkspace/team.js';
 import { startMorningBrief } from './services/aiWorkspace/brief.js';
 import { startOpsAlerts } from './services/ops/alerts.js';
@@ -146,6 +147,7 @@ jobTimersInTurn(() => {
   startOpsAlerts();
   startMorningBrief();
   startTeam();
+  startAssignments();
   startUsageMonitor();
   startCommunicationExpiry();
   /* Mail that failed is sent again, later each time, and mail left unsent by a stopped instance is picked up. */

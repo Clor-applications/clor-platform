@@ -2840,3 +2840,21 @@ model OpsAiUsage {
 
   @@index([at])
 }
+
+/// Internal owner work only. Unique per subscription cycle and reason.
+/// No customer messages, contact details or financial values.
+model OpsAiTask {
+  id         String    @id @default(cuid())
+  accountId  String
+  cycle      String
+  agent      String
+  reason     String
+  dueAt      DateTime
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  reviewedAt DateTime?
+  closedAt   DateTime?
+
+  @@unique([accountId, cycle, agent, reason])
+  @@index([closedAt, reviewedAt, dueAt])
+}
