@@ -1,4 +1,8 @@
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { dateWords } from '../../utils/istDate.js';
+
+// The job can keep an alert open overnight, on holidays and before the next eligible check.
+export const collectionWarning = (openedAt: Date) => `Missing attendance · alert opened ${dateWords(openedAt)} (India)`;
 
 // A vendor's message may contain a URL, a key or an employee record. Only share fixed categories.
 export function connectionProblem(error: string | null) {

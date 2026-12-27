@@ -167,7 +167,8 @@ function CompanyIntegrations({ companyId, openApp, openScreen }) {
     .map((option) => ({ ...option, manage: { app: option.time ? timeApp : option.app, screen: option.screen } }));
 
   const needle = query.trim().toLocaleLowerCase();
-  const matches = row => [row.label, row.about, ...(row.parts || []).map(part => part.name)].some(text => text?.toLocaleLowerCase().includes(needle));
+  const matches = row => [row.label, row.about, row.summary, row.manageNote, ...(row.parts || []).flatMap(part => [part.name, part.note])]
+    .some(text => text?.toLocaleLowerCase().includes(needle));
   const listed = rows.filter(matches);
   const options = available.filter(matches);
 

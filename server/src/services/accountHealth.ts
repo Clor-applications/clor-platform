@@ -1,3 +1,4 @@
+import { collectionWarning } from './attendance/syncStatus.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 
@@ -110,7 +111,10 @@ export async function dataHealth(accountId: string, orgIds: string[], now = new 
     issues,
     sources,
     /* The most serious few, for a line each on the Overview. */
-    alerts: alerts.slice(0, 5).map((a) => ({ title: a.title, severity: a.severity, orgId: a.orgId, since: a.openedAt })),
+    alerts: alerts.slice(0, 5).map((a) => ({
+      title: a.kind === 'no-punches' ? collectionWarning(a.openedAt) : a.title,
+      severity: a.severity, orgId: a.orgId, since: a.openedAt,
+    })),
   };
 }
 

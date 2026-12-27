@@ -20,6 +20,27 @@ beforeEach(() => {
 
 /* Workspace plan P2: what connects the company to the outside, whether it works, where it is managed. */
 describe('Workspace Integrations', () => {
+  it('finds the Home alert even when the individual reader is online and clears it after recovery', async () => {
+    const reader = { key: 'readers', label: 'Attendance readers', status: 'ok', summary: '1 reader',
+      parts: [{ name: 'Gate', status: 'ok' }], manage: { app: 'people', screen: 'readers' } };
+    const alert = 'Missing attendance · alert opened 1 Nov 2026 (India)';
+    http.apiFetch.mockResolvedValueOnce({ integrations: [{ ...reader, status: 'attention', summary: '1 reader, ' + alert,
+      manageNote: 'Compare the reader log with the attendance register.' }] }).mockResolvedValue({ integrations: [reader] });
+    const openApp = vi.fn();
+    render(<Integrations openApp={openApp} />);
+    const search = await screen.findByRole('searchbox', { name: 'Search integrations' });
+    fireEvent.change(search, { target: { value: alert } });
+    expect(screen.getByText(/Compare the reader log/)).toBeVisible();
+    expect(screen.getByText('Needs attention')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Attendance readers in People' }));
+    expect(openApp).toHaveBeenCalledWith('people', 'readers', {});
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+    expect(await screen.findByText('No configured integrations match your search.')).toBeVisible();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search integrations' }), { target: { value: '' } });
+    expect(await screen.findByText('1 reader')).toBeVisible();
+    expect(screen.queryByText(/Compare the reader log/)).toBeNull();
+  });
+
   it('searches both configured and available integrations', async () => {
     http.apiFetch.mockResolvedValue({ integrations: ROWS });
     render(<Integrations />);
