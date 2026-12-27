@@ -246,6 +246,7 @@ export const NAV = [
  */
 function workReturn(route, go, fallback) {
   const { from, account, via } = route.params;
+  if (from === 'home') return { backLabel: 'Overview', back: () => go('home') };
   if (from === 'my-work') return { backLabel: 'My work', back: () => go('my-work') };
   if (from === 'account' && account) return { backLabel: 'Customer account', back: () => go('customers', via === 'my-work' ? { from: via } : {}, account) };
   return { back: fallback };

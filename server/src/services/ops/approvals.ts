@@ -45,6 +45,14 @@ export async function saveApprovalSettings(discountPercent: number, userId: stri
   return value;
 }
 
+// Overview and the request page must describe the same second-person review.
+// The decision routes still check the role, requester and deadline on submission.
+export const canReviewApprovals = (role: string) => role === 'SUPER_ADMIN' || role === 'BILLING';
+export function approvalReview(requestedBy: string, viewer: string, role: string, status: string) {
+  const mine = requestedBy === viewer;
+  return { mine, canDecide: status === 'PENDING' && !mine && canReviewApprovals(role) };
+}
+
 export const STATUS_WORDS: Record<string, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Turned down', CANCELLED: 'Withdrawn', EXPIRED: 'Expired', FAILED: 'Change not applied' };
 
 /** The status as people should see it: a waiting request past its time is expired. */

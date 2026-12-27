@@ -8,7 +8,7 @@ import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
 import welcomeScene from './assets/ops-scene.webp';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
-import { Err, Loading, ROLE, Tabs, day, may, useRowBusy, errorWords } from './kit';
+import { Err, Loading, ROLE, Tabs, day, when, may, useRowBusy, errorWords } from './kit';
 import { workerName } from './Health';
 import { daysLeft } from './trialDays';
 import { inr } from './money';
@@ -257,7 +257,7 @@ const daysOverdue = (due, now) => {
  * ticket. A group shows five; "See all" opens its list already filtered to the
  * same rows, and is left out where the list has no such filter yet.
  */
-function workGroups(d, go, has, now) {
+function workGroups(d, go, has, now, role) {
   const w = d.work || {};
   const items = (k) => w[k]?.items || [];
   const total = (k) => Math.max(w[k]?.total || 0, items(k).length);
@@ -315,14 +315,21 @@ function workGroups(d, go, has, now) {
       k: 'approvals',
       title: 'Approvals waiting',
       more: seeAll('approvals', () => go('approvals')),
-      rows: items('approvals').map((a) => ({
-        id: a.id,
-        pill: ['Waiting', 'warn'],
-        title: a.summary,
-        sub: [a.kindWord, a.customer, a.askedBy && `asked by ${a.askedBy}`].filter(Boolean).join(' · '),
-        end: ago(a.createdAt),
-        open: () => go('approvals'),
-      })),
+      rows: has('approvals') ? items('approvals').map((a) => {
+        const canReview = a.canDecide === true && !a.mine && may(role, 'BILLING');
+        return {
+          id: a.id,
+          pill: ['Waiting', 'warn'],
+          title: a.summary,
+          label: a.customer ? a.summary + ' for ' + a.customer : a.summary,
+          sub: [a.kindWord, a.customer, a.mine ? 'asked by you' : a.askedBy && 'asked by ' + a.askedBy].filter(Boolean).join(' · '),
+          advice: a.mine ? 'Your request needs another reviewer.' : canReview
+            ? 'Review the terms before deciding.' : 'Finance or an Ops owner can review this request.',
+          deadline: a.expiresAt,
+          canTake: canReview,
+          open: () => go('approvals', { from: 'home' }, a.id),
+        };
+      }) : [],
     },
     {
       k: 'payments',
@@ -488,7 +495,7 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
     });
     if (ok) mark(opsMarkQueue, key, 'MINE');
   };
-  const all = d ? workGroups(d, go, has, now) : [];
+  const all = d ? workGroups(d, go, has, now, role) : [];
   const putAway = all.reduce((sum, g) => sum + g.rows.filter((r) => later.has(`${g.k}:${r.id}`)).length, 0);
   const [filter, setFilter] = useState('all');
   const visible = all.map((g) => ({ ...g, rows: showLater ? g.rows : g.rows.filter((r) => !later.has(`${g.k}:${r.id}`)) })).filter((g) => g.rows.length);
@@ -539,8 +546,10 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
                     <div className={`ops-need${canMark || holder ? ' ops-need--marks' : ''}`}>
                       <span className={`ws-pill ws-pill--${r.pill[1]}`}>{r.pill[0]}</span>
                       <span className="ws-item-text">
-                        <button type="button" className="ws-name-link justify-self-start text-left" onClick={r.open}>{r.title}</button>
+                        <button type="button" className="ws-name-link justify-self-start text-left" aria-label={r.label} onClick={r.open}>{r.title}</button>
                         <span className="ws-item-sub">{r.sub}</span>
+                        {r.advice && <span className="ws-item-sub">{r.advice}</span>}
+                        {r.deadline && <time className="ws-item-sub" dateTime={r.deadline}>Expires {when(r.deadline)} IST</time>}
                       </span>
                       {r.money != null ? (
                         <span className="ops-need-detail ops-ink text-right tabular-nums">{inr(r.money)}{r.end ? <span className="ws-item-end"> {r.end}</span> : null}</span>
@@ -553,14 +562,14 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
                           {canMark ? (
                             <>
                               {holder?.me ? (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`Let go: ${r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'MINE')}>Let go</button>
-                              ) : (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`${holder ? 'Take over' : 'Mine'}: ${r.title}`} onClick={() => (holder ? takeOver(key, r, holder) : mark(opsMarkQueue, key, 'MINE'))}>{pending ? 'Saving…' : holder ? 'Take over' : 'Mine'}</button>
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`Let go: ${r.label || r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'MINE')}>Let go</button>
+                              ) : r.canTake === false ? null : (
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`${holder ? 'Take over' : 'Mine'}: ${r.label || r.title}`} onClick={() => (holder ? takeOver(key, r, holder) : mark(opsMarkQueue, key, 'MINE'))}>{pending ? 'Saving…' : holder ? 'Take over' : 'Mine'}</button>
                               )}
                               {away ? (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`Bring back: ${r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'LATER')}>Bring back</button>
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`Bring back: ${r.label || r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'LATER')}>Bring back</button>
                               ) : (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`Not today: ${r.title}`} onClick={() => mark(opsMarkQueue, key, 'LATER')}>Not today</button>
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`Not today: ${r.label || r.title}`} onClick={() => mark(opsMarkQueue, key, 'LATER')}>Not today</button>
                               )}
                             </>
                           ) : null}

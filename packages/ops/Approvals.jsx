@@ -64,7 +64,7 @@ function Outcome({ request: a }) {
   return 'Check the customer’s subscription and invoices before taking another step.';
 }
 
-const needsCheck = e => !e?.status || e.status === 409 || e.status >= 500;
+const needsCheck = e => !e?.status || e.status === 408 || e.status === 409 || e.status >= 500;
 
 export function Approvals({ openCustomer, views, id, back, backLabel = 'All approvals' }) {
   const [{ tab, page }, setView] = useQueueView(id ? undefined : views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
@@ -207,7 +207,7 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
                     </span>
                     <span className="ws-item-sub">
                       <span className={PILL[a.status] || 'ws-pill'}>{a.statusWord}</span>
-                      {a.status === 'PENDING' ? ` · until ${when(a.expiresAt)}` : ''}
+                      {a.status === 'PENDING' ? ` · until ${when(a.expiresAt)} IST` : ''}
                       {a.decidedBy && a.status !== 'CANCELLED' ? ` · by ${a.decidedBy}, ${when(a.decidedAt)}` : ''}
                       {a.decisionNote ? ` · “${a.decisionNote}”` : ''}
                       {a.result?.error ? ` · ${a.result.error}` : ''}

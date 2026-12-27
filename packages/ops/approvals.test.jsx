@@ -103,6 +103,27 @@ describe('operator console: approvals', () => {
     expect(api.opsApprovalStep).toHaveBeenCalledTimes(1);
   });
 
+  it('checks the exact request after a timeout and never offers a second decision on a completed request', async () => {
+    const row = { ...base, id: 'chosen', canDecide: true, askedBy: 'Akash' };
+    api.opsApprovals.mockResolvedValueOnce(page([row])).mockResolvedValue(page([
+      { ...row, id: 'other', customer: 'Other customer' },
+      { ...row, status: 'EXPIRED', statusWord: 'Expired', canDecide: false },
+    ]));
+    api.opsApprovalStep.mockRejectedValueOnce({ status: 408 });
+    const back = vi.fn();
+    render(<Approvals id="chosen" back={back} backLabel="Overview" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Approve the request/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/No action was repeated/)).toBeVisible();
+    expect(await screen.findByText(/Check today’s prices/)).toBeVisible();
+    expect(screen.queryByText('Other customer')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Approve the request/ })).toBeNull();
+    expect(api.opsApprovals).toHaveBeenLastCalledWith('all', 0, 'chosen');
+    expect(api.opsApprovalStep).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    expect(back).toHaveBeenCalledOnce();
+  });
+
   it('keeps a draft invoice reachable after the initial notice and explains an expired request', async () => {
     api.opsApprovals.mockResolvedValue(page([
       { ...base, id: 'complete', status: 'APPROVED', statusWord: 'Approved', result: { invoiceId: 'inv-1' } },
@@ -110,7 +131,7 @@ describe('operator console: approvals', () => {
     ]));
     render(<Approvals />);
     expect(await screen.findByRole('link', { name: 'Check the first invoice' })).toHaveAttribute('href', '#/invoices/inv-1');
-    expect(screen.getByText(/Check today’s prices/)).toBeVisible();
+    expect(await screen.findByText(/Check today’s prices/)).toBeVisible();
   });
 
   it('lets the owner change the limit, with a reason', async () => {

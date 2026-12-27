@@ -26,7 +26,7 @@ import { sendTemplate } from '../services/mailer.js';
 import { consoleGrantUrl } from '../services/consoleGrant.js';
 import { operatorActionLabel } from '../constants/operatorActions.js';
 import { noteDenials } from '../services/ops/denials.js';
-import { KIND_WORDS } from '../services/ops/approvals.js';
+import { approvalReview, KIND_WORDS } from '../services/ops/approvals.js';
 import { ticketCode } from '../services/support/tickets.js';
 import { describe as paymentEventWords } from '../billing/events.js';
 import { istDate } from '../utils/istDate.js';
@@ -867,7 +867,7 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.supportTicket.findMany({ where: { status: 'OPEN', assignedOperatorId: null, priority: { not: 'URGENT' } }, orderBy: { updatedAt: 'asc' }, take: HOME_ITEMS }),
       platformPrisma.supportTicket.count({ where: ticketsWhere }),
       /* The one that runs out soonest first. */
-      platformPrisma.opsApproval.findMany({ where: approvalsWhere, orderBy: { expiresAt: 'asc' }, take: HOME_ITEMS, select: { id: true, kind: true, accountId: true, summary: true, requestedBy: true, createdAt: true, expiresAt: true } }),
+      platformPrisma.opsApproval.findMany({ where: approvalsWhere, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }], take: HOME_ITEMS, select: { id: true, kind: true, accountId: true, summary: true, requestedBy: true, createdAt: true, expiresAt: true } }),
       platformPrisma.opsApproval.count({ where: approvalsWhere }),
       platformPrisma.paymentEvent.findMany({ where: paymentsWhere, orderBy: { receivedAt: 'desc' }, take: HOME_ITEMS, select: { id: true, type: true, accountId: true, amount: true, detail: true, receivedAt: true } }),
       platformPrisma.paymentEvent.count({ where: paymentsWhere }),
@@ -936,7 +936,12 @@ opsRouter.get('/ops/home', (req, res) =>
       },
       approvals: {
         total: approvalsWaiting,
-        items: approvalRows.map((a) => ({ id: a.id, kindWord: KIND_WORDS[a.kind] || a.kind, summary: a.summary, accountId: a.accountId, customer: customer(a.accountId), askedBy: asker.get(a.requestedBy) || 'A colleague', createdAt: a.createdAt, expiresAt: a.expiresAt })),
+        items: approvalRows.map((a) => ({
+          id: a.id, kindWord: KIND_WORDS[a.kind] || a.kind, summary: a.summary,
+          accountId: a.accountId, customer: customer(a.accountId), askedBy: asker.get(a.requestedBy) || 'A colleague',
+          createdAt: a.createdAt, expiresAt: a.expiresAt,
+          ...approvalReview(a.requestedBy, req.auth!.userId, res.locals.operatorRole, 'PENDING'),
+        })),
       },
       payments: {
         total: paymentsFailed,

@@ -10,6 +10,13 @@ Use a disposable company, a trial and a published price of ₹900 per month befo
 4. Repeat with an expired quote and an available offer. **Compare current price** can show the same amount. Starting the subscription still requires a new quote. When a plan or period disappears, the calculator must wait for a choice. Sample prices must never enable a save.
 5. Check an unavailable offer, changed tax, a pending decision, a second approver and a changed trial. Sales can save a replacement. Only Billing or a super admin can start a subscription. Never approve your own request. If a price check fails, retry or reopen the request. If a sale is uncertain, check the account and Approvals before trying again.
 
+## Open the right decision from Overview
+
+1. Use two test companies with the same deal summary. As Finance, request the first change. Have another staff member request the second. In **Overview → Approvals waiting**, verify each company, requester and expiry in India. Repeat in a browser set to another time zone.
+2. Your own request needs a second reviewer. Only the other request should offer **Mine**. This marks who is following up. It never changes the plan or authorises a decision. Support and read-only staff should see who can review the change.
+3. Use Enter to open the second request. Check its company, terms, reason and expiry. Check that **Overview** takes you back. Reopen the original link after the other reviewer decides or the request expires. Confirm the final status and no repeat action.
+4. In an isolated test, simulate a timeout after a submission. Expect a check of that same request. If the check fails, select **Check status again**. Confirm the original change was submitted only once and that a different request cannot appear as the result.
+
 ## Approval and recovery
 
 Use a second disposable trial. Keep the monthly list price at ₹900, set a 40% offer for two months with no GST and use a 20% approval limit. Use distinct Sales, Billing and second reviewer accounts.

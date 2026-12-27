@@ -7,7 +7,7 @@ import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { DealError, unitWord } from '../services/pricing/deals.js';
-import { DecisionUnavailable, EXPIRES_HOURS, KIND_WORDS, STATUS_WORDS, approvalSettings, saveApprovalSettings, statusOf } from '../services/ops/approvals.js';
+import { DecisionUnavailable, EXPIRES_HOURS, KIND_WORDS, STATUS_WORDS, approvalReview, approvalSettings, canReviewApprovals, saveApprovalSettings, statusOf } from '../services/ops/approvals.js';
 import { applyGrant, recordGrant, type Grant } from '../services/ops/grants.js';
 import { accountNames, applyDeal, dealBody, discountShare, quoteFor } from './opsDeals.js';
 import { audit } from './ops.js';
@@ -80,7 +80,7 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
     const who = new Map(users.map((u) => [u.id, u.fullName || u.email]));
     const me = req.auth!.userId;
     const role = res.locals.operatorRole as string;
-    const canDecide = role === 'SUPER_ADMIN' || role === 'BILLING';
+    const mayReadTerms = canReviewApprovals(role);
     res.setHeader('Cache-Control', 'private, no-store');
     res.json({
       limit: settings.discountPercent,
@@ -89,7 +89,7 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
       canChangeLimit: role === 'SUPER_ADMIN',
       approvals: rows.map((r) => {
         const status = statusOf(r, now);
-        const terms = r.kind === 'DEAL' && canDecide ? approvalTerms.safeParse(r.payload) : null;
+        const terms = r.kind === 'DEAL' && mayReadTerms ? approvalTerms.safeParse(r.payload) : null;
         return {
           id: r.id,
           kind: r.kind,
@@ -110,14 +110,13 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
           status,
           statusWord: STATUS_WORDS[status] || status,
           askedBy: who.get(r.requestedBy) || 'A colleague',
-          mine: r.requestedBy === me,
+          ...approvalReview(r.requestedBy, me, role, status),
           decidedBy: r.decidedBy ? who.get(r.decidedBy) || 'A colleague' : null,
           decidedAt: r.decidedAt,
           decisionNote: r.decisionNote,
           result: r.result,
           createdAt: r.createdAt,
           expiresAt: r.expiresAt,
-          canDecide: status === 'PENDING' && canDecide && r.requestedBy !== me,
           canWithdraw: status === 'PENDING' && (r.requestedBy === me || role === 'SUPER_ADMIN'),
         };
       }),
