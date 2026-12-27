@@ -4,13 +4,45 @@ The goal stays open until each workflow works for the intended role and there is
 
 ## Inventory
 
-Source baseline dbdb268c. Keep the route lists aligned with console/web/src/App.jsx, packages/ops/opsRoutes.jsx and apps/admin/manifest.jsx. An inventory entry means a route exists.
+Source inventory at e625c273 on 27 December 2026 UTC. The 91 entries include secondary screens and tabs. Visibility depends on role. Keep the route lists aligned with console/web/src/App.jsx, packages/ops/opsRoutes.jsx and apps/admin/manifest.jsx. An inventory entry means a route exists.
 
 | Portal | Areas to exercise |
 | --- | --- |
-| Console | Home, Platform control, Notifications, Explore, Monitoring & fixes, Integrations, Agent skills, Knowledge base, Releases, Pull requests, Audit log, Members, Your sign-in, Overview, Change timeline, Release health. Also sign-in, authenticator setup and code entry. |
-| Ops | Home, Workflows, Insights, Customers, Companies, Users, Subscriptions, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, Catalogue, Sample data and Forms. |
-| Admin Centre | Home, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Billing, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Company activity, Keys & tokens, Account settings, Data & closing and Close company. |
+| Console | Daily overview, Platform control, Notifications, Monitoring & fixes, Explore, Integrations, Agent skills, Knowledge base, Releases, Pull requests, Audit log, Members, Your sign-in, Overview, Change timeline, Release health. Also check sign-in, authenticator setup and code entry. |
+| Ops | Overview, My work, Workflows, Insights, Accounts, Companies, Users, Subscriptions, Renewals, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, App catalogue, Sample company, Forms on clor.in. |
+| Admin Centre | Home, Company activity, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Plan & seats, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Keys & tokens, Account settings, Data & closing, Close company. |
+
+## Blueprint and review audit, 27 December 2026 UTC
+
+The 12 journeys in the portal blueprint map to the checks below. First-shift usability is a separate acceptance condition. The numbers identify the original reviews, including work integrated in the combined release. A review number alone does not prove a workflow passed.
+
+| Journey | Review references | Repeatable exercise |
+| --- | --- | --- |
+| Work due today | #658, #690, #691, #697, #700 | [Ownership, queues and overdue work](../qa/ops-workload.md) |
+| Demo to subscription | #659, #662, #663, #684, #687, #693, #707, #729 | [Free trial and demo](../qa/ops-demo-to-trial.md), [quote handoff](../qa/trial-quote-handoff.md), [expired offers](../qa/ops-quote-recheck.md) |
+| Client onboarding | #661, #679, #681, #694, #699, #703 | Resume setup after a change of owner and confirm a first record in each subscribed app. |
+| Support to resolution | #664, #682, #696, #700, #701, #704 | [Resolution across portals](../qa/support-resolution.md) and [private screenshots](../qa/support-screenshot.md) |
+| Sync and recovery | #665, #705 | [Disconnected devices, queues and replay](../qa/sync-recovery.md) |
+| Release verification | #666, #686, #698, #730 | [Versions, owner decisions and signed-in checks](../qa/console-release-evidence.md) |
+| People and permissions | #668, #697, #699 | [Client access changes](../qa/admin-access-changes.md) |
+| Imports and exports | #669, #685, #702 | [Batch recovery](../qa/admin-batch-imports.md) and [filtered exports](../qa/ops-filtered-exports.md) |
+| Invoice to payment | #670, #706 | [Payment review](../qa/ops-payment-review.md) and the linked client support request |
+| Renewals and follow-up | #671, #688, #690 | [Charge and follow-up](../qa/renewal-follow-up.md) |
+| Automation rules | #672, #673 | [Staff alerts](../qa/staff-alert-automations.md), custom scope, pause, retry and opt-outs |
+| Reports and saved views | #674, #675, #676, #677, #678, #684 | [Branch activity](../qa/admin-audit-reports.md), [saved views](../qa/ops-demo-views.md), [source records](../qa/ops-insight-records.md), [Console activity](../qa/console-activity-review.md) |
+| First shift | #660, #680, #683, #689, #692, #695, #701, #704 | [First-time operator](../qa/console-first-shift.md), followed by an observed shift with keyboard and screen reader |
+
+- **Review history.** The 49 open portal reviews from #658 through #707 exclude dependency review #667. For the 73 distinct non-merge commits since dbdb268c, 46 match a stable patch ID in #708. Of the other 27 with matching subjects, 11 have identical added and removed lines by file and 16 have edits from integration. The reviewed head a36f12bf and squash d5f055fc have the same Git tree. Keep the individual reviews open for disposition. Do not merge the stack again. GitHub reports conflicts on #619 for Books invoice checks in Console. Review #711 separately for subscription and Ops changes alongside its Books tax work.
+- **Production.** #729 reached the shared service and platform at 19a93132. See #731, [AWS](https://github.com/Clor-applications/clor-platform/actions/runs/51993293932) and [web review](https://github.com/Clor-applications/clor-platform/actions/runs/52106679316). Ops Overview, Demo requests and Explore links were opened as an Owner. Filtering and clearing closed states worked. No eligible records were available for a conversion or resend. Admin Centre still needs a signed-in walkthrough.
+- **Console.** #730 merged at e625c273 and [checks passed](https://github.com/Clor-applications/clor-platform/actions/runs/52129356192). Console has a separate service and Pages project. Verify the membership migration, service and web version in order before hosted tests. The last observed Pages version was af552f6.
+- **Local follow-up.** Daily overview and the private shift note now distinguish an unknown version, unconfirmed publication, partial rollout and outstanding tests. Verify these messages with a Viewer after review and release. No changes to production access or customer data are needed for the local exercise.
+
+### Verification of the follow-up
+
+- [x] 443 Console web tests across 16 files and 938 Admin Centre and Ops web tests across 90 files passed. The Console build, separation from the customer bundle and lint on changed JavaScript passed.
+- [x] 206 service tests across 19 files passed on disposable local PostgreSQL. Coverage included Ops quote and demo scheduling, grant approvals, ownership and ticket handover, renewal, invitations, branch report delivery, access changes, support, setup, automation, billing reminders and connector queues. Provider delivery and TallyPrime replay remain open.
+- [x] In the built local Console, a simulated Viewer saw the warning with zero of five matching apps. Enter moved focus to **What customers can use**. The handover withheld the note when the service omitted the preview flag. With complete responses it included the pending apps and omitted excluded destinations. No horizontal page overflow at 320, 390 or 1440 pixels on Daily overview, the expanded handover or Releases.
+- [ ] Review and publish the follow-up. Verify both Console versions, sign in as authorised staff and repeat the exercise against real status. Use a test environment for deliberate faults.
 
 ## Acceptance checklist
 
@@ -32,7 +64,6 @@ For every row, verify role restrictions, keyboard and mobile layouts, empty resu
 
 ## Evidence and release boundaries
 
-- PRs #658 and #659 are separate reviews. Recheck their merge state before integration. The earlier platform release dbdb268c does not contain either change.
 - Verify the Console service and web build separately from Ops and Admin Centre. Never treat a login page or a public check as an authenticated journey.
 - Keep customer notes and credentials out of engineering handovers. A case reference does not grant customer access. Keep release decisions with the designated owner.
 

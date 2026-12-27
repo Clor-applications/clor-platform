@@ -1,5 +1,5 @@
 import { nextCheck, alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime } from './operatorStatus';
-import { publicationAlerts, publicationPath } from './publicationStatus';
+import { publicationAlerts, publicationFollowUp, publicationPath } from './publicationStatus';
 
 const services = {
   api: 'Shared service', tests: 'Software tests', backup: 'Database backup', security: 'Security checks',
@@ -84,6 +84,8 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
     work.push('Failed checks on proposed changes' + refs.join(',') + '. Ask the authors to review them in Pull requests.');
   }
   const alerts = publicationAlerts(release?.evidence);
+  const follow = release && !alerts.length && publicationFollowUp(release.evidence);
+  if (follow) alerts.push(follow);
   if (alerts.length) {
     work.push([...alerts.map(alert => alert.title + ' · ' + alert.detail), new URL(publicationPath, window.location.origin).href].join('\n'));
   }

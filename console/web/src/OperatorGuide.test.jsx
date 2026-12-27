@@ -271,7 +271,9 @@ it('prioritises customer warnings, links to the correct incident, and labels sam
 });
 
 it('does not report all clear while waiting, missing a check or after a failed refresh', () => {
-  expect(shiftAdvice(overview, feed, releases).tone).toBe('ok');
+  const evidence = { target: 'a'.repeat(40), status: 'CHECKED', rows: [{ id: 'api', status: 'CHECKED' }] };
+  expect(shiftAdvice(overview, feed, { data: { ...releases.data, evidence } }).tone).toBe('ok');
+  expect(shiftAdvice(overview, feed, releases).tone).toBe('warn');
   for (const waiting of [null, { since: 'rel-abc', complete: false, pulls: [{ number: 7 }] }, { since: 'rel-abc', complete: true, pulls: [] }]) {
     expect(shiftAdvice(overview, feed, { data: { ...releases.data, waiting } })).toMatchObject({ tone: 'warn', href: '/releases' });
   }

@@ -1,4 +1,4 @@
-import { publicationAlerts, publicationPath } from './publicationStatus';
+import { publicationAlerts, publicationFollowUp, publicationPath } from './publicationStatus';
 
 // Explain potential impact without assuming that an alert proves a customer outage.
 const effects = {
@@ -247,5 +247,7 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
   if (notifications?.loading) return advice('Checking notifications…', 'Wait for the latest warnings and decisions.', null, null, 'none');
   if (notifications?.error || notifications?.data?.incomplete) return advice('Some notifications may be missing', 'Refresh Notifications and confirm outstanding work with your shift lead.', '/notifications', 'Review messages');
   if (notifications?.events.length) return advice('Review open work in Notifications', 'Check recent warnings, saved platform checks and decisions before handing over.', '/notifications', 'Review messages');
+  const follow = publicationFollowUp(release.evidence);
+  if (follow) return advice(follow.title, follow.detail, publicationPath, 'See release checks', 'warn');
   return advice('No urgent issue reported', 'Check new messages and client reports. These checks cannot confirm every signed-in task.', '/notifications', 'Review messages', 'ok');
 }

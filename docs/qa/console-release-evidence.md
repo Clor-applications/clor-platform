@@ -30,6 +30,15 @@ Use a Viewer in a practice environment. Check **Daily overview**, **Pull request
 - Simulate a partial comparison without any proposal titles. Ask the participant what could be missing and who can verify it. A failed refresh or missing release record should leave the result unknown.
 - Try a complete comparison where only the release record changed. Check that the list clears. Verify the actual destinations separately before telling a client what they can use.
 
+## When the service updates first
+
+Use a Viewer with simulated results. Keep alarms clear and mark standalone Books as intentionally unchanged.
+
+1. Set the shared service to the target and all five platform apps to the previous version. With no decision waiting, Daily overview should say **Only part of the update is confirmed**. Follow **See release checks** by keyboard and confirm the count is zero of five.
+2. Add a waiting owner decision. It should take priority on Daily overview. The private handover should include both the decision and the pending platform apps. It should omit the excluded Books release, staff names and release notes.
+3. Remove the decision and omit the publication response while leaving other results healthy. Confirm **Release version unknown**, open the unavailable details and refresh. No outage or successful release should be inferred.
+4. Match the planned versions and leave a task untested. Confirm **The update still needs testing**. Supply the final successful check, refresh and confirm the message clears. Verify the original client task with Support before reporting recovery.
+
 ## Local regression checks
 
 Run the Console API suite with an isolated test database, then the Console web suite. From a clean checkout build the platform, standalone Books, Console and the website. Check that the HTML head of each includes the corresponding clor-release marker with the full commit. A modified checkout or archive must not claim a verified commit.
