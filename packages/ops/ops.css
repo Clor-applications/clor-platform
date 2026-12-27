@@ -1832,3 +1832,21 @@ html[data-portal='ops'] #ops-main .ops-report-checks summary { min-height: 44px 
   html[data-portal='ops'] #ops-main .ops-quote-summary a { display: inline-flex; align-items: center; }
   html[data-portal='ops'] #ops-main .ops-quote-grid :is(.ui-input, .ui-select) { font-size: 16px !important; }
 }
+
+.ops-attendance-alerts { overflow-wrap: anywhere; min-inline-size: 0; }
+.ops-attendance-alerts li { padding-block: 12px; }
+.ops-attendance-alerts .ws-name-link { text-decoration: underline; text-underline-offset: 3px; white-space: normal; text-align: start; }
+.ops-attendance-alerts details { margin-block-start: 8px; }
+.ops-attendance-alerts summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding-block: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.ops-attendance-alerts summary::-webkit-details-marker { display: none; }
+.ops-attendance-alerts summary svg { flex: none; }
+.ops-attendance-alerts details[open] summary svg { transform: rotate(180deg); }

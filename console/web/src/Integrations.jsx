@@ -64,9 +64,9 @@ const CHECKS = {
   office: {
     label: 'Missing punches',
     steps: [
-      'Missing punches can affect pay. Ask Support to open the customer’s Connections in Ops and check the last read and the number waiting.',
-      'Ask the office admin to check power and internet, then refresh Integrations in Admin Centre. Keep the connector running. Do not clear its queue or import the same file.',
-      'Ask the admin to match the next punch to the attendance register. If the queue stops shrinking or rows were rejected, keep the case with Support until the missing records are checked.',
+      'Missing punches can affect pay. Ask Support to open the customer’s Connections in Ops and check the last read and the number waiting. An online reader can still miss punches.',
+      'Check when the alert opened and whether a shift was expected. Ask the office admin to check power and internet, then refresh Integrations in Admin Centre. Keep the connector running. Do not clear its queue or import the same file.',
+      'Ask the admin to match the original log and the next punch to the attendance register before payroll. Never mark anyone absent from a warning alone. If the queue stops shrinking or rows were rejected, keep the case with Support until the missing records are checked.',
     ],
   },
   access: {

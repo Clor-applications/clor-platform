@@ -88,3 +88,23 @@ it('marks an old zero unknown and keeps it out of current waiting totals', async
   expect(screen.queryByText(/Punches waiting at the office · 0/)).toBeNull();
   expect(screen.queryByText(/Count unchanged/)).toBeNull();
 });
+
+it('keeps a company warning visible with an online reader and removes it after a successful recheck', async () => {
+  const base = { items: [], kinds: {}, customers: 0 };
+  const alert = { id: 'w', kind: 'no-punches', openedAt: '2026-12-24T19:00:00Z', company: 'Mysuru', customer: 'Kaveri Foods', accountId: 'a1' };
+  api.opsBrokenConnections.mockResolvedValueOnce({ ...base, attendanceAlerts: { total: 1, items: [alert] } })
+    .mockResolvedValue({ ...base, attendanceAlerts: { total: 0, items: [] } });
+  const openCustomer = vi.fn();
+  render(<BrokenConnections openCustomer={openCustomer} />);
+  const warnings = within(await screen.findByRole('region', { name: /Open attendance alerts/ }));
+  expect(warnings.getByText('Mysuru')).toBeVisible();
+  expect(warnings.getByText(/25 Dec 2026.*IST/)).toBeVisible();
+  expect(screen.queryByText(/day-long outages reported/)).toBeNull();
+  fireEvent.click(warnings.getByText('No punches received when the alert opened'));
+  expect(warnings.getByText(/Compare the reader log.*before payroll/)).toBeVisible();
+  fireEvent.click(warnings.getByRole('button', { name: 'Kaveri Foods' }));
+  expect(openCustomer).toHaveBeenCalledWith('a1');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText(/day-long outages reported/)).toBeVisible();
+  expect(screen.queryByRole('region', { name: /Open attendance alerts/ })).toBeNull();
+});

@@ -214,3 +214,11 @@ it('never turns an absent activity count into zero or lets an older check replac
   await waitFor(() => expect(screen.getByText('Delay count unavailable.')).toBeVisible());
   expect(screen.queryByText('No checks are 30 minutes late.')).toBeNull();
 });
+
+it('opens the full connection list for attendance alerts even when all readers are online', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'reader-alerts', label: 'Open attendance alerts', count: 1, screen: 'connections' }] });
+  const go = vi.fn();
+  render(<Health go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+  expect(go).toHaveBeenCalledWith('connections');
+});
