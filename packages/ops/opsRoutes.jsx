@@ -344,7 +344,7 @@ export const SCREENS = {
   insights: ({ views, go }) => <Insights views={views} go={go} />,
   savedReplies: ({ me }) => <SavedReplies me={me} />,
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
-  aiWorkspace: ({ me }) => <AiWorkspace me={me} />,
+  aiWorkspace: ({ me, go }) => <AiWorkspace me={me} go={go} />,
   forms: ({ me }) => <Switches me={me} />,
   connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,

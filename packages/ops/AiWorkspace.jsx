@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { OpsAssistants } from './OpsAssistants';
 import { opsDraftActivity, opsSetSwitch, opsSwitches } from './api';
 import { Err, Loading, when, errorWords } from './kit';
 
 function workspace(result) {
   const setting = result.switches.find(item => item.name === 'aiWorkspace');
   if (!setting) throw new Error('AI Workspace is unavailable on this server.');
-  return setting;
+  return { support: setting, internal: result.switches.find(item => item.name === 'opsCopilots') };
 }
 
 function DraftActivity() {
   const { data: totals, error, loading, refreshing, reload } = useRequest(opsDraftActivity, []);
-  return <Panel title="Today’s activity · IST" action={<button type="button" className="ws-btn ws-btn--quiet" disabled={loading || refreshing} onClick={reload}>Refresh</button>}>
+  return <Panel title="Support drafts today · IST" action={<button type="button" className="ws-btn ws-btn--quiet" disabled={loading || refreshing} onClick={reload}>Refresh</button>}>
     <Err>{error && errorWords(error, 'load draft activity')}</Err>
     {loading && !totals && <Loading />}
     {totals && <dl className="grid gap-3 sm:grid-cols-3">
@@ -22,8 +23,9 @@ function DraftActivity() {
   </Panel>;
 }
 
-export function AiWorkspace({ me }) {
-  const [setting, setSetting] = useState(null);
+export function AiWorkspace({ me, go }) {
+  const [settings, setSetting] = useState(null);
+  const setting = settings?.support;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const owner = me?.role === 'SUPER_ADMIN';
@@ -48,9 +50,10 @@ export function AiWorkspace({ me }) {
   }
 
   return <div className="ws"><div className="ws-inner ws-board">
-    <PageHead crumbs={['Platform']} title="AI Workspace" description="Manage support suggestions across CLOR." />
+    <PageHead crumbs={['Platform']} title="AI Workspace" description="Review daily priorities, follow-ups and support suggestions." />
     <Err onRetry={load}>{error}</Err>
     {!setting && !error && <Loading />}
+    <OpsAssistants me={me} setting={settings?.internal} go={go} onSaved={result => setSetting(workspace(result))} />
     {setting && <Panel title="Support reply assistant">
       <div className="grid gap-3">
         <div role="status">
@@ -60,7 +63,7 @@ export function AiWorkspace({ me }) {
         <p className="ws-card-blurb">In Tickets, support staff can review a suggested reply before copying it into the editor. Sending is always a separate step.</p>
         <p className="ws-card-blurb">Each company opts in and sets a daily limit in Admin Centre → Apps → AI Workspace. Turning this off blocks new suggestions and invalidates pending previews.</p>
         {owner ? <button type="button" className={'ws-btn justify-self-start ' + (setting.open ? 'ws-btn--danger' : 'ws-btn--primary')}
-          disabled={busy} onClick={toggle}>{busy ? 'Saving…' : setting.open ? 'Turn off for everyone' : 'Allow support drafts'}</button>
+          disabled={busy} onClick={toggle}>{busy ? 'Saving…' : setting.open ? 'Turn off support drafts' : 'Allow support drafts'}</button>
           : <p className="ws-item-sub">Only an Ops owner can change this setting.</p>}
       </div>
     </Panel>}
