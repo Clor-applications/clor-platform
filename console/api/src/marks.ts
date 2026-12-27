@@ -14,7 +14,7 @@ const RULES: Array<[Mark, RegExp]> = [
   ['ACCESS', /^(server\/src\/middleware\/|server\/src\/routes\/auth|console\/api\/)/],
   ['AI_WORKSPACE', /^server\/src\/(routes\/(aiWorkspace|opsAssistants|opsCommunications)\.ts|services\/(aiWorkspace\/|platformSwitches\.ts))/],
   ['AI_WORKSPACE', /^(apps\/admin\/src\/screens\/AiWorkspace|packages\/ops\/(AiWorkspace|SupportDraft|OpsAssistants|CustomerSuccess|CallReplay|Communications))\.jsx$/],
-  ['AI_WORKSPACE', /^server\/prisma\/platform\/migrations\/\d+_(ai_workspace|ops_communications|ops_replay_rls)/],
+  ['AI_WORKSPACE', /^server\/prisma\/platform\/migrations\/\d+_(ai_workspace|ops_communications|ops_replay_rls|ops_whatsapp_replies)/],
   ['BOOKS', /^apps\/accounting\//],
 ];
 
