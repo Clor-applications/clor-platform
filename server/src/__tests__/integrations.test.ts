@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
@@ -50,6 +50,17 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('API keys', () => {
+  it('keeps the per-key limit in production even with DISABLE_RATE_LIMIT set', async () => {
+    const { token } = await newKey(c, ['employees:read']);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('DISABLE_RATE_LIMIT', 'true');
+    try {
+      const ping = await v1(token).get('/ping').expect(200);
+      expect(ping.headers['ratelimit-limit']).toBe('120');
+      expect(ping.headers['ratelimit-remaining']).toBe('119');
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('are shown once, kept only as a hash, and do only what their scopes say', async () => {
     const { key, token } = await newKey(c, ['employees:read']);
     expect(token).toMatch(/^clor_[0-9a-f]{64}$/);

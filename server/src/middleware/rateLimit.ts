@@ -11,16 +11,13 @@ import { createHash } from 'node:crypto';
  * pushes, connectors) stay in each process: they run thousands of times an
  * hour, and a per-instance cap still stops a flood.
  */
+import { rateLimitsDisabled } from '../utils/devMode.js';
 import { PostgresRateLimitStore } from './rateLimitStore.js';
 import { blockOf } from '../services/attendance/network.js';
 let storeSeq = 0;
 const message = (what: string) => ({
   error: `Too many ${what}. Please wait a few minutes and try again.`,
 });
-
-// Read per request, not once at import: tests and operators toggle this at
-// runtime, and a value captured at module load would ignore them.
-const isDisabled = () => process.env.DISABLE_RATE_LIMIT === 'true';
 
 /**
  * Two buckets per route, not one shared key.
@@ -49,7 +46,7 @@ const bucket = (windowMs: number, max: number, what: string, key: (req: any) => 
     max,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => isDisabled() || Boolean(skipWhen?.(req)),
+    skip: (req) => rateLimitsDisabled() || Boolean(skipWhen?.(req)),
     message: message(what),
     keyGenerator: key,
     /* A shared count, or this process's own; if the database cannot be reached the request goes on (it would fail there anyway). */
@@ -134,7 +131,10 @@ export const hikvisionLimiter = [bucket(60 * 1000, 600, 'pushes', (req) => `hik:
  * Counted in each process, not Postgres: it runs on every request. The
  * per-minute numbers can be lowered with API_RATE_LIMIT_PER_MIN.
  */
-const apiPerMin = () => Math.max(1, Number(process.env.API_RATE_LIMIT_PER_MIN || 600));
+const apiPerMin = () => {
+  const limit = Number(process.env.API_RATE_LIMIT_PER_MIN || 600);
+  return Number.isSafeInteger(limit) ? Math.max(1, limit) : 600;
+};
 export const apiLimiter = [
   bucket(60 * 1000, apiPerMin(), 'requests', (req) => `api:${bearerOf(req) || ipOf(req)}`, (req) => !bearerOf(req)),
   bucket(60 * 1000, apiPerMin() * 3, 'requests', (req) => `api-ip:${ipOf(req)}`),
@@ -165,7 +165,7 @@ const readerBucket = (max: () => number, key: (req: any) => string, skipWhen?: (
     validate: { keyGeneratorIpFallback: false },
     standardHeaders: false,
     legacyHeaders: false,
-    skip: (req) => isDisabled() || Boolean(skipWhen?.(req)),
+    skip: (req) => rateLimitsDisabled() || Boolean(skipWhen?.(req)),
     keyGenerator: key,
     handler: (_req, res) => {
       res.status(503).type('text/plain').send('BUSY');
