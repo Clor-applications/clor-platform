@@ -141,3 +141,34 @@ it('links two signed reports to one incident without client identity and require
   expect(await notice()).toBeUndefined();
   await w.post(agent, endpoint, { handover: sign({ code: 'T-126' }), incidentId }).expect(409);
 });
+
+it('gives Support a new notice when a warning clears without changing the incident or repeating the prompt', async () => {
+  const w = await world();
+  const { agent } = await w.as('ENGINEER'), viewer = await w.as('VIEWER');
+  const alarm = w.cloud.state.alarms[0];
+  const { body } = await w.post(agent, path, { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201);
+  const read = async () => {
+    w.clock.at += 31_000;
+    const { events } = (await viewer.agent.get('/api/notifications').expect(200)).body;
+    return events.find((row: { incidentId?: string }) => row.incidentId === body.id);
+  };
+  const active = await read();
+  expect(active.alarmState).toBe('ALARM');
+  alarm.state = 'OK';
+  alarm.changedAt = w.clock.at;
+  const cleared = await read();
+  expect(cleared.id).not.toBe(active.id);
+  expect(cleared).toMatchObject({ alarmState: 'OK', clearedAt: alarm.changedAt, at: alarm.changedAt, step: 'OPEN', href: active.href });
+  expect(await read()).toEqual(cleared);
+  w.cloud.state.down = true;
+  const unknown = await read();
+  expect(unknown.alarmState).toBeNull();
+  expect(unknown.clearedAt).toBeUndefined();
+  w.cloud.state.down = false;
+  expect(await read()).toEqual(cleared);
+  alarm.changedAt = w.clock.at;
+  const again = await read();
+  expect(again.id).not.toBe(cleared.id);
+  expect(again.href).toBe(active.href);
+  expect((await w.store.getIncident(body.id))!.events).toHaveLength(1);
+});

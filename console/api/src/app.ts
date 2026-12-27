@@ -1140,15 +1140,18 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         // the same millisecond, without putting ticket references in the inbox.
         const reports = history.filter(event => 'kind' in event && event.kind === 'SUPPORT');
         const supportCount = reports.length;
-        const at = Math.max(updates.at(-1)?.at ?? detectedAt, reports.at(-1)?.at ?? 0, late ? contact.nextAt : 0);
         const revision = contact ? `:${updates.length}:${!contact.available ? 'check' : late ? 'late' : 'assigned'}` : '';
         // A new warning for the same service can arrive while an earlier incident is still open.
         const current = alarmSource?.ok ? alarmSource.value.find(alarm => alarm.id === alarmId) : null;
-        const recovered = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt;
-        const alarmState = recovered ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
+        const clearedAt = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt ? current.changedAt : undefined;
+        const alarmState = clearedAt !== undefined ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
+        // Clearing a warning starts a client retest. Distinguish it even when
+        // a later ticket or contact update determines the displayed time.
+        const reading = clearedAt !== undefined ? `:cleared:${clearedAt}` : alarmState === null ? ':unknown' : '';
+        const at = Math.max(updates.at(-1)?.at ?? detectedAt, reports.at(-1)?.at ?? 0, late ? contact.nextAt : 0, clearedAt ?? 0);
         const linked = supportCount ? ':tickets:' + supportCount : '';
-        return { id: `incident:${id}:${step}:${at}${revision}${linked}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, supportCount, ...(contact && { contact }), label: ALARMS[alarmId].title,
-          alarmId, alarmState, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
+        return { id: `incident:${id}:${step}:${at}${revision}${linked}${reading}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, supportCount, ...(contact && { contact }), label: ALARMS[alarmId].title,
+          alarmId, alarmState, clearedAt, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
       }),
       ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({
         id: `approval:${id}`, kind: 'APPROVAL', runId: id, label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,

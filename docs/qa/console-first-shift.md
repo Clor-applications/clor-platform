@@ -15,6 +15,12 @@ Use an authorised Viewer account and a practice service. Give the participant th
 - Can they find help by searching for “who do I call” and explain why copying a note leaves it unsent?
 - With the keyboard, can they leave practice and return to the same button? With a screen reader, can they hear the question, selected answer and feedback?
 
+## A warning clears during the shift
+
+- In a practice environment, mark a live-like incident read as a Viewer. Leave keyboard focus on **Open**. Simulate a later, healthy reading and let Notifications refresh. Confirm the same incident returns as **New** with **Check recovery**. The link should keep focus and its destination. A repeated reading should stay read once acknowledged.
+- In Daily overview, choose **Review recovery**. Confirm the same incident opens. Check the shift note for the start and clearance times. Ask which task Support should verify and how to avoid a duplicate payment or save. A Viewer cannot close the incident.
+- Try two different clearance times in the inbox and Monitoring. Confirm Daily overview asks for a refresh and the handover withholds the conflicting result. A missed reading, a repeated start time or an unavailable service cannot confirm recovery.
+
 ## Find answers without technical terms
 
 Use a fictional case and let the participant choose their own words. Keep the first attempt unprompted. If they need a hint, record it before showing **How to use this page → Common questions**.

@@ -107,3 +107,34 @@ it('keeps directions to contact Support out of a practice inbox', () => {
   inbox([{ ...incident, supportCount: 2 }], { preview: true });
   expect(screen.queryByText(/each ticket separately/)).toBeNull();
 });
+
+it('keeps keyboard focus on the same incident when a read warning becomes a recovery check', async () => {
+  const active = { ...incident, incidentId: '1', alarmState: 'ALARM' };
+  const cleared = { ...active, id: 'incident:1:cleared:2', alarmState: 'OK', clearedAt: Date.UTC(2026, 11, 21, 5) };
+  const load = vi.spyOn(api, 'notifications').mockResolvedValueOnce({ events: [active] }).mockResolvedValue({ events: [cleared] });
+  const go = vi.fn();
+  function Inbox() {
+    const notifications = useNotifications('recovery-test');
+    return <Notifications notifications={notifications} go={go} />;
+  }
+  localStorage.removeItem('clor.console.notifications.recovery-test');
+  render(<Inbox />);
+  await screen.findByText(/Active warning/);
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+  expect(screen.queryByText('New')).toBeNull();
+  const link = screen.getByRole('link', { name: /Open incident/ });
+  link.focus();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('New');
+  expect(link).toHaveFocus();
+  expect(screen.getByText(/warning cleared at/)).toHaveTextContent(/10:30.*IST/);
+  expect(screen.getByRole('status')).toHaveTextContent('Check recovery with Support');
+  expect(screen.getByText('Open incident · Check recovery')).toBeVisible();
+  expect(screen.getByText(/Ask support to confirm the original task/)).toBeVisible();
+  fireEvent.click(link);
+  expect(go).toHaveBeenCalledWith(incident.href);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText('New')).toBeNull();
+  localStorage.removeItem('clor.console.notifications.recovery-test');
+});

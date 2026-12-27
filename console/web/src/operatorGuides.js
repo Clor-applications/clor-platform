@@ -36,7 +36,7 @@ export const guides = {
     goal: 'Review new alerts and decisions',
     purpose: 'Find warnings, open problems and changes waiting for an owner.',
     steps: [
-      'Read active warnings first. An open incident is a problem the team is following. A cleared warning can still need a client check.',
+      'Read active warnings first. An open incident is a problem the team is following. When a warning clears, the incident appears as New for a recovery check. Ask Support to check existing records before repeating a save or payment.',
       'Open the item for its latest status. Look for Handling this and the next update time. If overdue, ask privately now. If nobody replies, tell your shift lead.',
       'Mark items read once reviewed. This changes your unread list in this browser only.',
     ],

@@ -243,3 +243,13 @@ it('requires a fresh incident read when a second support ticket arrives during h
   expect(copy.mock.calls[0][0]).not.toMatch(/private-|differ/);
   expect(copy).toHaveBeenCalledTimes(1);
 });
+
+it('retains the incident start and only shares a matching warning clearance time', () => {
+  const cleared = { ...feed, alarms: [{ ...feed.alarms[0], state: 'OK', changedAt: now }] };
+  const notice = { kind: 'INCIDENT', incidentId: incident.id, alarmId: incident.alarmId, alarmState: 'OK', contact: incident.contact };
+  const note = clearedAt => shiftNote(cleared, overview, release, now, now, { events: [{ ...notice, clearedAt }] });
+  expect(note(now)).toMatch(/Started .*10:29.*IST\nWarning cleared .*10:30.*IST/);
+  expect(note(now)).toContain('before repeating a save or payment');
+  expect(note(now + 60000)).toContain('Notifications and Daily overview differ');
+  expect(note(now + 60000)).not.toMatch(/Warning cleared|Check recovery/);
+});

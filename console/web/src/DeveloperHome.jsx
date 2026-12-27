@@ -33,13 +33,16 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
   const activeById = new Map(feed?.alarms?.map((alarm) => [alarm.id, alarm]));
   const tracked = open.filter(item => !review.changed.has(item.id)).map((incident) => {
     const alarm = activeById.get(incident.alarmId);
-    const firing = available && incidentReading(incident, alarm) === 'ALARM';
+    const reading = available && incidentReading(incident, alarm);
+    const firing = reading === 'ALARM';
+    const cleared = reading === 'OK' && !feed.preview;
     const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
     const latest = evidence.at(-1)?.request;
     return {
       key: incident.id, priority: firing ? 0 : 1, title: checkTitle(alarm, incident.alarmId),
       detail: [latest?.operation, available && !feed.preview && supportSummary(linkedTickets(incident)), openedBy(incident), available && !feed.preview && contactSummary(incident.contact), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
-      time: incident.detectedAt, label: firing ? 'Action needed now' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
+      time: cleared ? alarm.changedAt : incident.detectedAt,
+      label: firing ? 'Action needed now' : cleared ? 'Check recovery' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
       guide: incidentGuide(incident.alarmId, evidence),
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
     };

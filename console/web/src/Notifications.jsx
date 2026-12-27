@@ -5,7 +5,7 @@ import { ArrowRight, Bell, GitPullRequest, RefreshCw, Siren } from 'lucide-react
 import { api } from './api';
 import { exact, Loading, Notice, PageHead, Pill } from './kit';
 import { useStatusCheck } from './useStatusCheck';
-import { alertImpact, checkTitle, contactAdvice, contactSummary, openedBy, supportSummary } from './operatorStatus';
+import { alertImpact, checkTitle, contactAdvice, contactSummary, openedBy, supportSummary, updateTime } from './operatorStatus';
 import './operations.css';
 
 const TYPES = {
@@ -25,7 +25,10 @@ function describe(event, preview) {
     const next = kind === 'ALARM' ? 'Open the warning and contact the engineer on duty now.'
       : event.contact ? contactSummary(event.contact) + ' ' + contactAdvice(event.contact)
       : 'Check the latest step. Confirm who is investigating and when to check again.';
-    return { title, active, first, support: !preview && kind === 'INCIDENT' && supportSummary(event.supportCount), impact: preview ? null : alertImpact(alarmId, active ? 'ALARM' : alarmState), next };
+    const cleared = kind === 'INCIDENT' && alarmState === 'OK' && Number.isFinite(event.clearedAt);
+    return { title, active, first, support: !preview && kind === 'INCIDENT' && supportSummary(event.supportCount), impact: preview ? null : cleared
+      ? 'The warning cleared at ' + updateTime(event.clearedAt) + '. Ask support to confirm the original task works before reporting recovery.'
+      : alertImpact(alarmId, active ? 'ALARM' : alarmState), next };
   }
   if (kind === 'APPROVAL') return { title: label, next: 'An update is waiting for a decision. Open it to see what would change. The designated reviewer decides whether to proceed.' };
   return { title: label, next: 'Open the check to see which work may be delayed. Ask engineering to confirm the effect on clients.' };
@@ -75,18 +78,24 @@ export default function Notifications({ notifications, go }) {
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading} onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh</button>
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!unread} onClick={() => markSeen(events.map(({ id }) => id))}>Mark all read</button>
     </PageHead>
+    <span className="sr-only" role="status">{!error && data && !data.preview &&
+      rows.filter(row => row.kind === 'INCIDENT' && row.alarmState === 'OK' && !seen.has(row.id))
+        .map(row => row.title + ' · Check recovery with Support.').join(' ')}</span>
     {error ? <Notice tone="bad">{expired ? 'This inbox is at least five minutes old.' : 'Notifications could not be refreshed.'} Select Refresh. If that fails, check Monitoring &amp; fixes and ask your shift lead about urgent issues.</Notice> : null}
     {!data && loading ? <Loading /> : null}
     {!error && data ? <>
       {data.preview && <Notice>Practice only. These are examples. Do not contact clients or staff about them.</Notice>}
       {data.incomplete && <Notice>Some updates are missing. Refresh and check Monitoring &amp; fixes and Releases before giving an all-clear.</Notice>}
       {events.length > 0 && <p className="con-quiet">Reading a notice only changes its New label on this browser. It leaves incidents open and approvals pending.</p>}
-      {events.length ? <ul className="con-notification-list">{rows.map(({ id, kind, title, at, href, first, impact, support, next, active }) => {
+      {events.length ? <ul className="con-notification-list">{rows.map(({ id, kind, incidentId, alarmState, title, at, href, first, impact, support, next, active }) => {
         const { icon: Icon, tone, label: type } = Object.hasOwn(TYPES, kind) ? TYPES[kind] : { icon: Bell, tone: 'warn', label: 'Update' };
-        return <li key={id}>
+        // Preserve focus on Open while polling updates the unread marker.
+        const status = kind !== 'INCIDENT' || data.preview ? type
+          : active ? 'Open incident · Active warning' : alarmState === 'OK' ? 'Open incident · Check recovery' : type;
+        return <li key={incidentId ? 'incident:' + incidentId : id}>
           <span className="con-operations-icon" data-tone={active ? 'bad' : tone}><Icon size={19} aria-hidden="true" /></span>
           <div>
-            <div className="con-notification-meta"><Pill tone={active ? 'bad' : tone}>{active && kind === 'INCIDENT' ? 'Open incident · Active warning' : type}</Pill>{!seen.has(id) ? <strong>New</strong> : null}
+            <div className="con-notification-meta"><Pill tone={active ? 'bad' : tone}>{status}</Pill>{!seen.has(id) ? <strong>New</strong> : null}
               {at ? <time dateTime={new Date(at).toISOString()}>{exact(at)}</time> : null}</div>
             <h2>{title}</h2>
             {first && <p className="con-quiet">{first}</p>}
