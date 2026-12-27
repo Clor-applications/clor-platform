@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## Platform web update - 2026-12-27
+
+Web revision `19a93132`. Previous platform web revision `06695005`.
+[Web approval](https://github.com/Clor-applications/clor-platform/actions/runs/52106679316). Standalone Books stayed on `7f8ae89e`.
+
+- #729 Demo requests and Explore links now hide trial and resend actions for enquiries marked **Not a fit**. To reopen one, change its status and save. Staff can still end access on an existing link.
+
 ## rel-19a9313 - 2026-12-27
 
 API revision `aws:19a9313`. Previous release `rel-1a1803d` (roll back there).
