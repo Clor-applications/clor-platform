@@ -2854,6 +2854,10 @@ model OpsAiTask {
   updatedAt  DateTime  @updatedAt
   reviewedAt DateTime?
   closedAt   DateTime?
+  watchingAt DateTime?
+  escalateAt DateTime?
+  escalatedAt DateTime?
+  outcome    String?
 
   @@unique([accountId, cycle, agent, reason])
   @@index([closedAt, reviewedAt, dueAt])

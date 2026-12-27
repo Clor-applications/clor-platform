@@ -12,7 +12,7 @@ const path = '/api/ops/assistants/assignments';
 const day = 86400000;
 
 afterAll(async () => {
-  await db.platformSetting.deleteMany({ where: { key: { in: ['switch.opsCopilots', 'ops.ai.assignments', 'ops.ai.assignmentRun'] } } });
+  await db.platformSetting.deleteMany({ where: { key: { in: ['switch.opsCopilots', 'ops.ai.assignments', 'ops.ai.assignmentRun', 'ops.ai.responsibilities'] } } });
   await new Promise(done => app.close(done));
 });
 
@@ -117,4 +117,78 @@ it('delegates only approved internal work, reconciles changes and never contacts
   await send({ ...dispatch, revision: off.revision }).expect(403);
   await send({ action: 'run', revision: second.revision }).expect(403);
   await get().expect(403);
+}, 180000);
+
+it('remembers supervision, returns urgent work to the owner and verifies real outcomes only', async () => {
+  const owner = await staff('SUPER_ADMIN');
+  const trial = await company('watchtrial');
+  const renewal = await company('watchrenewal');
+  const hold = await company('watchhold');
+  const due = new Date(Date.now() + 4 * day);
+  const opened = new Date(Date.now() - 9 * day);
+  const ids = [trial.accountId, renewal.accountId, hold.accountId];
+  const mail = () => db.emailOutbox.count({ where: { accountId: { in: ids } } });
+  const before = await mail();
+  await db.subscription.update({ where: { accountId: trial.accountId }, data: { status: 'trialing', createdAt: opened, trialEndsAt: due } });
+  await db.user.updateMany({ where: { accountId: trial.accountId }, data: { lastLoginAt: opened } });
+  await db.subscription.updateMany({ where: { accountId: { in: [renewal.accountId, hold.accountId] } },
+    data: { status: 'active', currentPeriodEnd: due } });
+  const get = async () => (await request(app).get(path).set(owner.h).expect(200)).body;
+  const send = (body: object) => request(app).post(path).set(owner.h).send(body);
+  const toggle = (open: boolean) => request(app).put('/api/ops/switches/opsCopilots').set(owner.h).send({ open }).expect(200);
+  await toggle(true);
+  const first = await get();
+  const grants = { trial: true, onboarding: true, renewal: false };
+  const delegate = { action: 'delegate', revision: first.revision, grants };
+  const saved = (await send(delegate).expect(200)).body;
+  const approval = { action: 'automate', revision: saved.revision, agents: ['onboarding', 'trial', 'renewal'], switchRevision: saved.switchRevision };
+  await send(approval).expect(403);
+  const full = (await send({ ...delegate, revision: saved.revision, grants: { ...grants, renewal: true } }).expect(200)).body;
+  expect(full.managed).toEqual([]);
+  approval.revision = full.revision;
+  await request(app).post(path).set(bearer(owner)).send(approval).expect(403);
+  await send({ ...approval, switchRevision: opened.toISOString() }).expect(409);
+  await send({ ...approval, agents: ['email'] }).expect(400);
+  const managed = (await send(approval).expect(200)).body;
+  await send(approval).expect(409);
+  expect(managed.managed).toEqual(approval.agents);
+  expect(managed.open.some((t: any) => ids.includes(t.accountId))).toBe(false);
+  const watching = managed.watching.filter((t: any) => ids.includes(t.accountId));
+  expect(watching).toHaveLength(4);
+  const access = watching.find((t: any) => t.agent === 'onboarding');
+  expect(Date.parse(access.escalateAt) - Date.parse(access.watchingAt)).toBe(day);
+  await send({ action: 'review', revision: managed.revision, id: access.id, updatedAt: access.updatedAt }).expect(409);
+  await Promise.all([runAssignments(), runAssignments()]);
+  expect((await get()).watching.filter((t: any) => ids.includes(t.accountId))).toEqual(watching);
+  // Simulate downtime after onboarding was first delegated.
+  await db.opsAiTask.update({ where: { id: access.id }, data: { watchingAt: new Date(Date.now() - 2 * day) } });
+  await toggle(false);
+  await runAssignments();
+  expect((await db.opsAiTask.findUniqueOrThrow({ where: { id: access.id } })).escalatedAt).toBeNull();
+  await toggle(true);
+  await runAssignments();
+  const escalated = await get();
+  const urgent = escalated.open.find((t: any) => t.id === access.id);
+  expect(urgent.escalatedAt).toBeTruthy();
+  await runAssignments();
+  expect((await get()).open.find((t: any) => t.id === access.id)).toEqual(urgent);
+  await db.user.updateMany({ where: { accountId: trial.accountId }, data: { lastLoginAt: new Date() } });
+  await db.subscription.update({ where: { accountId: trial.accountId }, data: { status: 'active', currentPeriodEnd: new Date(Date.now() + 60 * day) } });
+  await db.billingInvoice.create({ data: { accountId: renewal.accountId, status: 'PAID', renewalFor: istDate(due), total: 100 } });
+  await db.billingReminderPreference.create({ data: { accountId: hold.accountId, renewals: false, updatedBy: owner.userId } });
+  await runAssignments();
+  const result = await get();
+  expect(result.completions.filter((r: any) => ids.includes(r.accountId)).map((r: any) => r.outcome).sort()).toEqual(['active', 'paid', 'returned']);
+  expect(result.completions.some((r: any) => r.accountId === hold.accountId)).toBe(false);
+  expect(result.open.concat(result.watching).some((r: any) => ids.includes(r.accountId))).toBe(false);
+  await db.billingReminderPreference.update({ where: { accountId: hold.accountId }, data: { renewals: true } });
+  await db.subscription.update({ where: { accountId: hold.accountId }, data: { currentPeriodEnd: new Date(Date.now() + 3600000) } });
+  await runAssignments();
+  expect((await get()).open.find((r: any) => r.accountId === hold.accountId).escalatedAt).toBeTruthy();
+  const revoked = (await send({ ...approval, revision: result.revision, switchRevision: result.switchRevision, agents: [] }).expect(200)).body;
+  expect(revoked.managed).toEqual([]);
+  expect(revoked.open.find((r: any) => r.accountId === hold.accountId).watchingAt).toBeNull();
+  expect(await db.operatorAuditEvent.count({ where: { operatorUserId: owner.userId, action: 'OPS_AI_ASSIGNMENT_AUTOMATE' } })).toBe(2);
+  expect(await mail()).toBe(before);
+  await toggle(false);
 }, 180000);
