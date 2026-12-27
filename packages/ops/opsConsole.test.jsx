@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ opsMe: vi.fn(), opsStartTwoFactor: vi.fn(), opsEnableTwoFactor: vi.fn() }));
@@ -10,7 +10,7 @@ vi.mock('./api', () => ({
   opsEnableTwoFactor: (code) => api.opsEnableTwoFactor(code),
 }));
 /* Each screen has its own tests; here they only say which one is open. */
-vi.mock('./Home', () => ({ Home: ({ go }) => <div><h1>Home screen</h1><button type="button" onClick={() => go('emailLog', { status: 'FAILED' })}>Failed emails</button></div> }));
+vi.mock('./Home', () => ({ Home: ({ go }) => <div><h1>Home screen</h1><input aria-label="Draft" /><button type="button" onClick={() => go('emailLog', { status: 'FAILED' })}>Failed emails</button></div> }));
 vi.mock('./Customers', () => ({ Customers: ({ initialStatus }) => <h1>Customers screen {initialStatus}</h1>, CustomerPage: ({ id, tab, back, backLabel }) => <><h1>Customer {id} {tab}</h1><button onClick={back}>Return to {backLabel}</button></> }));
 vi.mock('./Staff', () => ({ Staff: () => <h1>Staff screen</h1> }));
 vi.mock('./Email', () => ({ EmailAddresses: () => <h1>Addresses screen</h1>, EmailTemplates: () => <h1>Templates screen</h1>, EmailLog: ({ initialStatus }) => <h1>Log screen {initialStatus}</h1> }));
@@ -116,7 +116,7 @@ describe('the operator console', () => {
   it('says a server failure at the gate as that, with Try again, and opens once it answers', async () => {
     /* A 503 is not "you are not staff". */
     api.opsMe.mockRejectedValueOnce(Object.assign(new Error('The server is busy. Try again in a minute.'), { status: 503 }));
-    api.opsMe.mockResolvedValue({ role: 'SUPPORT', user: { fullName: 'Asha Rao' } });
+    api.opsMe.mockResolvedValue({ role: 'SUPPORT', user: { id: 'u1', fullName: 'Asha Rao' } });
     render(<OpsConsole />);
     expect(await screen.findByText('The staff console did not open')).toBeInTheDocument();
     expect(screen.queryByText('This page is for CLOR staff')).not.toBeInTheDocument();
@@ -226,6 +226,10 @@ describe('the operator console', () => {
     render(<OpsConsole />);
     expect(await screen.findByRole('heading', { name: 'Home screen' })).toBeInTheDocument();
     expect(document.title).toBe('Overview · CLOR Ops');
+    expect(screen.getByText(/Only an Ops owner can manage staff/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }));
+    expect(window.location.hash).toBe('#/home');
+    expect(screen.queryByText(/Only an Ops owner/)).toBeNull();
   });
 
   it('opens an account on its Subscription tab from Trials, and an account from a payment', async () => {
@@ -262,5 +266,80 @@ describe('the operator console', () => {
     expect(parseRoute('#/customers/a1/users?x=1')).toEqual({ page: 'customers', id: 'a1', tab: 'users', params: { x: '1' } });
     expect(parseRoute('')).toEqual({ page: 'home', id: '', tab: '', params: {} });
     expect(routeHash({ page: 'customers', params: { status: 'overdue', q: '' } })).toBe('#/customers?status=overdue');
+  });
+});
+
+describe('staff access on a shared device', () => {
+  const owner = { role: 'SUPER_ADMIN', user: { id: 'u1', fullName: 'First Owner' } };
+  const reader = { role: 'READ_ONLY', user: { id: 'u2', fullName: 'Next Reader' } };
+
+  it('clears the previous screen and ignores late replies when the signed-in person changes', async () => {
+    window.history.replaceState(null, '', '/ops#/staff');
+    api.opsMe.mockResolvedValueOnce(owner);
+    const ui = render(<OpsConsole />);
+    expect(await screen.findByText('Staff screen')).toBeVisible();
+    let finish;
+    api.opsMe.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.focus(window);
+    expect(api.opsMe).toHaveBeenCalledTimes(2);
+    let second;
+    api.opsMe.mockReturnValueOnce(new Promise(resolve => { second = resolve; }));
+    session.value = { ...session.value, user: { id: 'u2' } };
+    ui.rerender(<OpsConsole />);
+    expect(screen.queryByText('Staff screen')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Staff console' })).toBeNull();
+    await act(async () => second(reader));
+    await act(async () => finish(owner));
+    expect(screen.getByText('Home screen')).toBeVisible();
+    expect(screen.queryByText('Staff screen')).toBeNull();
+    expect(screen.queryByRole('button', { name: /First Owner/ })).toBeNull();
+  });
+
+  it.each([reader, { ...owner, user: null }, { ...owner, role: 'UNKNOWN' }])('withholds the menu for an unconfirmed staff identity or role (%#)', async record => {
+    api.opsMe.mockResolvedValueOnce(record).mockResolvedValueOnce(owner);
+    render(<OpsConsole />);
+    expect(await screen.findByText(/could not confirm your staff account/i)).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Staff console' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Home screen')).toBeVisible();
+  });
+
+  it('handles a downgrade on return without displaying private link details', async () => {
+    window.history.replaceState(null, '', '/ops#/staff/private-person?note=private-case');
+    api.opsMe.mockResolvedValueOnce(owner).mockResolvedValueOnce({ ...reader, user: owner.user });
+    render(<OpsConsole />);
+    expect(await screen.findByText('Staff screen')).toBeVisible();
+    fireEvent.focus(window);
+    fireEvent.focus(window);
+    expect(await screen.findByText(/Only an Ops owner can manage staff/)).toBeVisible();
+    expect(api.opsMe).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Staff screen')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Staff and roles/ })).toBeNull();
+    expect(document.body).not.toHaveTextContent(/private-person|private-case/);
+    expect(document.title).toBe('Overview · CLOR Ops');
+  });
+
+  it('hides a draft when the check is offline, restores it to the same role and discards it on a role change', async () => {
+    api.opsMe.mockResolvedValueOnce(owner).mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce({ ...owner }).mockResolvedValueOnce({ ...owner, role: 'READ_ONLY' });
+    render(<OpsConsole />);
+    fireEvent.change(await screen.findByLabelText('Draft'), { target: { value: 'unfinished' } });
+    fireEvent.focus(window);
+    await screen.findByText('Check your staff access');
+    expect(screen.getByText(/Your work is hidden/)).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Draft' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('textbox', { name: 'Draft' })).toHaveValue('unfinished');
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Draft' })).toHaveValue(''));
+  });
+
+  it('removes the staff workspace when access is revoked in another session', async () => {
+    api.opsMe.mockResolvedValueOnce(owner).mockRejectedValueOnce({ code: 'OPERATOR_ONLY', status: 403 });
+    render(<OpsConsole />);
+    await screen.findByText('Home screen');
+    fireEvent.focus(window);
+    expect(await screen.findByText('This page is for CLOR staff')).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Staff console' })).toBeNull();
   });
 });
