@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, ExternalLink, History } from 'lucide-react';
 
 import { api } from './api';
+import { fullTestReading } from './operatorStatus';
 import { useStatusCheck } from './useStatusCheck';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction } from './kit';
 import useTargetFocus from './useTargetFocus';
@@ -91,6 +92,7 @@ export default function Releases({ me, go }) {
 
   const engineer = can(me, 'ENGINEER');
   const owner = can(me, 'OWNER');
+  const tests = fullTestReading(data);
   const primary =
     data.next === 'TESTS' && engineer ? { label: 'Run full tests', on: () => act.run('tests', () => api.runTests(data.head.sha), 'The full tests have started. Wait for the result on this version.') }
     : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', () => api.stage(data.head.sha), 'Staging has started. An owner approves it before anything is built.') }
@@ -142,7 +144,10 @@ export default function Releases({ me, go }) {
         <h2 id="rel-main" className="con-h2">Proposed release</h2>
         <dl className="con-facts">
           <div><dt>Proposed version</dt><dd>{data.head ? <><code className="con-key">{data.head.short}</code> {data.head.message}</> : 'Unknown'}</dd></div>
-          <div><dt>Full tests</dt><dd>{data.tests ? <><Pill tone={data.tests.status !== 'completed' ? 'warn' : data.tests.conclusion === 'success' ? 'ok' : 'bad'}>{data.tests.status !== 'completed' ? 'Running' : data.tests.conclusion === 'success' ? 'Passed' : 'Failed'}</Pill> <a className="con-link" href={data.tests.url} target="_blank" rel="noreferrer">Open the run</a></> : <Pill tone="warn">Not run</Pill>}</dd></div>
+          <div><dt>Full tests</dt><dd>
+            <Pill tone={tests.tone}>{tests.state}</Pill>
+            {tests.url && <> <a className="con-link" href={tests.url} target="_blank" rel="noreferrer">Open the run</a></>}
+          </dd></div>
           <div><dt>Available build</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
           <div id="release-live" tabIndex={-1}><dt>Live service</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
         </dl>

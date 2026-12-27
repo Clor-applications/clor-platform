@@ -31,6 +31,16 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
+it('explains the difference between quick checks and a release decision', () => {
+  const check = { key: 'tests', checkedAt: 1000, tone: 'warn', state: 'Quick checks only' };
+  const rows = overview.data.rows.map(row => row.key === 'tests' ? check : row);
+  const advice = shiftAdvice({ data: { ...overview.data, rows } }, feed, releases);
+  expect(advice.detail).toContain('full tests for this version');
+  expect(nextCheck({ ...check, state: 'Full tests stopped' })).toContain('why the run stopped');
+  expect(nextCheck({ ...check, tone: 'ok' })).toContain('owner');
+  expect(nextCheck({ ...check, key: 'security', state: 'Not confirmed' })).toContain('security result');
+});
+
 it('keeps a general backup check separate from the release copy and explains who can act', () => {
   expect(suggestedGuides('backup overdue')).toEqual(['backup-check']);
   expect(nextCheck({ key: 'backup', checkedAt: 1234, tone: 'ok' })).toContain('exact version');

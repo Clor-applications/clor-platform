@@ -75,7 +75,7 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
     const name = Object.hasOwn(services, row.key) ? services[row.key] : 'Platform check';
     if (row.key === 'api' && row.tone === 'bad') {
       work.unshift('Urgent · The shared service failed a check at ' + time(row.checkedAt) + '. Ask engineering to check affected apps now. Avoid repeating payments or saves.');
-    } else if (row.key === 'backup') {
+    } else if (['backup', 'tests', 'security'].includes(row.key)) {
       work.push(name + ' needs review. Checked ' + time(row.checkedAt) + '. ' + nextCheck(row));
     } else {
       work.push(name + (row.tone === 'bad' ? ' needs engineering attention.' : ' needs review.') + ' Check the latest result in Overview.');

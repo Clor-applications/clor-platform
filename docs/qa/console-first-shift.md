@@ -41,6 +41,12 @@ Ask the Viewer to prepare for a colleague taking over. Observe the first attempt
 - Simulate an overdue update, an unavailable incident list and a disconnected alarm service separately. Confirm the operator can still find known warnings or open work, with missing information clearly marked. Avoid opening another incident. Recover and refresh.
 - After five minutes the note should disappear. Ask the Viewer to refresh before copying and confirm the next person has acknowledged the handover privately.
 
+## Is this version ready for owner review?
+
+- Show a successful quick check with a full test in progress. In Daily overview, ask the Viewer what to wait for. Check that the handover says to wait and that Releases shows the same run. No one needs to start another run.
+- Give the last security pass a different version. Ask the Viewer who can verify security for this update. Change the full run to cancelled. Look for “Stopped” and ask the engineer what happened.
+- Simulate a failed read after a pass. Confirm that the old result and link disappear. Restore the connection and check the proposed version again. A pass by itself never shows that customers have received the update.
+
 ## Old results and a failed check
 
 Let the operator use a Viewer account on a practice service. Leave Daily overview open for five minutes or use a test clock. Explain that the page time is on this device. The time next to a check is when its source was checked. Refreshing a page can return a recent saved answer from a provider.
