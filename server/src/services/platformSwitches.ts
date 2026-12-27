@@ -8,6 +8,11 @@ import { outsideTenant } from '../utils/tenantScope.js';
  * under `switch.<name>`; only public forms default to open.
  */
 export const SWITCHES = {
+  opsCopilots: {
+    label: 'Internal Ops assistants',
+    help: 'Allow the founder briefing, Sales follow-ups and Finance reminder drafts.',
+    pausedDefault: 'Internal Ops assistants are off.',
+  },
   aiWorkspace: {
     label: 'AI Workspace',
     help: 'Allow support drafts for companies that have opted in.',
@@ -34,7 +39,7 @@ const keyOf = (name: SwitchName) => `switch.${name}`;
 function read(name: SwitchName, row: { value: unknown; updatedAt: Date; updatedByUserId: string | null } | null): SwitchState {
   const v = (row?.value && typeof row.value === 'object' ? row.value : {}) as Record<string, unknown>;
   const message = typeof v.message === 'string' && v.message.trim() ? v.message.trim() : SWITCHES[name].pausedDefault;
-  return { open: name === 'aiWorkspace' ? v.open === true : v.open !== false, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
+  return { open: (name === 'aiWorkspace' || name === 'opsCopilots') ? v.open === true : v.open !== false, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
 }
 
 export async function switchState(name: SwitchName): Promise<SwitchState> {

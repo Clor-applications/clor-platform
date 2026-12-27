@@ -30,6 +30,7 @@ import { opsNotesRouter } from './routes/opsNotes.js';
 import { opsBreachesRouter } from './routes/opsBreaches.js';
 import { opsStatusRouter } from './routes/opsStatus.js';
 import { opsSavedRepliesRouter } from './routes/opsSavedReplies.js';
+import { opsAssistantsRouter } from './routes/opsAssistants.js';
 import { opsInsightsRouter } from './routes/opsInsights.js';
 import { itemsRouter } from './routes/items.js';
 import { purchaseDocsRouter } from './routes/purchaseDocs.js';
@@ -503,6 +504,7 @@ export function buildApp() {
   app.use('/api', opsStatusRouter);
   app.use('/api', opsSavedRepliesRouter);
   app.use('/api', opsInsightsRouter);
+  app.use('/api', opsAssistantsRouter);
   app.use('/api', supportRouter);
   app.use('/api', opsAnnouncementsRouter);
   app.use('/api', announcementsRouter);

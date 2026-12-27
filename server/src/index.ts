@@ -26,6 +26,7 @@ import { registerPeopleEffects } from './services/people/approvals/effects.js';
 import { startDocumentReminders } from './services/people/documentReminders.js';
 import { startActivityDeliveries } from './services/workspace/activityDelivery.js';
 import { startNotificationPruning } from './services/notifications.js';
+import { startMorningBrief } from './services/aiWorkspace/brief.js';
 import { startOpsAlerts } from './services/ops/alerts.js';
 import { startEmailRetries } from './services/emailRetry.js';
 import { startRenewals } from './billing/renewals.js';
@@ -145,6 +146,7 @@ jobTimersInTurn(() => {
   startActivityDeliveries();
   /* Alerts for CLOR staff on ops.clor.in: failing jobs, stuck mail, offline readers, overdue invoices, waiting tickets. */
   startOpsAlerts();
+  startMorningBrief();
   /* Mail that failed is sent again, later each time, and mail left unsent by a stopped instance is picked up. */
   startEmailRetries();
   /* Renewal invoices, a few days before a paid period ends (billing/renewals.ts). */
