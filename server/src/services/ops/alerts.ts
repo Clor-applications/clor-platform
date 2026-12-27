@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { platformPrisma } from '../../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 import { exclusive, leaseFor } from '../jobLease.js';
@@ -58,8 +58,8 @@ export const alertRulesSchema = z.object({
   apiErrorsPerQuarterHour: z.number().int().min(1).max(100),
 });
 
-export async function opsAlertRules() {
-  const configured = await platformPrisma.platformSetting.findUnique({ where: { key: OPS_ALERT_RULES_KEY }, select: { value: true } });
+export async function opsAlertRules(db: PlatformDb = platformPrisma) {
+  const configured = await db.platformSetting.findUnique({ where: { key: OPS_ALERT_RULES_KEY }, select: { value: true } });
   const result = alertRulesSchema.safeParse(configured?.value);
   return result.success ? result.data : RULES;
 }
