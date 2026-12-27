@@ -29,3 +29,13 @@ The browser can remember completed row positions for up to ten imports. It uses 
 Use 90 valid branches, seven missing states and three repeated codes. Create 90, download seven corrections with original numbers, fill in their states, create seven, then replay the first file. Verify 97 unique branches and zero new writes on replay. Repeat with two operators submitting the same code and the same invitation simultaneously. The existing invitation link must remain valid.
 
 Check a suspended operator and a changed company before downloads. Change a member's access after loading the page and confirm that stale Members and Branches exports stop. Try a malformed sheet, empty file, formula, repeated heading and a lost reply. Inspect results on mobile and desktop with keyboard navigation. Check real message delivery separately with approved test recipients.
+
+## Branch code checks
+
+Enter a branch manually with spaces around its code. Check that the saved code keeps its spelling without the spaces. Try to import the same code in uppercase and then enter it again in lowercase. Both attempts should leave the first branch unchanged. Submit a manual creation and spreadsheet import of the same new code together. Only one should succeed. Underscores and percent signs in branch codes are literal characters.
+
+### Local exercise on 27 December 2026 UTC
+
+A temporary test combined the Admin Centre mapping and review functions with the signed-in branch routes and a disposable PostgreSQL database. The first pass created 90 branches, identified seven missing states on spreadsheet rows 92–98 and skipped three repeats. Correcting those seven rows brought the number of new branches to 97. The original 100 rows all skipped on replay. The saved list, including identifiers and timestamps, was unchanged. The service tests also covered simultaneous submissions, invitation replay and download authorisation.
+
+Repeat with a file in the deployed interface and two approved operators. The local exercise used synthetic data, two parallel requests from one owner and a test mailer. No external invitation delivery was tested.
