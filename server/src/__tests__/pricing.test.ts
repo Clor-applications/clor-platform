@@ -86,6 +86,9 @@ describe('the operator console', () => {
   it('makes a book from empty, loads the sample prices, previews, publishes; then a copy, archive and roll back', async () => {
     const { op, h } = await operator();
 
+    const quoteStatus = async () => (await request(app).get('/api/ops/home').set(bearer(op)).expect(200)).body.demoPricingStatus;
+    expect(await quoteStatus()).toBe('NO_BOOK');
+
     /* An empty draft, filled with the sample prices from the editor's button. */
     const empty = (await request(app).post('/api/ops/pricing/books').set(h).send({ empty: true }).expect(201)).body.book;
     expect(empty).toMatchObject({ version: 1, status: 'DRAFT', plans: [] });
@@ -108,8 +111,10 @@ describe('the operator console', () => {
     await request(app).patch(`/api/ops/pricing/books/${empty.id}`).set(h).send({ plans: sample.plans, note: sample.note }).expect(200);
     /* Not on the site until published. */
     await publicList().expect(404);
+    expect(await quoteStatus()).toBe('NO_BOOK');
     const v1 = (await request(app).post(`/api/ops/pricing/books/${empty.id}/publish`).set(h).send({}).expect(200)).body;
     expect(v1).toMatchObject({ previousVersion: null, book: { version: 1, status: 'PUBLISHED' } });
+    expect(await quoteStatus()).toBe('READY');
     const code = 'DEMO' + rnd().toUpperCase();
     const offer = { code, name: 'Sales demo', kind: 'PERCENT', value: 20, planCodes: ['books-starter'], periods: ['MONTHLY'], durationPeriods: 2, maxRedemptions: 1 };
     await request(app).post('/api/ops/offers').set(h).send({ ...offer, endsOn: '2027-02-30' }).expect(400);
@@ -161,8 +166,11 @@ describe('the operator console', () => {
     await request(app).post(`/api/ops/pricing/books/${v2.id}/archive`).set(h).send({}).expect(200);
     await publicList().expect(404);
 
+    expect(await quoteStatus()).toBe('NO_BOOK');
+
     /* Roll back to v1: a new version 3, a copy of it, published. */
     const back = (await request(app).post(`/api/ops/pricing/books/${v1.book.id}/roll-back`).set(h).send({}).expect(200)).body;
+    expect(await quoteStatus()).toBe('READY');
     expect(back).toMatchObject({ fromVersion: 1, previousVersion: null, book: { version: 3, status: 'PUBLISHED', copiedFromId: v1.book.id } });
     expect((await publicQuote({ plans: ['people-starter'], period: 'monthly', employees: 10 }).expect(200)).body.quote.total).toBe(300 * RS);
     expect((await request(app).post(`/api/ops/pricing/books/${back.book.id}/roll-back`).set(h).send({}).expect(409)).body.code).toBe('NOT_ARCHIVED');

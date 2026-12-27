@@ -145,10 +145,12 @@ export function Pricing({ role }) {
           ) : null
         }
       />
-      <p className="ws-notice">{data.tax.registered ? `GST is charged at ${data.tax.ratePercent}%. ` : 'No GST is charged: CLOR is not registered for GST yet. '}Change it under Billing and setup, Tax.</p>
+      <p className="ws-notice">{data.tax.registered ? `GST is charged at ${data.tax.ratePercent}%. ` : 'No GST is charged because CLOR is not registered for GST yet. '}{mayChange ? 'Change it under Billing and setup, Tax.' : 'Ask Finance about tax changes.'}</p>
       {data.books.length === 0 ? (
         <div className="ws-empty">
-          <p>No price book yet. Make one with New price book: start empty, or load the sample prices and change them.</p>
+          <p>No price book yet. {mayChange
+            ? 'Choose New price book to prepare a draft. Review the amounts and tax before publishing. Sample prices are for practice only.'
+            : 'Ask Finance or an Ops owner to prepare and publish prices before giving a client a quote.'}</p>
         </div>
       ) : (
         <div className="ws-table-wrap">

@@ -12,6 +12,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { getSubscription, setSubscription } from '../services/subscriptions.js';
+import { demoPlans } from '../services/ops/demoPricing.js';
 import { samplePlans } from '../services/pricing/seed.js';
 import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
@@ -401,9 +402,6 @@ const demoQuote = dealFields.pick({ ref: true, period: true, quantity: true, off
   requestId: z.string().min(1).max(100).optional(),
   version: z.number().int().nullable(),
 }).strict();
-const demoPlans = (plans: ReturnType<typeof samplePlans>) =>
-  plans.filter((p) => p.apps.every((a) => SELLABLE_APP_CODES.includes(a))).map(fromBookPlan);
-
 opsDealsRouter.get('/ops/demo-pricing', (_req, res) =>
   outsideTenant('ops: demo price options', async () => {
     const [book, offers] = await Promise.all([

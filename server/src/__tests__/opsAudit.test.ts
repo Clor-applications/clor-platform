@@ -146,6 +146,8 @@ describe('the audit log and home', () => {
 
     for (const who of [reader, sales]) {
       const h = (await request(app).get('/api/ops/home').set(who.h).expect(200)).body;
+      if (who === reader) expect(h).not.toHaveProperty('demoPricingStatus');
+      else expect(h.demoPricingStatus).toMatch(/^(NO_BOOK|NO_PLANS|READY)$/);
       /* The numbers the menu reads are still there. */
       expect(h).toMatchObject({ ticketsOpen: expect.any(Number), newDemos: expect.any(Number), alertsOpen: expect.any(Number) });
       expect(h.approvalsWaiting).toBe(before.approvalsWaiting + 1);

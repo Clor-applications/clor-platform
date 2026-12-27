@@ -134,3 +134,36 @@ it('expires each result independently and retries only the chosen service', asyn
     expect(screen.getByText(/out of date/)).toBeVisible();
   } finally { vi.useRealTimers(); }
 });
+
+it('keeps a client request out of practice mode until chosen and rechecks the published prices on refresh', async () => {
+  const go = vi.fn();
+  const lead = { request: { id: 'd1', company: 'Test shop', apps: ['accounting'], users: 3 } };
+  vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(lead);
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValueOnce({ ...prices, version: null, plans: [] }).mockResolvedValue(prices);
+  const calc = vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal: { ...deal, offer: null } });
+  render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={go} />);
+  expect(await screen.findByText(/Ask Finance/)).toBeVisible();
+  expect(screen.queryByText('Sample estimate')).toBeNull();
+  expect(screen.queryByLabelText('Plan')).toBeNull();
+  expect(calc).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Sample prices' }));
+  await waitFor(() => expect(calc).toHaveBeenCalledOnce());
+  expect(calc.mock.calls[0][0]).toMatchObject({ sample: true, version: null, offerCode: null });
+  expect(calc.mock.calls[0][0]).not.toHaveProperty('requestId');
+  expect(screen.queryByRole('button', { name: 'Save quote' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh prices' }));
+  await waitFor(() => expect(calc).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: 'd1', sample: false, version: 4 })));
+  expect(screen.getByRole('button', { name: 'Save quote' })).toBeDisabled();
+});
+
+it('distinguishes an unusable published book from an absent one on an offer link', async () => {
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ ...prices, plans: [] });
+  const calc = vi.spyOn(api, 'opsDemoQuote');
+  const go = vi.fn();
+  render(<DemoPricing initial={{ offer: 'START20' }} role="BILLING" go={go} />);
+  expect(await screen.findByText(/No published plan is available/)).toBeVisible();
+  expect(screen.queryByText(/no published price list/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open price books' }));
+  expect(go).toHaveBeenCalledWith('pricing');
+  expect(calc).not.toHaveBeenCalled();
+});

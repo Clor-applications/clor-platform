@@ -2,6 +2,14 @@
 
 Use a disposable company and a test mail outbox. Run the server checks in `demoRequests.test.ts`, `explore.test.ts` and `opsSavedQuotes.test.ts`. The browser checks in `demoRequests.test.jsx` and `explore.test.jsx` cover both places where staff can send links.
 
+## Check prices before quoting
+
+Use disposable test prices and a test company only. Never publish practice amounts on the live site.
+
+1. With no published price book, open Overview as Sales. Find the warning under Money and open Demo pricing. Confirm it names Finance or an Ops owner. Open pricing from a client request or offer and verify no estimate appears until you choose Sample prices. Practice must never save a quote or apply an offer.
+2. As Finance, follow **Open price books**. Prepare a draft. Check the plan, billing period, amounts and tax. Confirm the warning remains while the book is a draft. Publish the test version in the isolated environment and refresh Overview and Demo pricing. The warning should clear and the client quote should use the published version.
+3. Confirm Support and read-only operators have no publishing task. Simulate a failed price lookup and check that Sales can still see callbacks and retry pricing. A failed lookup must never say there is no price book.
+
 ## Close and reopen a request
 
 1. Open the same enquiry as two Sales operators. Open **Create account** in one window. In the other, save **Not a fit**.

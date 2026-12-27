@@ -1,3 +1,4 @@
+import { quotePricingAdvice } from './quotePricingAdvice';
 import { signupViews, n } from './signupFigures';
 import '@ui/components/ui/DashboardBoard.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -118,7 +119,7 @@ export function Home({ go, has, me }) {
             <DashboardArt src={welcomeScene} />
           </section>
         </div>
-        <div className="dashboard-panel ops-home-wide"><NeedsAction d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
+        <div className="dashboard-panel ops-home-wide"><NeedsAction role={me?.role} d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
         <div className="dashboard-panel"><Handover canWrite={canTriage} /></div>
         {views.length > 0 && views[0].points.some(point => point.value > 0) && (
           <section className="dashboard-panel ops-signups" aria-labelledby="ops-signups">
@@ -383,7 +384,10 @@ function workGroups(d, go, has, now) {
 }
 
 /** What Home still knows only as a number: each opens its list. */
-function countRows(d, go, has) {
+function countRows(d, go, has, role) {
+  const pricing = may(role, 'SALES', 'BILLING') && quotePricingAdvice(d.demoPricingStatus, role);
+  const reviewBook = d.demoPricingStatus !== 'UNAVAILABLE' && may(role, 'BILLING');
+  const pricePage = reviewBook ? 'pricing' : 'demoPricing';
   const listed = (k) => Boolean(d.work?.[k]?.items?.length);
   return [
     d.alertsOpen
@@ -392,6 +396,9 @@ function countRows(d, go, has) {
     /* Open tickets that are all taken and none urgent are not listed above, but customers still wait. */
     d.ticketsOpen && !listed('tickets')
       ? { k: 'tickets', tag: 'Support', tone: 'warn', label: 'Tickets', title: n(d.ticketsOpen, 'ticket needs an answer', 'tickets need an answer'), note: `${n(d.ticketsOpen, 'customer waits', 'customers wait')} for an answer`, open: () => go('tickets', { status: 'OPEN' }) }
+      : null,
+    pricing && has(pricePage)
+      ? { k: 'pricing', tag: 'Pricing', tone: 'warn', action: reviewBook ? 'Open price books' : 'Open demo pricing', ...pricing, open: () => go(pricePage) }
       : null,
     d.newDemos
       ? {
@@ -441,14 +448,14 @@ function countRows(d, go, has) {
  */
 const QUEUE_PART = {
   trials: 'customers', quiet: 'customers', stalled: 'customers', suspended: 'customers',
-  invoices: 'money', payments: 'money', renewals: 'money', approvals: 'money', overdue: 'money',
+  pricing: 'money', invoices: 'money', payments: 'money', renewals: 'money', approvals: 'money', overdue: 'money',
   tickets: 'support',
   alerts: 'platform', emails: 'platform',
 };
 const partOf = (k) => QUEUE_PART[k] || 'customers';
 const QUEUE_FILTERS = [['all', 'All'], ['mine', 'Mine'], ['customers', 'Customers'], ['money', 'Money'], ['support', 'Support'], ['platform', 'Platform']];
 
-function NeedsAction({ d, error, onRetry, go, has, canMark = false, headingRef }) {
+function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headingRef }) {
   /* The moment the page opened: days left and days overdue are counted from it, not from each render. */
   const [now] = useState(() => Date.now());
   /*
@@ -485,7 +492,7 @@ function NeedsAction({ d, error, onRetry, go, has, canMark = false, headingRef }
   const putAway = all.reduce((sum, g) => sum + g.rows.filter((r) => later.has(`${g.k}:${r.id}`)).length, 0);
   const [filter, setFilter] = useState('all');
   const visible = all.map((g) => ({ ...g, rows: showLater ? g.rows : g.rows.filter((r) => !later.has(`${g.k}:${r.id}`)) })).filter((g) => g.rows.length);
-  const allCounts = d ? countRows(d, go, has) : [];
+  const allCounts = d ? countRows(d, go, has, role) : [];
   const isMine = (g, r) => Boolean(marks.mine?.[`${g.k}:${r.id}`]?.me);
   /* How many rows each filter holds, so an empty one is not offered. "Mine" counts rows taken; a count row cannot be taken. */
   const size = {
@@ -572,14 +579,14 @@ function NeedsAction({ d, error, onRetry, go, has, canMark = false, headingRef }
               <ul className="ws-list ws-list--ground" aria-label="Also waiting">
                 {counts.map((r) => (
                   <li key={r.k}>
-                    <div className="ops-need">
+                    <div className={r.action ? "ops-need ops-need--action" : "ops-need"}>
                       <span className={`ws-pill ws-pill--${r.tone}`}>{r.tag}</span>
                       <span className="ws-item-text">
                         <span className="ws-item-title">{r.title}</span>
                         <span className="ws-item-sub">{r.note}</span>
                       </span>
-                      <button type="button" className="ops-need-detail ops-link" aria-label={`Open ${r.label}`} onClick={r.open}>
-                        Open →
+                      <button type="button" className="ops-need-detail ops-link" aria-label={r.action || `Open ${r.label}`} onClick={r.open}>
+                        {r.action || 'Open'} →
                       </button>
                     </div>
                   </li>

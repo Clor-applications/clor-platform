@@ -205,6 +205,8 @@ describe('Pricing in the operator console', () => {
   it('shows a support operator the prices without the buttons that change them', async () => {
     api.list.mockResolvedValue({ books: [], tax, apps });
     render(<Pricing role="SUPPORT" />);
+    expect(await screen.findByText(/Ask Finance or an Ops owner/)).toBeVisible();
+    expect(screen.queryByText(/Choose New price book|Change it under Billing/)).toBeNull();
     expect(await screen.findByText(/No price book yet/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New price book' })).toBeNull();
   });

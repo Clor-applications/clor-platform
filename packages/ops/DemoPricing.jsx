@@ -1,3 +1,4 @@
+import { quotePricingAdvice } from './quotePricingAdvice';
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
@@ -66,7 +67,9 @@ function Calculator({ data, initial, go, role, reload }) {
   const [recovery, setRecovery] = useState(null);
   const locked = pending || Boolean(recovery);
   const [saveError, setSaveError] = useState(null);
-  const [sample, setSample] = useState(!data.plans.length);
+  // A client or offer link must never silently turn into a practice estimate.
+  const missing = !data.plans.length && quotePricingAdvice(data.version == null ? 'NO_BOOK' : 'NO_PLANS', role);
+  const [sample, setSample] = useState(Boolean(missing && data.samples.length && !initial.request && !initial.offer));
   const plans = sample ? data.samples : data.plans;
   // Keep practice inputs separate, including the quantity for each billing unit.
   const [choices, setChoices] = useState(() => ({
@@ -119,18 +122,26 @@ function Calculator({ data, initial, go, role, reload }) {
     }
   }
   const per = period === 'MONTHLY' ? 'month' : 'year';
-  return <>
+  const header = <>
     <PageHead crumbs={['Sales']} title="Demo pricing" description="Estimate one subscription without creating an account, reserving an offer or sending an invoice."
       actions={<button className="ws-btn ws-btn--quiet" disabled={locked} onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh prices</button>} />
     {data.lead && <button className="ws-name-link" disabled={pending} onClick={() => go('demos', quoteOrigin(initial), initial.request)}>Return to {data.lead.request.company}</button>}
     <div className="ops-price-actions">
       <div className="ops-segment" role="group" aria-label="Price source">
-        <button disabled={locked || !data.plans.length} aria-pressed={!sample} onClick={() => setSample(false)}>Published prices</button>
+        <button disabled={locked || !data.plans.length} aria-pressed={!sample && !missing} onClick={() => setSample(false)}>Published prices</button>
         <button disabled={locked || !data.samples.length} aria-pressed={sample} onClick={() => setSample(true)}>Sample prices</button>
       </div>
       <button className="ws-name-link" disabled={locked} onClick={() => go('pricing')}>Open price books</button>
     </div>
-    {sample && <p className="ws-notice" role="status">{!data.plans.length && 'There is no published price list. '}Sample prices are for practice only. Live offers are disabled.</p>}
+    {missing && <div className="ws-notice" role="status">
+      <strong>{data.version == null ? 'There is no published price list.' : missing.title}</strong>{' '}{missing.note}
+      {!sample && data.samples.length > 0 && <p>Choose Sample prices to practise without saving a quote or applying a live offer.</p>}
+    </div>}
+    {sample && <p className="ws-notice" role="status">Sample prices are for practice only. Live offers are disabled.</p>}
+  </>;
+  if (missing && !sample) return header;
+  return <>
+    {header}
     {wanted && !offerCode && !sample && <p role="status" className="ws-notice">No offer applied. Check the selected plan, billing period and offer availability.</p>}
     <div className="ops-quote-grid">
       <Panel title="Plan details">
