@@ -6,8 +6,9 @@ All notable changes to this project will be documented in this file.
 
 API revision `aws:19a9313`. Previous release `rel-1a1803d` (roll back there).
 
-- #729 Keep closed demo requests out of trial setup and Explore resends
-- #727 Focus the Ops recovery button before the first paint after an interrupted save
+[Server release](https://github.com/Clor-applications/clor-platform/actions/runs/51993293932).
+
+- #729 Ops now blocks trial setup and Explore link resends for demo requests marked **Not a fit**, even if a staff member opened the form before the request was closed. Existing links keep their original expiry.
 
 ## Platform web update - 2026-12-26
 
