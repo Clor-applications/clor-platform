@@ -98,7 +98,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       ${renewals}
     ), assigned AS (
       SELECT src.*, coalesce(nullif(u."fullName", ''), u.email) AS owner,
-             CASE WHEN u."isActive" THEN
+             CASE WHEN u."isActive" AND u."totpEnabledAt" IS NOT NULL THEN
                CASE WHEN u.id = ANY(${[...operatorUserIds()]}::text[]) THEN 'SUPER_ADMIN'
                     WHEN op.active THEN op.role END
              END AS owner_role
