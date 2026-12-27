@@ -11,6 +11,7 @@ import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { Err, Loading, ROLE, Tabs, day, may, useRowBusy, errorWords } from './kit';
 import { workerName } from './Health';
 import { daysLeft } from './trialDays';
+import { daysLate, paymentCheck } from './invoiceFollowUp';
 import { inr } from './money';
 import { opsAudit, opsHandover, opsHealth, opsHome, opsMarkQueue, opsOverview, opsUnmarkQueue, opsWriteHandover } from './api';
 import { Button } from '@ui/components/ui/Primitives';
@@ -247,8 +248,8 @@ const renewIn = (at, now) => {
   return d <= 0 ? 'Today' : d === 1 ? 'Tomorrow' : `In ${d} days`;
 };
 const daysOverdue = (due, now) => {
-  const d = Math.floor((now - new Date(due).getTime()) / DAY);
-  return d < 1 ? 'due today' : n(d, 'day overdue', 'days overdue');
+  const d = daysLate(due, now);
+  return d < 1 ? 'Due time passed today' : n(d, 'day overdue', 'days overdue');
 };
 
 /**
@@ -281,11 +282,12 @@ function workGroups(d, go, has, now) {
       more: seeAll('invoices', () => go('invoices', { status: 'OVERDUE' })),
       rows: items('invoices').map((i) => ({
         id: i.id,
-        pill: ['Overdue', 'danger'],
+        pill: i.paymentStarted ? ['Check payment', 'warn'] : ['Overdue', 'danger'],
         title: i.customer || 'A customer',
         sub: (
           <>
             <span className="ui-mono">{i.number || 'No number'}</span> · {daysOverdue(i.dueDate, now)}
+            {i.paymentStarted && <span className="ws-item-sub">{paymentCheck}</span>}
           </>
         ),
         money: i.total,

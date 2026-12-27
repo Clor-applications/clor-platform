@@ -1,3 +1,4 @@
+import { daysLate } from './invoiceFollowUp';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -56,12 +57,7 @@ const FILTERS = [
 ];
 const BOOKS_WORD = { SENT: 'In Books', FAILED: 'Not sent: retry', NOT_SENT: '—' };
 const times = (n) => (n === 1 ? 'once' : `${n} times`);
-/** Whole days past the due date, by the Indian calendar; 0 when not late. */
-export const daysLate = (dueDate, now = Date.now()) => {
-  if (!dueDate) return 0;
-  const istDay = (t) => Math.floor((new Date(t).getTime() + 330 * 60000) / 86400000);
-  return Math.max(0, istDay(now) - istDay(dueDate));
-};
+export { daysLate };
 
 const checkHistory = Symbol('Check email history');
 const awaitingDelivery = send => send.delivery === 'QUEUED' || send.delivery === 'PENDING' ||

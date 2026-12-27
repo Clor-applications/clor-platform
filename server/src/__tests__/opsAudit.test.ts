@@ -130,7 +130,7 @@ describe('the audit log and home', () => {
     const before = (await request(app).get('/api/ops/home').set(reader.h).expect(200)).body;
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 14 });
     await platformPrisma.subscription.update({ where: { accountId: c.accountId }, data: { trialEndsAt: new Date(Date.now() + 3_600_000) } });
-    const older = await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'ISSUED', number: `T/${Date.now()}/1`, total: 590000, dueDate: new Date('2020-01-05') } });
+    const older = await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'ISSUED', number: `T/${Date.now()}/1`, total: 590000, payLinkId: 'private-checkout', dueDate: new Date('2020-01-05') } });
     await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'ISSUED', number: `T/${Date.now()}/2`, total: 118000, dueDate: new Date('2020-02-05') } });
     /* Not overdue: paid, or not due yet. */
     await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'PAID', total: 100, dueDate: new Date('2020-01-01') } });
@@ -156,7 +156,8 @@ describe('the audit log and home', () => {
       expect(h.work.trials.items[0]).toMatchObject({ accountId: c.accountId, customer: expect.stringMatching(/^Ops Co /) });
       expect(h.work.invoices.total).toBe(h.invoicesOverdue);
       expect(h.work.invoices.items.slice(0, 2).map((i: any) => i.id)).toEqual([older.id, expect.any(String)]);
-      expect(h.work.invoices.items[0]).toMatchObject({ number: older.number, total: 590000, accountId: c.accountId, customer: expect.stringMatching(/^Ops Co /) });
+      expect(h.work.invoices.items[0]).toMatchObject({ number: older.number, total: 590000, paymentStarted: true, accountId: c.accountId, customer: expect.stringMatching(/^Ops Co /) });
+      expect(h.work.invoices.items[0]).not.toHaveProperty('payLinkId');
       expect(h.work.tickets.total).toBe(before.work.tickets.total + 2);
       /* Urgent before unassigned, though the unassigned one has waited longer. */
       expect(h.work.tickets.items[0]).toMatchObject({ id: urgent.id, code: `T-${urgent.number}`, subject: 'Payroll will not run', priority: 'URGENT', assigned: true });

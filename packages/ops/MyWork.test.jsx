@@ -56,6 +56,18 @@ it('shows a failed load separately from zero work and retries the current view',
   await screen.findByText('No matching work.');
 });
 
+it('warns about a payment already started and gives read-only staff the exact invoice to check', async () => {
+  const invoice = { kind: 'invoice', id: 'inv-id', title: 'I-299', timing: 'overdue', dueAt: '2030-04-11T18:45:00Z', paymentStarted: true };
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([invoice]));
+  const go = vi.fn();
+  render(<MyWork me={{ ...me, role: 'READ_ONLY' }} go={go} />);
+  expect(await screen.findByText(/before asking the client to pay again/i)).toBeVisible();
+  expect(screen.getByText(/12:15.*am/i)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'View invoice' }));
+  expect(go).toHaveBeenCalledWith('invoices', { from: 'my-work' }, 'inv-id');
+  expect(screen.queryByRole('button', { name: /send|remind/i })).toBeNull();
+});
+
 it('claims the exact version of an open demo and distinguishes the appointment from a follow-up', async () => {
   const demo = { ...ticket, kind: 'demo', id: 'd1', title: 'Asha', urgent: false };
   const mine = { ...demo, unassigned: false, mine: true, dueAt: '2030-05-08T06:00:00Z' };

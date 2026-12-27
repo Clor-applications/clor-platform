@@ -860,7 +860,7 @@ opsRouter.get('/ops/home', (req, res) =>
     const [trialRows, invoiceRows, invoicesOverdue, urgentTickets, unassignedTickets, ticketsWaiting, approvalRows, approvalsWaiting, paymentRows, paymentsFailed] = await Promise.all([
       platformPrisma.subscription.findMany({ where: trialsWhere, orderBy: { trialEndsAt: 'asc' }, take: HOME_ITEMS, select: { accountId: true, trialEndsAt: true } }),
       /* Longest overdue first. */
-      platformPrisma.billingInvoice.findMany({ where: invoicesWhere, orderBy: { dueDate: 'asc' }, take: HOME_ITEMS, select: { id: true, number: true, accountId: true, total: true, dueDate: true } }),
+      platformPrisma.billingInvoice.findMany({ where: invoicesWhere, orderBy: { dueDate: 'asc' }, take: HOME_ITEMS, select: { id: true, number: true, accountId: true, total: true, dueDate: true, payLinkId: true } }),
       platformPrisma.billingInvoice.count({ where: invoicesWhere }),
       /* Urgent ones first, then the unassigned, each longest waiting first (the Tickets list's own order). */
       platformPrisma.supportTicket.findMany({ where: { status: 'OPEN', priority: 'URGENT' }, orderBy: { updatedAt: 'asc' }, take: HOME_ITEMS }),
@@ -929,7 +929,7 @@ opsRouter.get('/ops/home', (req, res) =>
     const customer = (accountId: string | null) => (accountId ? titles.get(accountId) || 'A customer' : null);
     const work = {
       trials: { total: trialsEnding, items: trialRows.map((s) => ({ trialDeclined: declined.has(s.accountId), accountId: s.accountId, customer: customer(s.accountId), trialEndsAt: s.trialEndsAt })) },
-      invoices: { total: invoicesOverdue, items: invoiceRows.map((i) => ({ id: i.id, number: i.number, accountId: i.accountId, customer: customer(i.accountId), total: i.total, dueDate: i.dueDate })) },
+      invoices: { total: invoicesOverdue, items: invoiceRows.map((i) => ({ id: i.id, number: i.number, accountId: i.accountId, customer: customer(i.accountId), total: i.total, dueDate: i.dueDate, paymentStarted: Boolean(i.payLinkId) })) },
       tickets: {
         total: ticketsWaiting,
         items: ticketRows.map((t) => ({ id: t.id, code: ticketCode(t.number), subject: t.subject, accountId: t.accountId, customer: customer(t.accountId), priority: t.priority, assigned: Boolean(t.assignedOperatorId), createdAt: t.createdAt })),
