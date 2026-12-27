@@ -16,6 +16,10 @@ const revision = z.string().datetime().nullable();
 export const assignmentCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('delegate'), grants, revision }).strict(),
   z.object({ action: z.literal('run'), revision }).strict(),
+  z.object({
+    action: z.literal('dispatch'), revision, switchRevision: z.string().datetime(),
+    agents: z.array(z.enum(agents)).min(1).max(agents.length).refine(list => new Set(list).size === list.length),
+  }).strict(),
   z.object({ action: z.literal('review'), revision, id: z.string().min(1).max(100), updatedAt: z.string().datetime() }).strict(),
 ]);
 type Command = z.infer<typeof assignmentCommand>;
@@ -67,8 +71,8 @@ async function eligible(client: PlatformDb, now: Date, enabled: z.infer<typeof g
 // the task changes and the permission change or review together.
 async function reconcile(command?: { actor: string; input: Command }) {
   return db.$transaction(async tx => {
-    const [active] = await tx.$queryRaw<{ key: string }[]>`
-      SELECT key FROM "PlatformSetting" WHERE key='switch.opsCopilots'
+    const [active] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+      SELECT "updatedAt" FROM "PlatformSetting" WHERE key='switch.opsCopilots'
       AND "value"->'open'='true'::jsonb FOR UPDATE`;
     if (!active) {
       if (command) throw new DraftError(403, 'Internal Ops assistants are off.');
@@ -78,7 +82,15 @@ async function reconcile(command?: { actor: string; input: Command }) {
     const policy = await permissions(tx);
     const input = command?.input;
     if (input && input.revision !== policy.revision) throw stale();
-    const enabled = input?.action === 'delegate' ? input.grants : policy.grants;
+    const scope = input?.action === 'dispatch' ? input.agents : undefined;
+    if (input?.action === 'dispatch') {
+      if (input.switchRevision !== active.updatedAt.toISOString()) throw stale();
+      if (input.agents.some(agent => !policy.grants[agent])) {
+        throw new DraftError(403, 'Choose only agents enabled in Delegate work.');
+      }
+    }
+    const enabled = input?.action === 'delegate' ? input.grants : { ...policy.grants };
+    if (scope) for (const agent of agents) enabled[agent] &&= scope.includes(agent);
     if (input?.action === 'delegate') {
       const updatedAt = new Date(Math.max(+now, policy.revision ? Date.parse(policy.revision) + 1 : 0));
       const data = { value: enabled, updatedAt, updatedByUserId: command!.actor };
@@ -89,7 +101,9 @@ async function reconcile(command?: { actor: string; input: Command }) {
     }
     const candidates = await eligible(tx, now, enabled);
     const live = new Map(candidates.map(c => [identity(c), c]));
-    const existing = await tx.opsAiTask.findMany();
+    // A targeted check cannot close another agent's work or mark the whole team current.
+    const where = scope ? { agent: { in: scope } } : {};
+    const existing = await tx.opsAiTask.findMany({ where });
     const cutoff = new Date(+now - 90 * 86400000);
     const expired: string[] = [];
     const close: string[] = [];
@@ -123,9 +137,9 @@ async function reconcile(command?: { actor: string; input: Command }) {
       operatorUserId: command.actor, at: now, action: 'OPS_AI_ASSIGNMENT_' + command.input.action.toUpperCase(),
       detail: command.input.action === 'review' ? { taskId: command.input.id } : { grants: enabled },
     } });
-    await tx.platformSetting.upsert({ where: { key: runKey },
+    if (!scope || agents.every(a => enabled[a] === policy.grants[a])) await tx.platformSetting.upsert({ where: { key: runKey },
       create: { key: runKey, value: now.toISOString() }, update: { value: now.toISOString() } });
-    await tx.opsAiTask.deleteMany({ where: { OR: [{ closedAt: { lt: cutoff } }, { id: { in: expired } }] } });
+    await tx.opsAiTask.deleteMany({ where: { ...where, OR: [{ closedAt: { lt: cutoff } }, { id: { in: expired } }] } });
   }, { timeout: 15000 });
 }
 
@@ -155,7 +169,7 @@ export async function assignmentReport() {
       reviewed: rows.filter(t => t.reviewedAt && t.reviewedAt >= since).length,
       closed: rows.filter(t => t.closedAt && t.closedAt >= since).length };
   });
-  return { ...policy, lastRun: last?.value ?? null, report, open };
+  return { ...policy, switchRevision, lastRun: last?.value ?? null, report, open };
 }
 
 export async function runAssignmentCommand(actor: string, input: Command) {

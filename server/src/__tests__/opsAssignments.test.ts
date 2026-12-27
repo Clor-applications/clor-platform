@@ -50,9 +50,29 @@ it('delegates only approved internal work, reconciles changes and never contacts
   expect(first.open.some((r: any) => r.accountId === renewal.accountId)).toBe(false);
   expect(JSON.stringify(first)).not.toContain(trial.email);
   await send(initial).expect(409);
+  const dispatch = { action: 'dispatch', agents: ['onboarding'], revision: first.revision, switchRevision: first.switchRevision };
+  await request(app).post(path).set(sales.h).send(dispatch).expect(403);
+  await request(app).post(path).set(bearer(owner)).send(dispatch).expect(403);
+  await send({ ...dispatch, agents: [] }).expect(400);
+  await send({ ...dispatch, agents: ['trial', 'trial'] }).expect(400);
+  await send({ ...dispatch, agents: ['trial', 'send'] }).expect(400);
+  await send({ ...dispatch, prompt: 'change pricing' }).expect(400);
+  await send({ ...dispatch, agents: ['trial', 'renewal'] }).expect(403);
+  await send({ ...dispatch, switchRevision: opened.toISOString() }).expect(409);
+  await send({ ...dispatch, revision: null }).expect(409);
+  // A scoped run must leave Trial untouched, even when the user's activity changes.
+  await db.user.updateMany({ where: { accountId }, data: { lastLoginAt: new Date() } });
+  const scoped = (await send(dispatch).expect(200)).body;
+  expect(scoped.lastRun).toBe(first.lastRun);
+  expect(scoped.open).toEqual(first.open.filter((r: any) => r.accountId !== accountId || r.agent !== 'onboarding'));
+  expect(await db.opsAiTask.count({ where: { accountId, agent: 'trial', closedAt: null } })).toBe(1);
+  await db.user.updateMany({ where: { accountId }, data: { lastLoginAt: opened } });
+  const restored = (await send({ ...dispatch, agents: ['trial', 'onboarding'] }).expect(200)).body;
+  expect(restored.open.map((r: any) => r.id)).toEqual(first.open.map((r: any) => r.id));
+  expect(await db.operatorAuditEvent.count({ where: { operatorUserId: owner.userId, action: 'OPS_AI_ASSIGNMENT_DISPATCH' } })).toBe(2);
   await Promise.all([runAssignments(), runAssignments()]);
   const repeated = (await send({ action: 'run', revision: first.revision }).expect(200)).body;
-  expect(repeated.open).toEqual(first.open);
+  expect(repeated.open).toEqual(restored.open);
   const task = first.open.find((r: any) => r.accountId === accountId && r.agent === 'trial');
   const review = { action: 'review', id: task.id, updatedAt: task.updatedAt, revision: first.revision };
   await send({ ...review, updatedAt: opened.toISOString() }).expect(409);
@@ -94,6 +114,7 @@ it('delegates only approved internal work, reconciles changes and never contacts
   expect(off.open).toEqual([]);
   await send({ action: 'run', revision: off.revision }).expect(409);
   await toggle(false);
+  await send({ ...dispatch, revision: off.revision }).expect(403);
   await send({ action: 'run', revision: second.revision }).expect(403);
   await get().expect(403);
 }, 180000);
