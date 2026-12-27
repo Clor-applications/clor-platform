@@ -2734,3 +2734,54 @@ model ActivityDelivery {
   @@unique([orgId, branchId, creatorId, recipientId, cadence])
   @@index([enabled, nextAt])
 }
+
+/// A company must explicitly enable each assistant. Cap is per IST calendar day.
+model AgentDefinition {
+  id              String   @id @default(cuid())
+  accountId       String
+  orgId           String
+  key             String
+  enabled         Boolean  @default(false)
+  dailyLimit      Int      @default(20)
+  updatedByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  runs            AgentRun[]
+
+  @@unique([orgId, key])
+  @@unique([orgId, id])
+}
+
+/// Keep provenance, never a second copy of a conversation or reply.
+model AgentRun {
+  id               String               @id @default(cuid())
+  accountId        String
+  orgId            String
+  agentId          String
+  agent            AgentDefinition      @relation(fields: [orgId, agentId], references: [orgId, id], onDelete: Cascade)
+  subjectId        String
+  subjectUpdatedAt DateTime
+  sourceMessageId  String
+  createdByUserId  String
+  templateKey      String
+  startedAt        DateTime             @default(now())
+  approval         AgentActionApproval?
+
+  @@unique([orgId, id])
+  @@index([orgId, agentId, startedAt])
+}
+
+model AgentActionApproval {
+  id              String    @id @default(cuid())
+  orgId           String
+  runId           String
+  run             AgentRun  @relation(fields: [orgId, runId], references: [orgId, id], onDelete: Cascade)
+  /// PENDING | USED (copied to composer only) | DISCARDED
+  status          String    @default("PENDING")
+  decidedAt       DateTime?
+  decidedByUserId String?
+  expiresAt       DateTime
+
+  @@unique([orgId, runId])
+  @@index([orgId, status])
+}

@@ -1,3 +1,4 @@
+import { activityToday } from '../services/aiWorkspace/support.js';
 import { insightRecords } from '../services/ops/insightRecords.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { istDate } from '../utils/istDate.js';
@@ -29,6 +30,10 @@ import { audit } from './ops.js';
 export const opsInsightsRouter = Router();
 opsInsightsRouter.use('/ops/insights', requireAuth, requireOperator);
 opsInsightsRouter.use('/ops/switches', requireAuth, requireOperator);
+
+opsInsightsRouter.get('/ops/insights/ai-workspace', async (_req, res) => {
+  res.set('Cache-Control', 'private, no-store').json(await activityToday());
+});
 
 const MONTHS = 12;
 const monthKey = (d: Date) => istDate(d).slice(0, 7);

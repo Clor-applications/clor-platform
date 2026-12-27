@@ -5,9 +5,14 @@ import { outsideTenant } from '../utils/tenantScope.js';
  * Switches for the whole of CLOR, set in the operator console (Settings,
  * OPS_PORTAL_GAPS #5): pause new trials or demo requests from clor.in for a
  * while, with the words visitors read meanwhile. Kept as PlatformSetting rows
- * under `switch.<name>`; no row means open.
+ * under `switch.<name>`; only public forms default to open.
  */
 export const SWITCHES = {
+  aiWorkspace: {
+    label: 'AI Workspace',
+    help: 'Allow support drafts for companies that have opted in.',
+    pausedDefault: 'AI Workspace is off in Ops.',
+  },
   signups: {
     label: 'Free trials from clor.in',
     help: 'New visitors can start a free trial. Paused, the trial form shows your message instead; people who already have a link can still finish.',
@@ -29,7 +34,7 @@ const keyOf = (name: SwitchName) => `switch.${name}`;
 function read(name: SwitchName, row: { value: unknown; updatedAt: Date; updatedByUserId: string | null } | null): SwitchState {
   const v = (row?.value && typeof row.value === 'object' ? row.value : {}) as Record<string, unknown>;
   const message = typeof v.message === 'string' && v.message.trim() ? v.message.trim() : SWITCHES[name].pausedDefault;
-  return { open: v.open !== false, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
+  return { open: name === 'aiWorkspace' ? v.open === true : v.open !== false, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
 }
 
 export async function switchState(name: SwitchName): Promise<SwitchState> {
