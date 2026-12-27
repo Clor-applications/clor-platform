@@ -13,7 +13,15 @@ API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
 - #738 Payment emails recheck the invoice and recipient before delivery. Staff cannot send a second request while a retry is scheduled or in progress.
 - #711 Updated GST returns, e-invoice registration and subscription standing.
 
-The server job skipped the web app and website. Console has its own service and web release. This record does not establish publication of the Console work in #730, #732 or #733.
+## Platform web update - 2026-12-28
+
+[Approved web build](https://github.com/Clor-applications/clor-platform/actions/runs/52159951187) `fa60063f`. Previous platform web revision `19a93132`.
+
+- #734 Ops clears the previous workspace after staff access changes.
+- #735 and #737 Admin Centre shows complete sign-in trends, uses India dates for invoice search and keeps keyboard focus on the setup confirmation.
+- #738 Ops helps staff check payment email history before retrying.
+
+At 20:28 UTC on 27 December, Admin Centre, Ops, People, Payroll and Attendance served the approved release identifier and matching entry script. Cloudflare Pages deployment `8276cc7d` and app.clor.in Worker version `3a525b3f-ef18-4e57-9ea4-5b3d06e7f797` served the shared build. Signed-in checks remain separate. Standalone Books stayed on `7f8ae89e` and the website on `d7153fd5`. Console has its own release.
 
 ## Platform web update - 2026-12-27
 
