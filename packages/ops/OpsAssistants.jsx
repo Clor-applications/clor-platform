@@ -166,7 +166,7 @@ export function OpsAssistants({ me, setting, go, onSaved }) {
   return <>
     <Panel title="Internal Ops assistants">
       <div className="grid gap-2">
-        <p className="ws-card-blurb">Owners see the daily briefing. Sales and Finance can review drafts for their own queues. Only generic writing instructions go to the optional local model.</p>
+        <p className="ws-card-blurb">Owners see the daily briefing. Owners, Sales and Support can review customer health. Sales and Finance can review drafts for their own queues. Only generic writing instructions go to the optional local model.</p>
         <div className="flex items-center gap-3">
           <span className={setting.open ? 'ws-pill ws-pill--ok' : 'ws-pill'}>{setting.open ? 'Enabled' : 'Off'}</span>
           {me.role === 'SUPER_ADMIN' && <button type="button" className={setting.open ? quiet : primary} disabled={busy} onClick={toggle}>

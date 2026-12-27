@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { CustomerSuccess } from './CustomerSuccess';
+import { Communications } from './Communications';
 import { OpsAssistants } from './OpsAssistants';
 import { opsDraftActivity, opsSetSwitch, opsSwitches } from './api';
 import { Err, Loading, when, errorWords } from './kit';
@@ -29,6 +31,11 @@ export function AiWorkspace({ me, go }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const owner = me?.role === 'SUPER_ADMIN';
+  const [section, setSection] = useState('Assistants');
+  const support = owner || me?.role === 'SUPPORT';
+  const success = support || me?.role === 'SALES';
+  const sections = ['Assistants', ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : [])];
+  const active = sections.includes(section) ? section : 'Assistants';
   const load = useCallback(() => {
     setError('');
     opsSwitches().then(result => setSetting(workspace(result))).catch(e => setError(errorWords(e, 'load AI Workspace')));
@@ -53,6 +60,16 @@ export function AiWorkspace({ me, go }) {
     <PageHead crumbs={['Platform']} title="AI Workspace" description="Review daily priorities, follow-ups and support suggestions." />
     <Err onRetry={load}>{error}</Err>
     {!setting && !error && <Loading />}
+    {sections.length > 1 && <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace sections">
+      {sections.map(name => <button key={name} type="button" aria-pressed={active === name}
+        className={'ws-btn ws-btn--small ' + (active === name ? 'ws-btn--primary' : 'ws-btn--quiet')}
+        disabled={busy} onClick={() => setSection(name)}>{name}</button>)}
+    </div>}
+    {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
+    {active === 'Customer success' && settings && (settings.internal?.open
+      ? <CustomerSuccess go={go} />
+      : <Panel title="Customer success"><p className="ws-card-blurb">An Ops owner can enable internal assistants in the Assistants section.</p></Panel>)}
+    {active === 'Assistants' && <>
     <OpsAssistants me={me} setting={settings?.internal} go={go} onSaved={result => setSetting(workspace(result))} />
     {setting && <Panel title="Support reply assistant">
       <div className="grid gap-3">
@@ -68,5 +85,6 @@ export function AiWorkspace({ me, go }) {
       </div>
     </Panel>}
     <DraftActivity />
+    </>}
   </div></div>;
 }

@@ -10,6 +10,7 @@ import { ticketActions, ticketDeadline } from './ticketActions';
 import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
 import { useTicketSend } from '@ui/components/ui/useTicketSend';
+import { CallReplay } from './CallReplay';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
@@ -429,6 +430,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                 </li>
               ))}
             </ol>
+            {canAct && t.id === id && t.calls && <CallReplay key={t.id + t.calls} ticket={t} />}
             {canAct && t.id === id && t.hasScreenshot && <TicketScreenshot key={t.id} busy={busy} load={() => opsTicketScreenshot(t.id)} />}
             {canAct ? (
               <form className="ops-ticket-send grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy && !delivery.retry && body.trim() && (internal || t.status !== 'CLOSED')) send(false); }}>

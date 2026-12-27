@@ -49,3 +49,56 @@ Only a predefined writing instruction goes to inference. The model never receive
 - Preview a reminder and put the invoice under payment review. Approval must now fail. Repeat with a closed demo request and a paused switch.
 - Approve a fresh preview once. Confirm no email, payment or sales transition occurred. A second decision on the same preview must fail.
 - Check morning and current totals as owner. Refreshing the page should change only the live numbers. Verify the actual snapshot time after the scheduled wake.
+
+## Customer success and onboarding
+
+An owner enables **Internal Ops assistants** in **Ops → Platform → AI Workspace → Assistants**.
+Owners, Sales and Support can then open **Customer success**. The three views show at-risk and
+watch accounts, stalled trials and inactive paying accounts. Suspended accounts and trials with a
+recorded refusal for their current cycle are excluded before pagination. A refusal does not remove
+the account from the ordinary customer list.
+
+An urgent ticket takes precedence over a payment issue. **Review account** opens the relevant
+tab. **Record follow-up** opens Notes for a staff member to write and save a note. Verify contact
+preferences before reaching out. Import help is a checklist by issue. These rules use existing
+platform signals and do not read company records from Books, process import files or send messages.
+
+## Support channels pilot
+
+Apply the platform migrations `20270120090000_ops_communications` and
+`20270120090100_ops_replay_rls` in order before deploying the API. Production uses the existing
+`MAIL_SECRET_KEY` for storage. Keep previous keys available through the retention window when
+rotating. Neither channel sends content to a model. Each has an independent owner switch under
+**Ops → Platform → AI Workspace → Communications**, initially off. Only Support and owners
+can open these channels. Content access and changes require operator verification and are audited.
+
+### Calls Replay
+
+1. Enable **Calls Replay** and open a company ticket in **Ops → Tickets**. Confirm the account and
+   company before uploading. The pilot accepts staff uploads only. It has no telephony integration.
+2. Use **Attach a consented recording**. Choose a WAV, MP3 or Ogg audio file up to 4 MiB, enter
+   the call time in IST and a reference to the consent record, then attest to consent. The operator
+   verifies the consent record independently. A redacted transcript is optional and supplied by staff.
+3. Verify that opening the list returns only metadata. Use **Replay** to load the audio. The player
+   is removed on close. Pausing blocks new uploads and replay requests. Previously loaded copies
+   cannot be recalled. To withdraw consent, remove the recording from the ticket even if paused.
+
+### WhatsApp inbox
+
+Configure the server with `OPS_WHATSAPP_APP_SECRET`, a separate `OPS_WHATSAPP_VERIFY_TOKEN`
+(each at least 16 characters), and the numeric `OPS_WHATSAPP_PHONE_ID` for one CLOR number.
+Configure the HTTPS callback at `/api/ops-whatsapp/webhook`. Exclude query strings and bodies
+from proxy logs. The GET challenge can run before activation. Enable **WhatsApp** for signed
+POST delivery. Pausing responds with HTTP 503, so previously attempted deliveries may arrive
+after reopening. Configuration status checks local values only.
+
+Use a test number to verify a signed text appears once, even after a retry. Non-text events and
+messages for other phone IDs are ignored. The inbox shows the oldest 30 unhandled texts. Only
+the last four sender digits are stored. Contact masking in text and transcripts is partial. Treat
+all content as sensitive. Never infer a customer identity from the suffix. **Mark handled** clears
+the stored message body and retains a duplicate check until expiry. There is no outbound send,
+customer matching, attachment intake or automatic ticket creation.
+
+Both channels reject access to expired records after 30 days from the call or message timestamp.
+The hourly `ops.communications.expiry` job deletes expired rows, including handled message
+metadata, while the server runs. Operator audit entries follow the existing audit retention policy.

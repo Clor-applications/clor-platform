@@ -241,6 +241,15 @@ export const opsSaveSavedReply = (id, body) => apiFetch(id ? `/ops/saved-replies
 export const opsRemoveSavedReply = (id) => apiFetch(`/ops/saved-replies/${enc(id)}`, { ...o, method: 'DELETE' });
 /* Insights and switches (server: routes/opsInsights.ts). */
 export const opsInsights = (params) => apiFetch('/ops/insights' + q(params), o);
+const communications = '/ops/communications';
+const callsPath = ticket => communications + '/tickets/' + enc(ticket) + '/calls';
+export const opsChannelStatus = () => apiFetch(communications + '/status', o);
+export const opsInbox = () => apiFetch(communications + '/whatsapp', o);
+export const opsMessage = (id, action) => apiFetch(communications + '/whatsapp/' + enc(id) + '/' + enc(action), { ...o, method: 'POST', body: {} });
+export const opsCalls = ticket => apiFetch(callsPath(ticket), o);
+export const opsAttachCall = (ticket, body) => apiFetch(callsPath(ticket), { ...o, method: 'POST', body });
+export const opsAccessCall = (ticket, id, remove) => apiFetch(callsPath(ticket) + '/' + enc(id) + (remove ? '' : '/replay'), { ...o, method: remove ? 'DELETE' : 'POST', body: {} });
+
 export const opsAssistants = () => apiFetch('/ops/assistants', o);
 export const opsPreviewDraft = body => apiFetch('/ops/assistants/preview', { ...o, method: 'POST', body });
 export const opsReviewDraft = (id, body) => apiFetch('/ops/assistants/' + enc(id) + '/review', { ...o, method: 'POST', body });
