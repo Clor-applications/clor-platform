@@ -137,12 +137,8 @@ function Console({ onForgot }) {
   const { user, signOut } = useSession();
   const [me, setMe] = useState(null);
   const [refused, setRefused] = useState(null);
-  const [route, setRoute] = useState(() => parseRoute(typeof window !== 'undefined' ? window.location.hash : ''));
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [grantState, setGrantState] = useState(consoleGrantState);
+  const [retrying, setRetrying] = useState(false);
   const [reload, setReload] = useState(0);
-  const [counts, setCounts] = useState({});
-  const [views] = useState(() => new Map());
 
   /* The Ops portal theme (forest, R&D 14 Nov 2026): rnd.css keys it off <html data-portal="ops">. */
   useEffect(() => {
@@ -154,6 +150,108 @@ function Console({ onForgot }) {
   useEffect(() => {
     if (/^\/o\//.test(window.location.pathname)) window.history.replaceState({}, '', `${OPS_HOST ? '/' : '/ops'}${window.location.hash}`);
   }, []);
+
+  // A session change remounts this gate. A role change also retires the entire
+  // workspace, including in-memory searches, open dialogs and pending reads.
+  useEffect(() => {
+    let live = true;
+    let confirmed = false;
+    let lastFocus = -Infinity;
+    let request = 0;
+    const check = async () => {
+      const id = ++request;
+      try {
+        const staff = await opsMe();
+        if (!live || request !== id) return;
+        if (!user.id || staff?.user?.id !== user.id || !Object.hasOwn(ROLE, staff.role)) {
+          confirmed = false;
+          setMe(null);
+          setRefused({ message: 'Ops could not confirm your staff account. Try again or sign out and use your own staff sign-in.' });
+          return;
+        }
+        confirmed = true;
+        setRefused(null);
+        setMe(staff);
+      } catch (e) {
+        if (!live || request !== id) return;
+        confirmed = false;
+        const code = e?.code || e?.data?.code;
+        const notStaff = code === 'OPERATOR_ONLY' || (e?.status === 403 && !code);
+        // A temporary connection failure hides the workspace, preserving drafts.
+        // A staff refusal or account change must discard them immediately.
+        if (notStaff || code === 'TWO_FACTOR_SETUP_REQUIRED' || (e?.status >= 400 && e.status < 500)) setMe(null);
+        setRefused({ code, notStaff, message: errorWords(e, 'open the staff console') });
+      } finally {
+        if (live && request === id) setRetrying(false);
+      }
+    };
+    const onFocus = () => {
+      if (!confirmed || Date.now() - lastFocus < 2000) return;
+      lastFocus = Date.now();
+      check();
+    };
+    check();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [user, reload]);
+
+  useEffect(() => {
+    if (!me || refused) document.title = 'CLOR Ops';
+  }, [me, refused]);
+
+  let gate = null;
+  if (refused) {
+    const needsCode = refused.code === 'TWO_FACTOR_SETUP_REQUIRED';
+    const failed = !needsCode && !refused.notStaff;
+    const again = () => {
+      if (me) setRetrying(true);
+      else setRefused(null);
+      setReload(n => n + 1);
+    };
+    /* A stop before the console is a gate page like every other (owner, 15 Nov 2026): GatePage's frame. */
+    gate = (
+      <GatePage
+        icon={ShieldCheck}
+        tone={needsCode ? undefined : 'alert'}
+        title={me ? 'Check your staff access' : needsCode ? 'Set up your authenticator' : failed ? 'The staff console did not open' : 'This page is for CLOR staff'}
+        subtitle={me ? 'Ops could not refresh your access. Your work is hidden. Keep this tab open and try again with the same account.' : needsCode ? undefined : refused.message}
+        who={user?.email || user?.fullName}
+        onSignOut={signOut}
+      >
+        {needsCode ? <EnrolAuthenticator onDone={again} /> : null}
+        {failed ? (
+          <p>
+            <button type="button" className="ws-btn ws-btn--primary" onClick={again} disabled={retrying}>{retrying ? 'Checking access…' : 'Try again'}</button>
+          </p>
+        ) : (
+          <p>
+            <a className="ui-link" href={WORKSPACE_URL}>Go to your workspace</a>
+            {refused.notStaff ? <button type="button" className="ui-link ml-3" onClick={onForgot}>Forgot staff password?</button> : null}
+          </p>
+        )}
+      </GatePage>
+    );
+  }
+
+  if (!me) return gate || <p className="ws-card-blurb" role="status" style={{ padding: 24 }}>Loading…</p>;
+  return <>
+    {gate}
+    <React.Activity mode={refused ? 'hidden' : 'visible'}>
+      <StaffWorkspace key={me.role} me={me} signOut={signOut} />
+    </React.Activity>
+  </>;
+}
+
+function StaffWorkspace({ me, signOut }) {
+  const [route, setRoute] = useState(() => parseRoute(typeof window !== 'undefined' ? window.location.hash : ''));
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [grantState, setGrantState] = useState(consoleGrantState);
+  const [counts, setCounts] = useState({});
+  const [views] = useState(() => new Map());
+
   /* Back or a typed address over unsaved edits (a price-book draft) asks first; Stay puts the address back. */
   const routeRef = useRef(route);
   useEffect(() => { routeRef.current = route; }, [route]);
@@ -170,19 +268,6 @@ function Console({ onForgot }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  useEffect(() => {
-    if (!user) return;
-    opsMe()
-      .then(setMe)
-      .catch((e) => {
-        const code = e?.code || e?.data?.code;
-        /* Only the server's own "not staff" answer says so. A network failure or a server error
-           is said as that, with Try again: a 503 is not a reason to tell staff they are not staff. */
-        const notStaff = code === 'OPERATOR_ONLY' || (e?.status === 403 && !code);
-        setRefused({ code, notStaff, message: errorWords(e, 'open the staff console') });
-      });
-  }, [user, reload]);
-
   /*
    * The counts in the menu are work waiting, not totals: open tickets, new demo requests, open alerts and
    * access requests not yet answered. Read once when the console opens, not on every page. Either may fail
@@ -191,22 +276,10 @@ function Console({ onForgot }) {
   /* Read again after a change (a confirm went through: `ops:changed`) and when staff come back to the tab. */
   const [countsTick, setCountsTick] = useState(0);
   useEffect(() => {
-    if (!me) return undefined;
-    let last = 0;
-    const again = () => {
-      /* A burst of focus events (alt-tab back and forth) reads once. */
-      if (Date.now() - last < 2000) return;
-      last = Date.now();
-      setCountsTick((n) => n + 1);
-    };
     const changed = () => setCountsTick((n) => n + 1);
-    window.addEventListener('focus', again);
     window.addEventListener('ops:changed', changed);
-    return () => {
-      window.removeEventListener('focus', again);
-      window.removeEventListener('ops:changed', changed);
-    };
-  }, [me]);
+    return () => window.removeEventListener('ops:changed', changed);
+  }, []);
   useEffect(() => {
     if (!me) return;
     let live = true;
@@ -275,41 +348,11 @@ function Console({ onForgot }) {
   const group = groups.find(g => g.items.some(([key]) => key === page));
   // Use the permitted menu label only. A link can include private customer and request details.
   const item = group?.items.find(([key]) => key === page);
-  const pageLabel = me && !refused && !grantState ? item?.[1] : '';
+  const pageLabel = !grantState ? item?.[1] : '';
   useEffect(() => {
     document.title = pageLabel ? pageLabel + ' · CLOR Ops' : 'CLOR Ops';
   }, [pageLabel]);
 
-  if (refused) {
-    const needsCode = refused.code === 'TWO_FACTOR_SETUP_REQUIRED';
-    const failed = !needsCode && !refused.notStaff;
-    const again = () => { setRefused(null); setReload((n) => n + 1); };
-    /* A stop before the console is a gate page like every other (owner, 15 Nov 2026): GatePage's frame. */
-    return (
-      <GatePage
-        icon={ShieldCheck}
-        tone={needsCode ? undefined : 'alert'}
-        title={needsCode ? 'Set up your authenticator' : failed ? 'The staff console did not open' : 'This page is for CLOR staff'}
-        subtitle={needsCode ? undefined : refused.message}
-        who={user?.email || user?.fullName}
-        onSignOut={signOut}
-      >
-        {needsCode ? <EnrolAuthenticator onDone={again} /> : null}
-        {failed ? (
-          <p>
-            <button type="button" className="ws-btn ws-btn--primary" onClick={again}>Try again</button>
-          </p>
-        ) : (
-          <p>
-            <a className="ui-link" href={WORKSPACE_URL}>Go to your workspace</a>
-            {refused.notStaff ? <button type="button" className="ui-link ml-3" onClick={onForgot}>Forgot staff password?</button> : null}
-          </p>
-        )}
-      </GatePage>
-    );
-  }
-
-  if (!me) return <p className="ws-card-blurb" role="status" style={{ padding: 24 }}>Loading…</p>;
   /* Arrived from the Engineering Console's "Sign in with CLOR": confirm, then go back there with a pass. */
   if (grantState) return <ConsoleGrant state={grantState} me={me} onCancel={() => { setGrantState(''); try { window.history.replaceState(null, '', window.location.pathname + window.location.hash); } catch { /* no history */ } }} />;
 
@@ -376,6 +419,12 @@ function Console({ onForgot }) {
         {menuOpen ? <button type="button" className="ops-scrim" aria-label="Close menu" onClick={dismissMenu} /> : null}
         <main id="ops-main" ref={mainRef} tabIndex={-1} className="ws ops-main">
           <div className="ws-inner">
+            {page !== route.page && <div className="ws-notice" role="status">
+              {route.page === 'staff'
+                ? 'Only an Ops owner can manage staff. Ask an owner to review the access you need.'
+                : 'This Ops link is unavailable. Choose a page from the menu or ask the sender for an updated link.'}{' '}
+              <button type="button" className="ui-link" onClick={() => go('home', {}, '', '', true)}>Dismiss notice</button>
+            </div>}
             <PageIconContext.Provider value={pageIcon}>
               <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} views={views} />
             </PageIconContext.Provider>
@@ -450,5 +499,5 @@ function OpsScreens() {
       />
     );
   }
-  return <Console onForgot={() => showRecovery(true)} />;
+  return <Console key={user.id} onForgot={() => showRecovery(true)} />;
 }

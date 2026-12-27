@@ -10,3 +10,15 @@ Use a disposable company and staff test accounts. Never contact clients or chang
 6. Repeat as read-only staff. Check that the same restrictions as My work apply, including no assignment button, protected approvals or renewal callbacks. Check a customer cannot read the report. Verify keyboard focus after choosing a group, phone layouts, and recovery after an interrupted load. A failed request must never display zero as a result.
 
 The report adds no jobs or writes. Publish the API before enabling the new interface. The earlier web app can use the updated API without requesting the report. If a count looks wrong, note the role, time in India, work type and group. Share only a safe test reference with the team responsible for Ops.
+
+## A shared workstation and changes in staff access
+
+Use a disposable account for each role and an isolated test company. Keep real staff and customer records out of the exercise.
+
+1. As an Ops owner, open **Staff and roles**. Have a second authorised test owner change the role to Read-only. Return to the first tab. After the access check, verify the previous staff list disappears, Overview opens and the notice explains who can manage access. Dismiss the notice with Enter. The address should return to Overview and focus should move to the main content.
+2. Open an outdated link with a fake record reference. Confirm the notice and page title never repeat the reference. On a shared device, change the signed-in person while a check is still loading. The original person's search, work list and dialogs must disappear immediately. A delayed reply for the original person must not restore them.
+3. Simulate a missing user, a different staff ID and an unknown role. Confirm that the staff menu stays unavailable. Fix the test response and use **Try again**. The allowed page should open. A confirmed refusal must clear the workspace.
+4. Start a harmless draft. Return to the tab during a temporary service failure. Check that the draft and controls are hidden. Retry as the same person with the same role. Confirm the draft returns without a save. Repeat with a different role and confirm the draft is gone.
+5. From **Staff and roles**, open **Review handovers**. My work should open with **Needs handover** selected. Simulate a failed list request and confirm the selection stays in place with a retry. Check the loading, error and empty states at phone width.
+
+The server checks access on each request. The additional browser check runs when the window regains focus. It does not provide immediate notification of changes in a continuously active window.
