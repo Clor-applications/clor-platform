@@ -30,6 +30,7 @@ import { opsNotesRouter } from './routes/opsNotes.js';
 import { opsBreachesRouter } from './routes/opsBreaches.js';
 import { opsStatusRouter } from './routes/opsStatus.js';
 import { opsSavedRepliesRouter } from './routes/opsSavedReplies.js';
+import { opsCommunicationsRouter, whatsappChallenge, whatsappWebhook } from './routes/opsCommunications.js';
 import { opsAssistantsRouter } from './routes/opsAssistants.js';
 import { opsInsightsRouter } from './routes/opsInsights.js';
 import { itemsRouter } from './routes/items.js';
@@ -96,7 +97,7 @@ import { scimRouter } from './routes/scim.js';
 import { agentRouter } from './routes/agent.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { payPageRouter, payRequestsRouter } from './routes/payRequests.js';
-import { agentLimiter, apiLimiter, billingWebhookLimiter, hikvisionLimiter, scimLimiter } from './middleware/rateLimit.js';
+import { agentLimiter, apiLimiter, whatsAppLimiter, billingWebhookLimiter, hikvisionLimiter, scimLimiter } from './middleware/rateLimit.js';
 import { personnelRouter } from './routes/personnel.js';
 import { schedulingRouter } from './routes/scheduling.js';
 import { rosterRouter } from './routes/roster.js';
@@ -372,6 +373,10 @@ export function buildApp() {
   app.post('/api/billing/webhook', ...billingWebhookLimiter, express.raw({ type: () => true, limit: '1mb' }), billingWebhook);
   /* Each payment provider's own webhook (Cashfree, Razorpay): the address Payments in the operator console shows. */
   app.post('/api/billing/webhook/:provider', ...billingWebhookLimiter, express.raw({ type: () => true, limit: '1mb' }), providerWebhook);
+  // Process the challenge before access logging so the verification token stays out of URLs in logs.
+  app.get('/api/ops-whatsapp/webhook', ...whatsAppLimiter, whatsappChallenge);
+  app.post('/api/ops-whatsapp/webhook', ...whatsAppLimiter, express.raw({ type: 'application/json', limit: '1mb', inflate: false }), whatsappWebhook);
+  app.use('/api/ops/communications/tickets/:ticketId/calls', express.json({ limit: '6mb' }));
   // 6 MiB files expand to 8 MiB when base64 encoded.
   app.use('/api/orgs/:orgId/attachments', express.json({ limit: '9mb' }));
   app.use(express.json({ limit: '1mb' }));
@@ -505,6 +510,7 @@ export function buildApp() {
   app.use('/api', opsSavedRepliesRouter);
   app.use('/api', opsInsightsRouter);
   app.use('/api', opsAssistantsRouter);
+  app.use('/api', opsCommunicationsRouter);
   app.use('/api', supportRouter);
   app.use('/api', opsAnnouncementsRouter);
   app.use('/api', announcementsRouter);

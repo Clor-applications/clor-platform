@@ -1969,6 +1969,7 @@ model BillingInvoiceSend {
 /// answered by CLOR staff on ops.clor.in. Platform data with no tenant policy,
 /// like Subscription: the routes scope every read to the account or to staff.
 model SupportTicket {
+  callReplays        OpsCallReplay[]
   id                 String           @id @default(cuid())
   /// Shown as T-1001 and up; one sequence for all customers.
   number             Int              @unique @default(autoincrement())
@@ -2784,4 +2785,39 @@ model AgentActionApproval {
 
   @@unique([orgId, runId])
   @@index([orgId, status])
+}
+
+/// A consented recording attached to an existing company support ticket.
+/// Content and consent reference are encrypted together and bound to the ticket.
+model OpsCallReplay {
+  id            String   @id @default(cuid())
+  orgId         String
+  accountId     String
+  ticketId      String
+  ticket        SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  recordedAt    DateTime
+  expiresAt     DateTime
+  uploadedBy    String
+  attestedAt    DateTime @default(now())
+  fingerprint   String
+  contentEnc    String
+
+  @@unique([ticketId, fingerprint])
+  @@index([orgId, ticketId, recordedAt])
+  @@index([expiresAt])
+}
+
+/// CLOR's own inbound business number. A caller is never auto-linked to a customer.
+model OpsWhatsAppMessage {
+  id           String   @id @default(cuid())
+  providerKey  String   @unique
+  senderHint   String
+  textEnc      String
+  receivedAt   DateTime
+  expiresAt    DateTime
+  handledAt    DateTime?
+  handledBy    String?
+
+  @@index([handledAt, receivedAt])
+  @@index([expiresAt])
 }

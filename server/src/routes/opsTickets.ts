@@ -74,7 +74,15 @@ opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
     const canDraft = t.orgId && t.status === 'OPEN' && ['SUPPORT', 'SUPER_ADMIN'].includes(res.locals.operatorRole)
       && (await switchState('aiWorkspace')).open
       && await draftAvailable({ orgId: t.orgId, accountId: t.accountId });
-    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }) } });
+    let calls: 'enabled' | 'paused' | undefined;
+    if (t.orgId && ['SUPPORT', 'SUPER_ADMIN'].includes(res.locals.operatorRole)) {
+      if ((await switchState('opsCalls')).open) calls = 'enabled';
+      else if (await platformPrisma.opsCallReplay.findFirst({
+        where: { orgId: t.orgId, accountId: t.accountId, ticketId: t.id, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      })) calls = 'paused';
+    }
+    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }), ...(calls && { calls }) } });
   }),
 );
 

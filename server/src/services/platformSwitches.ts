@@ -8,9 +8,19 @@ import { outsideTenant } from '../utils/tenantScope.js';
  * under `switch.<name>`; only public forms default to open.
  */
 export const SWITCHES = {
+  opsCalls: {
+    label: 'Calls Replay',
+    help: 'Allow Support to attach and replay consented recordings on company tickets.',
+    pausedDefault: 'Call recording uploads and playback are paused.',
+  },
+  opsWhatsApp: {
+    label: 'WhatsApp inbox',
+    help: 'Receive signed text messages on the configured CLOR business number.',
+    pausedDefault: 'WhatsApp intake and inbox access are paused.',
+  },
   opsCopilots: {
     label: 'Internal Ops assistants',
-    help: 'Allow the founder briefing, Sales follow-ups and Finance reminder drafts.',
+    help: 'Allow the founder briefing, customer success queue, Sales follow-ups and Finance reminder drafts.',
     pausedDefault: 'Internal Ops assistants are off.',
   },
   aiWorkspace: {
@@ -39,7 +49,7 @@ const keyOf = (name: SwitchName) => `switch.${name}`;
 function read(name: SwitchName, row: { value: unknown; updatedAt: Date; updatedByUserId: string | null } | null): SwitchState {
   const v = (row?.value && typeof row.value === 'object' ? row.value : {}) as Record<string, unknown>;
   const message = typeof v.message === 'string' && v.message.trim() ? v.message.trim() : SWITCHES[name].pausedDefault;
-  return { open: (name === 'aiWorkspace' || name === 'opsCopilots') ? v.open === true : v.open !== false, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
+  return { open: (name === 'signups' || name === 'demoRequests') ? v.open !== false : v.open === true, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
 }
 
 export async function switchState(name: SwitchName): Promise<SwitchState> {
