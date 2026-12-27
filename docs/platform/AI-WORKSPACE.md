@@ -68,6 +68,17 @@ When **Internal Ops assistants** is on, open **Ops → Platform → AI Workspace
 
 The manager links to both queues. Its urgent ticket count covers the whole team. The Support list also includes ordinary tickets and due staff tasks, limited to your own and unassigned work.
 
+### Public knowledge and Ask CLOR
+
+Open **Ops → Platform → AI Workspace → Knowledge** with internal assistants enabled as an owner, Sales or Support. Search for a public topic or select a guide. The owner can also ask the AI manager a product question. Review the source and the suggested next question before replying. Search runs locally and does not read or send customer messages.
+
+The approved answers and follow-up prompts live in `packages/platform/clorKnowledge.js`. Keep this file public. Check every change against the linked page, run the website chat and journey tests and rebuild both the website and Ops. The website can also select passages from its own product pages. The model can return only a reference number.
+
+- For pricing, ask which product and approximately how many users. Keep the quote in Ops until terms are confirmed.
+- For migration, distinguish masters and opening balances from payroll journals and historical vouchers. Confirm any unsupported scope before promising it.
+- For support, establish which device or workflow is affected. Direct account issues to support. Keep passwords, identity numbers, staff records and financial files out of chat.
+- For an unknown answer, offer the editable enquiry form. Only the visitor can submit their name, company and one contact method. Existing chat enquiries reach Demo requests with a bounded transcript.
+
 ### AI manager
 
 Open **Ops → Platform → AI Workspace → My AI team** as an owner with internal assistants enabled. The manager combines current queue counts, the morning comparison and today's task activity. It interprets English requests in the browser using a fixed set of topics. It does not send the question to a model, keep a transcript or search by customer name. The report shows which queues matched and when they were checked.

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Reference } from './Knowledge';
 import { day, when } from './kit';
 import { interpretRequest, names } from './teamRequest';
 
@@ -81,7 +82,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   }
 
   return <>
-    <p className="ws-card-blurb">Ask about current work across CLOR. I’ll show the queues I matched. You choose which checks to run or drafts to preview.</p>
+    <p className="ws-card-blurb">Ask about current work or a CLOR product. I’ll show matching queues or a public reference. You choose which checks to run or drafts to preview.</p>
     <form className="flex gap-2" onSubmit={e => { e.preventDefault(); ask(query); }}>
       <input aria-label="Ask your AI manager" autoComplete="off" maxLength={300} disabled={busy}
         className="ui-input min-w-0 flex-1" placeholder="Which customers need onboarding help or a renewal check?"
@@ -91,6 +92,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
     {!rows.length && <div className="flex flex-wrap gap-2">
       {examples.map(words => <button type="button" key={words} className={quiet} disabled={busy} onClick={() => ask(words)}>{words}</button>)}
     </div>}
+    {plan?.article && <Reference article={plan.article} />}
     {plan?.error && <p role="status">{plan.error} No changes made.</p>}
     {rows.length > 0 && <div className="grid gap-2" aria-label="Manager report" role="region">
       <div className="flex flex-wrap gap-2 justify-between items-center">

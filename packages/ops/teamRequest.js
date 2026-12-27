@@ -1,3 +1,5 @@
+import { findArticle } from '../platform/clorKnowledge';
+
 // Interpret intent locally. A match can only select a view, never authorize a write.
 const topics = {
   incidents: /\b(?:incident|outage|alert|failure|error)s?\b|\b(?:ops|operations|down|broken)\b/,
@@ -28,6 +30,11 @@ export function interpretRequest(text, previous = []) {
   }
   if (/\b(?:tomorrow|yesterday|last week|next week|month|quarter|year|[0-9]+)\b/.test(words) || /[@₹$]/.test(text)) {
     return { error: 'I can report on current queues and today’s activity. Use the source records for individual accounts, amounts or other dates.' };
+  }
+  if (!draft && (/^(?:can|how|does|do|is|what|which|why|where|explain|tell me)\b/.test(words) || /^(?:clor |tally$|pricing$|gst$|payroll$|books$|attendance$|people$)/.test(words)) &&
+      !/\b(?:pending|overdue|urgent|queues?|leads?|tickets?|customers?|today|tasks?|prospects?|incidents?|unpaid|due|waiting|renewals?|follow up|trials?|onboarding|invoices?|monitoring|agents?)\b/.test(words)) {
+    const article = findArticle(words);
+    if (article) return { article };
   }
   let queues = all.filter(key => topics[key].test(words));
   if (!queues.length && /\b(?:those|them|these|that|again|same|both|their)\b/.test(words)) queues = previous;

@@ -137,3 +137,38 @@ it('distinguishes cases with agents from the owner queue and reports verified wo
   expect(report().queryByText('Open customer')).toBeNull();
   expect(opsAssignmentCommand).not.toHaveBeenCalled();
 });
+
+it('answers product questions with public sources without running an assignment or preparing a customer draft', async () => {
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByLabelText('Ask your AI manager');
+  ask('Can I move from Tally?');
+  const guide = within(screen.getByRole('region', { name: 'CLOR reference' }));
+  expect(guide.getByText(/masters and opening balances/)).toBeVisible();
+  expect(guide.getByText(/Which Tally records/)).toBeVisible();
+  expect(guide.getByRole('link')).toHaveAttribute('href', 'https://clor.in/products/books');
+  ask('Send Tally pricing to a lead');
+  expect(screen.queryByLabelText('CLOR reference')).toBeNull();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+});
+
+it('offers staff a searchable public guide with a safe no-match state', async () => {
+  render(<AiWorkspace me={{ role: 'SALES' }} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Knowledge' }));
+  click('Missing punches');
+  expect(screen.getByText(/last contact, device clock/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Search CLOR knowledge'), { target: { value: 'Can you make coffee?' } });
+  expect(screen.getByText(/No verified answer/)).toBeVisible();
+  expect(screen.queryByLabelText('CLOR reference')).toBeNull();
+  click('Clear');
+  click('Plans and pricing');
+  expect(screen.getByText(/published plans/)).toBeVisible();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+});
+
+it('keeps Knowledge out of the workspace when internal assistants are off', async () => {
+  opsSwitches.mockResolvedValue({ switches: [{ name: 'opsCopilots', open: false }, { name: 'aiWorkspace', open: false }] });
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByRole('button', { name: 'My AI team' });
+  expect(screen.queryByRole('button', { name: 'Knowledge' })).toBeNull();
+});
