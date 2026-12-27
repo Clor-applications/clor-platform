@@ -157,6 +157,27 @@ export const clientQuestions = [
     note: 'Please compare the current plan, requested start date, approved price and any pending request. Check for an existing draft or issued invoice and confirm what the client should see. No new subscription, invoice or payment is requested.',
   },
   {
+    title: 'Can I give a client this demo price?',
+    match: /\b(price books?|(?:sample|practice|missing|unavailable|no published) (?:prices?|pricing|quotes?|estimates?|plans?)|could not check (?:demo )?prices|(?:prices?|pricing) (?:missing|unavailable|wont load)|no (?:published )?price list|prices? (?:for )?practice only|no suitable plan)\b/,
+    id: 'staff-prices', label: 'Missing or sample prices', team: 'Finance', workspace: 'Demo pricing', destination: 'demoPricing',
+    caller: 'I’ll check the current price for your apps and billing period before giving you a figure. When would you like an update?',
+    first: 'In Ops, open Demo pricing. Read the price source before discussing an amount. A sample is for practice only. Keep the existing request and callback.',
+    contact: 'Finance or an Ops owner checks the price book, plan, billing period and tax. Only they can publish agreed prices. A Console role alone gives no permission to publish.',
+    verify: 'Refresh prices and confirm the published plan covers the requested apps. Ask Sales to check the saved quote, offer dates and renewal price before contacting the client.',
+    note: 'Please check published plans and tax in Ops. Confirm whether the requested apps and billing period are covered and who will update Sales. No price change or publication is requested.',
+    advice: {
+      label: 'What does Demo pricing show?',
+      hint: 'Choose the wording you see in Ops. This only shows advice.',
+      choices: {
+        'Sample prices': 'Never send a practice estimate to a client. Ask Finance to confirm the published price before quoting.',
+        'No price book published': 'Ask Finance or an Ops owner to check Pricing for a draft. Do not copy practice amounts into a quote.',
+        'No suitable plan': 'A price book may exist without a plan for these apps or this period. Ask Finance to check coverage before promising a price.',
+        'Could not check prices': 'Choose Refresh prices. If it fails again, tell Support when it failed and ask Finance to verify prices. Keep the original request.',
+        'Published prices': 'Check the exact plan, quantity, period and tax. Confirm any discount approval separately before sharing a quote.',
+      },
+    },
+  },
+  {
     title: 'The price changed or a quote needs approval',
     match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval)\b/,
     id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
@@ -267,6 +288,26 @@ export const clientQuestions = [
     note: 'Please check the saved company role with the client administrator, including branch and group permissions. Confirm the intended task and who will follow up. No permission change is requested.',
   },
   {
+    title: 'Who needs help with app access?',
+    match: /\b(unused seats?|inactive seats?|seat counts?|never signed in|away for 30 days|not signing in|review (?:member )?access|free (?:up )?a seat|seats? in use|hasnt signed in)\b/,
+    id: 'client-seats', label: 'Review member access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Is this a first sign-in or has the person used the app before? Please keep their access unchanged while we check. You can keep names and codes private.',
+    first: 'Ask the account owner or administrator to open Admin Centre → Billing → Usage → Not signing in. From Home, Review access goes to the same list. Here a seat means one person with access to at least one app.',
+    contact: 'Ask the administrator to select the person and check the company, branch and role. If the list is unavailable, ask the account owner for help. Console cannot change client access.',
+    verify: 'Confirm the intended app opens in the right company. Only an authorised administrator should change access. Removing an app may leave the plan cost unchanged. Ask Finance to confirm any billing effect.',
+    note: 'Please check whether the member needs first-time setup help or has lost access. Confirm the company, role and branch with the administrator and check the original task. No change to access or billing is requested.',
+    advice: {
+      label: 'What does Usage show?',
+      hint: 'Ask for the status only. Keep names, invitation links and sign-in codes private.',
+      choices: {
+        'Never signed in': 'Ask the administrator to check the invitation under Members → Invited. If it was accepted, check sign-in and app access before sending another invitation.',
+        'Away for 30 days or more': 'Check with the member before changing access. Leave, a different job or a sign-in problem may explain the gap.',
+        'Seat counts unavailable': 'Choose Try again. A failed check cannot tell you how many people have access. If it fails again, ask Support to check.',
+        'Member missing from the list': 'This list only shows people who can sign in and have an app. Ask the administrator to check Members for access, suspended accounts and invitations.',
+      },
+    },
+  },
+  {
     title: 'A client cannot open an app or branch',
     match: /\b(client|customer|employee|member|user|branch)\b.*\b(access|permission|permissions|denied|disabled)\b|\b(missing|no access to|cannot open|cant open)\b.*\b(branch|company|app)\b/,
     id: 'client-access', label: 'Missing access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -278,7 +319,7 @@ export const clientQuestions = [
   },
   {
     title: 'A client can’t sign in',
-    match: /\b(log ?in|sign ?in|locked out|password|otp|verification code)\b/,
+    match: /\b(log(?:ging)? ?in|sign(?:ing)? ?in|locked out|password|otp|verification code)\b/,
     id: 'client-login', label: 'Client sign-in', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
     caller: 'Please keep your password and sign-in codes private. Which app are you opening, and when were you last able to sign in?',
     first: 'Ask which app, when it last worked and whether a colleague can still sign in. Never ask for a password or a sign-in code.',
@@ -343,7 +384,7 @@ export const clientQuestions = [
 export const clientHelpHref = question => `/control?task=operations&question=${question.id}`;
 
 export const helpWords = query => query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-export const staffLogin = /\b(console|staff)\b.*\b(log ?in|sign ?in|locked out|password|otp)\b|\b(log ?in|sign ?in|locked out|password|otp)\b.*\b(console|staff)\b/;
+export const staffLogin = /\b(console|staff)\b.*\b(log(?:ging)? ?in|sign(?:ing)? ?in|locked out|password|otp)\b|\b(log(?:ging)? ?in|sign(?:ing)? ?in|locked out|password|otp)\b.*\b(console|staff)\b/;
 
 // A label from the question picker and its article title must lead to the same answer.
 export const isQuestionName = (question, words) =>
@@ -361,6 +402,7 @@ export function clientMatches(query) {
     if (!q.match.test(words)) return false;
     if (q.id === 'client-import' && !/\b(branch(?:es)?|invitations?|invites?|admin centre|recheck unfinished rows|download corrections|correct row|skipped rows)\b/.test(words)) return false;
     if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
+    if (q.id === 'client-seats' && /\b(console|staff|github|authenticator|2fa)\b/.test(words)) return false;
     if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
     if (q.id === 'client-callback' && /\b(demo|attendance|invitation|access)\b/.test(words)) return false;
     if (q.id === 'client-invoice-email' && booksWords.test(words) && !/\b(clor plan|subscription|renewal)\b/.test(words)) return false;
@@ -383,6 +425,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-invite-change')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
+    || matches.find(q => q.id === 'staff-prices' || q.id === 'client-seats')
     || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
     || (renewalOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))
     || matches.find(q => q.id === 'client-inactivity');

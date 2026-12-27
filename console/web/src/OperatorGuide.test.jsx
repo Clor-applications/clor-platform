@@ -163,6 +163,19 @@ it.each([
   ['first invoice missing', 'client-first-invoice', 'customers'],
   ['new subscription interrupted', 'client-first-invoice', 'customers'],
   ['stalled trial quote', 'client-quote', 'demos'],
+  ['no price book is published', 'staff-prices', 'demoPricing'],
+  ['no published plan is available for demo quotes', 'staff-prices', 'demoPricing'],
+  ['could not check demo prices', 'staff-prices', 'demoPricing'],
+  ['can I quote sample prices?', 'staff-prices', 'demoPricing'],
+  ['practice estimate', 'staff-prices', 'demoPricing'],
+  ['quote from a different company with sample prices', 'client-privacy', 'tickets'],
+  ['charged twice with sample prices', 'client-payment', 'payments'],
+  ['Review access', 'client-seats', 'tickets'],
+  ['unused seat', 'client-seats', 'tickets'],
+  ['member never signed in', 'client-seats', 'tickets'],
+  ['away for 30+ days', 'client-seats', 'tickets'],
+  ['seat counts could not be loaded', 'client-seats', 'tickets'],
+  ['wrong company in unused seats', 'client-privacy', 'tickets'],
   ['overdue call alert', 'client-callback', 'tickets'],
   ['missed support callback', 'client-callback', 'tickets'],
   ['Request a billing callback', 'client-callback', 'tickets'],
@@ -236,6 +249,8 @@ it('lists each client call once in help and in the shortcut picker', () => {
 
 it('keeps staff recovery and unrelated questions out of customer billing', () => {
   const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions('staff not signing in to Console', screens)).toMatchObject([{ path: '/sign-in' }]);
+  expect(suggestedGuides('staff not signing in to Console')).toEqual(['sign-in']);
   expect(operatorQuestions('console login failed', screens)).toMatchObject([{ path: '/sign-in' }]);
   for (const query of ['lost my phone and authenticator', 'paid leave', 'bank reconciliation', 'Books vendor payment']) {
     expect(operatorQuestions(query, screens).some(q => q.team === 'Billing')).toBe(false);
@@ -680,4 +695,18 @@ it('matches client consequences and role-specific actions only on the available 
   expect(matches.getByRole('link')).toHaveAttribute('href', '/releases');
   rerender(show('VIEWER'));
   expect(matches.queryByRole('link')).toBeNull();
+});
+
+it.each([
+  ['Sample prices', 'staff-prices'],
+  ['no price book yet', 'staff-prices'],
+  ['no suitable plan', 'staff-prices'],
+  ['Seats in use', 'client-seats'],
+  ['Not signing in', 'client-seats'],
+])('keeps the Home and page answers in sync for %s', (text, id) => {
+  expect(suggestedGuides(text)).toEqual([id]);
+  const [answer] = operatorQuestions(text, Object.keys(guides).map(path => ({ path })));
+  expect(answer.id).toBe(id);
+  expect(answer.advice.label).toBeTruthy();
+  expect(clientHelpHref(answer)).toBe('/control?task=operations&question=' + id);
 });

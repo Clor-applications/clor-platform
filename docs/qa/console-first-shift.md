@@ -130,3 +130,12 @@ Use a practice service with two fictional tickets. Use an isolated test configur
 3. The old handover should lose its copy button. If Monitoring still has the earlier count, the next note should explain the disagreement and leave the stale count out. Ask the Viewer who should confirm which cases need checking.
 4. Refresh the handover when both readings agree. Keyboard focus should return to the beginning of the result. Confirm the note shows two linked tickets and asks Support to check each separately. The private note must exclude names, ticket numbers, descriptions and request details.
 5. Verify that refreshing leaves the notice unread and the incident open. No client message should be sent. If either task still fails, keep the incident open and follow up with Support.
+
+## A caller asks about prices or app access
+
+Use a Viewer with sample data. Keep the call fictional and leave all notes unsent.
+
+1. In Daily overview search for **sample prices**. In the answer choose **Sample prices**. Ask what the operator would tell the caller and who confirms a real quote. Repeat with **Could not check prices**. The operator should retry the read, keep the original request and avoid guessing the price.
+2. Follow **Find Ops shortcuts** and check the destination is **Demo pricing**. With no Ops access, ask the operator to prepare a private note for Finance. Confirm it contains no search terms, prices or client details. A reported charge or a different company’s records must take priority over pricing advice.
+3. Switch to **Review member access**. The earlier selection and note should disappear. Compare **Never signed in** with **Away for 30 days or more**. Ask how to help a new member and why a long gap alone cannot justify a permission or billing change.
+4. Choose **Seat counts unavailable**. Ask who can retry the check in Admin Centre and how to confirm recovery. Repeat from the page guide with a keyboard. Check that the suggested next step is announced after each selection.
