@@ -12,6 +12,7 @@ import { ensureAccountMembership } from './accountMembership.js';
 import { assignUserCode } from './displayCodes.js';
 import { createSession, revokeSession, signAccessToken } from './auth.js';
 import { SAMPLE_COMPANY_NAME, SAMPLE_OWNER_EMAIL, rememberSampleOrg } from './sampleIdentity.js';
+import { issueStepUp } from './stepUp.js';
 
 /**
  * The sample company behind Explore (roadmap item 6): one shared, made-up
@@ -188,16 +189,16 @@ async function fill(c: SampleCompany, log: (msg: string) => void) {
   /* A session each for the owner, who writes, and the approver, who approves what the owner prepared. */
   const signIn = async (userId: string) => {
     const { session, refreshToken } = await outsideTenant('explore: a sample login writes the sample', () => createSession({ accountId: c.accountId, userId, userAgent: 'clor-sample-fill', days: 1 }));
-    return { refreshToken, token: signAccessToken({ userId, accountId: c.accountId, sid: session.id }, 120) };
+    return { refreshToken, sid: session.id, token: signAccessToken({ userId, accountId: c.accountId, sid: session.id }, 120) };
   };
   const owner = await signIn(c.ownerUserId);
   const approver = await signIn(c.approverUserId);
   const edge: Record<string, string> = process.env.EDGE_SECRET ? { [EDGE_HEADER]: String(process.env.EDGE_SECRET) } : {};
-  const caller = (token: string) => {
+  const caller = (token: string, extra: () => Record<string, string> = () => ({})) => {
     const call = async (method: string, path: string, body?: unknown) => {
       const r = await fetch(`${base}${path}`, {
         method,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'x-org-id': c.orgId, 'x-branch-id': c.branchId, ...edge },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'x-org-id': c.orgId, 'x-branch-id': c.branchId, ...edge, ...extra() },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const text = await r.text();
@@ -217,7 +218,14 @@ async function fill(c: SampleCompany, log: (msg: string) => void) {
       del: (p: string) => call('DELETE', p),
     };
   };
-  const api: SampleApi = { orgId: c.orgId, branchId: c.branchId, ...caller(owner.token), approver: caller(approver.token), log };
+  /*
+   * Approving a payroll asks for a fresh authenticator code (services/stepUp.ts).
+   * The made-up approver has no phone to read one from, so the build vouches for
+   * this one login: a step-up bound to the approver and to the session above,
+   * which ends with the build. The rule itself is the same here as for everybody.
+   */
+  const vouched = () => ({ 'x-step-up': issueStepUp(c.approverUserId, approver.sid).token });
+  const api: SampleApi = { orgId: c.orgId, branchId: c.branchId, ...caller(owner.token), approver: caller(approver.token, vouched), log };
   try {
     await fillSampleData(api);
   } finally {

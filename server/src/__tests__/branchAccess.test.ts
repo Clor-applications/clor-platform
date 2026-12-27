@@ -53,6 +53,23 @@ describe('a newly created branch is usable by its creator', () => {
     expect((await review('wrong')).status).toBeGreaterThanOrEqual(400);
   });
 
+  it('uses one code identity for manual entry, spreadsheet creation and retry', async () => {
+    const path = `/api/orgs/${owner.orgId}/branches`;
+    const create = (branchCode: string, createOnly = false) => request(app).post(path).set(auth(owner))
+      .send({ branchCode, ...(createOnly ? { createOnly } : {}), branchName: 'North', addressLine1: 'Main Road', state: 'Karnataka' });
+    const first = await create('  North-01  ').expect(201);
+    expect(first.body.branch.branchCode).toBe('North-01');
+    expect((await create('NORTH-01', true).expect(409)).body.code).toBe('BRANCH_EXISTS');
+    await create('north-01').expect(409);
+    await create('   ').expect(400);
+    const simultaneous = await Promise.all([create('West-02'), create('WEST-02', true)]);
+    expect(simultaneous.map(r => r.status).sort()).toEqual([201, 409]);
+    expect(simultaneous.find(r => r.status === 409)?.body.code).toBe('BRANCH_EXISTS');
+    // Codes are literal values even when they contain SQL pattern characters.
+    await create('WEST_02', true).expect(201);
+    await create('WEST%02', true).expect(201);
+  });
+
   it('lets the creator work in the branch straight away', async () => {
     const code = `B${rnd().slice(0, 4)}`.toUpperCase();
     const created = await request(app)

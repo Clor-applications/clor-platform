@@ -177,7 +177,7 @@ it('explains the role change and keeps owners from trying to demote or switch th
 });
 
 it('explains that linking GitHub does not grant a viewer change access', () => {
-  render(<GuardProvider><YourSignIn me={{ via: 'github', role: 'VIEWER', password: {}, clor: {}, github: { available: true, connected: true } }} /></GuardProvider>);
+  render(<GuardProvider><YourSignIn me={{ via: 'github', role: 'VIEWER', password: { available: false }, clor: { available: false }, github: { available: true, connected: true, linked: true } }} /></GuardProvider>);
   expect(screen.getByText(/Viewer access stays read-only/)).toBeTruthy();
 });
 

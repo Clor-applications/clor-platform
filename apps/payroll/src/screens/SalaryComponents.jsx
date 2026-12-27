@@ -243,7 +243,6 @@ export default function SalaryComponents() {
     <DocumentListShell
       entity="salaryComponent"
       title="Salary components"
-      description="The earnings, deductions and employer costs a salary is built from."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search components…', label: 'Search salary components' }}
@@ -277,7 +276,7 @@ export default function SalaryComponents() {
           : <ListSkeleton label="Loading salary components…" rows={4} />
       ) : !rows.length ? (
         inTab.length ? (
-          <EmptyState kind="filtered" title="No components match" description="Try another search or column filter."
+          <EmptyState kind="filtered" title="No components match"
             onClearFilters={() => { search.setQuery(''); filters.clearAll(); }} />
         ) : (
           <EmptyState title={`No ${singular.toLowerCase()} components yet`}
@@ -355,7 +354,6 @@ const ComponentDrawer = ({ component, onClose, onSaved }) => (
     open={Boolean(component)}
     onClose={onClose}
     title={component?.id ? 'Edit component' : 'New salary component'}
-    description="What this line is, how it is worked out, and what it counts towards."
   >
     {component ? <ComponentForm initial={component} onClose={onClose} onSaved={onSaved} /> : null}
   </Drawer>

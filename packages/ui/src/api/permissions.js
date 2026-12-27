@@ -1,11 +1,21 @@
 import { apiFetch } from '@platform/http';
-import { requireOrgId as orgId } from '@platform/context';
+import { branchId, requireOrgId as orgId } from '@platform/context';
+import { shareWhile } from '../utils/shareWhile';
 
 export const getPermissionCatalog = () =>
   apiFetch(`/orgs/${encodeURIComponent(orgId())}/permissions/catalog`, { skipWarehouseHeader: true });
 
-export const getMyPermissions = () =>
+const askMyPermissions = () =>
   apiFetch(`/orgs/${encodeURIComponent(orgId())}/permissions/me`, { skipWarehouseHeader: true });
+
+/**
+ * What the signed-in person may do here. The frame, the page and the menu counts all ask as a company opens, so a
+ * question already on its way is shared between them; an answer is never kept. After a role change ask with
+ * `getMyPermissionsAgain`, which never joins an earlier question.
+ */
+export const getMyPermissions = () =>
+  shareWhile(`permissions|${orgId()}|${branchId() || ''}|${localStorage.getItem('token') || ''}`, askMyPermissions);
+export const getMyPermissionsAgain = () => askMyPermissions();
 
 export const getRolePermissions = (roleId) =>
   apiFetch(`/orgs/${encodeURIComponent(orgId())}/roles/${encodeURIComponent(roleId)}/permissions`, {

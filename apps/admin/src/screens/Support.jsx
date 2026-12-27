@@ -322,7 +322,6 @@ export default function Support({ params }) {
             </section> : null}
             <section className="ws-activity-box">
               <h2 className="ws-h2">Help centre</h2>
-              <p className="ws-side-note">Most answers are already in the help centre, with steps for every app.</p>
               <button type="button" className="ws-row-link" onClick={() => requestOpenHelp('welcome')}>
                 Open the help centre <ArrowRight size={14} aria-hidden="true" />
               </button>

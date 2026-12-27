@@ -5,7 +5,7 @@ import { ArrowRight, Bell, GitPullRequest, RefreshCw, Siren } from 'lucide-react
 import { api } from './api';
 import { exact, Loading, Notice, PageHead, Pill } from './kit';
 import { useStatusCheck } from './useStatusCheck';
-import { alertImpact, checkTitle, contactAdvice, contactSummary, openedBy } from './operatorStatus';
+import { alertImpact, checkTitle, contactAdvice, contactSummary, openedBy, supportSummary } from './operatorStatus';
 import './operations.css';
 
 const TYPES = {
@@ -25,7 +25,7 @@ function describe(event, preview) {
     const next = kind === 'ALARM' ? 'Open the warning and contact the engineer on duty now.'
       : event.contact ? contactSummary(event.contact) + ' ' + contactAdvice(event.contact)
       : 'Check the latest step. Confirm who is investigating and when to check again.';
-    return { title, active, first, impact: preview ? null : alertImpact(alarmId, active ? 'ALARM' : alarmState), next };
+    return { title, active, first, support: !preview && kind === 'INCIDENT' && supportSummary(event.supportCount), impact: preview ? null : alertImpact(alarmId, active ? 'ALARM' : alarmState), next };
   }
   if (kind === 'APPROVAL') return { title: label, next: 'An update is waiting for a decision. Open it to see what would change. The designated reviewer decides whether to proceed.' };
   return { title: label, next: 'Open the check to see which work may be delayed. Ask engineering to confirm the effect on clients.' };
@@ -81,7 +81,7 @@ export default function Notifications({ notifications, go }) {
       {data.preview && <Notice>Practice only. These are examples. Do not contact clients or staff about them.</Notice>}
       {data.incomplete && <Notice>Some updates are missing. Refresh and check Monitoring &amp; fixes and Releases before giving an all-clear.</Notice>}
       {events.length > 0 && <p className="con-quiet">Reading a notice only changes its New label on this browser. It leaves incidents open and approvals pending.</p>}
-      {events.length ? <ul className="con-notification-list">{rows.map(({ id, kind, title, at, href, first, impact, next, active }) => {
+      {events.length ? <ul className="con-notification-list">{rows.map(({ id, kind, title, at, href, first, impact, support, next, active }) => {
         const { icon: Icon, tone, label: type } = Object.hasOwn(TYPES, kind) ? TYPES[kind] : { icon: Bell, tone: 'warn', label: 'Update' };
         return <li key={id}>
           <span className="con-operations-icon" data-tone={active ? 'bad' : tone}><Icon size={19} aria-hidden="true" /></span>
@@ -91,6 +91,7 @@ export default function Notifications({ notifications, go }) {
             <h2>{title}</h2>
             {first && <p className="con-quiet">{first}</p>}
             {impact && <p>{impact}</p>}
+            {support && <p>{support}</p>}
             <p>{data.preview ? 'Open this example to practise reading the details.' : next}</p>
           </div>
           <a className="con-link" href={href} aria-label={`Open ${kind === 'INCIDENT' ? 'incident' : type.toLowerCase()} · ${title}`} onClick={follow(href, id)}>

@@ -179,7 +179,8 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
       {data && !listed && <Notice tone="bad">The incident list is unavailable. Ask the engineer on duty to check for an existing record before opening a new one. Refresh alerts to try again.</Notice>}
       {action.error ? <Notice tone="bad">{action.error}</Notice> : null}
       {action.done ? <Notice tone="ok">{action.done}</Notice> : null}
-      {listed && <SupportReport incidents={open} alarms={byId} canEdit={canEdit} reload={reload} available={Boolean(data.reachable && !error && !loading)} />}
+      {data && <SupportReport incidents={open} alarms={byId} canEdit={canEdit} reload={reload}
+        available={listed && available} validUntil={result.validUntil} />}
       {!data && loading ? <Loading /> : null}
       {data ? <>
         <p className="con-incident-totals">{!available ? 'Last known · ' : data.checkedAt ? `${active.length} active ${active.length === 1 ? 'warning' : 'warnings'} · ` : ''}{listed ? `${open.length} open ${open.length === 1 ? 'incident' : 'incidents'}` : 'Open incident count unknown'}</p>

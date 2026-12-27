@@ -23,6 +23,8 @@ export type PluginDef = {
   module: string;
   /** False = planned, not sold yet. */
   available: boolean;
+  /** Built enough for CLOR staff to put it on a customer's plan by hand (Ops, Change apps), before it is sold. */
+  grantable: boolean;
 };
 
 export const PLUGIN_CATALOG: PluginDef[] = [
@@ -33,6 +35,7 @@ export const PLUGIN_CATALOG: PluginDef[] = [
     requires: ['accounting', 'payroll', 'people'],
     module: 'COMPLIANCE',
     available: false,
+    grantable: true,
   },
   {
     code: 'analytics',
@@ -41,6 +44,7 @@ export const PLUGIN_CATALOG: PluginDef[] = [
     requires: ['accounting', 'payroll', 'people', 'attendance'],
     module: 'ANALYTICS',
     available: false,
+    grantable: false,
   },
   {
     code: 'pos',
@@ -49,6 +53,7 @@ export const PLUGIN_CATALOG: PluginDef[] = [
     requires: ['accounting'],
     module: 'POS',
     available: false,
+    grantable: false,
   },
 ];
 
@@ -56,6 +61,7 @@ export const PLUGIN_CODES = PLUGIN_CATALOG.map((p) => p.code);
 export const pluginByCode = (code: string) => PLUGIN_CATALOG.find((p) => p.code === code) || null;
 export const pluginForModule = (module: string) => PLUGIN_CATALOG.find((p) => p.module === module) || null;
 export const isPlugin = (code: string) => Boolean(pluginByCode(code));
+export const isGrantablePlugin = (code: string) => Boolean(pluginByCode(code)?.grantable);
 
 /** Whether a plugin has one of the apps it needs among `apps`. */
 export const pluginHostIn = (code: string, apps: string[]) => {

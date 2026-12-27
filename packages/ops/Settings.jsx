@@ -121,7 +121,6 @@ export function Settings({ role }) {
               GSTIN
             </label>
             <input id="ops-tax-gstin" className="ui-input ui-mono" maxLength={15} value={f.gstin} disabled={!mayChange || busy} onChange={onGstin} placeholder="29AAAAA0000A1Z5" />
-            <span className="ws-card-blurb">The 15 characters on CLOR’s GST registration certificate (form GST REG-06).</span>
           </div>
           <div className="grid gap-1">
             <label htmlFor="ops-tax-name" className="text-sm font-semibold">

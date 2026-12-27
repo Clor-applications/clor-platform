@@ -99,7 +99,7 @@ async function pendingFor(token: string) {
 
 async function mailLink(row: { id: string; email: string; app: string | null; planCode: string | null }, token: string) {
   const offer = await initialOffer(row.app, row.planCode);
-  await sendTemplate({
+  const mail = await sendTemplate({
     templateKey: 'signup.confirm',
     to: row.email,
     relatedType: 'TrialSignup',
@@ -112,7 +112,8 @@ async function mailLink(row: { id: string; email: string; app: string | null; pl
       days: String(offer.trialDays),
     },
   });
-  await platformPrisma.trialSignup.update({ where: { id: row.id }, data: { sendCount: { increment: 1 }, lastSentAt: new Date() } });
+  const signup = await platformPrisma.trialSignup.update({ where: { id: row.id }, data: { sendCount: { increment: 1 }, lastSentAt: new Date() } });
+  return { signup, delivery: mail.status };
 }
 
 /* ---------------------------------------------------------------- public */
@@ -315,6 +316,7 @@ const shape = (r: any) => ({
   expiresAt: r.expiresAt,
   sendCount: r.sendCount,
   lastSentAt: r.lastSentAt,
+  updatedAt: r.updatedAt,
   confirmedAt: r.confirmedAt,
   companyName: r.companyName,
   apps: r.apps,
@@ -367,13 +369,25 @@ opsSignupsRouter.post('/ops/signups/:id/resend', requireOperatorRole('SUPPORT', 
     const r = await platformPrisma.trialSignup.findUnique({ where: { id } });
     if (!r) return res.status(404).json({ error: 'No such sign-up' });
     if (r.status === 'CONFIRMED') return res.status(409).json({ error: 'This account is made; there is nothing to send.', code: 'CONFIRMED' });
+    // Compare the version Support actually saw, not a fresh snapshot from this request.
+    // Pre-upgrade tabs must reload before replacing a customer's active link.
+    const reviewedAt = req.body?.reviewedAt;
+    if (reviewedAt !== r.updatedAt.toISOString()) {
+      return res.status(409).json({ error: 'Refresh the sign-up and check the last link request before sending again.', code: 'SIGNUP_CHANGED' });
+    }
+    const [newest, registered] = await Promise.all([
+      platformPrisma.trialSignup.findFirst({ where: { email: r.email }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } }),
+      platformPrisma.user.findFirst({ where: { email: { equals: r.email, mode: 'insensitive' } }, select: { id: true } }),
+    ]);
+    if (registered) return res.status(409).json({ error: 'This address already has a sign-in. Help the customer sign in instead.', code: 'CONFIRMED' });
+    if (newest?.id !== r.id) return res.status(409).json({ error: 'A newer sign-up exists for this address. Check the latest entry.', code: 'SIGNUP_CHANGED' });
     const token = newToken();
     const data = { tokenHash: sha256(token), status: 'PENDING', expiresAt: new Date(Date.now() + SIGNUP_LINK_HOURS * 3_600_000), provisioningAt: null };
-    const changed = await platformPrisma.trialSignup.updateMany({ where: availableLink(r), data });
+    const changed = await platformPrisma.trialSignup.updateMany({ where: { ...availableLink(r), updatedAt: r.updatedAt }, data });
     if (!changed.count) return res.status(409).json({ error: 'This sign-up changed. Refresh the list before sending another link.', code: 'IN_PROGRESS' });
     const row = { ...r, ...data };
-    await mailLink(row, token);
+    const sent = await mailLink(row, token);
     await audit(req, 'TRIAL_LINK_RESENT', {}, { trialSignupId: id, email: r.email });
-    res.json({ signup: shape({ ...row, sendCount: row.sendCount + 1 }) });
+    res.json({ signup: shape(sent.signup), delivery: sent.delivery });
   }),
 );

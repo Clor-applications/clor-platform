@@ -287,16 +287,26 @@ opsHealthRouter.post('/ops/alerts/checks/retry', requireOperatorRole('SUPER_ADMI
 
 opsHealthRouter.put('/ops/alerts/rules', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: update alert rules', async () => {
-    const parsed = alertRulesSchema.safeParse(req.body);
+    const stale = { error: 'Refresh Alerts and review the current thresholds before saving.' };
+    if (alertRulesSchema.safeParse(req.body).success) return res.status(409).json(stale);
+    const parsed = z.object({ reviewed: alertRulesSchema, rules: alertRulesSchema }).strict().safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Check each alert threshold before saving.' });
-    const before = await opsAlertRules();
-    await platformPrisma.platformSetting.upsert({
-      where: { key: OPS_ALERT_RULES_KEY },
-      create: { key: OPS_ALERT_RULES_KEY, value: parsed.data },
-      update: { value: parsed.data },
+    const { reviewed, rules } = parsed.data;
+    const saved = await platformPrisma.$transaction(async tx => {
+      // Serialize even the first change, when there is no settings row to lock.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${OPS_ALERT_RULES_KEY}))`;
+      const before = await opsAlertRules(tx);
+      if (alertRulesSchema.keyof().options.some(key => before[key] !== reviewed[key])) return false;
+      await tx.platformSetting.upsert({
+        where: { key: OPS_ALERT_RULES_KEY },
+        create: { key: OPS_ALERT_RULES_KEY, value: rules },
+        update: { value: rules },
+      });
+      await audit(req, 'OPS_ALERT_RULES_UPDATED', {}, { before, after: rules }, { tx });
+      return true;
     });
-    await audit(req, 'OPS_ALERT_RULES_UPDATED', {}, { before, after: parsed.data });
-    res.json({ rules: parsed.data });
+    if (!saved) return res.status(409).json(stale);
+    res.json({ rules });
   }),
 );
 

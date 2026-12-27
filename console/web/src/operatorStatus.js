@@ -1,3 +1,5 @@
+import { publicationAlerts, publicationFollowUp, publicationPath } from './publicationStatus';
+
 // Explain potential impact without assuming that an alert proves a customer outage.
 const effects = {
   'clor-api-errors': 'More actions than usual are failing. Some clients may be unable to load or save their work.',
@@ -77,7 +79,7 @@ export function nextCheck(row) {
 }
 
 const releaseSteps = {
-  NOTHING: ['No release waiting', 'No shared service update is waiting. Check each changed site separately.'],
+  NOTHING: ['No shared service update waiting', 'Check each changed site separately.'],
   TESTS: ['Tests needed', 'An engineer needs to test the proposed update.'],
   TESTS_RUNNING: ['Tests running', 'Wait for the results before preparing a test copy.'],
   STAGE: ['Ready to prepare', 'An engineer can prepare this version. Customers stay on the current service, but the live database can change.'],
@@ -103,6 +105,17 @@ export function releaseOverview(release) {
 // recorded by another operator, and request attachments are not handoffs.
 export function openedBy(incident) {
   return incident?.owner?.trim() ? 'Opened by ' + incident.owner.trim() : 'Opening staff member unknown';
+}
+
+export function linkedTickets(item) {
+  return item?.events?.filter(event => event.kind === 'SUPPORT').length ?? 0;
+}
+
+export function supportSummary(count) {
+  if (!Number.isSafeInteger(count) || count < 1) return '';
+  return count === 1
+    ? '1 linked support ticket. Ask Support to confirm the original task works before closing the ticket.'
+    : count + ' linked support tickets. Ask Support to check each ticket separately before reporting recovery.';
 }
 
 export function updateTime(at) {
@@ -142,10 +155,14 @@ export function reviewNotifications(feed, release, inbox) {
   const changed = new Set();
   let urgent = false;
   let incident = false;
+  let ticketsDiffer = false;
   for (const event of notices) {
     const item = open.find(row => incidentFor(event, row));
     const reading = item && incidentReading(item, readings.find(alarm => alarm.id === item.alarmId));
-    if (item && event.alarmId === item.alarmId && event.alarmState === reading
+    // An older service may omit the count. Use the incident record then.
+    const mismatch = item && event.supportCount !== undefined && event.supportCount !== linkedTickets(item);
+    if (mismatch) ticketsDiffer = true;
+    if (item && !mismatch && event.alarmId === item.alarmId && event.alarmState === reading
       && (event.step === undefined || event.step === item.step)
       && (event.detectedAt === undefined || event.detectedAt === item.detectedAt)
       && ['at', 'nextAt', 'available', 'name'].every(key => event.contact?.[key] === item.contact?.[key])) continue;
@@ -178,7 +195,7 @@ export function reviewNotifications(feed, release, inbox) {
   const approval = decisions.some(event => !waiting.some(run => decisionFor(event, run)))
     || (complete && waiting.some(run => !decisions.some(event => decisionFor(event, run))));
   const platform = events.some(event => event.kind === 'PLATFORM_CHECK');
-  return { changed, changedWarnings, incident, urgent: urgent || warning, approval, platform };
+  return { changed, changedWarnings, incident, ticketsDiffer, urgent: urgent || warning, approval, platform };
 }
 
 export function shiftAdvice(overview, alarms, releases, role, notifications, reviewed) {
@@ -219,6 +236,8 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
   if (followUp) return advice('Follow up on an open incident', contactSummary(followUp.contact) + ' ' + contactAdvice(followUp.contact),
     '/monitoring?incident=' + encodeURIComponent(followUp.id), 'Open incident');
   if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
+  const alert = publicationAlerts(release?.evidence)[0];
+  if (alert) return advice(alert.title, alert.detail, publicationPath, 'See release checks', alert.tone);
   const failed = rows.find(r => r.tone === 'bad');
   if (failed) return advice(`${failed.name} needs attention`, failed.key === 'backup' ? nextCheck(failed) : checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
   if (!feed?.reachable || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {
@@ -243,5 +262,7 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
   if (notifications?.loading) return advice('Checking notifications…', 'Wait for the latest warnings and decisions.', null, null, 'none');
   if (notifications?.error || notifications?.data?.incomplete) return advice('Some notifications may be missing', 'Refresh Notifications and confirm outstanding work with your shift lead.', '/notifications', 'Review messages');
   if (notifications?.events.length) return advice('Review open work in Notifications', 'Check recent warnings, saved platform checks and decisions before handing over.', '/notifications', 'Review messages');
+  const follow = publicationFollowUp(release.evidence);
+  if (follow) return advice(follow.title, follow.detail, publicationPath, 'See release checks', 'warn');
   return advice('No urgent issue reported', 'Check new messages and client reports. These checks cannot confirm every signed-in task.', '/notifications', 'Review messages', 'ok');
 }

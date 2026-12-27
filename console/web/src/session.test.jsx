@@ -130,14 +130,14 @@ it('keeps an incomplete account response out of the work area and retries the ch
 
 it('does not submit an account link from stale sign-in details', async () => {
   const send = setup('/sign-in');
-  send.mockResolvedValueOnce(reply({ ...viewer, via: 'clor', password: {}, clor: {},
-    github: { available: true, connected: false }, steppedUpUntil: Date.now() + 120000 }));
+  send.mockResolvedValueOnce(reply({ ...viewer, via: 'clor', password: { available: false }, clor: { available: true, linked: true },
+    github: { available: true, connected: false, linked: false }, steppedUpUntil: Date.now() + 120000 }));
   render(<App />);
   const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
-  send.mockResolvedValueOnce(reply({ code: 'ACCOUNT_CHANGED' }, 409));
+  send.mockImplementation(async url => url === '/api/me' ? reply({ code: 'ACCOUNT_CHANGED' }, 409) : reply({ events: [] }));
   fireEvent.click(connect);
   await screen.findByRole('heading', { name: 'Another account is signed in' });
-  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/me', '/api/notifications', '/api/me']);
+  expect(send.mock.calls.filter(([url]) => url !== '/api/notifications').map(([url]) => url)).toEqual(['/api/me', '/api/me']);
   expect(window.location.pathname).toBe('/sign-in');
 });
 
@@ -365,4 +365,63 @@ it.each(['empty', 'offline', 'provider', 'timeout'])('asks for a release check w
   } finally {
     vi.useRealTimers();
   }
+});
+
+it.each([{}, { via: 'clor', password: { available: false }, clor: { available: true, linked: true }, github: { available: true } }])(
+  'keeps guidance available and withholds linking when the account is incomplete (%#)', async options => {
+    const send = setup('/sign-in');
+    send.mockResolvedValueOnce(reply({ ...viewer, ...options }));
+    render(<App />);
+    expect(await screen.findByText(/could not confirm your sign-in options/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reload sign-in options' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Connect GitHub|Link CLOR login/ })).toBeNull();
+    fireEvent.click(screen.getByText('How to use this page'));
+    expect(screen.getByText(/Manage only your own sign-in/)).toBeVisible();
+    expect(send.mock.calls.every(([, init]) => init.method === 'GET')).toBe(true);
+  },
+);
+
+it.each([
+  ['Connect GitHub', { github: { available: false } }],
+  ['Connect GitHub', { via: 'clor' }],
+  ['Connect GitHub', { github: { available: true, connected: false, linked: true } }],
+  ['Link CLOR login', { clor: { available: true, linked: true } }],
+  ['Link CLOR login', { clor: null }],
+])('rechecks the current options before leaving Console for %s', async (button, changed) => {
+  const send = setup('/sign-in');
+  const member = { ...viewer, via: 'password', password: { available: true, set: true },
+    clor: { available: true, linked: false }, github: { available: true, connected: false, linked: false },
+    steppedUpUntil: Date.now() + 120000 };
+  send.mockResolvedValueOnce(reply(member));
+  render(<App />);
+  const action = await screen.findByRole('button', { name: button });
+  send.mockImplementation(async url => url === '/api/me' ? reply({ ...member, ...changed }) : reply({ events: [] }));
+  fireEvent.click(action);
+  expect(await screen.findByText(/sign-in options may have changed/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Connect GitHub|Link CLOR login/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Reload sign-in options' })).toBeVisible();
+  expect(send.mock.calls.filter(([url]) => url !== '/api/notifications').map(([url]) => url)).toEqual(['/api/me', '/api/me']);
+});
+
+it('prevents overlapping links and lets staff retry an unavailable account check', async () => {
+  const send = setup('/sign-in');
+  const member = { ...viewer, via: 'password', password: { available: true, set: true },
+    clor: { available: true, linked: false }, github: { available: true, connected: false, linked: false },
+    steppedUpUntil: Date.now() + 120000 };
+  send.mockResolvedValueOnce(reply(member));
+  render(<App />);
+  const github = await screen.findByRole('button', { name: 'Connect GitHub' });
+  const clor = screen.getByRole('button', { name: 'Link CLOR login' });
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  send.mockImplementation(async url => url === '/api/me' ? pending : reply({ events: [] }));
+  fireEvent.click(github);
+  expect(github).toBeDisabled();
+  expect(clor).toBeDisabled();
+  fireEvent.click(clor);
+  expect(send.mock.calls.filter(([url]) => url !== '/api/notifications').map(([url]) => url)).toEqual(['/api/me', '/api/me']);
+  await act(async () => finish(reply({ error: 'Unable to check your options.' }, 503)));
+  expect(github).toBeEnabled();
+  expect(clor).toBeEnabled();
+  expect(screen.queryByText(/Checking your sign-in before continuing/)).toBeNull();
 });

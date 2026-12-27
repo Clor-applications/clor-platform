@@ -144,7 +144,7 @@ export default function BankChanges() {
                 <tr>
                   <td colSpan={6}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No bank changes match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No bank changes match" />
                     ) : (
                       <EmptyState
                         icon={Landmark}

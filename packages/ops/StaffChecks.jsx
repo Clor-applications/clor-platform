@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { opsPreviewStaffCheck, opsPublishStaffCheck, opsRetryStaffCheck } from './api';
 import { Err, countsChanged, errorWords, when } from './kit';
@@ -146,13 +146,8 @@ function StaffRule({ row, canEdit, reload }) {
 }
 
 export default function StaffChecks({ rows, canEdit, reload, expanded, fresh }) {
-  const panel = useRef(null);
-  const available = rows.length > 0;
-  useEffect(() => {
-    if (expanded && panel.current) panel.current.open = true;
-  }, [expanded, available]);
   if (!rows.length) return null;
-  return <details className="ops-more" ref={panel}>
+  return <details className="ops-more" open={Boolean(expanded)}>
     <summary>Staff automations · {rows.filter(r => r.current.enabled).length} on{rows.some(failed) && ' · Check failed'}</summary>
     <p>Every ten minutes, these rules update alerts in Ops only. They never contact a client or resend records. Only owners can change or retry them.</p>
     {!fresh && <p role="status">These are the last known settings. Wait for the latest check or refresh Alerts before making changes.</p>}

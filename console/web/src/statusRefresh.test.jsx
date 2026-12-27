@@ -26,7 +26,8 @@ const status = {
 const feed = { connected: true, reachable: true, checkedAt: now, incidents: [],
   alarms: [{ id: 'clor-api-errors', title: 'More errors', area: 'Shared service', state: 'OK', changedAt: now }] };
 const warning = { ...feed, alarms: [{ ...feed.alarms[0], state: 'ALARM' }] };
-const release = { waiting: { since: 'rel-123', complete: true, empty: true, pulls: [] }, next: 'NOTHING', reachable: true, runs: [], historyReachable: true, history: [], pending: [], revisions: [] };
+const release = { evidence: { target: 'a'.repeat(40), status: 'CHECKED', rows: [{ id: 'api', status: 'CHECKED', hosts: [], history: [] }] },
+  waiting: { since: 'rel-123', complete: true, empty: true, pulls: [] }, next: 'NOTHING', reachable: true, runs: [], historyReachable: true, history: [], pending: [], revisions: [] };
 const availability = { api: { healthy: true }, databases: [{ name: 'People', id: 'people', healthy: true }],
   surfaces: [{ id: 'books', name: 'Books', url: 'https://books.clor.in/', status: 200 }] };
 
@@ -50,6 +51,43 @@ afterEach(() => {
 const show = ui => act(async () => { render(<GuardProvider>{ui}</GuardProvider>); });
 const advance = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const click = name => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+
+const appCheck = (status, ops) => ({
+  target: 'a'.repeat(40),
+  rows: [{ id: 'platform', status, hosts: ['admin', 'attendance', 'payroll', 'people', 'ops'].map(id =>
+    ({ id, sha: 'a'.repeat(40), status: 'OK', ...(id === 'ops' && ops) })) }],
+});
+
+it('flags a broken app even when the HTML has the target version and removes stale counts', async () => {
+  api.releases.mockResolvedValue({ ...release, evidence: appCheck('FAULT', { status: 'ASSET' }) });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('A release check failed')).toBeVisible();
+  expect(screen.getByText(/failed for Ops Portal/)).toBeVisible();
+  expect(screen.getByText('4 of 5 platform apps match the target version. Could not verify Ops Portal.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See release checks' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No urgent issue reported')).toBeNull();
+  await advance(300000);
+  expect(screen.queryByText(/platform apps match/)).toBeNull();
+  expect(screen.queryByText('A release check failed')).toBeNull();
+});
+
+it('separates a missing app reading from a confirmed outage and never counts an unchecked app', async () => {
+  const evidence = appCheck('UNKNOWN');
+  evidence.rows[0].hosts.pop();
+  api.releases.mockResolvedValue({ ...release, evidence });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('Some app versions are unknown')).toBeVisible();
+  expect(screen.getByText(/4 of 5 .*Could not verify Ops Portal/)).toBeVisible();
+  expect(screen.queryByText('A release check failed')).toBeNull();
+});
+
+it('keeps an active service alarm ahead of a failed release task', async () => {
+  api.incidents.mockResolvedValueOnce(warning);
+  api.releases.mockResolvedValue({ ...release, evidence: appCheck('FAILED') });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByRole('link', { name: 'View warning' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'See release checks' })).toBeNull();
+});
 
 it('expires a quiet dashboard without making any automatic requests and restores it after a fresh read', async () => {
   await show(<DeveloperHome me={me} go={go} />);
@@ -222,4 +260,39 @@ it('expires tool access without losing the operator’s chosen problem and never
   expect(screen.getByText(/Alarm checks are unavailable/)).toBeVisible();
   expect(screen.getByLabelText('What did the customer report?')).toHaveValue('money');
   expect(read).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  [undefined, 'Release version unknown'],
+  [{ ...release.evidence, target: null, status: 'UNKNOWN' }, 'Release version unknown'],
+  [{ ...release.evidence, status: undefined }, 'Release version unknown'],
+  [{ ...release.evidence, status: 'CHECK' }, 'The update still needs testing'],
+  [{ ...release.evidence, status: 'UNCONFIRMED' }, 'Publication is unconfirmed'],
+  [{ ...release.evidence, status: 'PARTIAL', rows: [...release.evidence.rows, { id: 'platform', status: 'DIFFERENT' }] },
+    'Only part of the update is confirmed'],
+])('gives a safe next step for outstanding version checks (%j)', async (evidence, title) => {
+  api.releases.mockResolvedValue({ ...release, evidence });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText(title)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See release checks' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No urgent issue reported')).toBeNull();
+});
+
+it('keeps a waiting decision ahead of an incomplete rollout', async () => {
+  api.releases.mockResolvedValue({ ...release, evidence: { ...release.evidence, status: 'PARTIAL' }, next: 'BUSY', runs: [{ id: 47, status: 'waiting' }] });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('An update is waiting for review')).toBeVisible();
+  expect(screen.queryByText('Only part of the update is confirmed')).toBeNull();
+});
+
+it('clears the follow-up on refresh when the owner excluded all destinations', async () => {
+  api.releases.mockResolvedValueOnce({ ...release, evidence: undefined }).mockResolvedValue({
+    ...release, evidence: { ...release.evidence, status: 'UNCONFIRMED', rows: [{ id: 'platform', status: 'UNCHANGED' }] },
+  });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('Release version unknown')).toBeVisible();
+  await click('Refresh');
+  expect(screen.getByText('No urgent issue reported')).toBeVisible();
+  expect(screen.queryByText('Publication is unconfirmed')).toBeNull();
+  expect(screen.queryByText('Release version unknown')).toBeNull();
 });

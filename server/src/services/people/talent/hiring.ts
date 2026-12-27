@@ -1,3 +1,4 @@
+import { publicPageUrl } from '../../../utils/publicPageUrl.js';
 import { hireSourceFromCandidate } from '../recordExtras.js';
 import { createHash, randomBytes } from 'node:crypto';
 
@@ -154,7 +155,7 @@ export async function setApplyLink(who: Who, id: string, on: boolean) {
   if (current.status !== 'OPEN') throw new TalentError('Open the opening first: only an open job takes applications.', 409);
   const token = randomBytes(24).toString('hex');
   await peoplePrisma.jobOpening.update({ where: { id }, data: { applyOpen: true, applyTokenHash: sha256(token) } });
-  return { applyOpen: true, link: `${process.env.APP_URL || 'http://localhost:5173'}/api/people/apply/${token}` };
+  return { applyOpen: true, link: publicPageUrl(`apply/${token}`) };
 }
 
 export async function deleteOpening(who: Who, id: string) {

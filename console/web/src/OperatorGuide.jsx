@@ -8,6 +8,8 @@ import './operator-guide.css';
 
 export default function OperatorGuide({ current, screens, role, go }) {
   const guide = guides[current.path];
+  const currentRole = Object.hasOwn(roleNotes, role) ? role : 'VIEWER';
+  const accessFor = ({ access }) => typeof access === 'string' ? access : access[currentRole];
   const summary = useRef(null);
   const search = useRef(null);
   const closeGuide = () => {
@@ -30,7 +32,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
   };
   const items = screens.filter(({ path, label }) => {
     const { goal, purpose, steps, verify, help } = guides[path];
-    return matches([label, goal, purpose, ...steps, verify, help].join(' '));
+    return matches([label, goal, purpose, ...steps, verify, help, accessFor(guides[path]), guides[path].impact].join(' '));
   });
   const definitions = terms.filter(entry => matches(entry.join(' ')));
   const follow = path => event => {
@@ -60,7 +62,12 @@ export default function OperatorGuide({ current, screens, role, go }) {
         <h3>When to ask for help</h3><p>{guide.help}</p>
       </div>
       <div>
-        <h3>Your access</h3><p>{roleNotes[role] || roleNotes.VIEWER}</p>
+        <h3>What you can do here</h3><p>{accessFor(guide)}</p>
+        <h3>How this affects clients</h3><p>{guide.impact}</p>
+        <details className="con-guide-role">
+          <summary>About your {currentRole[0] + currentRole.slice(1).toLowerCase()} role</summary>
+          <p>{roleNotes[currentRole]}</p>
+        </details>
         <label htmlFor="con-find-task">Find a task or explain a word</label>
         <div className="con-guide-search">
           <Search size={16} aria-hidden="true" />
@@ -76,7 +83,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
           : 'No matches. Try a shorter phrase or ask the person on duty.'}</p>}
         {answers.length > 0 && <details className="con-questions" key={query.trim() ? `search-${query.trim()}` : 'browse'} open={Boolean(query.trim())}>
           <summary>Common questions<ChevronDown size={16} aria-hidden="true" /></summary>
-          {answers.map(({ title, first, contact, verify, path, ...handover }) => (
+          {answers.map(({ title, first, contact, verify, path, href = path, ...handover }) => (
             <details key={handover.id || title} open={Boolean(query.trim()) && (answers.length === 1 || (handover.team && answers[0].id === handover.id))}>
               <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
               <dl>
@@ -87,8 +94,8 @@ export default function OperatorGuide({ current, screens, role, go }) {
               {handover.team && <ClientHandover question={handover} />}
               {handover.team && screens.some(s => s.path === '/control') &&
                 <a href={clientHelpHref(handover)} onClick={follow(clientHelpHref(handover))}>Find Ops shortcuts<ArrowRight size={16} aria-hidden="true" /></a>}
-              {(!handover.team || path !== '/control') && (current.path === path ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
-                <a href={path} onClick={follow(path)}>Open {screens.find(screen => screen.path === path).label}<ArrowRight size={16} aria-hidden="true" /></a>)}
+              {(!handover.team || path !== '/control') && (current.path === path && (href === path || href === window.location.pathname + window.location.search) ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
+                <a href={href} onClick={follow(href)}>Open {screens.find(screen => screen.path === path).label}<ArrowRight size={16} aria-hidden="true" /></a>)}
             </details>
           ))}
         </details>}

@@ -167,7 +167,7 @@ export default function TaxDeclarations() {
                 <tr>
                   <td colSpan={5}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="Nobody matches" description="Nobody in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="Nobody matches" />
                     ) : (
                       <EmptyState
                         icon={Receipt}

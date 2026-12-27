@@ -58,7 +58,7 @@ export default function OneOnOnes() {
             </span>
           )}
           empty={person
-            ? <EmptyState kind="filtered" title="None with this person yet" description="Write down what you talked about and what you both agreed." routes={[{ label: 'New one-on-one', onSelect: () => setEditing(blank) }]} />
+            ? <EmptyState kind="filtered" title="None with this person yet" routes={[{ label: 'New one-on-one', onSelect: () => setEditing(blank) }]} />
             : <EmptyState title="No one-on-ones yet" description={reports.length ? 'Write down what you talked about with someone in your team, and what you both agreed.' : 'People who report to you, and your own talks with your manager, show here.'} routes={reports.length ? [{ label: 'New one-on-one', onSelect: () => setEditing(blank) }] : undefined} />} />
       )}
       {editing ? <OneOnOneForm value={editing} reports={reports} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); req.reload(); }} /> : null}

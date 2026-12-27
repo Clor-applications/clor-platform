@@ -56,7 +56,7 @@ export const forgetWorkspaceSearch = () => {
 };
 
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
-const DAY = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const DAY = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '');
 /* Paise, as the server keeps CLOR's invoice totals. */
 const rupees = (paise) => (paise == null ? '' : INR.format(Number(paise) / 100));
 const INVOICE_STATE = { PAID: 'Paid', ISSUED: 'To pay', VOID: 'Cancelled', DRAFT: 'Draft' };

@@ -1,6 +1,7 @@
 import { prisma } from '../utils/prisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { oncePerRead } from '../utils/accessCache.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { FEATURE_CATALOG } from '../constants/featureCatalog.js';
 import { DEFAULT_PLAN_KEY, lowestPlanWith, planFor } from '../constants/planCatalog.js';
@@ -75,13 +76,18 @@ export function needsAny(key: string, gone: string[]): boolean {
   return walk(key);
 }
 
-export async function entitlementFor(accountId: string): Promise<Entitlement> {
-  const row = await platformPrisma.accountEntitlement.findUnique({ where: { accountId } });
+export function entitlementFor(accountId: string): Promise<Entitlement> {
+  return oncePerRead(`entitlement|${accountId}`, () => readEntitlement(accountId));
+}
+
+async function readEntitlement(accountId: string): Promise<Entitlement> {
+  const [row, access, sub] = await Promise.all([platformPrisma.accountEntitlement.findUnique({ where: { accountId } }), appAccess(accountId), getSubscription(accountId)]);
   const plan = planFor(row?.planKey ?? DEFAULT_PLAN_KEY);
 
   const status = String(row?.status || 'ACTIVE');
   const expired = row?.validUntil ? row.validUntil.getTime() < Date.now() : false;
-  const inGoodStanding = !expired && (status === 'ACTIVE' || status === 'TRIAL');
+  /* The stored date is the period's end; an unpaid renewal still has its time (billing/standing.ts). */
+  const inGoodStanding = Boolean(access.grace) || (!expired && (status === 'ACTIVE' || status === 'TRIAL'));
 
   const base = plan.features === '*' ? ALL_KEYS : plan.features;
 
@@ -99,7 +105,6 @@ export async function entitlementFor(accountId: string): Promise<Entitlement> {
    * paid up: a lapsed app stays visible (the data is the customer's) and its
    * routes refuse work (isAppEntitled). No subscription row owns everything.
    */
-  const [access, sub] = await Promise.all([appAccess(accountId), getSubscription(accountId)]);
   /*
    * Accounting's plan is meaningful only while the account owns Accounting.
    * Before this intersection, removing the Accounting subscription item left

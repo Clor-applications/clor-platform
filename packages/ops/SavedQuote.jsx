@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { Err, ReasonDrawer, appsText, errorWords } from './kit';
 import { needsQuoteCheck, opsDealQuote, opsDemoRequest, opsLinkDemoTrial, opsSetDeal } from './api';
@@ -100,7 +100,7 @@ export function QuoteCheck({ data, estimate, conflict, openRequest }) {
   const [error, setError] = useState('');
   const [latest, setLatest] = useState(null);
   const button = useRef(null);
-  useEffect(() => { button.current?.focus(); }, []);
+  useLayoutEffect(() => { button.current?.focus(); }, []);
   const check = async () => {
     setBusy(true);
     setError('');

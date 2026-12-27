@@ -1,3 +1,4 @@
+import { signInReport } from '../services/signInReport.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../app.js';
@@ -272,6 +273,7 @@ describe('sign-in methods', () => {
     const member = { token: login.body.token, orgId: owner.orgId, branchId: owner.branchId, email };
 
     await request(app).get(`/api/orgs/${owner.orgId}/security/providers`).set(auth(member)).expect(403);
+    await request(app).get(`/api/orgs/${owner.orgId}/security/sign-in-report`).set(auth(member)).expect(403);
     // But a user can always manage their own account.
     await request(app).get(`/api/orgs/${owner.orgId}/security/my-sessions`).set(auth(member)).expect(200);
   });
@@ -411,5 +413,48 @@ describe('signing in with OpenID Connect', () => {
     } finally {
       await issuer.close();
     }
+  });
+});
+
+describe('sign-in reports', () => {
+  it('counts all successes by India day and distinct people per seven days, including across years', async () => {
+    const accountId = rnd();
+    const now = new Date('2026-01-01T18:30:00.000Z');
+    const event = (stamp: string, userId: string | null = 'one') =>
+      ({ accountId, userId, eventType: 'LOGIN_SUCCESS', createdAt: new Date(stamp) });
+    await platformPrisma.authEvent.createMany({ data: [
+      event('2025-12-03T18:29:59.999Z'),
+      event('2025-12-03T18:30:00.000Z'),
+      event('2025-12-05T18:29:59.999Z', 'before-weeks'),
+      event('2025-12-05T18:30:00.000Z'),
+      event('2025-12-12T18:29:59.999Z'),
+      event('2025-12-12T18:30:00.000Z'),
+      ...Array.from({ length: 211 }, () => event('2026-01-01T18:29:59.999Z')),
+      event(now.toISOString(), 'two'), event(now.toISOString(), null),
+      event('2026-01-01T18:30:00.001Z', 'future'),
+      { ...event(now.toISOString()), accountId: 'elsewhere' },
+      { ...event(now.toISOString()), eventType: 'LOGIN_FAILED' },
+    ] });
+    const report = await signInReport(accountId, now);
+    expect(report.days).toHaveLength(30);
+    expect(report.days[0]).toEqual({ date: '2025-12-04', count: 1 });
+    expect(report.days.slice(-2)).toEqual([{ date: '2026-01-01', count: 211 }, { date: '2026-01-02', count: 2 }]);
+    expect(report.days.reduce((n, d) => n + d.count, 0)).toBe(218);
+    expect(report.weeks.map(w => w.count)).toEqual([1, 1, 0, 2]);
+    expect(report.weeks[3].date).toBe('2025-12-27');
+  });
+
+  it('requires the selected company and returns counts without identities', async () => {
+    const path = `/api/orgs/${owner.orgId}/security/sign-in-report`;
+    await request(app).get(path).expect(401);
+    await request(app).get(path.replace(owner.orgId, rnd())).set(auth(owner)).expect(403);
+    const res = await request(app).get(path).set(auth(owner)).expect(200);
+    expect(res.headers['cache-control']).toContain('no-store');
+    expect(res.body).toEqual({ timeZone: 'Asia/Kolkata', asOf: expect.any(String),
+      days: expect.any(Array), weeks: expect.any(Array) });
+    for (const point of [...res.body.days, ...res.body.weeks]) {
+      expect(point).toEqual({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), count: expect.any(Number) });
+    }
+    expect(res.body.days.at(-1).count).toBeGreaterThan(0);
   });
 });

@@ -66,7 +66,6 @@ export default function AttendanceRegister({ params = {}, updateParams }) {
     <DocumentListShell
       entity="report"
       title="Daily attendance register"
-      introduction="One mark per person per day. The muster roll, read across."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Find a person…', label: 'Find a person' }}
@@ -122,7 +121,7 @@ export default function AttendanceRegister({ params = {}, updateParams }) {
                   <tr>
                     <td colSpan={dayCols.length + 5}>
                       {report.rows.length ? (
-                        <EmptyState kind="filtered" totalCount={report.rows.length} title="Nobody matches" description="Nobody matches the search or the column filter." />
+                        <EmptyState kind="filtered" totalCount={report.rows.length} title="Nobody matches" />
                       ) : (
                         <EmptyState icon={Users} title="Nobody on the register" description="No one was employed in this month." />
                       )}

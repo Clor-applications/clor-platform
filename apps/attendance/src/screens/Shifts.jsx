@@ -166,7 +166,7 @@ export default function Shifts({ peopleTimePage = false, openScreen }) {
           : <ListSkeleton label="Loading shifts…" rows={4} />
       ) : !rows.length ? (
         all.length ? (
-          <EmptyState kind="filtered" title="No shifts match" description="Try another shift status, search or column filter."
+          <EmptyState kind="filtered" title="No shifts match"
             onClearFilters={() => { setStatus(''); search.setQuery(''); filters.clearAll(); }} />
         ) : (
           <EmptyState title="No shifts yet" routes={[{ label: 'New shift', onSelect: create }]} />

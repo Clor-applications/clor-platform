@@ -178,7 +178,7 @@ export default function TemporarySchedule({ peopleTimePage = false, menuLabel } 
                   <tr>
                     <td colSpan={(6) + (peopleTimePage ? 1 : 0)}>
                       {rows.length ? (
-                        <EmptyState kind="filtered" totalCount={rows.length} title="No temporary schedules match" description="Nothing matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={rows.length} title="No temporary schedules match" />
                       ) : (
                         <EmptyState
                           icon={CalendarClock}

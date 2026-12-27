@@ -22,6 +22,14 @@ A paid invoice shows the receipt number, amount received, payment date and any t
 4. Use **Close without applying payment** only after independently resolving the funds and confirming the old payment link can no longer collect. This does not refund money or cancel the old link at the provider. Approval removes the hold on the linked invoice, clears its saved link and lets collection resume.
 5. A different billing operator reviews the evidence, records the result and approves or returns the proposal. Returning it leaves the hold in place. After approval, check the invoice and subscription. A paid invoice for extra seats keeps those seats. A paused or cancelled plan requires a separate access decision.
 
+## When an invoice email might already be on its way
+
+1. In Ops → Invoices, open the invoice and confirm the company, amount and recipient. If a customer says they paid, check Payments with Finance before asking them to pay again.
+2. If you lost the confirmation, select **Check email history**. If history is unavailable, use **Try again** there. Both controls read the record without sending a message. A missing reply does not mean the message failed.
+3. **Queued** or **Next try** means the system can still send the message. Wait until the time shown in India time and check again. **Sent** means the mail service accepted it. It does not confirm the customer read it.
+4. For **Stopped**, confirm the invoice is open, the payment is clear of review and the billing address is current. Respect contact preferences. For a failed attempt without a scheduled retry, have the email log checked before requesting a new copy. Escalate unresolved delivery to the billing lead with the invoice number and attempt time.
+5. Only staff with billing access and a fresh identity check can send. **Send again** requests another copy. **Send reminder** asks the customer to pay. Stopping automatic reminders leaves those manual actions separate. A payment under review, paid invoice or cancelled invoice stops further payment requests.
+
 ## Bank transfers and short payments
 
 In Ops → Invoices, open the issued invoice and choose **Mark paid**. Enter the bank reference, date, cash received and any tax withheld. Check the totals. If CLOR agreed to accept less, enter the reason and choose **Request approval**. A second person checks the agreement in Payments. Approval waives the difference and records only the cash received. A return lets Finance add evidence and resubmit. For incorrect figures, resolve the first entry with Finance before recording a correction. Refer excess payments to Finance.
@@ -35,6 +43,9 @@ In the Payments log select **Processing**. Refresh after two minutes. Use **Retr
 Use a test account for the provider in use. Compare the stored link identifier with the provider reply and check the currency and amount received. After cancelling, read the page again before allowing a replacement. See [Razorpay payment link cancellation](https://razorpay.com/docs/api/payments/payment-links/cancel-standard/) and [Cashfree payment link cancellation](https://www.cashfree.com/docs/api-reference/payments/latest/payment-links/cancel-payment-link). A missing or unrecognised reply should leave payment options paused.
 
 ## Release checks
+
+- In a test company, interrupt the confirmation after requesting a reminder. Refresh history, including a failed read. Verify only one request was made. Try simultaneous requests from two staff sessions and confirm only one reminder is recorded.
+- Before a scheduled retry, change the billing recipient, stop automation, place a payment under review, mark the invoice paid or cancel it in separate cases. Confirm the outdated request is stopped. Check a requested invoice copy separately from reminder preferences.
 
 - Apply the payment review and invoice support ticket migrations before the API and web changes. Do not roll back to an API that ignores holds while reviews remain open.
 - Use disposable accounts, a test provider and separate billing operators. Replay a signed payment twice, then send an older failure. Confirm one receipt and one paid period. Try competing approvals, a reused reference, conflicting amounts, a missing currency and an unknown link.

@@ -31,6 +31,15 @@ export function refusalOf(row: NonNullable<Row> | null, now = new Date()) {
   return null;
 }
 
+/** Their own firm has suspended them: they act for no client on its behalf. */
+const HOME_CLOSED = { code: 'OUTSIDE_ACCESS_HOME_SUSPENDED', error: 'Your own firm has suspended your access. Ask an owner or administrator of your firm.' };
+async function suspendedAtHome(userIds: string[]) {
+  const people = await platformPrisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, accountId: true } });
+  const homes = await platformPrisma.accountMembership.findMany({ where: { userId: { in: userIds }, status: 'SUSPENDED' }, select: { userId: true, accountId: true } });
+  const home = new Map(people.map((p) => [p.id, p.accountId]));
+  return new Set(homes.filter((m) => home.get(m.userId) === m.accountId).map((m) => m.userId));
+}
+
 export const appsOf = (row: { apps: string | null } | null) => (row?.apps ? row.apps.split(',').filter(Boolean) : null);
 
 /**
@@ -43,7 +52,7 @@ export async function outsideAccessFor(userId: string, orgId: string, accountId:
     const user = await platformPrisma.user.findUnique({ where: { id: userId }, select: { accountId: true } });
     if (!user || user.accountId === accountId) return { own: true as const };
     const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId, userId } } });
-    const refused = refusalOf(row, now);
+    const refused = refusalOf(row, now) || ((await suspendedAtHome([userId])).size ? HOME_CLOSED : null);
     return refused ? { own: false as const, refused } : { own: false as const, apps: appsOf(row) };
   });
 }
@@ -52,11 +61,41 @@ export async function outsideAccessFor(userId: string, orgId: string, accountId:
 export async function closedForOutsider(userId: string, homeAccountId: string, memberships: Array<{ orgId: string; accountId: string }>, now = new Date()) {
   const foreign = memberships.filter((m) => m.accountId !== homeAccountId);
   if (!foreign.length) return new Set<string>();
-  const rows = await outsideTenant('outside access: which invited companies are open', () =>
-    platformPrisma.outsideAccess.findMany({ where: { userId, orgId: { in: foreign.map((m) => m.orgId) } } })
-  );
+  const { rows, suspended } = await outsideTenant('outside access: which invited companies are open', async () => ({
+    rows: await platformPrisma.outsideAccess.findMany({ where: { userId, orgId: { in: foreign.map((m) => m.orgId) } } }),
+    suspended: (await suspendedAtHome([userId])).size > 0,
+  }));
+  if (suspended) return new Set(foreign.map((m) => m.orgId));
   const byOrg = new Map(rows.map((r) => [r.orgId, r]));
   return new Set(foreign.filter((m) => refusalOf(byOrg.get(m.orgId) ?? null, now)).map((m) => m.orgId));
+}
+
+/** Whether an engagement's apps include any one of these; a null list is every app the company has. */
+export const coversApp = (apps: string[] | null | undefined, wanted: readonly string[]) => !apps || wanted.some((a) => apps.includes(a));
+
+/**
+ * Of these people, those the company may still tell things: its own, and
+ * outsiders whose engagement is live and covers the app the notice is about.
+ * Roles outlive an engagement, so holding one is not enough.
+ */
+export async function stillReached(accountId: string, orgId: string, userIds: string[], apps?: readonly string[] | null, now = new Date()): Promise<string[]> {
+  if (!userIds.length) return [];
+  return outsideTenant('outside access: who of these people the company still lets in', async () => {
+    /* A queued notice may carry no account. The company knows its own, and without it everyone would look like an outsider. */
+    const home = accountId || (await platformPrisma.org.findUnique({ where: { id: orgId }, select: { accountId: true } }))?.accountId || '';
+    const foreign = (await platformPrisma.user.findMany({ where: { id: { in: userIds }, accountId: { not: home } }, select: { id: true } })).map((u) => u.id);
+    if (!foreign.length) return userIds;
+    const [rows, suspended] = await Promise.all([
+      platformPrisma.outsideAccess.findMany({ where: { orgId, userId: { in: foreign } } }),
+      suspendedAtHome(foreign),
+    ]);
+    const byUser = new Map(rows.map((r) => [r.userId, r]));
+    const closed = new Set(foreign.filter((id) => {
+      const row = byUser.get(id) ?? null;
+      return suspended.has(id) || Boolean(refusalOf(row, now)) || Boolean(apps && !coversApp(appsOf(row), apps));
+    }));
+    return userIds.filter((id) => !closed.has(id));
+  });
 }
 
 const cleanApps = (apps: unknown) => {

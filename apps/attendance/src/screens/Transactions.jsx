@@ -214,7 +214,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
                   <tr>
                     <td colSpan={anyWorkCode ? 10 : 9}>
                       {all.length ? (
-                        <EmptyState kind="filtered" totalCount={inTab.length || all.length} title="No punches match" onClearFilters={() => { setDirection(''); search.setQuery(''); columns.clearAll(); }} description="Nothing in this tab matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={inTab.length || all.length} title="No punches match" onClearFilters={() => { setDirection(''); search.setQuery(''); columns.clearAll(); }} />
                       ) : (
                         <EmptyState
                           icon={Fingerprint}

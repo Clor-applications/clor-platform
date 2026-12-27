@@ -137,7 +137,7 @@ export default function MonthConfirmations({ peopleTimePage, params } = {}) {
                 <tr>
                   <td colSpan={canAnswer ? 5 : 4}>
                     {disputed.length ? (
-                      <EmptyState kind="filtered" totalCount={disputed.length} title="No disputes match" description="Nothing matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={disputed.length} title="No disputes match" />
                     ) : (
                       <EmptyState icon={CheckCheck} title="No disputes" description={peopleTimePage ? undefined : "When someone says their month is wrong, what they wrote appears here."} />
                     )}

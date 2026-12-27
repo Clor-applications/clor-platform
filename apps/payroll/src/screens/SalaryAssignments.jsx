@@ -209,7 +209,6 @@ export default function SalaryAssignments({ params } = {}) {
     <DocumentListShell
       entity="salary"
       title="Salary assignments"
-      description="Who is paid what, and from when. A raise records a new salary rather than changing the old one."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search people…', label: 'Search the payroll roster' }}
@@ -258,7 +257,7 @@ export default function SalaryAssignments({ params } = {}) {
                 <tr>
                   <td colSpan={7}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="Nobody matches" description="Nobody in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="Nobody matches" />
                     ) : !structures.length && !people.length ? (
                       <EmptyState
                         icon={Banknote}
@@ -309,7 +308,6 @@ export default function SalaryAssignments({ params } = {}) {
         open={adding}
         onClose={() => setAdding(false)}
         title="Add a person to payroll"
-        description="Their details, and what payroll needs to know about them."
       >
         {adding ? (
           <EmployeeForm
@@ -328,7 +326,6 @@ export default function SalaryAssignments({ params } = {}) {
         open={Boolean(open)}
         onClose={() => setOpen(null)}
         title={open?.name || 'Employee'}
-        description="Their details, their salary, and the raises behind it."
       >
         {open ? (
           <PersonPanel

@@ -458,7 +458,6 @@ function ProviderDrawer({ p, current = null, mayChange, onClose, onChanged }) {
               </>
             )}
           </section>
-          {mayChange ? <p className="ws-card-blurb">Saving, switching mode and making a provider active ask for a code from your authenticator app, and go in the Staff audit log.</p> : null}
           {error ? (
             <>
               <Err>{error.message}</Err>
@@ -513,7 +512,6 @@ function LiveConfirm({ p, onClose, onDone }) {
         <Field id="pay-live-word" label="Type LIVE to confirm">
           <input id="pay-live-word" className="ui-input" autoComplete="off" value={word} onChange={(e) => setWord(e.target.value)} />
         </Field>
-        <p className="ws-card-blurb">You will be asked for a code from your authenticator app. It goes in the Staff audit log.</p>
         <Err>{error}</Err>
       </div>
     </WsDrawer>
@@ -850,7 +848,6 @@ function RecordPayment({ onClose, onDone }) {
         <Field id="pay-rec-note" label="Note (optional)">
           <input id="pay-rec-note" className="ui-input" value={f.note} onChange={set('note')} />
         </Field>
-        <p className="ws-card-blurb">Recording asks for a code from your authenticator app. It goes in the Staff audit log.</p>
         <Err>{error}</Err>
       </div>
     </WsDrawer>

@@ -1136,13 +1136,18 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       ...active.map(({ id, alarmId, owner, detectedAt, step, contact, events: history }) => {
         const updates = history.filter(event => 'step' in event || event.kind === 'CONTACT');
         const late = contact?.available && contact.overdue;
-        const at = Math.max(updates.at(-1)?.at ?? detectedAt, late ? contact.nextAt : 0);
+        // Ticket links are append-only. Count links even when two arrive in
+        // the same millisecond, without putting ticket references in the inbox.
+        const reports = history.filter(event => 'kind' in event && event.kind === 'SUPPORT');
+        const supportCount = reports.length;
+        const at = Math.max(updates.at(-1)?.at ?? detectedAt, reports.at(-1)?.at ?? 0, late ? contact.nextAt : 0);
         const revision = contact ? `:${updates.length}:${!contact.available ? 'check' : late ? 'late' : 'assigned'}` : '';
         // A new warning for the same service can arrive while an earlier incident is still open.
         const current = alarmSource?.ok ? alarmSource.value.find(alarm => alarm.id === alarmId) : null;
         const recovered = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt;
         const alarmState = recovered ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
-        return { id: `incident:${id}:${step}:${at}${revision}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, ...(contact && { contact }), label: ALARMS[alarmId].title,
+        const linked = supportCount ? ':tickets:' + supportCount : '';
+        return { id: `incident:${id}:${step}:${at}${revision}${linked}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, supportCount, ...(contact && { contact }), label: ALARMS[alarmId].title,
           alarmId, alarmState, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
       }),
       ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({

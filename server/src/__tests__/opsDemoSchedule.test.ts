@@ -204,3 +204,38 @@ it('records first contact and can close only the next call without closing the l
   expect(done.body.callback).toMatchObject({ status: 'CONTACTED', followUpAt: null });
   await call({ reviewedAt: done.body.callback.updatedAt, outcome: 'REACHED', next: null }).expect(409);
 });
+
+it.each([{ isActive: false }, { totpEnabledAt: null }])('hands over an inaccessible host without losing the appointment or callback (%j)', async access => {
+  const editor = await staff('SUPPORT'), host = await staff('SALES');
+  const lead = await make(rnd()), other = await make(rnd());
+  const assignment = { assignedToUserId: host.userId, appointment: { at: at(120), minutes: 30 }, followUpAt: at(-60) };
+  const saved = (await patch(editor, lead.id, lead.updatedAt, assignment).expect(200)).body.request;
+  await db.user.update({ where: { id: host.userId }, data: access });
+  const team = (await request(app).get(url + 'team').set(editor.h).expect(200)).body.team;
+  expect(team.map(t => t.userId)).not.toContain(host.userId);
+  const handovers = await request(app).get('/api/ops/my-work').set(editor.h).query({ kind: 'demo', q: lead.name, view: 'handover' }).expect(200);
+  expect(handovers.body.total).toBe(2);
+  await patch(editor, other.id, other.updatedAt, { assignedToUserId: host.userId }).expect(400);
+  for (const edit of [{ appointment: { at: at(240), minutes: 45 } }, { followUpAt: at(1440) }]) {
+    const failure = await patch(editor, lead.id, saved.updatedAt, edit).expect(400);
+    expect(failure.body.code).toBe('DEMO_HOST_UNAVAILABLE');
+  }
+  const callback = (reviewedAt: string, next: string | null) => request(app).post(url + lead.id + '/callback').set(editor.h)
+    .send({ reviewedAt, next, outcome: next ? 'NO_ANSWER' : 'CLOSED' });
+  await callback(saved.updatedAt, at(2880).slice(0, 10)).expect(400);
+  const moved = (await patch(editor, lead.id, saved.updatedAt, { assignedToUserId: editor.userId }).expect(200)).body.request;
+  expect(moved).toMatchObject({ demoAt: saved.demoAt, followUpAt: saved.followUpAt });
+  await callback(saved.updatedAt, null).expect(409);
+  expect((await queue(editor, lead.name)).total).toBe(2);
+  await callback(moved.updatedAt, at(2880).slice(0, 10)).expect(200);
+});
+
+it('still allows cancellation and closing a callback after the host loses access', async () => {
+  const editor = await staff('BILLING'), host = await staff('SALES'), lead = await make(rnd());
+  const saved = (await patch(editor, lead.id, lead.updatedAt, {
+    assignedToUserId: host.userId, appointment: { at: at(120), minutes: 30 }, followUpAt: at(-60),
+  }).expect(200)).body.request;
+  await db.user.update({ where: { id: host.userId }, data: { isActive: false } });
+  const cancelled = (await patch(editor, lead.id, saved.updatedAt, { appointment: null }).expect(200)).body.request;
+  await request(app).post(url + lead.id + '/callback').set(editor.h).send({ reviewedAt: cancelled.updatedAt, next: null, outcome: 'CLOSED' }).expect(200);
+});

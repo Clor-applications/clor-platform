@@ -101,7 +101,7 @@ function ScheduleInterview({ onClose, onSaved }) {
   const candidate = rows.find((c) => c.id === picked);
   if (candidate) return <InterviewForm candidate={candidate} onClose={onClose} onSaved={onSaved} />;
   return (
-    <Drawer open onClose={onClose} title="Schedule interview" description="Which candidate. Then when, how, and who sits on it." widthClass="w-[min(32rem,96vw)] ui-drawer-sheet"
+    <Drawer open onClose={onClose} title="Schedule interview" widthClass="w-[min(32rem,96vw)] ui-drawer-sheet"
       footer={<button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>}>
       {/* Choosing the candidate opens the form at once; there is nothing else to say before it. */}
       <div className="grid gap-4">

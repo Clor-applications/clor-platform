@@ -179,7 +179,6 @@ export default function ImportEmployees({ openScreen }) {
             </label>
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" className="ui-btn ui-btn-secondary" onClick={() => downloadImportTemplate('employees', 'CLOR employees import template').catch((e) => notify.error(errorWords(e, 'download the template')))}><FileDown size={16} aria-hidden="true" /> Download the template</button>
-              <span className="ui-caption">A CSV file that opens in Excel: every heading, one example row, and a note on each column.</span>
             </div>
             {/* Earlier imports, and undo within the day (gap 14). */}
             <ImportHistory canUndo={can(perms, 'PEOPLE::Employees::DELETE')} />

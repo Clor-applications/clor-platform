@@ -33,6 +33,34 @@ const of = (body: { integrations: { key: string }[] }, key: string) => body.inte
 const integ = (c: Ctx, path: string, body: object) => request(app).post(`/api/orgs/${c.orgId}/attendance/integrations/${path}`).set(at(c)).send(body);
 
 describe('Workspace integrations', () => {
+  it('keeps a company collection warning separate from reader contact and connector alerts', async () => {
+    const c = await makeOwner(), other = await makeOwner();
+    const where = { accountId: c.accountId, orgId: c.orgId };
+    const now = new Date();
+    await peoplePrisma.attendanceDevice.create({ data: {
+      ...where, serialNumber: 'SN' + rnd(), name: 'Gate', vendor: 'ADMS', createdByUserId: c.userId, lastSeenAt: now,
+    } });
+    await integ(c, 'agents', { name: 'Office' }).expect(201);
+    const agent = await peoplePrisma.siteAgent.findFirstOrThrow({ where });
+    await peoplePrisma.siteAgent.update({ where: { id: agent.id }, data: { lastSeenAt: now, queueReportedAt: now, pendingLines: 0 } });
+    const alert = { ...where, severity: 'critical', details: 'Private diagnostic', openedAt: new Date('2026-10-31T19:00:00Z') };
+    await peoplePrisma.readerAlert.createMany({ data: [
+      { ...alert, key: 'no-punches', kind: 'no-punches', title: 'No attendance recorded today' },
+      { ...alert, key: 'connector:' + agent.id, kind: 'connector', title: 'Connector alert' },
+    ] });
+    const data = (await list(c).expect(200)).body;
+    expect(of(data, 'readers')).toMatchObject({ status: 'attention', parts: [{ name: 'Gate', status: 'ok' }],
+      summary: expect.stringContaining('1 Nov 2026'), manageNote: expect.stringContaining('attendance register') });
+    expect(of(data, 'connectors')).toMatchObject({ status: 'attention', parts: [{ name: 'Office', status: 'attention' }] });
+    expect(JSON.stringify(data)).not.toMatch(/Private diagnostic|recorded today/);
+    expect(of((await list(other).expect(200)).body, 'readers')).toBeUndefined();
+    await peoplePrisma.readerAlert.updateMany({ where, data: { resolvedAt: now } });
+    const cleared = (await list(c).expect(200)).body;
+    expect(of(cleared, 'readers')).toMatchObject({ status: 'ok', summary: '1 reader' });
+    expect(of(cleared, 'readers')).not.toHaveProperty('manageNote');
+    expect(of(cleared, 'connectors').status).toBe('ok');
+  });
+
   it('shows only what exists, says what needs a look first, and where each is managed', async () => {
     const c = await makeOwner();
     const none = (await list(c).expect(200)).body;

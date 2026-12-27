@@ -231,3 +231,20 @@ describe('one list of people', () => {
     await request(app).get('/api/account/people').set(at({ ...sso, orgId: second.orgId, branchId: second.branchId })).expect(403);
   });
 });
+
+it('keeps sign-in availability distinct from membership and roles during setup', async () => {
+  const o = await owner('setup');
+  const member = await person(o, 'sales', ['SALES::Invoices::VIEW']);
+  const path = `/api/orgs/${o.orgId}/users/${member.userId}`;
+  const directoryEntry = async () => {
+    const { body } = await request(app).get('/api/account/members/directory').set(at(o)).expect(200);
+    return body.members.find((row: { userId: string }) => row.userId === member.userId);
+  };
+  const active = await directoryEntry();
+  expect(active).toMatchObject({ status: 'ACTIVE', canSignIn: true, companies: [{ orgId: o.orgId, apps: ['accounting'] }] });
+  await request(app).patch(path).set(at(o)).send({ isActive: false }).expect(200);
+  expect(await directoryEntry()).toMatchObject({ status: 'ACTIVE', canSignIn: false, companies: active.companies });
+  expect(rowOf(await list(o), member.userId).status).toBe('SUSPENDED');
+  await request(app).patch(path).set(at(o)).send({ isActive: true }).expect(200);
+  expect(await directoryEntry()).toMatchObject({ status: 'ACTIVE', canSignIn: true, companies: active.companies });
+});

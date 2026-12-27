@@ -135,7 +135,6 @@ export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, 
               <section className="ui-list-surface overflow-hidden" aria-labelledby="blockers-h">
                 <div className="px-4 pt-4 pb-2">
                   <h2 id="blockers-h" className="ui-t-sec">Employees with unresolved issues</h2>
-                  <p className="ui-caption">Open an employee to review their attendance for this month.</p>
                 </div>
                 <div className="ui-table-scroll">
                   <TimeRegisterTable enabled={peopleTimePage} register="PayrollReadiness" required={['Employee']} className="ui-table w-full">

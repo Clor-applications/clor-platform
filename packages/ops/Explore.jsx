@@ -249,7 +249,7 @@ export function ExploreLinks({ role, openRequest }) {
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   const act = async (kind, p) => {
-    if (kind === 'end' && !(await confirmDialog({ title: 'End Explore access?', message: `The link sent to ${p.email} stops working and anyone using it now is signed out. Resend makes a new one.`, confirmLabel: 'End access' }))) return;
+    if (kind === 'end' && !(await confirmDialog({ title: 'End Explore access?', message: `The link sent to ${p.email} stops working and anyone using it now is signed out.`, confirmLabel: 'End access' }))) return;
     setBusy(`${kind}:${p.id}`);
     setError('');
     try {
@@ -302,6 +302,7 @@ export function ExploreLinks({ role, openRequest }) {
             </thead>
             <tbody>
               {data.passes.map((p) => {
+                const declined = p.demoRequest?.status === 'NOT_A_FIT';
                 const [label, tone] = PASS_STATE[p.state] || [p.state, 'ws-pill'];
                 return (
                   <tr key={p.id}>
@@ -312,6 +313,7 @@ export function ExploreLinks({ role, openRequest }) {
                           {[p.demoRequest.name, p.demoRequest.company].filter(Boolean).join(', ') || 'Demo request'}
                         </button>
                       ) : null}
+                      {declined && <div className="ws-item-sub">Request closed</div>}
                     </td>
                     <td data-label="Sent">
                       {when(p.sentAt)}
@@ -324,9 +326,9 @@ export function ExploreLinks({ role, openRequest }) {
                     {mayAct ? (
                       <td className="ops-stack-actions">
                         <div className="flex gap-2 justify-end">
-                          <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy === `resend:${p.id}`} disabled={Boolean(busy)} onClick={() => act('resend', p)}>
+                          {!declined && <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy === `resend:${p.id}`} disabled={Boolean(busy)} onClick={() => act('resend', p)}>
                             Resend
-                          </Button>
+                          </Button>}
                           {p.state === 'active' ? (
                             <Button plain className="ws-btn ws-btn--danger ws-btn--small" loading={busy === `end:${p.id}`} disabled={Boolean(busy)} onClick={() => act('end', p)}>
                               End access

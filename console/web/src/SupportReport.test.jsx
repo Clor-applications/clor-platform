@@ -7,7 +7,7 @@ import RequestLookup from './RequestLookup';
 import CloudIncidents from './CloudIncidents';
 import { exact, GuardProvider } from './kit';
 
-vi.mock('./api', () => ({ api: { findRequest: vi.fn(), supportReport: vi.fn(), advanceIncident: vi.fn() } }));
+vi.mock('./api', () => ({ api: { incidents: vi.fn(), attachRequest: vi.fn(), findRequest: vi.fn(), supportReport: vi.fn(), advanceIncident: vi.fn() } }));
 
 const incidents = [{ id: 'incident', alarmId: 'alert', owner: 'Anu', detectedAt: Date.now(), events: [] }];
 const alarms = new Map([['alert', { title: 'Pages slow' }]]);
@@ -147,4 +147,108 @@ it('uses the same plain incident name and start time for reports and request evi
       expect(option.value).toBe(item.id);
     }
   }
+});
+
+const hit = { at: 1798200000000, operation: 'Save', method: 'POST', status: 500, evidence: 'private-proof' };
+const lookup = { requestId: 'request-123', matches: [hit] };
+const feed = { incidents, alarms: [], reachable: true };
+
+async function chooseRequest(response = lookup) {
+  api.findRequest.mockResolvedValueOnce(response);
+  render(<RequestLookup incidents={feed} onAttached={vi.fn()} preview />);
+  fireEvent.change(screen.getByLabelText('Request ID'), { target: { value: lookup.requestId } });
+  fireEvent.click(screen.getByText('Search requests'));
+  if (response.requestId === lookup.requestId) {
+    fireEvent.change(await screen.findByLabelText('Open incident'), { target: { value: 'incident' } });
+  }
+}
+
+it.each(['Request ID', 'Search range', 'sample'])('drops old evidence when changing %s', async field => {
+  await chooseRequest();
+  expect(screen.getByText('Attach to incident')).toBeEnabled();
+  if (field === 'sample') fireEvent.click(screen.getByText('Use a sample request ID'));
+  else fireEvent.change(screen.getByLabelText(field), { target: { value: field === 'Search range' ? '7d' : 'request-987' } });
+  expect(screen.queryByText('Attach to incident')).toBeNull();
+  expect(screen.queryByText('Request details')).toBeNull();
+});
+
+it('rejects a response for a different request', async () => {
+  await chooseRequest({ ...lookup, requestId: 'other' });
+  expect(await screen.findByRole('alert')).toHaveTextContent(/request ID/i);
+  expect(screen.queryByText('Attach to incident')).toBeNull();
+});
+
+it('checks the exact request and time on the chosen incident after a missing receipt', async () => {
+  api.attachRequest.mockReset().mockResolvedValueOnce(null);
+  const event = { kind: 'REQUEST', requestId: lookup.requestId, request: { at: hit.at } };
+  api.incidents.mockReset().mockResolvedValueOnce({ incidents: null })
+    .mockResolvedValueOnce({ incidents: [{ id: 'other', events: [event] },
+      { id: 'incident', events: [{ ...event, request: { at: hit.at + 1 } }] }] })
+    .mockResolvedValueOnce({ incidents: [{ id: 'incident', step: 'VERIFIED', events: [event] }] });
+  await chooseRequest();
+  fireEvent.click(screen.getByText('Attach to incident'));
+  const check = await screen.findByRole('button', { name: 'Check incident' });
+  expect(check).toHaveFocus();
+  expect(screen.queryByText('Attach to incident')).toBeNull();
+  fireEvent.click(check);
+  expect(await screen.findByText(/could not check the incident/i)).toBeVisible();
+  fireEvent.click(check);
+  expect(await screen.findByText(/does not show this link/i)).toBeVisible();
+  fireEvent.click(check);
+  expect(await screen.findByText(/Request evidence attached/)).toBeVisible();
+  expect(api.attachRequest).toHaveBeenCalledTimes(1);
+  expect(api.incidents).toHaveBeenCalledTimes(3);
+  expect(screen.getByRole('link', { name: 'Open incident' })).toHaveFocus();
+  expect(screen.getByRole('link', { name: 'Open incident' })).toHaveAttribute('href', '/monitoring?incident=incident');
+});
+
+it('checks a lost ticket link without repeating it or exposing the handover code', async () => {
+  const reload = vi.fn();
+  api.supportReport.mockReset().mockResolvedValueOnce({ report }).mockRejectedValueOnce(new Error('Connection lost'));
+  const support = code => ({ kind: 'SUPPORT', code });
+  api.incidents.mockReset().mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({ incidents: [{ id: 'incident', events: [support('T-56')] }] })
+    .mockResolvedValueOnce({ incidents: [{ id: 'incident', events: [support('T-55')] }] });
+  render(<SupportReport incidents={incidents} alarms={alarms} canEdit reload={reload} available />);
+  fireEvent.click(screen.getByText('Link a support ticket'));
+  fireEvent.change(screen.getByLabelText(/Handover code from Ops/), { target: { value: 'private-handover' } });
+  fireEvent.click(screen.getByText('Review ticket'));
+  fireEvent.change(await screen.findByLabelText(/Which incident explains/), { target: { value: 'incident' } });
+  fireEvent.click(screen.getByText('Link ticket to incident'));
+  const check = await screen.findByRole('button', { name: 'Check incident' });
+  expect(check).toHaveFocus();
+  expect(screen.queryByText('Link ticket to incident')).toBeNull();
+  expect(document.body.innerHTML).not.toContain('private-handover');
+  fireEvent.click(check);
+  expect(await screen.findByText(/could not check the incident/i)).toBeVisible();
+  fireEvent.click(check);
+  expect(await screen.findByText(/does not show this link/i)).toBeVisible();
+  fireEvent.click(check);
+  expect(await screen.findByText(/T-55 linked/)).toBeVisible();
+  expect(api.supportReport).toHaveBeenCalledTimes(2);
+  expect(api.incidents).toHaveBeenCalledTimes(3);
+  expect(screen.getByRole('link', { name: 'Open incident' })).toHaveFocus();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('requires a fresh incident after a sleeping tab reaches its deadline', async () => {
+  api.attachRequest.mockReset();
+  api.findRequest.mockResolvedValueOnce(lookup);
+  render(<RequestLookup incidents={feed} onAttached={vi.fn()} validUntil={Date.now() - 1} />);
+  fireEvent.change(screen.getByLabelText('Request ID'), { target: { value: lookup.requestId } });
+  fireEvent.click(screen.getByText('Search requests'));
+  fireEvent.change(await screen.findByLabelText('Open incident'), { target: { value: 'incident' } });
+  fireEvent.click(screen.getByText('Attach to incident'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Refresh alerts');
+  expect(api.attachRequest).not.toHaveBeenCalled();
+});
+
+it('keeps confirmed request evidence separate from unconfirmed links and prevents an immediate repeat', async () => {
+  api.attachRequest.mockReset().mockResolvedValueOnce({ ok: true });
+  await chooseRequest();
+  fireEvent.click(screen.getByText('Attach to incident'));
+  expect(await screen.findByText(/Request evidence attached/)).toBeVisible();
+  expect(screen.queryByText('Check incident')).toBeNull();
+  expect(screen.queryByText('Attach to incident')).toBeNull();
+  expect(api.attachRequest).toHaveBeenCalledTimes(1);
 });

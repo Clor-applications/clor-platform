@@ -117,7 +117,6 @@ export default function DataRequests() {
         const format = exportFormatFromKey(k);
         if (format) runListExport({ format, title: 'Data requests', fileName: 'Data requests', label: 'request/requests', columns: EXPORT_COLUMNS, rows: rows });
       }}
-      introduction="What employees asked about their personal data, and your answers."
       description="Employees are told to expect an answer within 30 days; the DPDP Rules allow at most 90 for a grievance."
       compact
       tight
@@ -160,7 +159,7 @@ export default function DataRequests() {
               {!rows.length ? (
                 <tr>
                   <td colSpan={6}>
-                    <EmptyState kind="filtered" totalCount={inTab.length} title="No requests match" description="Nothing in this tab matches the search or the column filters." />
+                    <EmptyState kind="filtered" totalCount={inTab.length} title="No requests match" />
                   </td>
                 </tr>
               ) : (

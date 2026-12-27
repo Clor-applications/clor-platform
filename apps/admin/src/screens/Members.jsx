@@ -103,7 +103,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
   const [filters, setFilters] = useState(() => ({
     q: typeof params?.q === 'string' ? params.q : '',
     status: Object.hasOwn(STATUS, params?.status) ? params.status : '',
-    companyId: '',
+    companyId: tenant?.id && params?.companyId === tenant.id ? tenant.id : '',
     app: '',
     role: '',
     risk: RISKS.includes(params?.risk) ? params.risk : '',
@@ -525,6 +525,9 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           <LoadError onRetry={() => openMember(selected)}>{person.error}</LoadError>
         ) : (
           <div className="ws-member-panel">
+            {accountDetail && selected.status === 'SUSPENDED' && detail.status === 'ACTIVE' && <p className="ws-notice" role="status">
+              This person is still a member, but the directory shows their sign-in is off. Check with the account owner before restoring access. A new invitation or role won’t turn sign-in back on.
+            </p>}
             {selected.directoryActivityAt && <p className="ws-notice">
               The company directory updated this account on {day(selected.directoryActivityAt)}. Check with the directory administrator before changing sign-in details. A later sync may change them again.
             </p>}

@@ -1,4 +1,4 @@
-import { GST_STATE_BY_CODE } from './gst';
+import { GST_STATE_BY_CODE } from './gstStates';
 
 /**
  * GSTR-1 and GSTR-3B as portal-schema JSON.

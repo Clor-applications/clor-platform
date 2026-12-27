@@ -124,6 +124,14 @@ if [ "$MODE" != dry ]; then
   SERVER=$(stack_output ApiServerId); REPO=$(stack_output ImageRepository)
   ARCH=$(stack_output ApiArchitecture); ARCH=${ARCH:-amd64}
   [ -n "$SERVER" ] && [ -n "$REPO" ] || stop "The '$STACK' stack has no server or image repository. Was it created? (deploy/aws/README.md)"
+  # A Linux machine cannot build for the other processor; Docker on a Mac can.
+  # Said here, before the snapshot and the migrations. A rollback builds nothing.
+  if [ -z "$ROLLBACK" ] && [ "$SKIP_API" = 0 ]; then
+    case "$(uname -s)-$(uname -m)/$ARCH" in
+      Linux-x86_64/arm64) stop "The live server is ARM and this machine is x86. Set the repository variable API_RUNNER to ubuntu-24.04-arm and start the release again." ;;
+      Linux-aarch64/amd64) stop "The live server is x86 and this machine is ARM. Delete the repository variable API_RUNNER and start the release again." ;;
+    esac
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -218,8 +226,8 @@ else
   fi
 
   step "3. Build the API image here and push it"
-  # Built for the server's processor: x86 (t3a) is emulated on this ARM Mac and
-  # takes longer; ARM (t4g) is native.
+  # Built for the live server's processor: on this ARM Mac x86 (t3a) is emulated
+  # and takes longer; ARM (c8g) is native.
   if on stage; then
     aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO%%/*}" >/dev/null
   fi

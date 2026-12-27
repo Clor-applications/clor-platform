@@ -2,6 +2,16 @@
 
 Use **Console → Releases → What customers can use**. A successful build, an approval and a published version answer different questions. A green public site check still needs someone to try the changed task. Use an approved test company. Never send a message, post an invoice or move customers during this check.
 
+## First shift exercise
+
+Use a Viewer and simulated results. Keep the service healthy and give Ops a different version from the other four platform apps. Leave an owner review waiting.
+
+1. From **Daily overview**, check that the first action names Ops. The release desk should count four matching apps. Open **Which apps are live?** with the keyboard. The help search for “is it live?” should reach the same heading, **What customers can use**.
+2. Check that the Ops warning and owner review are both visible. Open **Platform apps** and identify the different version. A successful version check still needs a signed-in task result.
+3. Simulate an unreachable Ops page, then an Ops page with a broken script and the right version number. Neither counts as a match. The first needs verification. The second needs an engineer. An active service alarm still comes first.
+4. On a local test fixture with handover enabled, verify that the handover keeps both the problem and the pending decision. Check that private notes, staff names and GitHub links stay out. Practice mode must keep copying disabled.
+5. Leave the overview open for five minutes. Check that the count disappears until you refresh.
+
 ## What to check
 
 1. Match the target with the reviewed commit. A main branch change limited to the release record uses the associated release tag. If the service and the release record disagree, ask Engineering to check the traffic and rollback history.
@@ -19,6 +29,15 @@ Use a Viewer in a practice environment. Check **Daily overview**, **Pull request
 - Compare a change titled “Check the calendar (#656)” with one called “Merge pull request #660” followed by a description. Look for both numbers and readable titles. A saved change without a number should still prompt a review.
 - Simulate a partial comparison without any proposal titles. Ask the participant what could be missing and who can verify it. A failed refresh or missing release record should leave the result unknown.
 - Try a complete comparison where only the release record changed. Check that the list clears. Verify the actual destinations separately before telling a client what they can use.
+
+## When the service updates first
+
+Use a Viewer with simulated results. Keep alarms clear and mark standalone Books as intentionally unchanged.
+
+1. Set the shared service to the target and all five platform apps to the previous version. With no decision waiting, Daily overview should say **Only part of the update is confirmed**. Follow **See release checks** by keyboard and confirm the count is zero of five.
+2. Add a waiting owner decision. It should take priority on Daily overview. The private handover should include both the decision and the pending platform apps. It should omit the excluded Books release, staff names and release notes.
+3. Remove the decision and omit the publication response while leaving other results healthy. Confirm **Release version unknown**, open the unavailable details and refresh. No outage or successful release should be inferred.
+4. Match the planned versions and leave a task untested. Confirm **The update still needs testing**. Supply the final successful check, refresh and confirm the message clears. Verify the original client task with Support before reporting recovery.
 
 ## Local regression checks
 

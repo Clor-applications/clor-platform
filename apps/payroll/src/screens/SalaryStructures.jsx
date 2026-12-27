@@ -165,7 +165,6 @@ export default function SalaryStructures() {
     <DocumentListShell
       entity="salaryStructure"
       title="Salary structures"
-      description="Reusable salary templates. A structure becomes a salary when somebody is assigned to it."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search structures…', label: 'Search salary structures' }}
@@ -214,7 +213,7 @@ export default function SalaryStructures() {
                 <tr>
                   <td colSpan={7}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No structures match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No structures match" />
                     ) : !components.length ? (
                       <EmptyState
                         icon={Layers}
@@ -365,7 +364,6 @@ const StructureEditor = ({ initial, components, onBack, onSaved }) => {
       <PageHeader
         entity="salaryStructure"
         title={initial.id ? 'Edit salary structure' : 'New salary structure'}
-        description="Which components somebody on this structure is paid, and how each one is worked out."
         actions={
           <>
             <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack}>
@@ -377,7 +375,7 @@ const StructureEditor = ({ initial, components, onBack, onSaved }) => {
           </>
         }
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
 
       {locked ? (
         <Notice tone="warn" word="In use">
@@ -471,9 +469,6 @@ const StructureEditor = ({ initial, components, onBack, onSaved }) => {
 
           {lines.length === 0 ? (
             <div className="p-4">
-              <p className="ui-caption">
-                A structure is a list of components. Add the ones somebody on this structure is paid.
-              </p>
             </div>
           ) : (
             <div className="ui-table-scroll">

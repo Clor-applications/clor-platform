@@ -35,18 +35,17 @@ export const ACTION_WORDS = {
   ACCESS_DENIED: 'Refused: needs an account role',
 };
 const when = (d) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const pad = (n) => String(n).padStart(2, '0');
-const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const isoDay = (d) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
 /** "Today 10:14", "Yesterday 17:02", else "12 Nov 18:30": the design's short when. */
 export const shortWhen = (d) => {
   const t = new Date(d);
   if (Number.isNaN(t.getTime())) return '';
-  const time = t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const time = t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' });
   const today = new Date();
   const yesterday = new Date(Date.now() - 86_400_000);
   if (isoDay(t) === isoDay(today)) return `Today ${time}`;
   if (isoDay(t) === isoDay(yesterday)) return `Yesterday ${time}`;
-  return `${t.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', ...(t.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) })} ${time}`;
+  return `${t.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', ...(isoDay(t).slice(0, 4) === isoDay(today).slice(0, 4) ? {} : { year: 'numeric' }) })} ${time}`;
 };
 
 /** The date filter as the design draws it: a few spans, and your own dates. Sets `from`/`to` (yyyy-mm-dd). */
@@ -299,7 +298,6 @@ export default function AccountActivity() {
           </div>
           <details>
             <summary>Default view and export columns{pinned ? ' · Saved' : ''}</summary>
-            <p>Save dates, action, result and columns on this device. Person and search stay private. Rolling dates update daily.</p>
             <fieldset>
               <legend>CSV columns · Action is always included</legend>
               {auditColumns.map(c => <label key={c.key}>
@@ -407,7 +405,6 @@ export default function AccountActivity() {
               Show older
             </Button>
           ) : null}
-          <p className="ws-foot-note">What CLOR support asks to see, and every look it is let in for, is recorded under Activity with who approved it.</p>
         </div>
       </div>
     </div>

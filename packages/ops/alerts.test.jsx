@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+import StaffChecks from './StaffChecks';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -43,9 +45,11 @@ describe('operator console: alerts', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Urgent' }));
     await waitFor(() => expect(api.opsAlerts).toHaveBeenLastCalledWith({ view: 'urgent', page: 0, q: '' }));
     expect(field).toHaveValue('101');
+    await waitFor(() => expect(field).toBeEnabled());
+    api.opsSaveAlertRules.mockResolvedValue({ rules: { ...rules, emailsFailingPerHour: 8 } });
     fireEvent.change(field, { target: { value: '8' } });
     fireEvent.click(screen.getByText('Save alert thresholds'));
-    await waitFor(() => expect(api.opsSaveAlertRules).toHaveBeenCalledWith({ ...rules, emailsFailingPerHour: 8 }));
+    await waitFor(() => expect(api.opsSaveAlertRules).toHaveBeenCalledWith({ reviewed: rules, rules: { ...rules, emailsFailingPerHour: 8 } }));
   });
 
   it('says plainly when nothing is wrong, and lists the rules', async () => {
@@ -113,6 +117,25 @@ it('targets one failed check and confirms the consequences before pausing', asyn
   expect(api.opsPublishStaffCheck).toHaveBeenCalledWith({ enabled: false, draft: { key: 'lead', version: 4, rule: { team: 'SALES', minutes: 240, scope: 'all' } } });
 });
 
+it('shows the requested automation panel on first paint and respects a manual collapse on refresh', () => {
+  const firstPaint = [];
+  function CheckPanel({ expanded, fresh }) {
+    useLayoutEffect(() => {
+      firstPaint.push(screen.getByText(/Staff automations/).closest('details').open);
+    }, []);
+    return <StaffChecks rows={[failed]} expanded={expanded} fresh={fresh} />;
+  }
+  const view = render(<CheckPanel expanded fresh />);
+  expect(firstPaint[0]).toBe(true);
+  const summary = screen.getByText(/Staff automations/);
+  fireEvent.click(summary);
+  view.rerender(<CheckPanel expanded fresh={false} />);
+  expect(summary.closest('details').open).toBe(false);
+  view.rerender(<CheckPanel expanded={false} fresh />);
+  view.rerender(<CheckPanel expanded fresh />);
+  expect(summary.closest('details').open).toBe(true);
+});
+
 it('opens the requested rules and checks a lost pause response without replaying it', async () => {
   api.opsAlerts.mockResolvedValueOnce(queue(failed))
     .mockRejectedValueOnce(new Error('offline'))
@@ -137,4 +160,53 @@ it('distinguishes unavailable staff checks from rules that are off', async () =>
   render(<Alerts showChecks me={{ role: 'READ_ONLY' }} />);
   expect(await screen.findByText(/Staff automation details are unavailable/)).toBeVisible();
   expect(screen.queryByText('Set up check')).toBeNull();
+});
+
+const thresholds = { ...RULES, lateJobsMeansStopped: 3, apiErrorsPerQuarterHour: 5 };
+const rulesQueue = (rules = thresholds) => ({ ...queue(check), rules });
+async function editThreshold() {
+  render(<Alerts me={{ role: 'SUPER_ADMIN' }} />);
+  fireEvent.click(await screen.findByText('Configure alert thresholds'));
+  const field = screen.getByLabelText('Failed emails in one hour');
+  fireEvent.change(field, { target: { value: '8' } });
+  return field;
+}
+
+it('keeps the draft separate when another owner changes settings during a refresh', async () => {
+  api.opsAlerts.mockResolvedValueOnce(rulesQueue()).mockResolvedValue(rulesQueue({ ...thresholds, emailsFailingPerHour: 6 }));
+  const field = await editThreshold();
+  fireEvent.click(screen.getByText('Refresh'));
+  await screen.findByText(/The active thresholds changed/);
+  expect(field).toHaveValue('8');
+  expect(screen.getByText('In use now: 6')).toBeVisible();
+  expect(screen.getByText('Save alert thresholds')).toBeDisabled();
+  fireEvent.click(screen.getByText('Use current thresholds'));
+  expect(field).toHaveValue('6');
+  expect(field).toHaveFocus();
+  expect(api.opsSaveAlertRules).not.toHaveBeenCalled();
+});
+
+it.each([409, 503])('checks a %i save by reading the active settings without repeating the change', async status => {
+  api.opsAlerts.mockResolvedValueOnce(rulesQueue()).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(rulesQueue({ ...thresholds, emailsFailingPerHour: status === 409 ? 6 : 8 }));
+  api.opsSaveAlertRules.mockRejectedValue({ status });
+  const field = await editThreshold();
+  fireEvent.click(screen.getByText('Save alert thresholds'));
+  const refresh = await screen.findByText('Check current thresholds');
+  expect(screen.getByText('Save alert thresholds')).toBeDisabled();
+  expect(field).toHaveValue('8');
+  fireEvent.click(refresh);
+  await screen.findByText(status === 409 ? /The active thresholds changed/ : /Your values are now in use/);
+  expect(api.opsSaveAlertRules).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Save alert thresholds')).toBeDisabled();
+  expect(screen.getByText('Use current thresholds')).toHaveFocus();
+});
+
+it('does not save from an unavailable alert list', async () => {
+  api.opsAlerts.mockResolvedValueOnce(rulesQueue()).mockRejectedValue(new Error('offline'));
+  await editThreshold();
+  fireEvent.click(screen.getByText('Refresh'));
+  await screen.findByText('Check current thresholds');
+  expect(screen.getByText('Save alert thresholds')).toBeDisabled();
+  expect(api.opsSaveAlertRules).not.toHaveBeenCalled();
 });

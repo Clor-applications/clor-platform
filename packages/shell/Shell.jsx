@@ -39,7 +39,7 @@ import { isStartPath } from './startLink';
 const askLeave = () => confirmDialog({ title: 'Leave without saving?', message: 'You have unsaved changes on this page.', confirmLabel: 'Leave', cancelLabel: 'Stay', stayFirst: true });
 import HelpCenter from './HelpCenter';
 import { createPortal } from 'react-dom';
-import { PeoplePageLayout, usePeoplePageLayout } from '@ui/components/list/PeoplePageLayout';
+import { PageHelpSlot, PeoplePageLayout, usePeoplePageLayout } from '@ui/components/list/PeoplePageLayout';
 import ScreenHelp, { guideForScreen } from './ScreenHelp';
 import { ExternalMarks, ScrollTop, TitleSync, useCtrlSave, useExternalLinksInNewTab } from '@ui/picks/round61';
 import { AppLogo, ClorLogo, ClorMark } from '@ui/components/brand';
@@ -242,7 +242,7 @@ export const permissionWords = (key = '') => {
 function ScreenState({ title, text, action }) {
   return (
     <section className="ui-card p-6 max-w-xl" role="status" aria-labelledby="screen-state-title">
-      <h1 id="screen-state-title" className="ui-display text-2xl leading-8 font-bold">{title}</h1>
+      <h1 id="screen-state-title" className="text-2xl leading-8 font-bold">{title}</h1>
       <p className="ui-muted mt-2">{text}</p>
       {action ? (
         <button type="button" className="ui-btn ui-btn-secondary mt-4" onClick={action.run}>
@@ -262,6 +262,7 @@ export default function Shell() {
 
 function ShellScreens() {
   const peopleLayout = usePeoplePageLayout();
+  const [headingHelpSlot, setHeadingHelpSlot] = useState(null);
   /* Owner's round 15 pick: roomy or compact rows, a personal choice in the name menu (not in Books, which has its own). */
   const { density, toggle: toggleDensity } = useDensity();
   const { size: textSize, set: setTextSize } = useTextSize();
@@ -1120,8 +1121,10 @@ function ShellScreens() {
   ) : null;
   const currentAccount = accounts.find((account) => account.id === tenant.accountId);
   const canAddCompany = !tenant.supportGrant && currentAccount?.home && ['OWNER', 'ADMIN'].includes(currentAccount.role);
-  const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : null;
   const helpInHomeHeader = activeAppId === 'admin' && screen === 'home';
+  /* Home pages keep their own heading (owner, 26 Dec 2026); every other page takes its help link in the bar. */
+  const helpInBar = activeAppId !== 'people' && !['home', 'overview', 'today'].includes(screen) && Boolean(guideForScreen(app?.id, screen));
+  const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : helpInBar ? headingHelpSlot : null;
   const screenHelp = <ScreenHelp appId={app?.id} screen={screen}
     onOpenHelpCentre={showHelp} />;
   /*
@@ -1602,7 +1605,7 @@ function ShellScreens() {
 
         <ExploreNotice explore={explore} demoUrl={DEMO_URL} onStartOwn={signOut} />
         {explore ? null : <StartedFromNotice orgId={tenant.id} />}
-        <SubscriptionBanner billing={tenant.billing} />
+        <SubscriptionBanner billing={tenant.billing} onOpen={explore ? null : (screen, params) => openApp(ADMIN_APP_ID, screen, params)} />
         <AnnouncementBar app={activeAppId} />
         {tenant.supportGrant ? (
           <div role="status" className="flex flex-wrap items-center gap-3 px-6 py-2 text-sm" style={{ backgroundColor: 'rgb(var(--warn-soft))', color: 'rgb(var(--warn-ink))', borderBottom: '1px solid rgb(var(--border))' }}>
@@ -1837,7 +1840,8 @@ function ShellScreens() {
                         </div>
                       );
                     })()}
-                    {helpTarget ? createPortal(screenHelp, helpTarget) : null}
+                    {helpTarget && guideForScreen(app?.id, screen) ? createPortal(screenHelp, helpTarget) : null}
+                    <PageHelpSlot.Provider value={helpInBar ? setHeadingHelpSlot : null}>
                     <PeoplePageLayout.Provider value={activeAppId === 'people' ? peopleLayout : null}>
                     <PageSearchContext.Provider value={activeAppId === 'people' ? pageSearches : null}>
                       <Suspense fallback={<AppLoading />}>
@@ -1897,6 +1901,7 @@ function ShellScreens() {
                       </Suspense>
                     </PageSearchContext.Provider>
                     </PeoplePageLayout.Provider>
+                    </PageHelpSlot.Provider>
                   </WriteGuard>
                 </PermissionProvider>
               </ScreenBoundary>
@@ -1990,6 +1995,9 @@ function ShellScreens() {
  * Accounting — which is what lets a Payroll-only company add Accounting
  * without first entering a product it has not bought.
  */
+/** How many apps the plan carries; an add-on is not an app. */
+const appsOwned = (billing) => (billing?.ownedApps || []).filter((id) => APPS.some((a) => a.id === id)).length;
+
 function MoreApps({ tenant, catalog = APPS, onAdd, onOpen, payrollNeedsRole }) {
   const has = (id) => (tenant.subscriptions || []).includes(id);
   const attendanceInPeople = has('people') && has('attendance') && !catalog.some((a) => a.id === 'attendance');
@@ -2013,7 +2021,7 @@ function MoreApps({ tenant, catalog = APPS, onAdd, onOpen, payrollNeedsRole }) {
         <p className="ui-caption mt-1">
           Everything CLOR runs.{' '}
           {tenant.billing?.restricted
-            ? `Your plan has ${(tenant.billing.ownedApps || []).length} ${(tenant.billing.ownedApps || []).length === 1 ? 'app' : 'apps'}, and ${tenant.name} uses ${mineCount} of them.`
+            ? `Your plan has ${appsOwned(tenant.billing)} ${appsOwned(tenant.billing) === 1 ? 'app' : 'apps'}, and ${tenant.name} uses ${mineCount} of them.`
             : `${tenant.name} uses ${mineCount} of them.`}
         </p>
       </div>
@@ -2124,7 +2132,7 @@ function PlanCard({ billing }) {
       <span className="text-sm">
         {end
           ? `${billing.status === 'trialing' ? 'Trial ends' : 'Renews'} ${dayInWords(end)}`
-          : `${(billing.ownedApps || []).length} ${(billing.ownedApps || []).length === 1 ? 'app' : 'apps'} on this plan`}
+          : `${appsOwned(billing)} ${appsOwned(billing) === 1 ? 'app' : 'apps'} on this plan`}
       </span>
     </section>
   );
@@ -2132,10 +2140,32 @@ function PlanCard({ billing }) {
 
 /**
  * A lapsed subscription warns; it does not lock anybody out of their data.
- * Shown under the platform bar on every screen until it is resolved.
+ * Shown under the platform bar on every screen until it is resolved. While
+ * everything still works it carries the server's `notice` instead (a trial's
+ * last days, or an unpaid renewal), which only the people who look after the
+ * plan are sent.
  */
-function SubscriptionBanner({ billing }) {
-  if (!billing?.restricted || billing.inGoodStanding) return null;
+export function SubscriptionBanner({ billing, onOpen }) {
+  if (!billing?.restricted) return null;
+  if (billing.inGoodStanding) {
+    const notice = billing.notice;
+    if (!notice) return null;
+    const unpaid = notice.kind === 'unpaid';
+    return (
+      <div
+        role="status"
+        className={`${notice.late ? 'ui-billing-strip ' : ''}flex flex-wrap items-center gap-3 px-6 py-2 text-sm`}
+        style={{ ...(notice.late ? { backgroundColor: 'rgb(var(--warn-soft))', color: 'rgb(var(--warn-ink))' } : {}), borderBottom: '1px solid rgb(var(--border))' }}
+      >
+        <span className="min-w-0 flex-1">{notice.text}</span>
+        {onOpen ? (
+          <button type="button" className="ui-btn ui-btn-secondary" onClick={() => (unpaid ? onOpen('invoices', { invoice: notice.invoiceId }) : onOpen('billing', {}))}>
+            {unpaid ? 'Open invoice' : 'See plans'}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div
       role="status"

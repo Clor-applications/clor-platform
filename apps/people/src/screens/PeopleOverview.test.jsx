@@ -26,7 +26,6 @@ vi.mock('@ui/personnel/api', () => ({
     week: null,
     monthClose: null,
   }),
-  listEmployees: vi.fn().mockResolvedValue({ employees: [] }),
   summaryOpened: vi.fn().mockResolvedValue({}),
 }));
 vi.mock('@ui/timeOff/api', () => ({
@@ -402,4 +401,16 @@ it('does not offer inbox actions when only employee viewing is granted', async (
   expect(screen.queryByRole('button', { name: 'Review requests' })).toBeNull();
   expect(screen.queryByRole('link', { name: /Inbox/ })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Leave calendar' })).toBeNull();
+});
+
+it('shows birthdays and work anniversaries from the overview, soonest first', async () => {
+  const { getOverview } = await import('@ui/personnel/api');
+  getOverview.mockResolvedValueOnce({
+    headcount: 10, byDepartment: [], byStatus: {}, joinedThisMonth: [], leftThisMonth: 0,
+    upcomingBirthdays: [{ id: 'b', name: 'Meera Nair', days: 1, date: '2099-01-02' }],
+    upcomingAnniversaries: [{ id: 'a', name: 'Ravi Kumar', years: 2, days: 0, date: '2099-01-01' }],
+  });
+  render(<PeopleOverview openScreen={vi.fn()} />);
+  const card = within((await screen.findByText('Celebrations')).closest('section'));
+  expect(card.getAllByRole('button').map((b) => b.textContent)).toEqual(['Ravi Kumar2 years at the companyToday', 'Meera NairBirthdayTomorrow']);
 });

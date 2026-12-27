@@ -8,9 +8,10 @@ vi.mock('./api', () => ({
   opsExtendTrial: (...args) => api.extend(...args),
   /* Trials no longer imports this; the mock stays so a test can prove nothing is granted. */
   opsGrantPlan: (id, body) => api.grant(id, body),
-  opsResendSignup: (id) => api.resend(id),
+  opsResendSignup: (...args) => api.resend(...args),
 }));
-vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+import { confirmDialog, notify } from '@ui/components/ui/notify';
 
 import { quoteBack, quoteOrigin } from './trialQuoteRoute';
 import { Trials } from './Trials';
@@ -25,7 +26,7 @@ const signups = {
   counts: { PENDING: 1, CONFIRMED: 1 },
   offer: { apps: [{ code: 'accounting', name: 'Books' }, { code: 'people', name: 'People' }], trialDays: 14, planCode: null, source: 'default' },
   signups: [
-    { id: 's1', email: 'new@one.in', app: 'people', status: 'PENDING', sendCount: 1, createdAt: '2026-11-09T05:00:00Z', accountId: null },
+    { id: 's1', updatedAt: '2026-11-09T05:00:00.000Z', email: 'new@one.in', app: 'people', status: 'PENDING', sendCount: 1, createdAt: '2026-11-09T05:00:00Z', accountId: null },
     { id: 's2', email: 'asha@rao.in', app: 'accounting', status: 'CONFIRMED', sendCount: 1, createdAt: '2026-11-08T05:00:00Z', accountId: 'a1', companyName: 'Rao Textiles', apps: ['accounting', 'people', 'attendance'], trialDays: 14 },
   ],
 };
@@ -34,6 +35,8 @@ beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   api.accounts.mockResolvedValue({ total: 1, page: 0, pageSize: 25, trialsEndingIn7d: 1, accounts: [rao] });
   api.signups.mockResolvedValue(signups);
+  confirmDialog.mockReset().mockResolvedValue(true);
+  vi.clearAllMocks();
 });
 
 describe('Trials in the operator console', () => {
@@ -55,14 +58,20 @@ describe('Trials in the operator console', () => {
     expect(screen.getByText('Books, People, Attendance')).toBeInTheDocument();
     expect(screen.getByText(/A trial from clor.in runs 14 days with Books, People\. No prices are published yet/)).toBeInTheDocument();
     expect(screen.getByText('new@one.in')).toBeInTheDocument();
-    expect(screen.getByText('Link sent')).toBeInTheDocument();
+    expect(screen.getByText('Awaiting setup')).toBeInTheDocument();
     expect(screen.getByText('Account made')).toBeInTheDocument();
     /* Support sends a link again, but neither extends nor converts. */
     expect(screen.queryByRole('button', { name: 'Extend trial' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Set up paid plan' })).not.toBeInTheDocument();
-    api.resend.mockResolvedValue({});
-    fireEvent.click(screen.getByRole('button', { name: 'Send link again' }));
-    await waitFor(() => expect(api.resend).toHaveBeenCalledWith('s1'));
+    const button = screen.getByRole('button', { name: 'Send link again' });
+    confirmDialog.mockResolvedValueOnce(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/new@one.in.*previous link/i) })));
+    expect(api.resend).not.toHaveBeenCalled();
+    api.resend.mockResolvedValue({ signup: { ...signups.signups[0], sendCount: 2 }, delivery: 'SENT' });
+    fireEvent.click(button);
+    await waitFor(() => expect(api.resend).toHaveBeenCalledWith('s1', signups.signups[0].updatedAt));
+    expect(notify.success).toHaveBeenCalledTimes(1);
   });
 
   it('pages through every trial, and takes both counts from the server, not from the page shown', async () => {
@@ -250,4 +259,37 @@ it('shows a suspended trial without actions that change the plan', async () => {
   expect(await screen.findByText('Account suspended')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Extend trial' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Set up paid plan' })).not.toBeInTheDocument();
+});
+
+
+it.each([new Error('Connection lost'), Object.assign(new Error('Changed'), { status: 409 }), null])('checks sign-up history after an uncertain or stale resend without repeating it', async failure => {
+  if (failure) api.resend.mockRejectedValueOnce(failure);
+  else api.resend.mockResolvedValueOnce({ signup: { id: 'other' } });
+  render(<Trials role="SUPPORT" openAccount={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send link again' }));
+  const review = await screen.findByRole('button', { name: 'Refresh sign-ups' });
+  expect(review).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Send link again' })).toBeNull();
+  fireEvent.click(review);
+  await waitFor(() => expect(api.signups).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByText('Awaiting setup').closest('td')).toHaveFocus());
+  expect(api.resend).toHaveBeenCalledTimes(1);
+  expect(notify.success).not.toHaveBeenCalled();
+});
+
+it('shows a delivery problem without claiming the trial email was sent', async () => {
+  api.resend.mockResolvedValueOnce({ signup: { ...signups.signups[0], sendCount: 2 }, delivery: 'FAILED' });
+  render(<Trials role="BILLING" openAccount={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send link again' }));
+  expect(await screen.findByText(/email log/i)).toBeVisible();
+  expect(notify.success).not.toHaveBeenCalled();
+});
+
+it('requires the server version before offering a replacement and shows attempts in India time', async () => {
+  api.signups.mockResolvedValue({ ...signups, signups: [{ ...signups.signups[0], updatedAt: undefined, lastSentAt: '2026-11-05T18:30:00Z' }] });
+  render(<Trials role="SUPPORT" openAccount={vi.fn()} />);
+  expect(await screen.findByText(/Last attempt 6 Nov 2026.*IST/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Refresh sign-ups' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Send link again' })).toBeNull();
+  expect(api.resend).not.toHaveBeenCalled();
 });

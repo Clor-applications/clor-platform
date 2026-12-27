@@ -4,7 +4,7 @@ import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { isFeatureEnabled } from '../features.js';
 import { isAppEntitled } from '../subscriptions.js';
-import { connectionProblem, connectorQueue, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
+import { collectionWarning, connectionProblem, connectorQueue, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
 import { fileImportStatus } from '../attendance/drivers.js';
 import { countWords as plural } from '../../utils/istDate.js';
 
@@ -61,7 +61,7 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
 
   const [devices, alerts, agents, hooks, failedDeliveries, waitingDeliveries, delivered, providers, scim, keys, mail, mailSent, mailFailed, jobs, jobsFailed, waitingJobs, lastJob] = await Promise.all([
     timeOn ? peoplePrisma.attendanceDevice.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, vendor: true, lastSeenAt: true, ...readerFields, lastError: true }, orderBy: { name: 'asc' } }) : [],
-    timeOn ? peoplePrisma.readerAlert.findMany({ where: { ...where, resolvedAt: null }, select: { kind: true, deviceId: true, title: true } }) : [],
+    timeOn ? peoplePrisma.readerAlert.findMany({ where: { ...where, resolvedAt: null }, select: { kind: true, deviceId: true, key: true, openedAt: true } }) : [],
     timeOn ? peoplePrisma.siteAgent.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, ...queueFields, version: true, lastSeenAt: true, lastError: true }, orderBy: { name: 'asc' } }) : [],
     timeOn ? peoplePrisma.webhook.findMany({ where: { ...where, isActive: true }, select: { id: true, name: true, lastStatus: true, lastError: true, lastDeliveredAt: true }, orderBy: { name: 'asc' } }) : [],
     timeOn ? peoplePrisma.webhookDelivery.groupBy({ by: ['webhookId'], where: { ...where, status: { in: ['FAILED', 'DEAD'] }, createdAt: { gte: since } }, _count: { _all: true } }) : [],
@@ -82,6 +82,8 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
   const out: Integration[] = [];
 
   if (devices.length) {
+    // A company can have reachable readers and no punches. Keep that warning off individual devices.
+    const collection = alerts.find(a => a.kind === 'no-punches');
     const receipts = await readerStatuses(devices, now);
     const alertsFor = (id: string) => alerts.filter((a) => a.deviceId === id);
     const parts: IntegrationPart[] = devices.map((d) => {
@@ -98,7 +100,14 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     const files = devices.filter((d) => d.vendor === 'FILE').length;
     out.push({
       key: 'readers', label: 'Attendance readers', about: 'Fingerprint and face machines that send punches to CLOR.',
-      status: worst(parts), summary: `${plural(devices.length, files ? 'source' : 'reader')}${files ? `, ${plural(files, 'file import')}` : ''}${bad ? `, ${bad} need${bad === 1 ? 's' : ''} a look` : ''}`,
+      status: collection ? 'attention' : worst(parts),
+      summary: [
+        plural(devices.length, files ? 'source' : 'reader'),
+        files && plural(files, 'file import'),
+        bad && `${bad} need${bad === 1 ? 's' : ''} a look`,
+        collection && collectionWarning(collection.openedAt),
+      ].filter(Boolean).join(', '),
+      ...(collection && { manageNote: 'A reader can be online while punches are missing. Compare its log with the attendance register before marking anyone absent. Contact Support if they differ.' }),
       lastActivityAt: iso(latest(devices.map((d) => latest([d.lastSeenAt, d.lastFetchedAt])))), parts, manage: { app: timeApp, screen: 'readers' },
     });
   }
@@ -108,7 +117,10 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     const parts: IntegrationPart[] = agents.map((a) => {
       const quiet = !a.lastSeenAt || a.lastSeenAt < quietSince;
       const queue = connectorQueue(a, +now);
-      return { name: a.name, queue, status: quiet || a.lastError || queue.pending !== 0 ? 'attention' : 'ok', note: connectionProblem(a.lastError) || (a.lastSeenAt ? (quiet ? 'Not heard from in over a day' : a.version ? `Version ${a.version}` : null) : 'Not connected yet'), lastSeenAt: iso(a.lastSeenAt) };
+      const open = alerts.some(alert => alert.kind.startsWith('connector') && alert.key === `${alert.kind}:${a.id}`);
+      const note = connectionProblem(a.lastError) || (!a.lastSeenAt ? 'Not connected yet' : quiet ? 'Not heard from in over a day'
+        : open ? 'Open connector alert' : a.version ? `Version ${a.version}` : null);
+      return { name: a.name, queue, status: open || quiet || a.lastError || queue.pending !== 0 ? 'attention' : 'ok', note, lastSeenAt: iso(a.lastSeenAt) };
     });
     out.push({
       key: 'connectors', label: 'On-site connectors', about: 'The small program on your office computer that links readers and Tally to CLOR.',

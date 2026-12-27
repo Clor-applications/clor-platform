@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -10,11 +10,11 @@ import { ownDocsWhere } from '../services/access.js';
 import {
   getEInvoiceSetting,
   saveEInvoiceSetting,
-  registerOnIrp,
   testIrpConnection,
   generateEwbByIrn,
   cancelIrnOnIrp,
 } from '../services/einvoice.js';
+import { registerDocument, type IrnKind } from '../services/irnRegistration.js';
 import { buildEInvoiceFor, type EInvoiceDocKind } from '../services/einvoicePayload.js';
 
 /**
@@ -178,25 +178,9 @@ einvoiceRouter.post('/orgs/:orgId/credit-notes/:docId/einvoice', INVOICE_EDIT, a
   const built = await buildEInvoiceFor('creditNote', note.id, { accountId, orgId });
   if (!built.found) return res.status(404).json({ error: 'Credit note not found' });
   if (!built.ok) return refuse(res, built);
-  const result = await registerOnIrp(orgId, built.payload);
-  if (!result.ok) {
-    await prisma.creditNote.update({ where: { id: note.id }, data: { irnStatus: 'FAILED', irnError: String(result.error || 'Registration failed').slice(0, 1000) } });
-    return res.status(502).json({ error: result.error || 'IRP registration failed' });
-  }
-  const updated = await prisma.creditNote.update({
-    where: { id: note.id },
-    data: {
-      irn: result.irn,
-      irnStatus: 'REGISTERED',
-      irnAckNo: result.ackNo || null,
-      irnAckDate: result.ackDate || null,
-      irnSignedQr: result.signedQr || null,
-      irnSignedInvoice: result.signedInvoice || null,
-      einvoicePayloadJson: JSON.stringify(built.payload),
-      irnError: null,
-      irnRegisteredAt: new Date(),
-    },
-  });
+  const outcome = await registerDocument('creditNote', note, orgId, built.payload);
+  if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error, code: outcome.code });
+  const updated = outcome.doc;
   res.json({ ok: true, irn: updated.irn, ackNo: updated.irnAckNo, ackDate: updated.irnAckDate, signedQr: updated.irnSignedQr, signedInvoice: updated.irnSignedInvoice });
 });
 
@@ -222,31 +206,10 @@ einvoiceRouter.post('/orgs/:orgId/invoices/:invoiceId/einvoice', INVOICE_EDIT, a
   const built = await buildEInvoiceFor('invoice', invoice.id, { accountId, orgId });
   if (!built.found) return res.status(404).json({ error: 'Invoice not found' });
   if (!built.ok) return refuse(res, built);
-  const payload = built.payload;
 
-  const result = await registerOnIrp(orgId, payload);
-  if (!result.ok) {
-    await prisma.invoice.update({
-      where: { id: invoice.id },
-      data: { irnStatus: 'FAILED', irnError: String(result.error || 'Registration failed').slice(0, 1000) },
-    });
-    return res.status(502).json({ error: result.error || 'IRP registration failed' });
-  }
-
-  const updated = await prisma.invoice.update({
-    where: { id: invoice.id },
-    data: {
-      irn: result.irn,
-      irnStatus: 'REGISTERED',
-      irnAckNo: result.ackNo || null,
-      irnAckDate: result.ackDate || null,
-      irnSignedQr: result.signedQr || null,
-      irnSignedInvoice: result.signedInvoice || null,
-      einvoicePayloadJson: JSON.stringify(payload),
-      irnError: null,
-      irnRegisteredAt: new Date(),
-    },
-  });
+  const outcome = await registerDocument('invoice', invoice, orgId, built.payload);
+  if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error, code: outcome.code });
+  const updated = outcome.doc;
 
   res.json({
     ok: true,
@@ -286,34 +249,38 @@ const cancelSchema = z.object({
 
 const CANCEL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** Cancel a registered IRN — the GST network allows it within 24 hours. */
-einvoiceRouter.post('/orgs/:orgId/invoices/:invoiceId/einvoice/cancel', INVOICE_EDIT, async (req, res) => {
+/** Cancel a registered IRN — the GST network allows it within 24 hours. The same for an invoice and a credit note. */
+const cancelIrn = (kind: IrnKind) => async (req: Request, res: Response) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
+  const noun = kind === 'invoice' ? 'invoice' : 'credit note';
 
   if (!(await isFeatureEnabled(accountId, orgId, 'einvoice'))) {
     return res.status(400).json({ error: 'e-Invoicing is switched off for this company (Settings → Features).' });
   }
 
-  const invoice = await prisma.invoice.findFirst({ where: { id: String(req.params.invoiceId), accountId, orgId, ...ownDocsWhere(req) } });
-  if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
-  if (!invoice.irn || invoice.irnStatus !== 'REGISTERED') {
-    return res.status(400).json({ error: 'This invoice has no active IRN to cancel.' });
+  const table = (prisma as any)[kind];
+  const doc = await table.findFirst({ where: { id: String(req.params.docId), accountId, orgId, ...ownDocsWhere(req) } });
+  if (!doc) return res.status(404).json({ error: kind === 'invoice' ? 'Invoice not found' : 'Credit note not found' });
+  if (!doc.irn || doc.irnStatus !== 'REGISTERED') {
+    return res.status(400).json({ error: `This ${noun} has no active IRN to cancel.` });
   }
-  if (invoice.irnRegisteredAt && Date.now() - invoice.irnRegisteredAt.getTime() > CANCEL_WINDOW_MS) {
+  if (doc.irnRegisteredAt && Date.now() - doc.irnRegisteredAt.getTime() > CANCEL_WINDOW_MS) {
     return res.status(400).json({
-      error: 'The 24-hour IRN cancellation window has passed. Issue a credit note against this invoice instead.',
+      error: kind === 'invoice'
+        ? 'The 24-hour IRN cancellation window has passed. Issue a credit note against this invoice instead.'
+        : 'The 24-hour IRN cancellation window has passed. Raise a debit note, or amend the credit note in GSTR-1.',
     });
   }
 
   const input = cancelSchema.parse(req.body || {});
-  const result = await cancelIrnOnIrp(orgId, invoice.irn, { reason: input.reason, remarks: input.remarks });
+  const result = await cancelIrnOnIrp(orgId, doc.irn, { reason: input.reason, remarks: input.remarks });
   if (!result.ok) return res.status(502).json({ error: result.error || 'IRN cancellation failed' });
 
   const reasonLabel =
     { '1': 'Duplicate', '2': 'Data entry mistake', '3': 'Order cancelled', '4': 'Others' }[input.reason] || input.reason;
-  const updated = await prisma.invoice.update({
-    where: { id: invoice.id },
+  const updated = await table.update({
+    where: { id: doc.id },
     data: {
       irnStatus: 'CANCELLED',
       irnCancelledAt: new Date(),
@@ -322,7 +289,9 @@ einvoiceRouter.post('/orgs/:orgId/invoices/:invoiceId/einvoice/cancel', INVOICE_
   });
 
   res.json({ ok: true, status: updated.irnStatus, cancelledAt: updated.irnCancelledAt });
-});
+};
+einvoiceRouter.post('/orgs/:orgId/invoices/:docId/einvoice/cancel', INVOICE_EDIT, cancelIrn('invoice'));
+einvoiceRouter.post('/orgs/:orgId/credit-notes/:docId/einvoice/cancel', INVOICE_EDIT, cancelIrn('creditNote'));
 
 const ewbSchema = z.object({
   distance: z.number().min(0).max(4000).optional(),

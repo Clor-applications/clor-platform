@@ -272,7 +272,7 @@ export default function Exceptions({ peopleTimePage, openScreen, menuLabel }) {
             {!rows.length ? (
               <li>
                 {inTab.length ? (
-                  <EmptyState kind="filtered" totalCount={inTab.length} title="No exceptions match" description="Nothing in this tab matches the search or the column filters." />
+                  <EmptyState kind="filtered" totalCount={inTab.length} title="No exceptions match" />
                 ) : (
                   <EmptyState icon={CheckCircle2} title="Nothing to settle" description={peopleTimePage ? undefined : "Every day in this range is complete and every queue is clear."} />
                 )}
@@ -332,7 +332,7 @@ export default function Exceptions({ peopleTimePage, openScreen, menuLabel }) {
                   <tr>
                     <td colSpan={7}>
                       {inTab.length ? (
-                        <EmptyState kind="filtered" totalCount={inTab.length} title="No exceptions match" description="Nothing in this tab matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={inTab.length} title="No exceptions match" />
                       ) : (
                         <EmptyState icon={CheckCircle2} title="Nothing to settle" description={peopleTimePage ? undefined : "Every day in this range is complete and every queue is clear. Anything not settled shows here, and each item opens the screen that fixes it."} />
                       )}
@@ -413,7 +413,6 @@ export default function Exceptions({ peopleTimePage, openScreen, menuLabel }) {
           <span className="ui-label">{settling?.status === 'IGNORED' ? 'Why ignore it' : 'How it was settled'} <span className="ui-caption">(optional)</span></span>
           <textarea className="ui-input w-full" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
         </label>
-        <p className="ui-caption mt-2">If the data still shows the problem later, it stays listed under "Show settled and ignored".</p>
       </Drawer>
     </DocumentListShell>
   );

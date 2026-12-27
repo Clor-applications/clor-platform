@@ -78,7 +78,6 @@ export default function Rotations() {
     <DocumentListShell
       entity="shift"
       title="Shift rotations"
-      introduction="Repeating shift patterns. Each step lasts a week (or a day); crews on the same pattern can start at different steps."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search rotations…', label: 'Search rotations' }}
@@ -120,7 +119,7 @@ export default function Rotations() {
                 <tr>
                   <td colSpan={7}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No rotations match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No rotations match" />
                     ) : (
                       <EmptyState
                         icon={Repeat}

@@ -116,3 +116,11 @@ the same account, plus a separate account, "Other Co", for boundary checks.
 | B2 | Search for an Other Co employee's name | No result |
 | B3 | Sign out, then press Back | No data shown; asked to sign in |
 | B4 | A session left open after Meena leaves | Her next action is refused |
+
+## From the website, and links with no sign-in
+
+| # | Scenario | Expected |
+|---|---|---|
+| W1 | Sign up for each product from clor.in, open the emailed link, set up the company | The chosen app opens; Admin center shows the 30-day trial |
+| W2 | Ask for a demo on clor.in and open the sample company, then Start your own company | The sample opens read-only; the button leads to sign-up |
+| W3 | A new joiner opens the link HR sent, with no CLOR sign-in | The company's joining form opens and sends |

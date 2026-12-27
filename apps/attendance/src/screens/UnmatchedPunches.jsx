@@ -129,7 +129,7 @@ export default function UnmatchedPunches({ peopleTimePage, menuLabel } = {}) {
               {!shown.length ? (
                 <tr>
                   <td colSpan={7}>
-                    <EmptyState kind="filtered" totalCount={rows.length} title="No reader IDs match" description="Nothing matches the search or the column filters." />
+                    <EmptyState kind="filtered" totalCount={rows.length} title="No reader IDs match" />
                   </td>
                 </tr>
               ) : (

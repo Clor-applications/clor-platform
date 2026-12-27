@@ -123,7 +123,7 @@ export default function DeviceLogs() {
                   <tr>
                     <td colSpan={5}>
                       {inTab.length ? (
-                        <EmptyState kind="filtered" totalCount={inTab.length} title="No log entries match" description="Nothing in this tab matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={inTab.length} title="No log entries match" />
                       ) : (
                         <EmptyState
                           icon={ScrollText}

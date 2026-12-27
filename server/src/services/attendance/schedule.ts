@@ -1,4 +1,5 @@
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { DEFAULT_SHIFT, type ShiftRule } from './compute.js';
 import { breaksOf } from './breaks.js';
 
@@ -215,7 +216,7 @@ export async function loadSchedule(orgId: string, employeeIds?: string[], range?
   const span = rosterSpan(range);
   const [shifts, settings, temporary, assignments, rotations, rotationAssignments, people, departmentSchedules, rosterDays] = await Promise.all([
     peoplePrisma.shift.findMany({ where: { orgId } }),
-    peoplePrisma.attendanceSettings.findUnique({ where: { orgId } }),
+    attendanceSettingsOf(orgId),
     /* A newer assignment replaces older ones only on the dates it covers. Explicit assignments beat reader picks. */
     peoplePrisma.temporarySchedule.findMany({ where: { orgId, ...byEmp }, orderBy: [{ pickedByPunch: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }] }),
     peoplePrisma.shiftAssignment.findMany({ where: { orgId, ...byEmp } }),

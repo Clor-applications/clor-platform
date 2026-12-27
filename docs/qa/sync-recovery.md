@@ -36,3 +36,13 @@ Use a test company and leave messages unsent. The five-minute limit applies to t
 - Existing connectors can send queue counts. Oldest waiting time and retained vendor references on resend require a separately versioned, signed connector rollout. Do not replace an installed connector during this check. Historical batches can lack fields and existing spool files can lack references.
 - Use an approved test office and a disposable company. Disconnect after a batch is read, lose the reply twice after saving, then reconnect. Compare source totals, stored punches, rejected reasons and the next live read. Verify one web notification per new punch. Simulate denied access, restored access, a reused source reference and an invalid date. Verify isolation with another company and a non-staff account.
 - Local tests cover the file queue, simulated lost replies and API requests. A physical reader, signed upgrade, live notification delivery, TallyPrime double import and production sign-in each need separate evidence. Respect the connector storage and request limits during testing.
+
+## An online reader with a missing attendance alert
+
+Use an isolated test company with a recently contacted reader. Keep the device online while a company-wide missing attendance warning remains open.
+
+1. Check **Admin Centre → Home** before the morning check, including the day after a holiday. The alert should show when it opened in India. An open alert alone cannot tell us that nobody attended today.
+2. Choose **Review integrations** and search for the warning from Home. Verify **Needs attention**, the original alert date and the instruction to compare attendance records. Open **Connection details**. A healthy device can appear alongside this company warning.
+3. Check that **Manage Attendance readers** opens the correct app. Compare the register with the reader log before making corrections. Escalate discrepancies to Support. Never mark people absent on the strength of the warning.
+4. Verify the alert is absent from a second company. Resolve the test alert and refresh both views. Verify that the warning clears and any independent device or connector issue stays visible.
+5. For a separate test, keep an open connector alert with a fresh empty queue. Only the matching connector should need attention. Resolve the alert and refresh. Keep diagnostic text and credentials out of the page.

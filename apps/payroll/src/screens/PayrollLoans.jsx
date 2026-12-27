@@ -172,7 +172,6 @@ export default function PayrollLoans() {
     <DocumentListShell
       entity="loan"
       title="Loans & advances"
-      description="Money lent to staff, and the schedule it comes back out of their pay on."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search loans…', label: 'Search loans' }}
@@ -235,7 +234,7 @@ export default function PayrollLoans() {
                 <tr>
                   <td colSpan={7}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No loans match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No loans match" />
                     ) : !canStart && !loans.length ? (
                       <EmptyState
                         icon={HandCoins}
@@ -577,7 +576,7 @@ const LoanDetail = ({ loanId, onBack }) => {
         }
       />
 
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
       <Figures
         label="Loan totals"
         items={[

@@ -1,6 +1,8 @@
 // The same route keys drive the page guide and the role-filtered task finder.
 export const guides = {
   '/': {
+    access: 'Refresh the checks and prepare a private shift note. Copying the note leaves it with you until you share it.',
+    impact: 'A customer may still be stuck after an alert clears. Keep the support case open until someone checks the failed step.',
     goal: 'Start your shift',
     purpose: 'Check whether clients can work and who needs your help.',
     steps: [
@@ -12,6 +14,12 @@ export const guides = {
     help: 'If a service stops responding or several clients report the same problem, contact the engineer on duty immediately.',
   },
   '/control': {
+    access: {
+      VIEWER: 'You can check which apps open. Send failed checks to the engineer on duty. An owner decides when to publish.',
+      ENGINEER: 'With your GitHub account connected, you can run tests and prepare an update. Leave publication to the owner.',
+      OWNER: 'With your GitHub account connected, you can run tests and prepare an update. Check the release plan before deciding whether to publish.',
+    },
+    impact: 'Preparing an update can change the live database while clients still use the previous version. Check the recovery plan first.',
     goal: 'Check whether an app opens',
     purpose: 'Check public app availability and find the team responsible for the next step.',
     steps: [
@@ -23,6 +31,8 @@ export const guides = {
     help: 'Ops has its own sign-in. Ask the Ops lead for access. Release controls start real work and are never needed to check a page.',
   },
   '/notifications': {
+    access: 'Open a notice to check its source. Marking it read changes your list in this browser only.',
+    impact: 'Reading an alert leaves the incident open. A customer waiting for help still needs a reply from Support.',
     goal: 'Review new alerts and decisions',
     purpose: 'Find warnings, open problems and changes waiting for an owner.',
     steps: [
@@ -30,10 +40,12 @@ export const guides = {
       'Open the item for its latest status. Look for Handling this and the next update time. If overdue, ask privately now. If nobody replies, tell your shift lead.',
       'Mark items read once reviewed. This changes your unread list in this browser only.',
     ],
-    verify: 'Reopen the original item to check progress. Reading a notice leaves the problem open.',
+    verify: 'Reopen the original item to check progress. A newly linked ticket can mark the incident unread again. Ask Support to check each ticket separately before reporting recovery.',
     help: 'If the inbox is incomplete, refresh it and check Monitoring & fixes separately.',
   },
   '/explore': {
+    access: 'Use the examples to trace a task. Ask Support to check the customer’s own account and permissions.',
+    impact: 'The examples leave customer records unchanged. A missing button in the real app may depend on the customer’s role or plan.',
     goal: 'Learn how an app works',
     purpose: 'Use diagrams and examples to understand where a customer was working.',
     steps: [
@@ -45,6 +57,12 @@ export const guides = {
     help: 'If a screen differs, check the client’s role and app version with support before reporting a fault.',
   },
   '/monitoring': {
+    access: {
+      VIEWER: 'Copy the issue brief for Support. Ask an engineer to look up a request or update the incident.',
+      ENGINEER: 'You can look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
+      OWNER: 'You can look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
+    },
+    impact: 'Closing an incident signals recovery to staff. Check every linked case with Support first. If one client still cannot finish, keep the incident open.',
     goal: 'Investigate a client problem',
     purpose: 'Find an alert or an existing incident and collect enough detail for an engineer.',
     steps: [
@@ -56,6 +74,8 @@ export const guides = {
     help: 'Handling this shows who is investigating. If blank, ask the engineer on duty. Engineers and owners can take responsibility and set the next team update. Ask your shift lead if nobody replies.',
   },
   '/integrations': {
+    access: 'Check connection status here. A linked service has its own sign-in and permissions. Ask its administrator to change settings.',
+    impact: 'A disconnected service can leave attendance or payment records behind. Check what arrived before asking anyone to send it again.',
     goal: 'Check a service connection',
     purpose: 'See which outside services the Console can reach and which need setup.',
     steps: [
@@ -67,6 +87,8 @@ export const guides = {
     help: 'Ask engineering to restore a missing connection. Do not reinstall a tool or change keys to test it.',
   },
   '/agent-skills': {
+    access: 'You can review examples and copy a task. Running the task in another tool requires separate access.',
+    impact: 'A copied task can expose details if you add client records to it. Use sample figures and remove names before sharing.',
     goal: 'Choose a tool for a report or diagram',
     purpose: 'Read what each optional assistant tool does before using it.',
     steps: [
@@ -78,6 +100,8 @@ export const guides = {
     help: 'If a tool asks for private files, sign-in details or an unfamiliar permission, stop and ask the owner.',
   },
   '/knowledge': {
+    access: 'Use a guide to choose the next check. Ask the team named in the article to make changes outside your role.',
+    impact: 'Following advice for the wrong app or company can delay recovery. Confirm the customer’s screen and last successful step first.',
     goal: 'Find step-by-step instructions',
     purpose: 'Search for the problem in the words the client used.',
     steps: [
@@ -89,6 +113,12 @@ export const guides = {
     help: 'If no guide matches, use Investigate an issue in Monitoring & fixes and include the last successful step.',
   },
   '/releases': {
+    access: {
+      VIEWER: 'Compare versions and send the test result to an engineer to record. Ask the owner to confirm which apps are included.',
+      ENGINEER: 'You can record test results. With GitHub connected you can run tests, prepare a release or roll back the service. Only an owner can change the plan or approve publication.',
+      OWNER: 'You can change the release plan and record results. With GitHub connected you can start publication or review a waiting run. Confirm the version and affected apps first.',
+    },
+    impact: 'Publishing changes what clients use. Leaving an app out keeps its current version. If a change fails, check what is already live before taking another action.',
     goal: 'Check whether an update is live',
     purpose: 'Follow a software update from testing through owner approval to customer checks.',
     steps: [
@@ -100,6 +130,12 @@ export const guides = {
     help: 'If you lose the reply, ask the owner to check GitHub Actions before anyone tries again. Review changed versions from the beginning. Rolling back the shared service leaves database and website changes in place.',
   },
   '/pulls': {
+    access: {
+      VIEWER: 'Read the proposal and send its number to the author. Ask the owner about accepting the change.',
+      ENGINEER: 'With GitHub connected you can run full tests or close a proposal with a reason visible to everyone who can read it. Only an owner can merge it.',
+      OWNER: 'With GitHub connected you can run full tests, close the proposal or merge it. Review dependencies and the latest checks first.',
+    },
+    impact: 'A merged change can enter the release process. Check the live version before promising a fix to a client.',
     goal: 'Review a proposed software change',
     purpose: 'A pull request is a proposal to change CLOR. The number identifies it on GitHub, where the team stores code.',
     steps: [
@@ -111,6 +147,8 @@ export const guides = {
     help: 'Ask the author about unexpected files. Leave merging to the owner and avoid closing someone else’s work without agreement.',
   },
   '/log': {
+    access: 'You can search past actions and compare attempts. Ask the owner to investigate an unexpected change.',
+    impact: 'A failed attempt may be followed by a successful retry. Check the final account or service state before asking the client to repeat an action.',
     goal: 'Find who made a change',
     purpose: 'Check recorded Console actions, who performed them and when.',
     steps: [
@@ -122,6 +160,8 @@ export const guides = {
     help: 'If you see an unfamiliar access change, contact the owner promptly. Do not try to reverse it yourself.',
   },
   '/members': {
+    access: 'Only an owner can change staff access. Confirm the person and the approved role before inviting, resetting or removing access.',
+    impact: 'These changes affect the staff member’s Console access. For a customer’s company permissions, ask the company administrator to use Admin Centre.',
     goal: 'Manage staff access to Console',
     purpose: 'Give a verified colleague only the Console access their work requires.',
     steps: [
@@ -133,6 +173,8 @@ export const guides = {
     help: 'Keep another authorised owner available. If the identity is uncertain or the account is managed elsewhere, stop and contact the responsible owner.',
   },
   '/sign-in': {
+    access: 'Manage only your own sign-in. Connecting GitHub leaves your Console role unchanged.',
+    impact: 'Your sign-in does not change client access. If you see someone else’s account, sign out immediately so actions are recorded under the right name.',
     goal: 'Check my sign-in options',
     purpose: 'See which accounts belong to your Console identity.',
     steps: [
@@ -144,6 +186,8 @@ export const guides = {
     help: 'If you lose your phone or cannot sign in, ask a Console owner for recovery. Never borrow a colleague’s code.',
   },
   '/overview': {
+    access: 'Refresh a check and open its details. Ask the engineer on duty to investigate a failing service.',
+    impact: 'A shared service problem may affect several apps. A missing backup check affects recovery planning even while customers can work.',
     goal: 'Read service checks',
     purpose: 'Compare each service’s latest result and see when it was checked.',
     steps: [
@@ -155,6 +199,8 @@ export const guides = {
     help: 'If a check stays unavailable, tell the engineer what could not be confirmed. Never describe missing information as healthy.',
   },
   '/timeline': {
+    access: 'Compare times and open the original records. Ask the engineer to investigate a possible link before anyone reverses a change.',
+    impact: 'Reversing the wrong update can interrupt working clients. Confirm the affected task and when it first failed.',
     goal: 'Check what changed around a problem',
     purpose: 'Compare the order of alerts, releases and recorded decisions.',
     steps: [
@@ -166,6 +212,12 @@ export const guides = {
     help: 'If a source is missing or the times disagree, report the gap before anyone decides to reverse a change.',
   },
   '/release-health': {
+    access: {
+      VIEWER: 'Compare errors and response times. Send the version and affected task to the engineer on duty.',
+      ENGINEER: 'You can request an explanation when available. Check it against the measurements before recommending a change.',
+      OWNER: 'You can request an explanation when available. Confirm any recovery decision with the engineer using the measurements and client reports.',
+    },
+    impact: 'An increase in errors can mean clients are unable to save. Before retrying a payment, ask Support to check whether a receipt already exists.',
     goal: 'Check service quality after an update',
     purpose: 'Compare errors and speed before and after the shared service changed.',
     steps: [

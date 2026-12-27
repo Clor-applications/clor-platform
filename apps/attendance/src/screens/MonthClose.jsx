@@ -372,7 +372,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
                     <tr>
                       <td colSpan={6}>
                         {inKind.length ? (
-                          <EmptyState kind="filtered" totalCount={inKind.length} title="Nobody matches" description="Nobody matches the column filter." />
+                          <EmptyState kind="filtered" totalCount={inKind.length} title="Nobody matches" />
                         ) : openPeople.length ? (
                           <EmptyState icon={CheckCircle2} title="Nobody has this open" description="Pick another kind, or All." />
                         ) : (

@@ -231,7 +231,7 @@ export default function FinalSettlements() {
                 <tr>
                   <td colSpan={5}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No settlements match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No settlements match" />
                     ) : (
                       <EmptyState
                         icon={Handshake}

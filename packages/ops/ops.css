@@ -1052,8 +1052,10 @@ html[data-portal='ops'] .ws-stat-value {
   .ops-need {
     grid-template-columns: minmax(0, 1fr) auto;
   }
+  .ops-need--action > .ops-need-detail,
   .ops-need > .ws-pill {
     grid-column: 1 / -1;
+    justify-self: start;
   }
 }
 .ops-recent {
@@ -1575,6 +1577,7 @@ html[data-portal='ops'] #ops-main .ops-report-controls > input { flex: 1 1 16rem
 .ops-rule-form { padding-block: 16px; }
 .ops-rule-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .ops-rule-grid > div { gap: 6px; align-content: end; }
+.ops-rule-grid :is(.ui-input, .ui-select) { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .ops-rule-grid [role='alert'] { color: rgb(var(--ws-danger)); }
 html[data-portal='ops'] #ops-main .ops-filters > * { min-width: 0; max-width: 100%; }
 @media (max-width: 849px) {

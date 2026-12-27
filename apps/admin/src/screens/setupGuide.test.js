@@ -48,6 +48,25 @@ describe('setup guide', () => {
     expect(steps.some(step => step.screen === 'attendance')).toBe(false);
   });
 
+  it('separates disabled sign-ins from missing roles and clears each check independently', () => {
+    const access = (canSignIn, apps) => setupSteps({
+      ...base,
+      directory: { members: [
+        ...base.directory.members,
+        { userId: 'admin', status: 'ACTIVE', canSignIn, companies: [{ orgId: 'c1', isAdmin: true, apps: [] }] },
+        { userId: 'staff', status: 'ACTIVE', canSignIn: true, companies: [{ orgId: 'c1', apps }] },
+        { userId: 'suspended', status: 'SUSPENDED', canSignIn: false, companies: [{ orgId: 'c1' }] },
+      ] },
+    }).find(step => step.key === 'access');
+    const both = access(false, []);
+    expect(both.done).toBe(false);
+    expect(both.params).toEqual({ companyId: 'c1' });
+    expect(both.text).toMatch(/Sign-in is off for 1 member.*1 active person needs an app role/);
+    expect(access(false, ['accounting']).params).toEqual({ member: 'admin' });
+    expect(access(true, []).params).toEqual({ member: 'staff' });
+    expect(access(true, ['accounting']).done).toBe(true);
+  });
+
   it('flags a person in this company with no app', () => {
     const s = setupSteps({
       ...base,

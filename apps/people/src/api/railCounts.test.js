@@ -40,3 +40,15 @@ it('never asks for what this person may not read (a manager without hiring)', as
   expect(talent.listOpenings).not.toHaveBeenCalled();
   expect(personnel.listEmployees).not.toHaveBeenCalled();
 });
+
+it('asks for the waiting number once for the rail and the panel together', async () => {
+  const { peoplePanelCounts, peopleRailCounts } = await import('./railCounts.js');
+  /* A real answer takes a moment; only a question still on its way is shared. */
+  approvals.getWaiting.mockImplementation(() => new Promise((give) => { setTimeout(() => give({ waiting: 3, counts: {} }), 20); }));
+  personnel.listEmployees.mockResolvedValue({ employees: [{}], total: 9 });
+  talent.listOpenings.mockResolvedValue([]);
+  const [rail, panel] = await Promise.all([peopleRailCounts(), peoplePanelCounts({ tenant: tenant() })]);
+  expect(rail).toEqual({ overview: 3 });
+  expect(panel).toMatchObject({ approvals: 3, employees: 9 });
+  expect(approvals.getWaiting).toHaveBeenCalledTimes(1);
+});

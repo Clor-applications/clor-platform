@@ -18,7 +18,7 @@ export const branchesRouter = Router();
 branchesRouter.use(requireAuth, requireTenantContext);
 
 const branchSchema = z.object({
-  branchCode: z.string().min(1).max(20),
+  branchCode: z.string().trim().min(1).max(20),
   branchName: z.string().min(1).max(200),
   branchType: z.enum(['SERVICE', 'TRADING', 'BOTH']).default('SERVICE'),
   warehouse: z.object({
@@ -117,11 +117,17 @@ branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', Permis
    * this is fixing, so it must not be reachable by a half-failed create.
    */
   const created = await platformPrisma.$transaction(async (tx) => {
-    if (req.body.createOnly === true) {
-      const code = body.branchCode.trim().toUpperCase();
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`branch-import:${orgId}:${code}`}, 0))`;
-      if (await tx.branch.findFirst({ where: { accountId, orgId, branchCode: { equals: code, mode: 'insensitive' } }, select: { id: true } })) return null;
-    }
+    // Manual entry and imports must serialise on the same code. Older branches
+    // may have surrounding spaces. Compare literally, including % and _.
+    const code = body.branchCode.toUpperCase();
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`branch-import:${orgId}:${code}`}, 0))`;
+    const matches = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Branch"
+      WHERE "accountId" = ${accountId} AND "orgId" = ${orgId}
+        AND upper(btrim("branchCode")) = ${code}
+      LIMIT 1
+    `;
+    if (matches.length) return null;
     const branch = await tx.branch.create({
     data: {
       accountId,

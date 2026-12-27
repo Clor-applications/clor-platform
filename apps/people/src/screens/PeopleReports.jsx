@@ -101,7 +101,6 @@ export function LeavingReasons() {
               </tbody>
             </table>
           </div>
-          <p className="ui-caption">From exit interviews. Could have kept: HR’s view after the interview.</p>
         </>
       )}
     </section>

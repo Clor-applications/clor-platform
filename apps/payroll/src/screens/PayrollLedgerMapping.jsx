@@ -119,7 +119,7 @@ export default function PayrollLedgerMapping() {
         title="Ledger mapping"
         description="Which account each part of a salary posts to. Payroll cannot be written into the books until every component here has one."
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4 max-w-4xl">
+      <div className="pb-4 space-y-4 max-w-4xl">
 
       <LoadFailed message={error} onRetry={load} />
 

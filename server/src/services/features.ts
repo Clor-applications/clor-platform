@@ -1,6 +1,7 @@
 import { prisma } from '../utils/prisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { FEATURE_CATALOG, resolveFeatures } from '../constants/featureCatalog.js';
+import { oncePerRead } from '../utils/accessCache.js';
 import { entitlementFor, needsAny, upgradeHintFor } from './entitlements.js';
 
 /**
@@ -15,7 +16,13 @@ export const DETAILED_KEY = 'peopleDetailed';
 /** A Books client to read the company's saved settings through: the shared one, or the transaction the caller is in. */
 type BooksDb = Pick<typeof prisma, 'orgMaster'>;
 
-export async function getFeatures(accountId: string, orgId: string, db: BooksDb = prisma) {
+export async function getFeatures(accountId: string, orgId: string, db: BooksDb = prisma): Promise<Record<string, boolean>> {
+  if (db !== prisma) return readFeatures(accountId, orgId, db);
+  /* A copy each: the answer is shared by everything one request asks. */
+  return { ...(await oncePerRead(`features|${accountId}|${orgId}`, () => readFeatures(accountId, orgId, db))) };
+}
+
+async function readFeatures(accountId: string, orgId: string, db: BooksDb) {
   const rows = await platformPrisma.featureSetting.findMany({
     where: { accountId, orgId },
     select: { key: true, enabled: true },

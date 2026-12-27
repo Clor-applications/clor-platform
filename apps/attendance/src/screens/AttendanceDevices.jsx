@@ -305,7 +305,7 @@ export default function AttendanceDevices({ peopleTimePage, openScreen, menuLabe
                   <tr>
                     <td colSpan={10}>
                       {inTabRows.length ? (
-                        <EmptyState kind="filtered" totalCount={inTabRows.length} title="No readers match" description="Nothing in this tab matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={inTabRows.length} title="No readers match" />
                       ) : all.length ? (
                         <EmptyState icon={Cpu} title={tab === 'working' ? 'No readers working' : tab === 'attention' ? 'No readers need a look' : 'No readers switched off'} description="Pick All to see every reader." />
                       ) : (
@@ -1205,7 +1205,6 @@ function CloudDrawer({ device, onClose, onChanged }) {
         {device.lastError ? <p className="text-sm" role="alert" style={{ color: 'rgb(var(--neg))' }}>CLOR could not collect punches last time. Check the address and sign-in details, then choose Sync now.<span className="ui-caption block mt-1">For your IT person: {device.lastError}</span></p> : null}
         <section className="space-y-2" aria-labelledby="sync-h">
           <h3 id="sync-h" className="ui-t-sec">Punches</h3>
-          <p className="ui-caption">Pulled every few minutes. Sync now pulls at once; a date fetches older punches (up to 31 days back).</p>
           <div className="flex flex-wrap items-end gap-2">
             <Button variant="secondary" size="sm" loading={busy} onClick={() => sync()}>Sync now</Button>
             <input type="date" className="ui-input !w-auto" value={from} max={todayIst()} onChange={(e) => setFrom(e.target.value)} aria-label="Fetch from" />
@@ -1252,7 +1251,6 @@ function PullControls({ device, onChanged }) {
   return (
     <section className="space-y-2" aria-labelledby="sync-h">
       <h3 id="sync-h" className="ui-t-sec">Punches</h3>
-      <p className="ui-caption">Pulled every few minutes. Sync now pulls at once; a date fetches older punches (up to 31 days back).</p>
       <div className="flex flex-wrap items-end gap-2">
         <Button variant="secondary" size="sm" loading={busy} onClick={() => sync()}>Sync now</Button>
         <input type="date" className="ui-input !w-auto" value={from} max={todayIst()} onChange={(e) => setFrom(e.target.value)} aria-label="Fetch from" />

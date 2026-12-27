@@ -301,3 +301,50 @@ describe('Overview', () => {
 });
 
 
+
+describe('quote readiness on Overview', () => {
+  it.each(['SUPER_ADMIN', 'BILLING'])('guides %s to review prices before the first client quote', async role => {
+    api.opsHome.mockResolvedValue({ ...quiet, demoPricingStatus: 'NO_BOOK' });
+    const go = vi.fn();
+    render(<Home me={{ role }} has={() => true} go={go} />);
+    expect(await screen.findByText('No price book is published')).toBeVisible();
+    expect(screen.getByText(/Before the first client quote/)).toBeVisible();
+    expect(screen.queryByText('Nothing needs you today.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open price books' }));
+    expect(go).toHaveBeenCalledWith('pricing');
+  });
+
+  it('directs Sales to Finance when the published list has no eligible plans', async () => {
+    api.opsHome.mockResolvedValue({ ...quiet, demoPricingStatus: 'NO_PLANS' });
+    const go = vi.fn();
+    render(<Home me={{ role: 'SALES' }} has={() => true} go={go} />);
+    expect(await screen.findByText('No published plan is available for demo quotes')).toBeVisible();
+    expect(screen.getByText(/Ask Finance/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Open demo pricing' }));
+    expect(go).toHaveBeenCalledWith('demoPricing');
+  });
+
+  it('keeps callbacks visible during a pricing outage and offers a fresh check', async () => {
+    api.opsHome.mockResolvedValue({ ...quiet, followUpsDue: 1, demoPricingStatus: 'UNAVAILABLE' });
+    const go = vi.fn();
+    render(<Home me={{ role: 'SALES' }} has={() => true} go={go} />);
+    expect(await screen.findByText('Could not check demo prices')).toBeVisible();
+    expect(screen.getByText('1 follow-up due')).toBeVisible();
+    expect(screen.queryByText('No price book is published')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open demo pricing' }));
+    expect(go).toHaveBeenCalledWith('demoPricing');
+  });
+
+  it.each([['BILLING', 'pricing'], ['SALES', 'demoPricing']])('hides an unavailable pricing destination for %s', async (role, page) => {
+    api.opsHome.mockResolvedValue({ ...quiet, demoPricingStatus: 'NO_BOOK' });
+    render(<Home me={{ role }} has={key => key !== page} go={vi.fn()} />);
+    expect(await screen.findByText('Nothing needs you today.')).toBeVisible();
+    expect(screen.queryByText('No price book is published')).toBeNull();
+  });
+
+  it.each([['SUPPORT', 'NO_BOOK'], ['READ_ONLY', 'NO_BOOK'], ['SALES', 'READY']])('does not invent work for %s with %s', async (role, demoPricingStatus) => {
+    api.opsHome.mockResolvedValue({ ...quiet, demoPricingStatus });
+    render(<Home me={{ role }} has={() => true} go={vi.fn()} />);
+    expect(await screen.findByText('Nothing needs you today.')).toBeVisible();
+  });
+});

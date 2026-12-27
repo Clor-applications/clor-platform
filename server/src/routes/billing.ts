@@ -13,6 +13,8 @@ import { APP_CATALOG } from '../constants/appCatalog.js';
 import { PLAN_CATALOG } from '../constants/planCatalog.js';
 import { getSubscription, appAccess, lapseReason } from '../services/subscriptions.js';
 import { applyGatewayEvent, recordRejected } from '../billing/events.js';
+import { standingNotice } from '../billing/standing.js';
+import { tellPaymentFailed } from '../billing/paymentFailed.js';
 import { activeGateway, isCode, manualPayTo, webhookGateway } from '../billing/providers.js';
 import { rawText } from '../billing/webhookKit.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
@@ -86,6 +88,8 @@ export async function providerWebhook(req: Request, res: Response) {
     return res.status(400).json({ error: check.reason });
   }
   const r = await applyGatewayEvent(check.event);
+  /* Told after the event is kept. A mail problem never makes the provider send the event again. */
+  if (!r.duplicate) await tellPaymentFailed(check.event).catch((e) => console.error('[billing] failed-payment email:', e instanceof Error ? e.message : e));
   res.json({ received: true, duplicate: Boolean(r.duplicate) });
 }
 
@@ -171,7 +175,10 @@ billingRouter.get('/billing/subscription', async (req, res) => {
   /* `reason`: why the apps are read-only when they are (a trial that ended), in the sentence the shell shows. */
   /* Who may ask for a change (anyone who may change settings) and who may stop the plan (the account owner). */
   const [mayChange, owner] = mayViewPlan ? await Promise.all([mayPayInvoices(req), isOwner(accountId, req.auth!.userId)]) : [false, false];
-  res.json({ subscription: plan, ...access, subscribedApps: access.entitledApps, reason: lapseReason(sub), mayChangePlan: mayChange, mayStopPlan: owner });
+  /* `notice`: the trial's last days, or an unpaid renewal, for the people who can do something about it. */
+  const { grace, ...standing } = access;
+  const notice = mayChange ? standingNotice(sub, grace) : null;
+  res.json({ subscription: plan, ...standing, subscribedApps: access.entitledApps, reason: access.inGoodStanding ? null : lapseReason(sub), notice, mayChangePlan: mayChange, mayStopPlan: owner });
 });
 
 /**

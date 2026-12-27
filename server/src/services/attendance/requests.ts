@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { peoplePrisma, peopleWrite, afterPeopleCommit } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { ISO_DATE, closedMonthRefusal, employeeIn, fail, instants, isHoliday, shiftFor, today, withNames, writeDay } from './days.js';
 import { isHHMM, isOvernight, isWeeklyOff, istDate, istTime } from './compute.js';
@@ -69,7 +70,7 @@ export const rulesSchema = z.object({ MISSED_PUNCH: ruleSchema, WFH: ruleSchema,
 
 /** The company's request rules: what is saved over the defaults, kind by kind. */
 export async function rulesFor(orgId: string): Promise<Record<Kind, Rule>> {
-  const s = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { requestRules: true } });
+  const s = await attendanceSettingsOf(orgId);
   const saved = (s?.requestRules && typeof s.requestRules === 'object' ? s.requestRules : {}) as Partial<Record<Kind, Partial<Rule>>>;
   return Object.fromEntries(KINDS.map((k) => [k, { ...DEFAULT_RULES[k], ...(saved[k] || {}) }])) as Record<Kind, Rule>;
 }

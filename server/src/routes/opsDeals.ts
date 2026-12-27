@@ -12,6 +12,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { getSubscription, setSubscription } from '../services/subscriptions.js';
+import { demoPlans } from '../services/ops/demoPricing.js';
 import { samplePlans } from '../services/pricing/seed.js';
 import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
@@ -21,6 +22,7 @@ import { ALREADY_WAITING, approvalSettings, askApproval, lockApprovalAccount, sa
 import { expectPlanUnchanged } from '../services/ops/grants.js';
 import { buyerFor, createDraft } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
+import { isPlugin, pluginHostIn } from '../constants/pluginCatalog.js';
 import { audit, customerTitle } from './ops.js';
 
 /**
@@ -400,9 +402,6 @@ const demoQuote = dealFields.pick({ ref: true, period: true, quantity: true, off
   requestId: z.string().min(1).max(100).optional(),
   version: z.number().int().nullable(),
 }).strict();
-const demoPlans = (plans: ReturnType<typeof samplePlans>) =>
-  plans.filter((p) => p.apps.every((a) => SELLABLE_APP_CODES.includes(a))).map(fromBookPlan);
-
 opsDealsRouter.get('/ops/demo-pricing', (_req, res) =>
   outsideTenant('ops: demo price options', async () => {
     const [book, offers] = await Promise.all([
@@ -720,11 +719,18 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
       }
 
       const keep = new Map((before?.items || []).map((i) => [i.appCode, i]));
+      /*
+       * A deal prices apps, never add-ons. One staff put on a running plan stays
+       * beside an app it works with. One given on a trial ends with the trial:
+       * keeping it free for good is asked for again under Change apps.
+       */
+      const addOns = ['active', 'past_due'].includes(before?.status || '') ? (before?.items || []).filter((i) => isPlugin(i.appCode) && pluginHostIn(i.appCode, plan.apps)) : [];
       await setSubscription(
         id,
         {
           /* People carries Attendance, as everywhere else a plan is set. */
-          apps: [...new Set([...plan.apps, ...(plan.apps.includes('people') ? ['attendance'] : [])])].map((appCode) => ({ appCode, tier: keep.get(appCode)?.tier ?? null, seats: deal.quantity, priceModel: 'plan', unitAmount: null })),
+          apps: [...new Set([...plan.apps, ...(plan.apps.includes('people') ? ['attendance'] : [])])].map((appCode) => ({ appCode, tier: keep.get(appCode)?.tier ?? null, seats: deal.quantity, priceModel: 'plan', unitAmount: null as number | null }))
+            .concat(addOns.map((i) => ({ appCode: i.appCode, tier: i.tier, seats: i.seats as number, priceModel: i.priceModel as string, unitAmount: i.unitAmount }))),
           status: v.status,
           billingInterval: deal.period === 'YEARLY' ? 'year' : 'month',
           trialEndsAt: v.status === 'trialing' ? firstDay : null,

@@ -122,8 +122,45 @@ export type IrpResult = {
   signedQr?: string;
   signedInvoice?: string;
   error?: string;
+  /**
+   * The request may have reached the portal, but no clear answer came back (a timeout, a dropped connection, an
+   * unreadable reply). The document may or may not be registered, so this is never recorded as a refusal.
+   */
+  unsure?: boolean;
+  /** The document itself never reached the portal (no gateway set up, sign-in refused, no connection). */
+  unsent?: boolean;
+  /** The portal answered that this document is already registered. */
+  duplicate?: boolean;
   raw?: unknown;
 };
+
+/** Failures that happen before a connection exists: nothing was sent, so nothing can have been registered. */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+const mayHaveArrived = (err: any) => !NOT_SENT.has(String(err?.cause?.code || err?.code || ''));
+
+/** The IRN the portal already holds for this document, when its "duplicate IRN" answer (code 2150) carries one. */
+const duplicateIrn = (body: any): Partial<IrpResult> & { duplicate: boolean } => {
+  const layers = [body, body?.data, body?.result, body?.Data, body?.response].filter((x) => x && typeof x === 'object');
+  let duplicate = false;
+  for (const layer of layers) {
+    let info = layer.InfoDtls ?? layer.infoDtls ?? layer.info_dtls;
+    if (typeof info === 'string') {
+      try { info = JSON.parse(info); } catch { info = null; }
+    }
+    for (const row of Array.isArray(info) ? info : info ? [info] : []) {
+      if (String(row?.InfCd ?? row?.infCd ?? '').toUpperCase() !== 'DUPIRN') continue;
+      duplicate = true;
+      let d = row.Desc ?? row.desc;
+      if (typeof d === 'string') {
+        try { d = JSON.parse(d); } catch { d = null; }
+      }
+      const irn = d?.Irn ?? d?.irn;
+      if (irn) return { duplicate, irn: String(irn), ackNo: String(d.AckNo ?? d.ackNo ?? ''), ackDate: String(d.AckDt ?? d.ackDt ?? '') };
+    }
+  }
+  return { duplicate };
+};
+const isDuplicateText = (error?: string) => /duplicate irn|\b2150\b/i.test(String(error || ''));
 
 type FetchLike = (url: string, init?: any) => Promise<{ status: number; json: () => Promise<any>; text: () => Promise<string> }>;
 
@@ -143,6 +180,8 @@ const authHeaders = (cfg: EInvoiceConfig): Record<string, string> => ({
   ...(cfg.gstin ? { gstin: cfg.gstin } : {}),
   ...cfg.headers,
 });
+
+const NO_IRN = 'IRP did not return an IRN';
 
 /** Pull IRN fields out of the many response shapes gateways use. */
 const parseIrpResponse = (body: any): IrpResult => {
@@ -178,7 +217,7 @@ const parseIrpResponse = (body: any): IrpResult => {
   } else if (errors) {
     error = String(errors);
   }
-  return { ok: false, error: error || 'IRP did not return an IRN', raw: body };
+  return { ok: false, error: error || NO_IRN, raw: body };
 };
 
 // ---------------------------------------------------------------------------
@@ -322,7 +361,7 @@ async function nicCall(
   doFetch: FetchLike
 ): Promise<IrpResult> {
   const session = await nicAuthenticate(orgId, cfg, doFetch);
-  if ('error' in session) return { ok: false, error: session.error };
+  if ('error' in session) return { ok: false, unsent: true, error: session.error };
 
   const data = nicCrypto.aesEncrypt(session.sek, Buffer.from(JSON.stringify(payload), 'utf8'));
 
@@ -334,28 +373,30 @@ async function nicCall(
       body: JSON.stringify({ Data: data }),
     });
   } catch (err: any) {
-    return { ok: false, error: `Could not reach the NIC e-Invoice API: ${String(err?.message || err)}` };
+    return { ok: false, unsure: mayHaveArrived(err), unsent: !mayHaveArrived(err), error: `Could not reach the NIC e-Invoice API: ${String(err?.message || err)}` };
   }
 
   let body: any = null;
   try {
     body = await res.json();
   } catch {
-    return { ok: false, error: `NIC API answered ${res.status} with a non-JSON body` };
+    return { ok: false, unsure: true, error: `NIC API answered ${res.status} with a non-JSON body` };
   }
 
   if (String(body?.Status) !== '1') {
     // An expired token comes back as an auth error; drop the session so the
     // next attempt re-authenticates instead of failing forever.
     nicSessions.delete(orgId);
-    return { ok: false, error: nicErrors(body), raw: body };
+    const known = duplicateIrn(body);
+    const error = nicErrors(body);
+    return { ok: false, unsure: res.status >= 500 && !body?.ErrorDetails, error, ...known, duplicate: known.duplicate || isDuplicateText(error), raw: body };
   }
 
   let decoded: any;
   try {
     decoded = nicDecryptData(session.sek, String(body.Data));
   } catch (err: any) {
-    return { ok: false, error: `Could not decrypt the NIC response: ${String(err?.message || err)}`, raw: body };
+    return { ok: false, unsure: true, error: `Could not decrypt the NIC response: ${String(err?.message || err)}`, raw: body };
   }
 
   return {
@@ -379,11 +420,11 @@ export async function registerOnIrp(
   doFetch: FetchLike = fetch as unknown as FetchLike
 ): Promise<IrpResult> {
   const cfg = await getEInvoiceConfig(orgId);
-  if (!cfg) return { ok: false, error: SANDBOX_HINT };
+  if (!cfg) return { ok: false, unsent: true, error: SANDBOX_HINT };
 
   if (cfg.provider === 'NIC') {
     const result = await nicCall(orgId, cfg, '/eicore/v1.03/Invoice', payload, doFetch);
-    if (result.ok && !result.irn) return { ok: false, error: 'NIC accepted the call but returned no IRN', raw: result.raw };
+    if (result.ok && !result.irn) return { ok: false, unsure: true, error: 'NIC accepted the call but returned no IRN', raw: result.raw };
     return result;
   }
 
@@ -396,7 +437,7 @@ export async function registerOnIrp(
       body: JSON.stringify(payload),
     });
   } catch (err: any) {
-    return { ok: false, error: `Could not reach the e-Invoice gateway: ${String(err?.message || err)}` };
+    return { ok: false, unsure: mayHaveArrived(err), unsent: !mayHaveArrived(err), error: `Could not reach the e-Invoice gateway: ${String(err?.message || err)}` };
   }
 
   let body: any = null;
@@ -404,14 +445,19 @@ export async function registerOnIrp(
     body = await res.json();
   } catch {
     const text = await res.text().catch(() => '');
-    return { ok: false, error: `Gateway answered ${res.status} with a non-JSON body${text ? `: ${text.slice(0, 200)}` : ''}` };
+    return { ok: false, unsure: true, error: `Gateway answered ${res.status} with a non-JSON body${text ? `: ${text.slice(0, 200)}` : ''}` };
   }
 
-  if (res.status >= 400) {
-    const parsed = parseIrpResponse(body);
-    return { ok: false, error: parsed.error || `Gateway answered ${res.status}`, raw: body };
+  const parsed = parseIrpResponse(body);
+  const known = duplicateIrn(body);
+  if (known.duplicate || (!parsed.ok && isDuplicateText(parsed.error))) {
+    return { ok: false, error: parsed.error || 'Duplicate IRN', ...known, duplicate: true, raw: body };
   }
-  return parseIrpResponse(body);
+  if (res.status >= 400) {
+    return { ok: false, unsure: res.status >= 500, unsent: [401, 403, 429].includes(res.status), error: parsed.error || `Gateway answered ${res.status}`, raw: body };
+  }
+  /* Accepted, with neither an IRN nor a reason: not a refusal. */
+  return !parsed.ok && parsed.error === NO_IRN ? { ...parsed, unsure: true } : parsed;
 }
 
 /**

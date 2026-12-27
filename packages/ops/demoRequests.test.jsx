@@ -57,6 +57,43 @@ describe('Demo requests in the operator console', () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it('only offers trial creation once a closed enquiry has been reopened and saved', async () => {
+    const closed = { ...asha, status: 'NOT_A_FIT' };
+    api.one.mockResolvedValueOnce({ request: closed, history: [] })
+      .mockResolvedValue({ request: { ...asha, status: 'CONTACTED' }, history: [] });
+    api.set.mockResolvedValue({});
+    render(<DemoRequestDetail id="d1" role="SALES" quote={vi.fn()} />);
+    const status = await screen.findByRole('combobox', { name: 'Status' });
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Preview price' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send a link' })).toBeNull();
+    fireEvent.change(status, { target: { value: 'CONTACTED' } });
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save status and note' }));
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Preview price' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send a link' })).toBeEnabled();
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
+  it('reloads a request closed by another operator and keeps End access available', async () => {
+    const updatedAt = '2026-12-20T08:12:00.000Z';
+    const explore = { state: 'active', sendCount: 1, sentAt: updatedAt, expiresAt: '2027-01-03T08:12:00.000Z' };
+    api.one.mockResolvedValueOnce({ request: { ...asha, updatedAt }, history: [] })
+      .mockResolvedValue({ request: { ...asha, status: 'NOT_A_FIT' }, explore, history: [] });
+    api.create.mockRejectedValue({ status: 409, data: { code: 'REQUEST_CLOSED' } });
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create account' }));
+    await pickOption(await screen.findByLabelText('State of the head office'), 'Karnataka');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create account' }).at(-1));
+    expect(await screen.findByText(/save to reopen it/)).toBeVisible();
+    expect(api.create).toHaveBeenCalledWith('d1', expect.objectContaining({ reviewedAt: updatedAt }));
+    expect(api.create).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'End access' })).toBeEnabled();
+  });
+
   it('saves a status with a note, and creates the account with the state chosen', async () => {
     api.one.mockResolvedValue({ request: asha, account: null, history: [] });
     api.set.mockResolvedValue({});
@@ -195,6 +232,34 @@ describe('staff demo schedule', () => {
     fireEvent.click(await screen.findByText('Try again'));
     expect(await screen.findByText(/No hosts available/)).toBeInTheDocument();
     expect(api.team).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the booking and draft when a host loses access, then offers a handover', async () => {
+    api.one.mockResolvedValue({ request: booked, history: [] });
+    api.team.mockResolvedValueOnce({ team: [{ userId: 'u-ravi', name: 'Ravi Sales' }] })
+      .mockResolvedValue({ team: [{ userId: 'u-leela', name: 'Leela' }] });
+    api.set.mockRejectedValueOnce({ status: 400, data: { code: 'DEMO_HOST_UNAVAILABLE' } }).mockResolvedValue({});
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    fireEvent.change(await screen.findByLabelText('Follow up on'), { target: { value: '2030-05-09' } });
+    click('Save status and note');
+    expect(await screen.findByText(/Ravi Sales cannot take new work/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save status and note' })).toBeDisabled();
+    expect(screen.getByLabelText('Follow up on')).toHaveValue('2030-05-09');
+    expect(api.set).toHaveBeenCalledTimes(1);
+    await pickOption(screen.getByLabelText('Looked after by'), 'Leela');
+    click('Save status and note');
+    await waitFor(() => expect(api.set).toHaveBeenLastCalledWith('d1', {
+      reviewedAt, status: 'NEW', note: null, assignedToUserId: 'u-leela', followUpAt: '2030-05-09T00:00:00+05:30',
+    }));
+  });
+
+  it('allows cancellation without reassigning the inaccessible host', async () => {
+    api.one.mockResolvedValue({ request: booked, history: [] });
+    api.team.mockResolvedValue({ team: [] });
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    await screen.findByText(/Ravi Sales cannot take new work/);
+    click('Cancel demo');
+    expect(screen.getByRole('button', { name: 'Confirm cancellation' })).toBeEnabled();
   });
 
   it('requires a host, sends the chosen India time and retains the separate call date', async () => {
@@ -406,6 +471,17 @@ describe('Calls after account setup', () => {
     expect(await screen.findByText(/3 Jan 2026 .*India/)).toBeInTheDocument();
     expect(screen.queryByText('Record call result')).toBeNull();
     expect(screen.queryByLabelText('Follow up on')).toBeNull();
+  });
+
+  it('explains the handover before another call and still lets staff end follow-up', async () => {
+    api.team.mockResolvedValue({ team: [] });
+    const save = await start('NO_ANSWER');
+    fireEvent.change(screen.getByLabelText('Next call (India)'), { target: { value: '2099-03-01' } });
+    expect(await screen.findByText(/Close this form and choose another team member/)).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Call result'), { target: { value: 'CLOSED' } });
+    expect(save).toBeEnabled();
+    expect(api.call).not.toHaveBeenCalled();
   });
 
   it('requires another date for a missed call and displays the saved history', async () => {

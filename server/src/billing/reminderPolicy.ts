@@ -1,3 +1,5 @@
+import { ASKING_TEMPLATES } from './paymentRequestTemplates.js';
+import { invoicing } from './invoicing.js';
 import { z } from 'zod';
 import type { EmailOutbox } from '../generated/platform/index.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
@@ -67,14 +69,14 @@ export async function reminderGate(accountId: string, cycle: string, now: Date) 
 
 // Check immediately before delivery as well as when scheduling. This path
 // also covers an old outbox row claimed by the retry job after a restart.
-export async function beforeReminder(row: EmailOutbox, now: Date): Promise<Date | string | null> {
+export async function beforeReminder(row: EmailOutbox, now: Date, initialSource?: 'manual' | 'automatic'): Promise<Date | string | null> {
   const { accountId, relatedId, relatedType, templateKey } = row;
   const trial = relatedType === 'TrialReminder';
-  const renewal = relatedType === 'BillingInvoice' && ['billing.invoice_overdue', 'billing.invoice_reminder', 'billing.renewal_invoice'].includes(templateKey);
-  if (!trial && !renewal) return null;
+  const invoice = relatedType === 'BillingInvoice' && ASKING_TEMPLATES.includes(templateKey);
+  if (!trial && !invoice) return null;
   if (!accountId || !relatedId) return 'The account or payment record is missing.';
   return outsideTenant('billing: verify the reminder before delivery', async () => {
-    let cycle: string;
+    let cycle: string | null = null;
     if (trial) {
       const sub = await db.subscription.findUnique({ where: { accountId } });
       const end = sub?.trialEndsAt;
@@ -85,22 +87,33 @@ export async function beforeReminder(row: EmailOutbox, now: Date): Promise<Date 
     } else {
       const inv = await db.billingInvoice.findFirst({ where: { accountId, id: relatedId } });
       if (!inv || inv.status !== 'ISSUED' || inv.paymentReviewId) return 'The invoice no longer requires a payment request.';
-      if (!inv.renewalFor) return null;
       const { recipientFor } = await import('./invoiceEmail.js');
       const recipient = await recipientFor(inv);
       if (!recipient || recipient.email.trim().toLowerCase() !== row.toEmail.trim().toLowerCase()) return 'The billing recipient changed.';
-      // The initial tax invoice is a billing document, separate from reminder preferences.
+      // A requested copy and the original invoice are billing documents.
+      // They still require a current recipient and an open, undisputed bill.
+      if (templateKey === 'billing.invoice_issued') return null;
       if (templateKey === 'billing.renewal_invoice') {
         const sub = await db.subscription.findUnique({ where: { accountId } });
         if (!await db.account.count({ where: { id: accountId, suspendedAt: null } })) return 'Account access is paused.';
         return !sub || sub.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd || istDate(sub.currentPeriodEnd) !== inv.renewalFor
           ? 'The renewal is no longer current.' : null;
       }
-      if (inv.remindersOff) return 'Reminders stopped on this invoice.';
-      cycle = 'renewal:' + inv.renewalFor;
+      // Only a confirmed manual reminder can override an automation stop.
+      // The first attempt precedes the outbox link. Retries need a matching
+      // record, and a failed-payment notice is always automatic.
+      const automaticNotice = templateKey === 'billing.payment_failed';
+      const manual = !automaticNotice && (initialSource === 'manual' || (!initialSource &&
+        Boolean(await db.billingInvoiceSend.findFirst({ where: {
+          invoiceId: inv.id, accountId, outboxId: row.id, kind: 'REMINDER', auto: false, toEmail: row.toEmail,
+        }, select: { id: true } }))));
+      if (!manual && inv.remindersOff) return 'Automatic reminders stopped on this invoice.';
+      if (!manual && !(await invoicing()).reminders.on) return 'Automatic reminders are switched off.';
+      if (!inv.renewalFor && !await db.account.count({ where: { id: accountId, suspendedAt: null } })) return 'Account access is paused.';
+      if (inv.renewalFor) cycle = 'renewal:' + inv.renewalFor;
     }
     const stopped = await db.emailOptOut.findUnique({ where: { email_templateKey: { email: row.toEmail.trim().toLowerCase(), templateKey } } });
     if (stopped) return 'The recipient stopped these reminders.';
-    return reminderGate(accountId, cycle, now);
+    return cycle ? reminderGate(accountId, cycle, now) : null;
   });
 }

@@ -1,0 +1,112 @@
+name: ARM image
+
+# For the move to the faster server, which is ARM (deploy/aws/README.md,
+# "Moving to the faster server").
+#
+# On a pull request that touches how the images are made: builds both images on
+# an ARM machine, applies every migration to an empty database with the API
+# image, starts it and asks /ready. No credentials, nothing is stored.
+#
+# By hand: adds an ARM build to a release already in the image store, so the
+# same release starts on both servers. It changes the image store only, and
+# waits in the `production` environment for an owner's approval.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/arm-image.yml
+      - docker/api.cloudrun.Dockerfile
+      - console/api/Dockerfile
+      - server/scripts/cloudrun-start.sh
+      - scripts/add-arm-image.sh
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Which image.
+        type: choice
+        options: [api, console]
+        required: true
+      release:
+        description: The release, seven characters of its commit (as on the Console's Releases page).
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/postgres
+
+      - name: Build both images on ARM
+        run: |
+          docker build -f docker/api.cloudrun.Dockerfile -t clor-api:arm server &
+          API=$!
+          docker build -f console/api/Dockerfile -t clor-console:arm console/api
+          wait "$API"
+          test "$(docker image inspect -f '{{.Architecture}}' clor-api:arm)" = arm64
+          test "$(docker image inspect -f '{{.Architecture}}' clor-console:arm)" = arm64
+
+      - name: Migrate an empty database, start, answer
+        run: |
+          for db in main payroll people platform; do
+            docker exec clor-pg createdb -U clor_ci "clor_$db"
+          done
+          base=postgresql://clor_ci:clor_ci@localhost:5434
+          {
+            echo "NODE_ENV=production"
+            echo "PORT=8080"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "MAIL_SECRET_KEY=$(openssl rand -hex 32)"
+            echo "DATABASE_URL=$base/clor_main"
+            echo "PAYROLL_DATABASE_URL=$base/clor_payroll"
+            echo "PEOPLE_DATABASE_URL=$base/clor_people"
+            echo "PLATFORM_DATABASE_URL=$base/clor_platform"
+          } > "$RUNNER_TEMP/api.env"
+          docker run --rm --network host --env-file "$RUNNER_TEMP/api.env" -e MIGRATE_ONLY=1 clor-api:arm
+          docker run -d --name api --network host --env-file "$RUNNER_TEMP/api.env" clor-api:arm
+          for _ in $(seq 1 36); do
+            if curl --fail --silent --max-time 10 http://127.0.0.1:8080/ready; then echo; exit 0; fi
+            sleep 5
+          done
+          docker logs --tail 80 api
+          exit 1
+
+  add:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::This runs from main, not from $GITHUB_REF."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ap-south-1
+          role-session-name: arm-image-${{ github.run_id }}
+
+      - name: Add the ARM build
+        env:
+          IMAGE: ${{ inputs.image }}
+          RELEASE: ${{ inputs.release }}
+        run: scripts/add-arm-image.sh "$IMAGE" "$RELEASE"

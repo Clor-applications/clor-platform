@@ -1,4 +1,5 @@
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { attendanceSettingsOf } from './settingsRow.js';
 import { isWeeklyOff } from './compute.js';
 import type { periodContext } from './days.js';
 import { capOvertime, hasOvertimeCaps, overCapWords, overtimeCapFrom, overtimeDayType, overtimePolicyOf, weightedOvertime, type CapReason, type OvertimeDayType, type OvertimePolicy } from './overtimePolicy.js';
@@ -110,7 +111,7 @@ export function overtimeTotals(days: Map<string, OvertimeDay> | undefined, dates
  */
 export async function overtimeDaysFor(accountId: string, orgId: string, asked: Array<{ employeeId: string; date: string }>) {
   const { periodContext: load } = await import('./days.js');
-  const empty = { policy: policyOfSettings(await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { overtimePolicy: true } })), days: new Map<string, Map<string, OvertimeDay>>() };
+  const empty = { policy: policyOfSettings(await attendanceSettingsOf(orgId)), days: new Map<string, Map<string, OvertimeDay>>() };
   if (!asked.length) return empty;
   const dates = asked.map((a) => a.date).sort();
   const ctx = await load(accountId, orgId, dates[0], dates[dates.length - 1], { employeeIds: [...new Set(asked.map((a) => a.employeeId))] });

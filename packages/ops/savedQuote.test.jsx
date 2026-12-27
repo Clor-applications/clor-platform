@@ -1,8 +1,9 @@
+import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from './api';
 import { DemoPricing } from './DemoPricing';
-import { SavedQuote } from './SavedQuote';
+import { QuoteCheck, SavedQuote } from './SavedQuote';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -102,6 +103,19 @@ it.each([
   fireEvent.change(screen.getByLabelText(label), { target: { value: label === 'Plan' ? replacement.ref : 'YEARLY' } });
   expect(await screen.findByText('Was ₹720. Now ₹900.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Replace quote' })).toBeDisabled();
+});
+
+it.each([
+  ['Check saved quote', deal],
+  ['Check subscription status', null],
+])('focuses the recovery action before the first paint for %s', (label, estimate) => {
+  let initialFocus;
+  function Recovery() {
+    useLayoutEffect(() => { initialFocus = document.activeElement; }, []);
+    return <QuoteCheck data={data} estimate={estimate} />;
+  }
+  render(<Recovery />);
+  expect(initialFocus).toBe(screen.getByRole('button', { name: label }));
 });
 
 it.each([false, true])('checks an interrupted save without replaying it (replacement %s)', async replacement => {

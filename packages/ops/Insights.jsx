@@ -86,7 +86,6 @@ export function Insights({ views, go }) {
         ) : null}
 
         <Panel title="Month by month">
-          <p className="ws-card-blurb">Select a linked figure to check its records. Amounts are in Indian rupees and dates use India time.</p>
           {message && <p role="alert">{message}</p>}
           <div className="ops-report-controls">
             <select className="ui-select" disabled={exporting} aria-label="Report period" value={range} onChange={e => setView({ metric, range: Number(e.target.value) })}>

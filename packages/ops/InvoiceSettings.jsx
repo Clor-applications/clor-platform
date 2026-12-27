@@ -274,7 +274,6 @@ function Renewals({ s: settings, mayChange, onSaved }) {
                 {due ? `Issue ${plural(due, 'selected invoice')}` : list === null ? 'Issue invoices' : list.some(canIssue) ? 'Select invoices' : page || more ? 'Nothing due on this page' : 'Nothing due now'}
               </Button>
             ) : null}
-            <span className="ws-card-blurb">Asks for a code from your authenticator app. It also runs on its own every six hours.</span>
           </div>
         ) : null}
       </form>
@@ -387,7 +386,6 @@ function Reminders({ s: settings, mayChange, onSaved, openTemplates }) {
             <Button plain className="ws-btn" loading={busy} disabled={!changed} type="submit">
               Save reminders
             </Button>
-            <span className="ws-card-blurb">Asks for a code from your authenticator app. It runs on its own through the day.</span>
           </div>
         ) : null}
       </form>

@@ -8,6 +8,7 @@
 #   clor-server.sh switch <image>     make that image the live one; put the old one back if it does not come up
 #   clor-server.sh serving            print the image serving now
 #   clor-server.sh console <image>    start (or replace) the Engineering Console's API with that image
+#   clor-server.sh measure <image>    time this machine's processor and its way to the database (about 3 seconds)
 #
 # It also keeps two small records in /opt/clor/state for the Console to read:
 # serving.json (which release serves, since when) and migration.json (how the
@@ -113,5 +114,18 @@ case "${1:-}" in
     done
     echo "the Console is serving $IMAGE"
     ;;
-  *) sed -n '2,14p' "$0" >&2; exit 2 ;;
+  measure)
+    # Reads nothing from the database: it only opens connections and closes them.
+    IMAGE=${2:?image}; docker pull --quiet "$IMAGE" >/dev/null
+    DB_HOST=$(aws ssm get-parameter --name /clor/prod/DB_HOST --with-decryption --query Parameter.Value --output text)
+    docker run --rm -e DB_HOST="$DB_HOST" "$IMAGE" node -e '
+      const net = require("net");
+      const middle = (a) => a.sort((x, y) => x - y)[a.length >> 1].toFixed(1);
+      const work = () => { const t = performance.now(); let o = { a: [] }; for (let i = 0; i < 2000; i++) o.a.push({ i, name: "row " + i });
+        for (let i = 0; i < 100; i++) o = JSON.parse(JSON.stringify(o)); return performance.now() - t; };
+      const connect = () => new Promise((ok, no) => { const t = performance.now(); const s = net.connect(5432, process.env.DB_HOST, () => { ok(performance.now() - t); s.destroy(); }); s.on("error", no); });
+      (async () => { work(); const cpu = Array.from({ length: 9 }, work), way = []; for (let i = 0; i < 20; i++) way.push(await connect());
+        console.log(process.arch + ": the same work " + middle(cpu) + " ms, a new connection to the database " + middle(way) + " ms"); })().catch((e) => { console.error(e.message); process.exit(1); });'
+    ;;
+  *) sed -n '2,15p' "$0" >&2; exit 2 ;;
 esac

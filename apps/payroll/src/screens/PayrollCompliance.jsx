@@ -295,14 +295,13 @@ export default function PayrollCompliance({ params } = {}) {
       <PageHeader
         entity="compliance"
         title="Compliance"
-        description="The rates payroll deducts for provident fund, ESI, professional tax, Labour Welfare Fund and income tax, and when each took effect."
         actions={
           <Button variant="secondary" loading={busy === 'seed'} onClick={seed}>
             Add the standard rates
           </Button>
         }
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
 
       <LoadFailed message={error} onRetry={load} />
 

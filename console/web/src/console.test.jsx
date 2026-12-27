@@ -140,6 +140,23 @@ describe('Releases', () => {
     expect(screen.queryByText('Record a pass')).toBeNull();
     expect(screen.queryByText('Leave unchanged')).toBeNull();
   });
+  it('focuses customer checks and shows a mismatched app before a separate waiting review', async () => {
+    window.history.replaceState({}, '', '/releases?focus=publication');
+    try {
+      const apiRow = { ...evidence.rows[0], matched: false, status: 'DIFFERENT', review: { status: 'waiting', url: 'https://github.com/review/44' } };
+      api.releases.mockResolvedValue(releases({ evidence: { ...evidence, rows: [apiRow, evidence.rows[1]] } }));
+      show(<Releases me={{ role: 'VIEWER' }} />);
+      const heading = await screen.findByRole('heading', { name: 'What customers can use' });
+      await waitFor(() => expect(heading).toHaveFocus());
+      expect(screen.getByText('Check Ops Portal.')).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Open release run' })).toHaveAttribute('href', 'https://github.com/review/44');
+      expect(screen.getByRole('link', { name: 'Open web review' })).toBeVisible();
+      expect(screen.queryByText('Office check needed')).toBeNull();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('requires an explicit signed-in result and sends the observed version without a release operation', async () => {
     const user = userEvent.setup();
     api.releases.mockResolvedValue(releases({ next: 'NOTHING', evidence }));
@@ -584,8 +601,11 @@ it.each(['81', '79', 'garbage', '80&run=81'])('never offers a different approval
     show(<Releases me={{ role: 'OWNER' }} />);
     expect(await screen.findByRole('link', { name: 'Release #80' })).toHaveAttribute('href', '/releases?run=80');
     if (id === '81') {
-      expect(document.getElementById('release-run-81')).toHaveFocus();
-      expect(api.runSteps).toHaveBeenCalledWith(81);
+      // The other run's link can render before focus and step loading effects run.
+      await waitFor(() => {
+        expect(document.getElementById('release-run-81')).toHaveFocus();
+        expect(api.runSteps).toHaveBeenCalledWith(81);
+      });
     } else {
       expect(screen.getByText(/linked run could not be confirmed/)).toBeVisible();
       expect(api.runSteps).not.toHaveBeenCalled();

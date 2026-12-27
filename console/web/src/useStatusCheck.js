@@ -7,7 +7,7 @@ const MAX_AGE = 5 * 60_000;
 const WAIT = 30_000;
 const expiredError = new Error('These results are at least five minutes old. Check again before you update anyone.');
 
-async function read(load) {
+export async function readStatus(load) {
   const started = Date.now();
   const tooSlow = new Error('The check took too long. Try again. If it still fails, ask the engineer on duty.');
   let timer;
@@ -26,7 +26,7 @@ async function read(load) {
 
 /** Read-only status pages only. Never time out or repeat a submitted change. */
 export function useStatusCheck(load) {
-  const { data, loading, error, reload } = useLoad(() => read(load), [load]);
+  const { data, loading, error, reload } = useLoad(() => readStatus(load), [load]);
   const [expiredRead, setExpiredRead] = useState(null);
   useEffect(() => {
     if (!data) return;

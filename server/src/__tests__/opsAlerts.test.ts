@@ -49,6 +49,29 @@ describe('what the alerts job finds', () => {
   }, 60_000);
 });
 
+it('preserves one reviewed change and its audit entry when owners save together', async () => {
+  const a = await staff('SUPER_ADMIN');
+  const b = await staff('SUPER_ADMIN');
+  const path = '/api/ops/alerts';
+  const reviewed = (await request(app).get(path).set(a.h).expect(200)).body.rules;
+  const save = (user: typeof a, changes: object) => request(app).put(path + '/rules').set(user.h)
+    .send({ reviewed, rules: { ...reviewed, ...changes } });
+  const history = () => db(() => platformPrisma.operatorAuditEvent.findMany({ where: {
+    action: 'OPS_ALERT_RULES_UPDATED', operatorUserId: { in: [a.userId, b.userId] },
+  } }));
+  try {
+    const replies = await Promise.all([save(a, { trialEndingDays: 9 }), save(b, { urgentTicketMinutes: 23 })]);
+    expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+    const applied = replies.find(r => r.status === 200)!.body.rules;
+    expect(applied).toEqual(replies[0].status === 200 ? { ...reviewed, trialEndingDays: 9 } : { ...reviewed, urgentTicketMinutes: 23 });
+    await save(a, { ticketWaitHours: 5 }).expect(409);
+    expect((await request(app).get(path).set(b.h).expect(200)).body.rules).toEqual(applied);
+    expect(await history()).toMatchObject([{ detail: { before: reviewed, after: applied } }]);
+  } finally {
+    await db(() => platformPrisma.platformSetting.deleteMany({ where: { key: 'ops.alertRules' } }));
+  }
+}, 60_000);
+
 it('uses owner-approved alert thresholds in the automatic evaluation', async () => {
   const owner = await staff('SUPER_ADMIN');
   const support = await staff('SUPPORT');
@@ -63,8 +86,9 @@ it('uses owner-approved alert thresholds in the automatic evaluation', async () 
   try {
     expect((await db(() => collectFindings(now))).some((finding) => finding.key === 'trial:' + customer.accountId)).toBe(false);
     await request(app).put(alerts + '/rules').set(support.h).send({ ...initial, trialEndingDays: 7 }).expect(403);
-    await request(app).put(alerts + '/rules').set(owner.h).send({ ...initial, urgentTicketMinutes: 0 }).expect(400);
-    await request(app).put(alerts + '/rules').set(owner.h).send({ ...initial, trialEndingDays: 7 }).expect(200);
+    await request(app).put(alerts + '/rules').set(owner.h).send({ reviewed: initial, rules: { ...initial, urgentTicketMinutes: 0 } }).expect(400);
+    await request(app).put(alerts + '/rules').set(owner.h).send({ ...initial, trialEndingDays: 7 }).expect(409);
+    await request(app).put(alerts + '/rules').set(owner.h).send({ reviewed: initial, rules: { ...initial, trialEndingDays: 7 } }).expect(200);
     expect((await db(() => collectFindings(now))).find((finding) => finding.key === 'trial:' + customer.accountId)).toMatchObject({ audience: 'SALES' });
     expect((await request(app).get(alerts).set(support.h).expect(200)).body.rules.trialEndingDays).toBe(7);
   } finally {

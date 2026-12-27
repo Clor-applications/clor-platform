@@ -98,6 +98,15 @@ describe('Explore links in the operator console', () => {
     await waitFor(() => expect(api.passes).toHaveBeenLastCalledWith({ state: 'ended', page: 0 }));
   });
 
+  it('keeps access revocation available but hides Resend on a closed request', async () => {
+    const closed = { ...pass, demoRequest: { ...pass.demoRequest, status: 'NOT_A_FIT' } };
+    api.passes.mockResolvedValue({ total: 1, page: 0, pageSize: 25, active: 1, passes: [closed] });
+    render(<ExploreLinks role="SUPPORT" openRequest={vi.fn()} />);
+    expect(await screen.findByText('Request closed')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'End access' })).toBeEnabled();
+  });
+
   it('ends access after asking, and resends', async () => {
     api.passes.mockResolvedValue({ total: 1, page: 0, pageSize: 25, active: 1, passes: [pass] });
     api.end.mockResolvedValue({ sessionsEnded: 1 });

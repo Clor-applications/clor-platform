@@ -1,3 +1,4 @@
+import { ASKING_TEMPLATES } from './paymentRequestTemplates.js';
 import { cancelUnsent } from '../services/mailer.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 
@@ -13,7 +14,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
  */
 
 /** Every wording that asks for an invoice's money. */
-export const ASKING_TEMPLATES = ['billing.invoice_issued', 'billing.invoice_reminder', 'billing.invoice_overdue', 'billing.renewal_invoice'];
+export { ASKING_TEMPLATES };
 
 export async function cancelUnsentInvoiceMail(invoiceId: string, why: 'PAID' | 'VOID' | 'REVIEW'): Promise<number> {
   const reason = why === 'REVIEW' ? 'Payment is under review. Collection paused.' : why === 'PAID' ? 'Not sent: the invoice was paid before this email went.' : 'Not sent: the invoice was cancelled before this email went.';

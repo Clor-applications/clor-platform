@@ -3742,3 +3742,12 @@ button.ws-stat:hover {
 
 /* Keep the chart's accessible data table within its one-pixel frame. */
 .ws-usage .ck-sr { table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
+
+.ws-usage .ws-usage-table button.ws-row-link {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.ws-usage #us-idle { scroll-margin-top: 5rem; }

@@ -72,7 +72,7 @@ export default function ReportInsights({ openScreen }) {
 
   return (
     <div className="space-y-3">
-      <PageHeader entity="report" title="Attendance insights" introduction="How attendance is going this month and over recent months. Figures are the same as the Monthly attendance summary." />
+      <PageHeader entity="report" title="Attendance insights" />
       <div className="pb-8 space-y-4">
         <section className="ui-card flex flex-wrap items-end gap-3 p-4" aria-label="Filters">
           <div className="ui-segmented" role="tablist" aria-label="Months">
@@ -192,7 +192,6 @@ export default function ReportInsights({ openScreen }) {
               ].map(([title, list, noun]) => (
                 <section key={title} className="ui-card p-4 space-y-2" aria-label={title}>
                   <h2 className="ui-t-sec">{title}</h2>
-                  <p className="ui-caption">This month. Open a name to see their days.</p>
                   {list.length ? (
                     <ul className="divide-y">
                       {list.map((p) => (

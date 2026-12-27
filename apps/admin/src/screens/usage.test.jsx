@@ -68,6 +68,22 @@ const nav = [{ key: 'billing' }, { key: 'members' }];
 describe('Workspace → Usage', () => {
   beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
 
+  it('clears the old company and viewer immediately and withholds sign-ins for billing access', async () => {
+    api.getAccountMe.mockResolvedValueOnce({ role: 'OWNER' }).mockResolvedValueOnce({ role: 'BILLING_ADMIN' });
+    api.getAccountOverview.mockResolvedValueOnce(overview).mockResolvedValueOnce({
+      ...overview, companies: [{ ...overview.companies[0], name: 'Second company' }],
+    });
+    api.memberDirectory.mockResolvedValue(directory);
+    const { rerender } = render(<Usage tenant={{ id: 'o1' }} user={{ id: 'first' }} navItems={nav} />);
+    expect(await screen.findByText('Meera Iyer')).toBeVisible();
+    rerender(<Usage tenant={{ id: 'o2' }} user={{ id: 'second' }} navItems={[...nav, { key: 'security' }]} />);
+    expect(screen.queryByText('Meera Iyer')).toBeNull();
+    expect(screen.queryByText('Kaveri Traders')).toBeNull();
+    expect(await screen.findByText('Second company')).toBeVisible();
+    expect(screen.queryByText('People signed in each week')).toBeNull();
+    expect(api.memberDirectory).toHaveBeenCalledTimes(1);
+  });
+
   it('shows seats by app, who is not signing in, each open company and the plan allowance', async () => {
     api.getAccountMe.mockResolvedValue({ role: 'OWNER' });
     api.getAccountOverview.mockResolvedValue(overview);
@@ -145,4 +161,47 @@ describe('Workspace → Usage', () => {
     render(<Usage tenant={{ id: 'o1' }} catalog={catalog} navItems={nav} />);
     expect(await screen.findByText('Everyone with a seat has signed in during the last 30 days.')).toBeInTheDocument();
   });
+});
+
+it('focuses the weekly review and opens the selected member without changing access', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN' });
+  api.getAccountOverview.mockResolvedValue(overview);
+  api.memberDirectory.mockResolvedValue(directory);
+  const openScreen = vi.fn();
+  render(<Usage params={{ review: 'access' }} navItems={nav} openScreen={openScreen} />);
+  expect(await screen.findByRole('heading', { name: 'Not signing in' })).toHaveFocus();
+  expect(screen.getByText(/Check with each person/)).toBeVisible();
+  expect(screen.queryByText(/frees the seat/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Review access for Meera Iyer' }));
+  expect(openScreen).toHaveBeenCalledWith('members', { member: 'u3' });
+});
+
+it('does not offer a member shortcut without Members access', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN' });
+  api.getAccountOverview.mockResolvedValue(overview);
+  api.memberDirectory.mockResolvedValue(directory);
+  render(<Usage navItems={[]} />);
+  expect(await screen.findByText('Meera Iyer')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Review access for/ })).toBeNull();
+  expect(screen.getByText(/Ask an account owner/)).toBeVisible();
+});
+
+it('treats a missing directory as unknown and recovers to the requested review', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER' });
+  api.getAccountOverview.mockResolvedValue(overview);
+  api.memberDirectory.mockResolvedValueOnce({}).mockResolvedValue(directory);
+  render(<Usage params={{ review: 'access' }} navItems={nav} />);
+  expect(await screen.findByText(/Seat counts could not be loaded/)).toBeVisible();
+  expect(screen.queryByText(/No one has a seat/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Try again/i }));
+  expect(await screen.findByRole('heading', { name: 'Not signing in' })).toHaveFocus();
+});
+
+it('does not count an invalid date as an unused seat', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN' });
+  api.getAccountOverview.mockResolvedValue(overview);
+  api.memberDirectory.mockResolvedValue({ members: [member({ lastSignInAt: 'unknown' })] });
+  render(<Usage navItems={nav} />);
+  expect(await screen.findByText(/Seat counts could not be loaded/)).toBeVisible();
+  expect(screen.queryByText(/Never signed in|Invalid Date|NaN days/)).toBeNull();
 });

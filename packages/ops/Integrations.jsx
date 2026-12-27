@@ -71,7 +71,6 @@ export function Integrations({ go, has }) {
       </div>
     </Panel>
     <Panel title="Plugin catalogue">
-      <p className="ws-card-blurb">Access depends on each company’s subscription and staff permissions.</p>
       <div className="ops-plugin-grid">{PLUGINS.map(p => <article key={p.id}>
         <h3>{p.name}</h3>
         {p.contributes.rail.map(group => <p key={group.app}>{group.app === 'admin' ? 'Admin Centre' : APP_NAMES[group.app]} · {group.items.map(i => i.label).join(', ')}</p>)}

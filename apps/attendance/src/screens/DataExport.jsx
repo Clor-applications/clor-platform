@@ -84,7 +84,7 @@ export default function DataExport() {
     }
   };
 
-  const header = <PageHeader entity="settings" title="Export data" introduction="Take data out: what, for when, as a spreadsheet or for another system." />;
+  const header = <PageHeader entity="settings" title="Export data" />;
   /* Nothing this person may read: say so, rather than offer a list that would be refused. */
   if (!dataset) {
     return (
@@ -138,7 +138,6 @@ export default function DataExport() {
           </div>
           <button type="button" className="ui-btn ui-btn-primary w-full" disabled={busy} onClick={go}><Download size={16} aria-hidden="true" /> {busy ? 'Preparing…' : 'Export'}</button>
           {note ? <p className="ui-caption" role="status">{note}</p> : null}
-          <p className="ui-caption">The whole company (every table, for backup or moving away) is under your profile → Export company data.</p>
         </li>
       </ol>
       </div>

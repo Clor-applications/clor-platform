@@ -68,7 +68,6 @@ export default function WeeklyOffPolicy({ openScreen }) {
       <PageHeader
         entity="shift"
         title="Weekly off policy"
-        introduction="The days off of the people on each shift."
         description={
           <>
             Everyone without a shift follows the{' '}

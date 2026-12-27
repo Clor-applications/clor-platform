@@ -72,7 +72,7 @@ opsExploreRouter.get('/ops/explore/passes', (req, res) =>
       platformPrisma.explorePass.count({ where: { revokedAt: null, expiresAt: { gt: now } } }),
     ]);
     const ids = [...new Set(rows.map((r) => r.demoRequestId).filter(Boolean))] as string[];
-    const requests = ids.length ? await platformPrisma.demoRequest.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, company: true } }) : [];
+    const requests = ids.length ? await platformPrisma.demoRequest.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, company: true, status: true } }) : [];
     const byId = new Map(requests.map((r) => [r.id, r]));
     res.json({
       total,
@@ -90,7 +90,8 @@ opsExploreRouter.post('/ops/explore/passes/:id/resend', requireOperatorRole('SAL
     const id = String(req.params.id);
     const pass = await platformPrisma.explorePass.findUnique({ where: { id } });
     if (!pass) return res.status(404).json({ error: 'No such link' });
-    const r = pass.demoRequestId ? await platformPrisma.demoRequest.findUnique({ where: { id: pass.demoRequestId }, select: { name: true, apps: true } }) : null;
+    const r = pass.demoRequestId ? await platformPrisma.demoRequest.findUnique({ where: { id: pass.demoRequestId }, select: { name: true, apps: true, status: true } }) : null;
+    if (r?.status === 'NOT_A_FIT') return res.status(409).json({ error: 'This request is closed. Open the demo request and save a new status before sending a link.', code: 'REQUEST_CLOSED' });
     const done = await resendExplorePass(id, r?.name || '', r?.apps || (pass.app ? [pass.app] : []));
     await audit(req, 'EXPLORE_RESENT', {}, { demoRequestId: pass.demoRequestId || undefined, explorePassId: id, reopened: Boolean(done?.reopened), first: false });
     res.json({ explore: passSummary(done?.pass) });

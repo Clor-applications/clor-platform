@@ -38,6 +38,23 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
+it('keeps failed tasks, mixed apps and pending approvals in the same private note without free text', () => {
+  const evidence = { target: 'a'.repeat(40), rows: [
+    { id: 'platform', status: 'MIXED', hosts: [
+      { id: 'ops', status: 'OK', sha: 'b'.repeat(40), name: 'private-name' },
+      { id: 'people', status: 'OK', sha: 'a'.repeat(40) },
+      { id: 'private-id', status: 'UNAVAILABLE' },
+    ] },
+    { id: 'books', status: 'FAILED', history: [{ note: 'private-task' }] },
+  ] };
+  const note = shiftNote(feed, overview, { ...release, evidence }, now);
+  expect(note).toContain('failed for Standalone Books');
+  expect(note).toContain('Check Ops Portal.');
+  expect(note).toContain('/releases?focus=publication');
+  expect(note).toContain('#55');
+  expect(note).not.toMatch(/People|private-/);
+});
+
 it('hands off a backup warning or a missing result without authorising recovery', () => {
   const note = tone => shiftNote(feed, { ...overview, rows: [{ key: 'backup', checkedAt: now, tone }] }, release, now);
   expect(note('bad')).toContain('pause the release');
@@ -186,4 +203,43 @@ it('flags a disappearing warning once and keeps the previous service claim out o
   expect(note.match(/Urgent/g)).toHaveLength(1);
   expect(note).toContain('Notifications and Daily overview differ');
   expect(note).not.toContain('check for an existing record');
+});
+
+it('hands over a partial rollout alongside a decision without sharing private details or excluded destinations', () => {
+  const evidence = { target: 'a'.repeat(40), status: 'PARTIAL', rows: [
+    { id: 'api', status: 'CHECKED' }, { id: 'platform', status: 'DIFFERENT', note: 'private-note' },
+    { id: 'books', status: 'UNCHANGED' }, { id: 'private-name', status: 'UNKNOWN' },
+  ] };
+  const note = shiftNote(feed, overview, { ...release, evidence }, now);
+  expect(note).toContain('Only part of the update is confirmed');
+  expect(note).toContain('Check with the release owner about Platform apps.');
+  expect(note).toContain('Release decision');
+  expect(note).toContain('/releases?focus=publication');
+  expect(note).not.toMatch(/Standalone Books|private-/);
+});
+
+it('requires a fresh incident read when a second support ticket arrives during handover', async () => {
+  const notice = { kind: 'INCIDENT', incidentId: incident.id, id: 'incident:1', alarmId: incident.alarmId,
+    alarmState: 'ALARM', step: incident.step, contact: incident.contact, supportCount: 1 };
+  const home = count => <DeveloperHome me={{ role: 'VIEWER' }} go={vi.fn()} notifications={{
+    data: { events: [{ ...notice, supportCount: count }] }, events: [notice], reload: vi.fn(),
+  }} />;
+  const { rerender } = render(home(1));
+  await click('Prepare shift handover');
+  expect(panel().getByRole('button', { name: 'Copy handover' })).toBeVisible();
+  rerender(home(2));
+  expect(panel().getByText(/Notifications changed/)).toBeVisible();
+  expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
+  await click('Refresh handover');
+  expect(panel().getByText(/linked tickets differ/i)).toBeVisible();
+  expect(panel().getByText(/This note includes/)).toHaveFocus();
+  expect(panel().queryByText(/1 linked support ticket/)).toBeNull();
+  const extra = { kind: 'SUPPORT', code: 'private-second', symptom: 'private-description' };
+  vi.mocked(api.incidents).mockResolvedValue({ ...feed, incidents: [{ ...incident, events: [...incident.events, extra] }] });
+  await click('Refresh handover');
+  await click('Copy handover');
+  expect(copy.mock.calls[0][0]).toContain('2 linked support tickets.');
+  expect(copy.mock.calls[0][0]).toContain('each ticket separately');
+  expect(copy.mock.calls[0][0]).not.toMatch(/private-|differ/);
+  expect(copy).toHaveBeenCalledTimes(1);
 });

@@ -463,7 +463,6 @@ function AlertSettings({ initial, onClose, onSaved }) {
       open
       onClose={onClose}
       title="Reader alerts"
-      description="One email when a problem starts, one when it clears."
       dirty={dirty}
       actions={
         <>

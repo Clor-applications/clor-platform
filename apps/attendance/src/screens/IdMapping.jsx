@@ -61,7 +61,6 @@ export default function IdMapping({ openScreen, menuLabel }) {
       <PageHeader
         entity="reader"
         title={menuLabel || 'Employee ID mapping'}
-        introduction="Reader IDs against employees: what matches nobody, who has left but is still on a reader, who has no ID."
         /* The four counts as a count line, not tiles (DESIGN.md "Page header"; design audit step 2). */
         counts={data ? [
           { key: 'unmatched', label: data.counts.unmatched === 1 ? 'unknown ID with punches' : 'unknown IDs with punches', value: data.counts.unmatched, tone: 'neg' },
@@ -231,7 +230,6 @@ function SiteIdsEditor({ initial, onClose, onSaved }) {
       open
       onClose={onClose}
       title="Reader ID at a site"
-      description="For a site whose readers know this person by a different number."
       dirty={Boolean(current) && JSON.stringify(rows) !== JSON.stringify(current.sites)}
       widthClass="w-[min(34rem,96vw)]"
       actions={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} disabled={!current} onClick={save}>Save</Button></>}

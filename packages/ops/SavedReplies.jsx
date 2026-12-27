@@ -82,7 +82,6 @@ function Editor({ reply, onClose, onSaved }) {
               <option key={a} value={a}>{appWord(a)}</option>
             ))}
           </select>
-          <span className="ui-caption">Replies for a ticket’s own app are offered first.</span>
         </label>
         {/* Round 55 (canned replies B): a help page the reply links to. */}
         <label className="grid gap-1">

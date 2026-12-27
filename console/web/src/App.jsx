@@ -333,13 +333,17 @@ function SignedInConsole({ me, load, signOut }) {
               <button type="button" className="ui-btn ui-btn-brand" onClick={() => go('/')}>Open Daily overview</button>
               <button type="button" className="ui-btn ui-btn-secondary" onClick={() => go('/sign-in')}>Check my sign-in</button>
             </div>
-          </section> : <ScreenBoundary key={current.path} label={current.label}>
-            <OperatorGuide current={current} screens={screens} role={me.role} go={go} />
-            <React.Suspense fallback={<Loading />}>
-              <Screen me={me} go={go} reloadMe={load} notifications={notifications}
-                initialQuery={knowledgeQuery} />
-            </React.Suspense>
-          </ScreenBoundary>}
+          </section> : <React.Fragment key={current.path}>
+            <ScreenBoundary label="the page guide">
+              <OperatorGuide current={current} screens={screens} role={me.role} go={go} />
+            </ScreenBoundary>
+            <ScreenBoundary label={current.label}>
+              <React.Suspense fallback={<Loading />}>
+                <Screen me={me} go={go} reloadMe={load} notifications={notifications}
+                  initialQuery={knowledgeQuery} />
+              </React.Suspense>
+            </ScreenBoundary>
+          </React.Fragment>}
         </main>
       </div>
     </GuardProvider>

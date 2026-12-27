@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Request, Response, NextFunction } from 'express';
 
+import { scopeKey } from './tenantScope.js';
+
 // Request-local promises avoid stale permissions across API workers. A new
 // authenticated request must see a branch transfer even with an old token.
 const requestAccess = new AsyncLocalStorage<Map<string, Promise<unknown>> | null>();
@@ -60,6 +62,27 @@ export async function cachedAccess<T>(key: string, load: () => Promise<T>, keep:
     .finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
+}
+
+/**
+ * A company setting read once for the whole of one read request (the subscription, the feature switches, the plan).
+ *
+ * Opening People Home asked for the subscription 41 times, because every permission check and app guard asks again.
+ * Unlike `cachedAccess` nothing here outlives the request, and nothing is remembered at all in a request that may
+ * write, in a background job, or under `withFreshAccess`: those read the database every time, as before. The company
+ * the database is told about is part of the key, so an answer read across companies is never given inside one.
+ * The value is shared by the request's callers, who must not change it. A read request that does write one of these
+ * settings calls `forgetRequestReads` after.
+ */
+export function oncePerRead<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const local = requestAccess.getStore();
+  if (!local) return load();
+  return cachedAccess(`read|${scopeKey()}|${key}`, load);
+}
+
+/** Forget what this request has read so far: for the few reads that settle a setting on the way. */
+export function forgetRequestReads() {
+  requestAccess.getStore()?.clear();
 }
 
 export function clearAccessCache() {

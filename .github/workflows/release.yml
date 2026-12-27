@@ -3,8 +3,9 @@ name: Release
 # A release of CLOR, run on GitHub's machines instead of one Mac. It runs
 # scripts/release-aws.sh, the same script and the same steps as by hand
 # (deploy/aws/README.md), so there is one release path, not two. The API image
-# is built here: the AWS server is x86, like these machines, and too small to
-# build it itself.
+# is built here, on a machine with the live server's processor: x86, or ARM once
+# the repository variable API_RUNNER is ubuntu-24.04-arm (deploy/aws/README.md,
+# "Moving to the faster server"). The script stops if the two do not match.
 #
 # Started from the Engineering Console (console.clor.in, Releases) or from
 # this page by somebody who may write to the repository. Either way nothing
@@ -88,7 +89,7 @@ jobs:
 
   release:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.API_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     environment: production
     permissions:

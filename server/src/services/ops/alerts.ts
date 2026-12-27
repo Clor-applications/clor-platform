@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { platformPrisma } from '../../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 import { exclusive, leaseFor } from '../jobLease.js';
@@ -12,6 +12,7 @@ import { ticketCode } from '../support/tickets.js';
 import { customerTitle } from '../../routes/ops.js';
 import { apiErrorsSince } from './apiErrors.js';
 import { countWords as plural } from '../../utils/istDate.js';
+import { FAILED_PAYMENTS } from '../../billing/paymentFailed.js';
 
 /**
  * Alerts for CLOR staff (Ops plan P1). Every ten minutes the job looks at what
@@ -57,8 +58,8 @@ export const alertRulesSchema = z.object({
   apiErrorsPerQuarterHour: z.number().int().min(1).max(100),
 });
 
-export async function opsAlertRules() {
-  const configured = await platformPrisma.platformSetting.findUnique({ where: { key: OPS_ALERT_RULES_KEY }, select: { value: true } });
+export async function opsAlertRules(db: PlatformDb = platformPrisma) {
+  const configured = await db.platformSetting.findUnique({ where: { key: OPS_ALERT_RULES_KEY }, select: { value: true } });
   const result = alertRulesSchema.safeParse(configured?.value);
   return result.success ? result.data : RULES;
 }
@@ -175,6 +176,21 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
   const failed = await apiErrorsSince(at(15 * MIN), now);
   if (failed.count >= rules.apiErrorsPerQuarterHour) {
     out.push({ key: 'api-errors', kind: 'errors', severity: 'critical', audience: 'SUPPORT', title: `CLOR failed ${plural(failed.count, 'request')} in the last 15 minutes`, detail: failed.worst ? `Most often: ${failed.worst.route} (${plural(failed.worst.count, 'time')}). Tell engineering; the details are in Error Reporting.` : 'Tell engineering; the details are in Error Reporting.', link: { page: 'health' } });
+  }
+  /* A refused webhook is a wrong secret or a stranger posting; either way payments may be going unrecorded. */
+  const [refused, failedPayments] = await Promise.all([
+    platformPrisma.paymentEvent.groupBy({ by: ['gateway'], where: { status: 'REJECTED', receivedAt: { gt: at(DAY) } }, _count: { _all: true } }),
+    platformPrisma.paymentEvent.findMany({ where: { type: { in: FAILED_PAYMENTS }, accountId: { not: null }, receivedAt: { gt: at(DAY) } }, select: { accountId: true }, take: 500 }),
+  ]);
+  for (const r of refused)
+    out.push({ key: `payment-refused:${r.gateway}`, kind: 'webhook', severity: 'critical', audience: 'BILLING', title: `${plural(r._count._all, 'payment event')} from ${r.gateway === 'razorpay' ? 'Razorpay' : r.gateway === 'cashfree' ? 'Cashfree' : r.gateway} refused in the last day`, detail: 'The signature could not be checked, so nothing was applied. Compare the webhook secret in Payments with the provider’s dashboard.', link: { page: 'payments' } });
+  const tries = new Map<string, number>();
+  for (const p of failedPayments) tries.set(p.accountId!, (tries.get(p.accountId!) || 0) + 1);
+  const payers = await customerNames([...tries.keys()]);
+  for (const [id, n] of tries) {
+    /* The account id in an event is only a label until it matches a customer. */
+    if (!payers.has(id)) continue;
+    out.push({ key: `payment-failed:${id}`, kind: 'invoice', severity: 'warning', audience: 'BILLING', accountId: id, title: `${payers.get(id)}: ${plural(n, 'online payment')} failed in the last day`, detail: 'Check whether they paid another way before contacting them.', link: { page: 'customers', id } });
   }
   return out;
 }

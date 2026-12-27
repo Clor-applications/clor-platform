@@ -67,7 +67,6 @@ export default function PunchEvidence({ open, onClose, people = [], initial = {}
       open={open}
       onClose={onClose}
       title="Attendance evidence"
-      description="Every punch of one person in a period: reader ID and serial, when it was made and when CLOR received it, how it was verified, the work-site check, and the day’s trust."
       widthClass="w-[min(36rem,96vw)]"
       actions={
         <>

@@ -198,7 +198,6 @@ export default function PayrollAdjustments() {
     <DocumentListShell
       entity="payAdjustment"
       title="Adjustments"
-      description="One-off earnings and deductions for a single month, such as a bonus, an arrear or a recovery. Approved before payroll pays them."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search adjustments…', label: 'Search adjustments' }}
@@ -258,7 +257,7 @@ export default function PayrollAdjustments() {
                 <tr>
                   <td colSpan={7}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No adjustments match" description="Nothing in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="No adjustments match" />
                     ) : !openPeriods.length && !(all || []).length ? (
                       <EmptyState
                         icon={Percent}
@@ -511,7 +510,6 @@ const AdjustmentForm = ({ row, people, components, periods, encashments, onCance
               <label className="flex items-center gap-2"><input type="radio" name="adj-how" checked={!form.counted} onChange={() => set({ counted: false })} /> An amount</label>
               <label className="flex items-center gap-2"><input type="radio" name="adj-how" checked={form.counted} onChange={() => set({ counted: true })} /> Count × rate</label>
             </div>
-            <span className="ui-caption">Count × rate shows both on the payslip: canteen meals, pieces made, night shifts.</span>
           </fieldset>
         ) : null}
 
@@ -562,7 +560,6 @@ const AdjustmentForm = ({ row, people, components, periods, encashments, onCance
             <label className="ui-label" htmlFor="adj-correction">Why is the amount corrected?</label>
             <SuggestInput id="adj-correction" value={form.correctionReason} onChange={(v) => set({ correctionReason: v })} maxLength={160} placeholder="e.g. Agreed with the owner, 2 Nov" suggestions={[]} aria-label="Why is the amount corrected?" {...v.props('correctionReason')} />
             <FieldError error={v.error('correctionReason')} id={v.errorId('correctionReason')} />
-            <span className="ui-caption">Kept on this adjustment and in the audit log.</span>
           </div>
         ) : null}
 

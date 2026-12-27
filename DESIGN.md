@@ -701,8 +701,20 @@ Admin centre and Ops follow Books' measurements (`packages/ui/src/books-layout.c
 a pale wash of the app's primary (8%), 12px semibold, with 1px rules between columns; 40px rows
 at 13px; text left, figures right, dates centred; 36px fields with a `#C8C8C8`
 edge and 8px corners; 13px semibold buttons, 36px (28px small), white secondary
-with a `#C8C8C8` edge, filled red danger. Each app keeps its own primary colour
-and fonts. Home pages are not changed.
+with a `#C8C8C8` edge, filled red danger. Each app keeps its own primary colour.
+
+The page frame follows Books too (owner, 26 Dec 2026): the page is white and full width with one
+12px gutter; the title sits in the bar at the top, 24px bold in the sans face on every app, with no
+icon beside it; "How this works" sits in that bar, not on a line above it; the path above a title
+shows only when it has three levels or more; tables run edge to edge with no frame (on phones, where
+rows are cards, they keep the gutter); an empty list is centred; a section that only holds cards has
+no frame of its own. Serif figures and headings stay on Home pages only.
+
+A page has no caption that repeats its title or explains what a list is. Words that stay: a warning,
+a legal duty or deadline, what an action will do, who may do it, what a figure counts, a field's
+hint, and the line on a first-use empty list.
+
+Home pages keep their own layout and are not changed by any of this.
 
 ## Cross-app finishing details
 

@@ -212,7 +212,7 @@ export default function PayrollReports({ menuLabel, params } = {}) {
           )
         }
       />
-      <div className="px-5 lg:px-7 pb-8 space-y-4">
+      <div className="pb-4 space-y-4">
 
       <LoadFailed message={error} onRetry={load} />
 

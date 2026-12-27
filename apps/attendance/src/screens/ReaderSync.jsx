@@ -84,7 +84,6 @@ export default function ReaderSync({ menuLabel } = {}) {
     <DocumentListShell
       entity="reader"
       title={menuLabel || 'Sync monitoring'}
-      introduction="Who is on which reader. Enrol once on any reader and CLOR copies fingerprints and faces to the rest."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search people…', label: 'Search people' }}
@@ -160,7 +159,7 @@ export default function ReaderSync({ menuLabel } = {}) {
                 <tr>
                   <td colSpan={data.readers.length + 3}>
                     {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="Nobody matches" description="Nobody in this tab matches the search or the column filters." />
+                      <EmptyState kind="filtered" totalCount={inTab.length} title="Nobody matches" />
                     ) : (
                       <EmptyState
                         icon={Fingerprint}

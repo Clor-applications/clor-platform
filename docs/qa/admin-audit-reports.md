@@ -22,3 +22,15 @@ Under Default view and export columns, choose the columns to keep. Action always
 Ship the API before the web app. The web app disables export if it cannot verify the server count. No schema changes. Each request rechecks account access. The cut-off excludes newer records and the client checks the total and event IDs before downloading. Display names reflect the current directory. Large exports use browser memory for the selected report. Check representative traffic and volume before rollout.
 
 Saved views are local to a browser profile. Cross-device sharing, automatic delivery and branch-level reports are separate work.
+
+## Check account sign-ins separately from admin changes
+
+Use a disposable account with permission to view sign-in history. Home counts successful sign-ins over 30 India calendar days including today. Usage counts each identified member once within each of four consecutive seven-day periods ending today. The labels mark each period's first day. These totals cover all companies in the account. Neither chart is a branch activity report.
+
+1. Record more than 200 successes across a month. Include a repeat member, an unsuccessful attempt and a different account. Check the total on Home and the four separate counts on Usage. A success without a member ID only contributes to Home.
+2. Check the last millisecond before midnight in India and midnight itself with the device set to a different time zone. Confirm the day labels, freshness time and recent admin activity agree with the audit log.
+3. Use Tab and the arrow keys to read the values. Check the table with a screen reader and confirm the page fits at 320, 390 and 1440 pixels.
+4. Check a new account with no recorded activity. Interrupt a request and retry. An incomplete response must show an error. A successful empty response must say there were no recorded sign-ins.
+5. Switch from an owner to a billing administrator in another company. The previous directory and counts should disappear immediately. Billing access alone does not show the weekly chart. Verify that a signed-out request, a mismatched company and a user without security viewing rights cannot read the report.
+
+Publish the platform database update and service before the customer web app. Check the reporting index is valid and compare the account totals with the authorised event source. Keep the original event detail screen available for investigation.

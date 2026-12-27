@@ -253,7 +253,7 @@ export default function DataImport({ params } = {}) {
 
   return (
     <div className="space-y-3">
-      <PageHeader entity="settings" title="Import data" introduction="Bring a spreadsheet in: pick what it holds, use the template, drop the file." />
+      <PageHeader entity="settings" title="Import data" />
       <div className="pb-8 space-y-6">
       <ol className="grid gap-4 lg:grid-cols-3">
         <li className="ui-card p-4 space-y-3">
@@ -277,7 +277,6 @@ export default function DataImport({ params } = {}) {
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => downloadImportTemplate(kind.id, `CLOR ${kind.label.toLowerCase()} import template`).catch((e) => notify.error(errorWords(e, 'download the template')))}>
             <Download size={16} aria-hidden="true" /> Download the template
           </button>
-          <p className="ui-caption">A CSV file that opens in Excel: the headings, one example row, and a note on each column. Leave the notes in or delete them.</p>
         </li>
         <li className="ui-card p-4 space-y-3">
           <h2 className="ui-t-sec"><span className="ui-caption mr-2">3</span>The file</h2>

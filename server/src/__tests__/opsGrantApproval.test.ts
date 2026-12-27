@@ -14,7 +14,7 @@ import request from 'supertest';
  */
 const { buildApp } = await import('../app.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
-const { setSubscription } = await import('../services/subscriptions.js');
+const { appStanding, setSubscription } = await import('../services/subscriptions.js');
 const { grantDiscount } = await import('../services/ops/grants.js');
 const { opsKit, lastAudit } = await import('./opsTestKit.js');
 
@@ -174,6 +174,61 @@ describe('a grant over the limit', () => {
     expect((await subOf(c.accountId))?.items[0]).toMatchObject({ appCode: 'payroll', unitAmount: 90000 });
     expect(await platformPrisma.opsApproval.count({ where: { accountId: c.accountId } })).toBe(0);
   }, 120_000);
+});
+
+describe('an add-on put on by hand', () => {
+  const change = (accountId: string, h: any, apps: string[], reason = 'Trying GST returns') => request(app).post(`/api/ops/accounts/${accountId}/apps`).set(h).send({ apps, reason });
+
+  it('waits for a second person on an active plan, opens the add-on once approved, and is taken off at once', async () => {
+    const asker = await staff('BILLING');
+    const approver = await staff('BILLING');
+    const c = await company('addon');
+    await setSubscription(c.accountId, { apps: [{ appCode: 'accounting', tier: 'FULL', priceModel: 'flat', unitAmount: 50000 }], status: 'active' });
+
+    const asked = await change(c.accountId, asker.h, ['accounting', 'compliance']).expect(202);
+    const id = asked.body.approval.id;
+    expect(await appsOf(c.accountId)).toEqual(['accounting']);
+    expect((await approvalOf(id)).summary).toBe('Apps changed to Books, Compliance; Compliance free');
+    await request(app).post(`/api/ops/approvals/${id}/approve`).set(asker.h).send({}).expect(403);
+    expect((await appStanding(c.accountId, 'compliance')).state).toBe('none');
+    await request(app).post(`/api/ops/approvals/${id}/approve`).set(approver.h).send({}).expect(200);
+    expect(await appsOf(c.accountId)).toEqual(['accounting', 'compliance']);
+    expect((await appStanding(c.accountId, 'compliance')).state).toBe('entitled');
+    expect((await subOf(c.accountId))?.items.find((i) => i.appCode === 'accounting')).toMatchObject({ tier: 'FULL', priceModel: 'flat', unitAmount: 50000 });
+
+    expect((await change(c.accountId, asker.h, ['accounting'], 'Trial of the add-on is over').expect(200)).body.apps).toEqual(['accounting']);
+    expect((await appStanding(c.accountId, 'compliance')).state).toBe('none');
+    expect((await lastAudit(asker.userId, 'SUBSCRIPTION_APPS_CHANGED'))?.detail).toMatchObject({ from: ['accounting', 'compliance'], to: ['accounting'], reason: 'Trial of the add-on is over' });
+  }, 180_000);
+
+  it('refuses one with no app it works with, one that is not built yet, and staff who may not change plans', async () => {
+    const fin = await staff('BILLING');
+    const support = await staff('SUPPORT');
+    const c = await company('addonrefused');
+    const before = await appsOf(c.accountId);
+    expect((await change(c.accountId, fin.h, ['attendance', 'compliance']).expect(400)).body.error).toBe('Compliance works with Books, Payroll or People. Keep one of them on the plan, or take Compliance off.');
+    expect((await change(c.accountId, fin.h, ['accounting', 'pos']).expect(400)).body.error).toBe('These apps cannot be sold yet: Point of sale.');
+    await change(c.accountId, support.h, ['accounting', 'compliance']).expect(403);
+    expect(await appsOf(c.accountId)).toEqual(before);
+  }, 120_000);
+
+  it('stays through a new deal on a running plan, and ends with a trial', async () => {
+    const fin = await staff('BILLING');
+    const deal = async (accountId: string) => {
+      const plan = (await request(app).post('/api/ops/custom-plans').set(fin.h).send({ accountId, name: 'Add-on deal plan', apps: ['payroll'], unit: 'EMPLOYEE', includedUnits: 5, monthlyPrice: 100000, monthlyExtra: 10000, yearlyPrice: null, yearlyExtra: 0, gstApplies: false }).expect(201)).body.plan;
+      await request(app).post(`/api/ops/accounts/${accountId}/deal`).set(fin.h).send({ source: 'custom', ref: plan.id, period: 'MONTHLY', quantity: 5, reason: 'Moved to a paid plan' }).expect(200);
+    };
+    const running = await company('addondeal');
+    await setSubscription(running.accountId, { apps: [{ appCode: 'accounting', priceModel: 'flat', unitAmount: 50000 }, { appCode: 'compliance', priceModel: 'free' }], status: 'active' });
+    await deal(running.accountId);
+    expect(await appsOf(running.accountId)).toEqual(['compliance', 'payroll']);
+    expect((await subOf(running.accountId))?.items.find((i) => i.appCode === 'compliance')).toMatchObject({ priceModel: 'free', seats: null });
+
+    const trial = await company('addontrial');
+    await setSubscription(trial.accountId, { apps: [{ appCode: 'accounting' }, { appCode: 'compliance', priceModel: 'free' }], status: 'trialing', trialDays: 30 });
+    await deal(trial.accountId);
+    expect(await appsOf(trial.accountId)).toEqual(['payroll']);
+  }, 180_000);
 });
 
 describe('approved after the plan was changed directly', () => {

@@ -170,10 +170,10 @@ export default function AttendanceReports({ openScreen, initialReport = '', menu
     const matches = catalogue.reports.filter((r) => !q || `${r.name} ${r.description}`.toLowerCase().includes(q));
     return (
       <div className="space-y-3">
-        <PageHeader entity="report" title={menuLabel || 'Report catalogue'} introduction="Every attendance report and statutory register. Open one to see it for this month or today." />
+        <PageHeader entity="report" title={menuLabel || 'Report catalogue'} />
         <div className="pb-8 space-y-5">
           <input type="search" className="ui-input w-full max-w-md" placeholder="Search reports…" aria-label="Search reports" value={query} onChange={(e) => setQuery(e.target.value)} />
-          {!matches.length ? <EmptyState kind="filtered" totalCount={catalogue.reports.length} title="No report matches" description="Try another word." /> : null}
+          {!matches.length ? <EmptyState kind="filtered" totalCount={catalogue.reports.length} title="No report matches" /> : null}
           {GROUPS.map((g) => {
             const list = matches.filter((r) => (r.group || 'Attendance') === g);
             if (!list.length) return null;
@@ -326,7 +326,7 @@ export default function AttendanceReports({ openScreen, initialReport = '', menu
                     <tr>
                       <td colSpan={result.columns.length}>
                         {result.rows.length ? (
-                          <EmptyState kind="filtered" totalCount={result.rows.length} title="No rows match" description="Nothing matches the column filters." />
+                          <EmptyState kind="filtered" totalCount={result.rows.length} title="No rows match" />
                         ) : (
                           <EmptyState icon={FileSpreadsheet} title="Nothing in this period" description="Try another period or filter." />
                         )}

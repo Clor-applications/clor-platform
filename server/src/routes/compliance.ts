@@ -20,6 +20,7 @@ import {
   withdrawReopen,
   type ReopenKind,
 } from '../services/compliance/reopen.js';
+import { gstReturnRoutes } from './complianceGst.js';
 
 /**
  * Compliance plugin (docs/platform/PLUGINS-PLAN.md): Admin center → Period
@@ -134,3 +135,5 @@ complianceRouter.post('/orgs/:orgId/compliance/reopen-requests/:id/refuse', asyn
 
 /* Withdrawing needs only the right to have asked. */
 complianceRouter.post('/orgs/:orgId/compliance/reopen-requests/:id/withdraw', decided('ask', (req, id) => withdrawReopen(req, id)));
+
+gstReturnRoutes(complianceRouter);

@@ -107,9 +107,27 @@ Apply the migration as the owner (`console/api`, after `npm ci && npm run build`
 
 ```sql
 GRANT SELECT, INSERT, UPDATE ON console_member TO clor_console_app;
+GRANT SELECT, INSERT, UPDATE ON console_incident TO clor_console_app;
 GRANT SELECT, INSERT ON console_audit_event TO clor_console_app;
 GRANT USAGE ON SEQUENCE console_audit_event_id_seq TO clor_console_app;
 ```
+
+Before switching services, use the normal application login and the prepared
+PostgreSQL connection to run the [read-only check](../../console/api/scripts/check-database.sql)
+from the repository root. Keep credentials out of commands and reports.
+
+```sh
+psql -X -d clor_console -U clor_console_app -f console/api/scripts/check-database.sql
+```
+
+If it fails, leave the working service running. Ask the database owner to check
+the named migration or permission. The [runtime grants](../../console/api/scripts/grant-runtime.sql)
+are for initial setup. They do not remove excessive permissions. Run the check
+again after corrections. Keep customer database isolation checks separate.
+
+To test the check locally with PostgreSQL installed and a non-root user, run
+`bash console/api/scripts/test-database-check.sh`. It creates its own temporary
+database server with network listening disabled and removes it after the test.
 
 The log is append-only twice over: the app role has no UPDATE or DELETE on
 it, and a trigger refuses them for every role.

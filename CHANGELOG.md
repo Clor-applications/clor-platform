@@ -2,6 +2,96 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-fa60063 - 2026-12-28
+
+API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
+
+[Server release](https://github.com/Clor-applications/clor-platform/actions/runs/52158541533) · [Full test run](https://github.com/Clor-applications/clor-platform/actions/runs/52148741066). AWS verified the release backup, applied the accounting and platform migrations, and switched the API to `fa60063`. The public readiness check passed for accounting, payroll, people and platform.
+
+- #735 Admin Centre sign-in totals cover the full account history within the selected India dates.
+- #736 Concurrent manual and spreadsheet saves cannot create two branches with the same code.
+- #738 Payment emails recheck the invoice and recipient before delivery. Staff cannot send a second request while a retry is scheduled or in progress.
+- #711 Updated GST returns, e-invoice registration and subscription standing.
+
+## Platform web update - 2026-12-28
+
+[Approved web build](https://github.com/Clor-applications/clor-platform/actions/runs/52159951187) `fa60063f`. Previous platform web revision `19a93132`.
+
+- #734 Ops clears the previous workspace after staff access changes.
+- #735 and #737 Admin Centre shows complete sign-in trends, uses India dates for invoice search and keeps keyboard focus on the setup confirmation.
+- #738 Ops helps staff check payment email history before retrying.
+
+At 20:28 UTC on 27 December, Admin Centre, Ops, People, Payroll and Attendance served the approved release identifier and matching entry script. Cloudflare Pages deployment `8276cc7d` and app.clor.in Worker version `3a525b3f-ef18-4e57-9ea4-5b3d06e7f797` served the shared build. Signed-in checks remain separate. Standalone Books stayed on `7f8ae89e` and the website on `d7153fd5`. Console has its own release.
+
+## Platform web update - 2026-12-27
+
+Web revision `19a93132`. Previous platform web revision `06695005`.
+[Web approval](https://github.com/Clor-applications/clor-platform/actions/runs/52106679316). Standalone Books stayed on `7f8ae89e`.
+
+- #729 Demo requests and Explore links now hide trial and resend actions for enquiries marked **Not a fit**. To reopen one, change its status and save. Staff can still end access on an existing link.
+
+## rel-19a9313 - 2026-12-27
+
+API revision `aws:19a9313`. Previous release `rel-1a1803d` (roll back there).
+
+[Server release](https://github.com/Clor-applications/clor-platform/actions/runs/51993293932).
+
+- #729 Ops now blocks trial setup and Explore link resends for demo requests marked **Not a fit**, even if a staff member opened the form before the request was closed. Existing links keep their original expiry.
+
+## Platform web update - 2026-12-26
+
+Web revision `06695005`. Previous platform web revision `9ed8ab32`.
+[Web approval](https://github.com/Clor-applications/clor-platform/actions/runs/51969640086). Standalone Books stayed on its existing version.
+
+- #726 People Home requests fewer records. It shows upcoming work anniversaries without downloading the full employee list.
+- #727 After an interrupted quote save or subscription change, Ops moves keyboard focus to the button that checks the result. Checking the result does not repeat the original change.
+
+## rel-1a1803d - 2026-12-26
+
+API revision `aws:1a1803d`. Previous release `rel-953aaff` (roll back there).
+[Server release](https://github.com/Clor-applications/clor-platform/actions/runs/51932028558).
+
+- #726 The People overview includes upcoming anniversaries. Repeated permission and plan checks within one read request share their results.
+
+## Platform layout update - 2026-12-26
+
+Web revision `9ed8ab32`. Previous platform web revision `c54406fc`.
+[Web approval](https://github.com/Clor-applications/clor-platform/actions/runs/51912724118).
+
+- #724 Admin Centre, People, Payroll, Attendance and Ops use the same page layout and omit repeated captions. Standalone Books stayed on its existing version.
+
+## rel-953aaff - 2026-12-26
+
+API revision `aws:953aaff`. Previous release `rel-c54406f` (roll back there).
+
+- #723 Let the sample company's build approve its own pay run
+- #722 Release record: rel-c54406f
+
+## rel-c54406f - 2026-12-26
+
+API revision `aws:c54406f`. Previous release `rel-c7c6764` (roll back there).
+
+- #721 Open People links for joiners and candidates on the API's address
+- #720 Record the move to the faster API server
+- #719 Read the live release past the blank line AWS adds
+- #718 Keep the AWS label when moving the API server
+- #717 Prepare the move to a faster API server
+- #716 Release record: rel-c7c6764
+
+## rel-c7c6764 - 2026-12-25
+
+API revision `aws:c7c6764`. Previous release `rel-f1b68e5` (roll back there).
+
+- #715 Let Ops switch the Compliance add-on on for a customer
+- #714 Release record: rel-f1b68e5
+
+## rel-f1b68e5 - 2026-12-25
+
+API revision `aws:f1b68e5`. Previous release `rel-d7153fd` (roll back there).
+
+- #713 Record filed GST returns with proof in the Compliance add-on
+- #712 Stop Books redrawing itself when an update changed nothing
+
 ## rel-d7153fd - 2026-12-23
 
 API revision `aws:d7153fd`. Previous release `rel-dbdb268` (roll back there).

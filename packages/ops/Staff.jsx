@@ -177,7 +177,6 @@ function StaffDirectory({ me, go, onHandover }) {
             </React.Fragment>
           ))}
         </dl>
-        <p className="ws-card-blurb" style={{ marginTop: 12 }}>Everybody signs in with an authenticator app, and is asked for a fresh code before any change.</p>
       </Panel>
 
       {act && <ReasonDrawer

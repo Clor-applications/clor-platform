@@ -78,7 +78,6 @@ export default function Enrolments({ menuLabel } = {}) {
         const format = exportFormatFromKey(k);
         if (format) runListExport({ format, title: 'Reader enrolment', fileName: 'Reader enrolment', label: 'person/people', columns: EXPORT_COLUMNS, rows: shown });
       }}
-      introduction="Fingerprints and faces enrolled on the readers. Enrol once on any reader; it is copied to the others."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search enrolments…', label: 'Search enrolments' }}
@@ -111,7 +110,7 @@ export default function Enrolments({ menuLabel } = {}) {
                   <tr>
                     <td colSpan={6}>
                       {rows.length ? (
-                        <EmptyState kind="filtered" totalCount={rows.length} title="No enrolments match" description="Nothing matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={rows.length} title="No enrolments match" />
                       ) : (
                         <EmptyState
                           icon={Fingerprint}

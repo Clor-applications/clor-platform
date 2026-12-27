@@ -21,7 +21,7 @@ vi.mock('@platform/admin/account', () => ({
   memberDirectory: (...a) => api.memberDirectory(...a),
   listTickets: (...a) => api.listTickets(...a),
 }));
-vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getAuthEvents: async () => ({ events: [] }) }));
+vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getSignInReport: async () => null }));
 vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: () => api.listOutsideAccess() }));
 vi.mock('@platform/admin/admin', () => ({ getAccountOverview: (...a) => api.getAccountOverview(...a) }));
 vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' } }));
@@ -160,7 +160,7 @@ describe('Home', () => {
     render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} />);
     const seats = await screen.findByRole('region', { name: 'Seats in use' });
     expect(within(seats).getByText('1')).toBeVisible();
-    const week = await screen.findByRole('region', { name: 'Signed in this week' });
+    const week = await screen.findByRole('region', { name: 'Signed in · last 7 days' });
     expect(week.querySelector('strong')).toHaveTextContent('1 of 2');
     const security = within(screen.getByRole('region', { name: 'Two-step sign-in' }));
     expect(security.getByRole('img', { name: '50% of active members have an authenticator' })).toBeVisible();
@@ -614,4 +614,63 @@ it('opens the particular grant that is ending soon, without putting the email in
   expect(item.textContent).toContain('IST');
   fireEvent.click(item.closest('button') || screen.getByText('Review access'));
   expect(openScreen).toHaveBeenCalledWith('outsideAccess', { grant: 'first' });
+});
+
+it('reviews an existing disabled sign-in from Home and the setup drawer without inviting again', async () => {
+  const openScreen = vi.fn();
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting'] });
+  api.memberDirectory.mockResolvedValue({ members: [
+    { userId: 'owner', status: 'ACTIVE', canSignIn: true, companies: [{ orgId: 'c1', isAdmin: true, apps: ['accounting'] }] },
+    { userId: 'existing', status: 'ACTIVE', canSignIn: false, companies: [{ orgId: 'c1', apps: ['accounting'] }] },
+    { userId: 'elsewhere', status: 'ACTIVE', canSignIn: false, companies: [{ orgId: 'c2', apps: [] }] },
+  ] });
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work')
+    ? { orgId: 'c1', me: 'owner', members: [{ id: 'owner', name: 'Owner' }], issues: {}, steps: [{ step: 'access', ownerId: 'owner' }] } : {});
+  render(<AdminHome tenant={{ ...tenant, subscriptions: ['accounting'] }} catalog={CATALOG}
+    navItems={[{ key: 'home' }, { key: 'members' }]} openScreen={openScreen} />);
+  const panel = await screen.findByRole('region', { name: 'Workspace setup' });
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Check app access for active members' }));
+  expect(openScreen).toHaveBeenCalledWith('members', { member: 'existing' });
+  fireEvent.click(screen.getByRole('button', { name: /Company setup/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(drawer.getByText(/Sign-in is off for 1 member/)).toBeVisible();
+  expect(drawer.queryByText(/Active members have access/)).toBeNull();
+  expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
+  fireEvent.click(drawer.getByRole('button', { name: /Continue · Check app access/ }));
+  expect(openScreen.mock.calls).toEqual([['members', { member: 'existing' }], ['members', { member: 'existing' }]]);
+});
+
+it('takes an admin from weekly seat exceptions to the matching Usage review', async () => {
+  const person = { status: 'ACTIVE', canSignIn: true, lastSignInAt: null, companies: [{ apps: ['people', 'payroll'] }] };
+  api.memberDirectory.mockResolvedValue({ members: [
+    { ...person, userId: 'new' },
+    { ...person, userId: 'away', lastSignInAt: new Date(Date.now() - 31 * 86400000).toISOString() },
+    { ...person, userId: 'blocked', canSignIn: false },
+    { ...person, userId: 'none', companies: [] },
+  ] });
+  const openScreen = vi.fn();
+  render(<AdminHome tenant={tenant} navItems={[...NAV, { key: 'usage' }]} openScreen={openScreen} />);
+  const seats = within(await screen.findByRole('region', { name: 'Seats in use' }));
+  expect(seats.getByText('2')).toBeVisible();
+  expect(seats.getByText(/1 never signed in.*1 away for 30\+ days/)).toBeVisible();
+  fireEvent.click(seats.getByRole('button', { name: 'Review access' }));
+  expect(openScreen).toHaveBeenCalledWith('usage', { review: 'access' });
+});
+
+it('groups the last seven dates in India even on a device abroad', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-12-27T18:40:00Z'));
+    const member = { status: 'ACTIVE', canSignIn: true, companies: [] };
+    api.memberDirectory.mockResolvedValue({ members: [
+      { ...member, userId: 'before', lastSignInAt: '2026-12-21T18:29:59Z' },
+      { ...member, userId: 'start', lastSignInAt: '2026-12-21T18:30:00Z' },
+      { ...member, userId: 'today', lastSignInAt: '2026-12-27T18:30:00Z' },
+    ] });
+    render(<AdminHome tenant={tenant} navItems={NAV} />);
+    const report = await screen.findByRole('region', { name: 'Signed in · last 7 days' });
+    expect(report.querySelector('strong')).toHaveTextContent('2 of 3');
+    expect(within(report).getByRole('img', { name: /22 Dec, 1.*28 Dec, 1/ })).toBeVisible();
+    expect(within(report).queryByRole('button')).toBeNull();
+  } finally { vi.useRealTimers(); }
 });

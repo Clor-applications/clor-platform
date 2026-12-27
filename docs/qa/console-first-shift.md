@@ -107,3 +107,26 @@ Use two disposable accounts on a practice Console. Begin with the service update
 ## A call promised before a trial
 
 Tell the operator that a client has started a free trial and is still waiting for a promised call. In **Manage operations**, choose **Book a demo**. Ask the operator to explain the difference between a callback date in India and a timed booking. Check that they know who can find the last call, how to check an interrupted save and who confirms the next date with the client. Prepare the note for Sales without sending it. Use a test account and leave personal information out of the observation record.
+
+## What an operator can do on each page
+
+Use disposable staff identities. Keep the test separate from real accounts, approvals and customer cases.
+
+1. On each available page, open **How to use this page** with Enter. Ask the operator to explain one action they can take, one client consequence, how to check recovery and whom to contact. Ask them to open the role explanation only if needed. Repeat at phone width and with a screen reader.
+2. On Releases, ask a Viewer who can record a result. An Engineer should be able to explain the difference between recording a result and changing the plan. An Owner should explain which apps might stay on their current version. Do not publish or change the plan for this exercise.
+3. On Monitoring & fixes, describe two client cases linked to one incident. One client still cannot complete the task. Check that the operator keeps the incident open and asks Support to verify each case. A Viewer can copy a brief. Only engineers and owners can change the incident.
+4. In the page guide, choose **Find an answer** and search for “leaving an app out”. Confirm the result opens Releases. Search for “start publication” as each role. Only the owner's guide should match that action. Confirm the directory omits Members for Viewers and Engineers.
+5. On **Your sign-in**, simulate an incomplete account response. The page should offer **Reload sign-in options**, keep help available and withhold both linking buttons. Simulate a changed linked account during the fresh check. Confirm the browser stays on Console. If the check is still pending, a second link attempt should be unavailable.
+6. Simulate a failed page download. Confirm the menu and guide still work. Have the operator use the guide to identify an escalation path, then restore the page and reload. Escape should return focus to the guide control.
+
+Record observations separately for each role. Passing a simulated rehearsal does not establish that a first-time staff member can complete the task independently.
+
+## When another ticket joins the same incident
+
+Use a practice service with two fictional tickets. Use an isolated test configuration with simulated live readings and a substitute clipboard for the copy checks. Keep practice mode's normal restriction on copying examples.
+
+1. Have an engineer link the first ticket. In a Viewer session, read the notice and open **Prepare shift handover**. Leave the note open.
+2. Link a second ticket to the same incident. Keep the incident stage and contact unchanged. Refresh Notifications or wait for the next poll. Confirm the incident is **New** again and leads to the same record. A duplicate link should leave the notice unchanged.
+3. The old handover should lose its copy button. If Monitoring still has the earlier count, the next note should explain the disagreement and leave the stale count out. Ask the Viewer who should confirm which cases need checking.
+4. Refresh the handover when both readings agree. Keyboard focus should return to the beginning of the result. Confirm the note shows two linked tickets and asks Support to check each separately. The private note must exclude names, ticket numbers, descriptions and request details.
+5. Verify that refreshing leaves the notice unread and the incident open. No client message should be sent. If either task still fails, keep the incident open and follow up with Support.
