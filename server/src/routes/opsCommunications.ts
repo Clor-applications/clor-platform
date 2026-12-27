@@ -10,6 +10,8 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { encryptSecret, decryptSecret } from '../services/mailer.js';
 import { switchState } from '../services/platformSwitches.js';
 import { DraftError } from '../services/aiWorkspace/support.js';
+import { repliesEnabled, replyRoute, replyConfig, replyInput, sendReply } from '../services/aiWorkspace/whatsappReply.js';
+import { previewTranscript, transcriptInput, transcriptionConfigured } from '../services/aiWorkspace/transcribe.js';
 import { whatsappConfig, accessCall, attachCall, listCalls, maskContacts, onTicket, recording, requireChannel, retention } from '../services/aiWorkspace/communications.js';
 
 export function whatsappChallenge(req: Request, res: Response) {
@@ -45,6 +47,7 @@ export async function whatsappWebhook(req: Request, res: Response) {
   const payload = envelope.safeParse(raw);
   if (!payload.success) return res.sendStatus(400);
   if (!(await switchState('opsWhatsApp')).open) return res.sendStatus(503);
+  const allowReply = await repliesEnabled();
   const rows: Prisma.OpsWhatsAppMessageCreateManyInput[] = [];
   for (const entry of payload.data.entry) for (const change of entry.changes) {
     if (change.field !== 'messages') continue;
@@ -58,7 +61,7 @@ export async function whatsappWebhook(req: Request, res: Response) {
       const expiresAt = new Date(+receivedAt + retention);
       if (+expiresAt <= Date.now() || +receivedAt > Date.now() + 300000) continue;
       const providerKey = createHash('sha256').update(options.phone + ':' + m.id).digest('hex');
-      rows.push({ providerKey, receivedAt, expiresAt, senderHint: m.from.slice(-4),
+      rows.push({ providerKey, receivedAt, ...(allowReply && replyRoute(options.phone, m, receivedAt)), expiresAt, senderHint: m.from.slice(-4),
         textEnc: encryptSecret(JSON.stringify({ providerKey, body: maskContacts(m.text.body) })) });
     }
   }
@@ -82,6 +85,8 @@ function handle(load: (req: Request, operator: string) => Promise<unknown>) {
 }
 
 opsCommunicationsRouter.get('/ops/communications/status', handle(async () => ({
+  repliesConfigured: Boolean(replyConfig()), replies: (await switchState('opsWhatsAppReplies')).open,
+  transcription: transcriptionConfigured(),
   configured: Boolean(whatsappConfig()), calls: (await switchState('opsCalls')).open, whatsapp: (await switchState('opsWhatsApp')).open,
 })));
 
@@ -91,6 +96,11 @@ opsCommunicationsRouter.post('/ops/communications/tickets/:ticketId/calls', requ
   const input = recording.safeParse(req.body);
   if (!input.success) throw new DraftError(400, 'Provide a valid audio file, recording date and consent reference.');
   return onTicket(String(req.params.ticketId), scope => attachCall(scope, operator, input.data));
+}));
+opsCommunicationsRouter.post('/ops/communications/tickets/:ticketId/calls/transcribe', requireOperatorStepUp, handle(async (req, operator) => {
+  const input = transcriptInput.safeParse(req.body);
+  if (!input.success) throw new DraftError(400, 'Check the audio, consent reference and transcription permission.');
+  return onTicket(String(req.params.ticketId), scope => previewTranscript(scope, operator, input.data));
 }));
 opsCommunicationsRouter.post('/ops/communications/tickets/:ticketId/calls/:id/replay', requireOperatorStepUp, handle(async (req, operator) =>
   onTicket(String(req.params.ticketId), scope => accessCall(scope, operator, String(req.params.id), false))));
@@ -108,18 +118,25 @@ opsCommunicationsRouter.post('/ops/communications/whatsapp/:id/:action', require
   await requireChannel('opsWhatsApp');
   const id = String(req.params.id);
   const action = String(req.params.action);
+  if (action === 'reply') {
+    const input = replyInput.safeParse(req.body);
+    if (!input.success) throw new DraftError(400, 'Review and confirm the text of the reply.');
+    return sendReply(id, operator, input.data.text);
+  }
+  const allowReply = action === 'read' && await repliesEnabled();
   if (!['read', 'handle'].includes(action)) throw new DraftError(400, 'Unknown inbox action.');
   return outsideTenant('ops: audit access to a CLOR WhatsApp text', () => db.$transaction(async tx => {
     const where = { id, handledAt: null, expiresAt: { gt: new Date() } };
-    const row = await tx.opsWhatsAppMessage.findFirst({ where, select: { providerKey: true, textEnc: true } });
+    const row = await tx.opsWhatsAppMessage.findFirst({ where, select: { providerKey: true, textEnc: true, replyStatus: true, replyUntil: true } });
     if (!row) throw new DraftError(404, 'Message unavailable.');
     const data = JSON.parse(decryptSecret(row.textEnc) || 'null');
     if (!data || data.providerKey !== row.providerKey) throw new DraftError(409, 'Cannot read this message.');
     if (action === 'handle') {
-      const result = await tx.opsWhatsAppMessage.updateMany({ where, data: { handledAt: new Date(), handledBy: operator, textEnc: '' } });
+      const result = await tx.opsWhatsAppMessage.updateMany({ where, data: { handledAt: new Date(), handledBy: operator, textEnc: '', replyRouteEnc: null, replyUntil: null } });
       if (!result.count) throw new DraftError(409, 'Already handled.');
     }
     await tx.operatorAuditEvent.create({ data: { operatorUserId: operator, action: action === 'read' ? 'WHATSAPP_READ' : 'WHATSAPP_HANDLED', detail: { id } } });
-    return action === 'read' ? { text: data.body } : { handled: true };
+    return action === 'read' ? { text: data.body, replyStatus: row.replyStatus,
+      replyUntil: allowReply && row.replyUntil && +row.replyUntil > Date.now() ? row.replyUntil : null } : { handled: true };
   }));
 }));

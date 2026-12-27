@@ -2811,13 +2811,17 @@ model OpsCallReplay {
 model OpsWhatsAppMessage {
   id           String   @id @default(cuid())
   providerKey  String   @unique
-  senderHint   String
-  textEnc      String
+  senderHint    String
+  textEnc       String
+  replyRouteEnc String?
+  replyUntil    DateTime?
+  replyStatus   String?
   receivedAt   DateTime
   expiresAt    DateTime
   handledAt    DateTime?
   handledBy    String?
 
   @@index([handledAt, receivedAt])
+  @@index([replyUntil])
   @@index([expiresAt])
 }

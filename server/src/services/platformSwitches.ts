@@ -13,6 +13,11 @@ export const SWITCHES = {
     help: 'Allow Support to attach and replay consented recordings on company tickets.',
     pausedDefault: 'Call recording uploads and playback are paused.',
   },
+  opsWhatsAppReplies: {
+    label: 'WhatsApp support replies',
+    help: 'Let Support review and send one reply per eligible incoming text.',
+    pausedDefault: 'WhatsApp replies are paused.',
+  },
   opsWhatsApp: {
     label: 'WhatsApp inbox',
     help: 'Receive signed text messages on the configured CLOR business number.',

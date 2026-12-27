@@ -1,3 +1,4 @@
+import { replyConfig } from '../services/aiWorkspace/whatsappReply.js';
 import { whatsappConfig } from '../services/aiWorkspace/communications.js';
 import { activityToday } from '../services/aiWorkspace/support.js';
 import { insightRecords } from '../services/ops/insightRecords.js';
@@ -162,6 +163,9 @@ opsInsightsRouter.put('/ops/switches/:name', requireOperatorRole(), requireOpera
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields.', code: 'INVALID' });
   if (name === 'opsWhatsApp' && parsed.data.open && !whatsappConfig()) {
     return res.status(409).json({ error: 'Configure the WhatsApp number ID, app secret and verification token first.' });
+  }
+  if (name === 'opsWhatsAppReplies' && parsed.data.open && !replyConfig()) {
+    return res.status(409).json({ error: 'Configure the WhatsApp inbox, access token and Graph version first.' });
   }
   await setSwitch(name, parsed.data.open, parsed.data.message ?? null, req.auth!.userId);
   await outsideTenant('ops: audit a switch', () => audit(req, parsed.data.open ? 'SWITCH_OPENED' : 'SWITCH_PAUSED', {}, { switch: name, message: parsed.data.message || null }));

@@ -1,3 +1,4 @@
+import { transcriptionConfigured } from '../services/aiWorkspace/transcribe.js';
 import { draftHandler } from './aiWorkspace.js';
 import { draftAvailable } from '../services/aiWorkspace/support.js';
 import { switchState } from '../services/platformSwitches.js';
@@ -82,7 +83,7 @@ opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
         select: { id: true },
       })) calls = 'paused';
     }
-    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }), ...(calls && { calls }) } });
+    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }), ...(calls && { calls, transcription: calls === 'enabled' && transcriptionConfigured() }) } });
   }),
 );
 

@@ -17,7 +17,7 @@ export function whatsappConfig() {
 }
 
 export const retention = 30 * 86400000;
-export async function requireChannel(name: 'opsCalls' | 'opsWhatsApp') {
+export async function requireChannel(name: 'opsCalls' | 'opsWhatsApp' | 'opsWhatsAppReplies') {
   const state = await switchState(name);
   if (!state.open) throw new DraftError(403, state.message);
 }
@@ -40,7 +40,7 @@ function audioType(bytes: Buffer) {
   throw new DraftError(400, 'Use a WAV, MP3 or Ogg audio recording.');
 }
 
-type Ticket = { ticketId: string; orgId: string; accountId: string };
+export type Ticket = { ticketId: string; orgId: string; accountId: string };
 export async function onTicket<T>(ticketId: string, work: (scope: Ticket) => Promise<T>) {
   const t = await outsideTenant('ops: resolve the support ticket for replay', () => db.supportTicket.findUnique({
     where: { id: ticketId }, select: { orgId: true, accountId: true },
@@ -56,14 +56,18 @@ export async function listCalls(scope: Ticket) {
     select: visible, orderBy: { recordedAt: 'desc' } });
 }
 
+export function decodeRecording(audio: string) {
+  const bytes = Buffer.from(audio, 'base64');
+  if (bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== audio) throw new DraftError(400, 'Check the recording. Maximum size is 4 MB.');
+  return { bytes, mime: audioType(bytes) };
+}
+
 export async function attachCall(scope: Ticket, operator: string, input: z.infer<typeof recording>) {
   await requireChannel('opsCalls');
   const recordedAt = new Date(input.recordedAt);
   const expiresAt = new Date(+recordedAt + retention);
   if (+recordedAt > Date.now() || +expiresAt <= Date.now()) throw new DraftError(400, 'Choose a recording from the last 30 days.');
-  const bytes = Buffer.from(input.audio, 'base64');
-  if (bytes.length > 4 * 1024 * 1024 || bytes.toString('base64') !== input.audio) throw new DraftError(400, 'Check the recording. Maximum size is 4 MB.');
-  const mime = audioType(bytes);
+  const { bytes, mime } = decodeRecording(input.audio);
   const fingerprint = createHash('sha256').update(scope.ticketId).update(bytes).digest('hex');
   const contentEnc = encryptSecret(JSON.stringify({ ...scope, fingerprint, mime, audio: input.audio,
     reference: input.reference, transcript: maskContacts(input.transcript || '') }));
@@ -105,6 +109,7 @@ export async function accessCall(scope: Ticket, operator: string, id: string, re
 export function purgeCommunications(now = new Date()) {
   return outsideTenant('ops: expire support recordings and inbound messages', () => db.$transaction([
     db.opsCallReplay.deleteMany({ where: { expiresAt: { lte: now } } }),
+    db.opsWhatsAppMessage.updateMany({ where: { replyUntil: { lte: now } }, data: { replyRouteEnc: null, replyUntil: null } }),
     db.opsWhatsAppMessage.deleteMany({ where: { expiresAt: { lte: now } } }),
   ]));
 }
