@@ -70,7 +70,7 @@ export function outsideAppRefusal(req: Request, apps: string[] | null): Refusal 
 function outsideSettingsRefusal(req: Request, m: string, sm: string, action: PermissionActionType): Refusal | null {
   const apps = req.tenant?.outsideApps;
   if (m !== 'SETTINGS' || !apps || OUTSIDE_APPS.every((a) => apps.includes(a))) return null;
-  const spans = sm === 'Company data' || sm === 'Credentials' || ((sm === 'Users' || sm === 'Roles') && action !== PermissionAction.VIEW);
+  const spans = sm === 'Company data' || sm === 'AI Workspace' || sm === 'Credentials' || ((sm === 'Users' || sm === 'Roles') && action !== PermissionAction.VIEW);
   if (!spans) return null;
   return { status: 403, body: { error: 'Your access covers only some of this company’s apps, so an administrator of the company does this.', code: 'own_access' } };
 }

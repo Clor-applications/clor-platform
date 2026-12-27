@@ -40,8 +40,8 @@ async function lockSettings(tx: PlatformDb, company: Company) {
     SELECT "updatedAt" FROM "PlatformSetting"
     WHERE "key" = 'switch.aiWorkspace' AND "value"->'open' = 'true'::jsonb FOR SHARE`;
   if (!global) throw new DraftError(403, 'AI Workspace is off in Ops.');
-  const [agent] = await tx.$queryRaw<{ id: string; dailyLimit: number; updatedAt: Date }[]>`
-    SELECT id, "dailyLimit", "updatedAt" FROM "AgentDefinition"
+  const [agent] = await tx.$queryRaw<{ id: string; dailyLimit: number; ticketDailyLimit: number | null; updatedAt: Date }[]>`
+    SELECT id, "dailyLimit", "ticketDailyLimit", "updatedAt" FROM "AgentDefinition"
     WHERE "orgId" = ${company.orgId} AND "accountId" = ${company.accountId}
       AND "key" = ${agentKey} AND enabled FOR UPDATE`;
   if (!agent) throw new DraftError(403, 'This company has not enabled support drafts.');
@@ -91,8 +91,13 @@ export async function supportDraft(ticketId: string, operator: string, reviewedA
       return { decision: review.decision, ...(review.decision === 'USED' && { text }) };
     }
     if (pending) return { runId: pending.id, text, topic: key, expiresAt: pending.approval!.expiresAt };
-    const used = await tx.agentRun.count({ where: { ...company, agentId: agent.id, startedAt: { gte: todayIST(+now) } } });
+    const today = { ...company, agentId: agent.id, startedAt: { gte: todayIST(+now) } };
+    const used = await tx.agentRun.count({ where: today });
     if (used >= agent.dailyLimit) throw new DraftError(429, 'Daily draft limit reached. It resets at midnight IST.');
+    if (agent.ticketDailyLimit !== null) {
+      const forTicket = await tx.agentRun.count({ where: { ...today, subjectId: ticketId } });
+      if (forTicket >= agent.ticketDailyLimit) throw new DraftError(429, 'This ticket reached its daily draft limit. It resets at midnight IST.');
+    }
     const expiresAt = new Date(+now + 15 * 60_000);
     const run = await tx.agentRun.create({ data: { ...source, startedAt: now } });
     await tx.agentActionApproval.create({ data: { orgId: company.orgId, runId: run.id, expiresAt } });
