@@ -8,7 +8,7 @@ import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Searc
 
 import FirstShift from './FirstShift';
 import ShiftHandover from './ShiftHandover';
-import { checkTitle, contactSummary, incidentReading, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning } from './operatorStatus';
+import { checkTitle, contactSummary, incidentReading, linkedTickets, supportSummary, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
@@ -38,7 +38,7 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
     const latest = evidence.at(-1)?.request;
     return {
       key: incident.id, priority: firing ? 0 : 1, title: checkTitle(alarm, incident.alarmId),
-      detail: [latest?.operation, openedBy(incident), available && !feed.preview && contactSummary(incident.contact), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
+      detail: [latest?.operation, available && !feed.preview && supportSummary(linkedTickets(incident)), openedBy(incident), available && !feed.preview && contactSummary(incident.contact), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
       time: incident.detectedAt, label: firing ? 'Action needed now' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
       guide: incidentGuide(incident.alarmId, evidence),
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
@@ -62,7 +62,9 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
   if (review.urgent || review.incident) checks.push({
     key: 'notification-incident', priority: review.urgent ? 0 : 1,
     title: review.urgent ? 'Check a service warning in Notifications' : 'Check the latest incident update',
-    detail: 'Refresh Daily overview. Confirm the affected task, contact and next update with the engineer on duty.',
+    detail: review.ticketsDiffer
+      ? 'The linked tickets differ. Refresh Daily overview and ask Support to confirm which cases need checking.'
+      : 'Refresh Daily overview. Confirm the affected task, contact and next update with the engineer on duty.',
     label: 'Results differ', tone: review.urgent ? 'bad' : 'warn', href: '/notifications', action: 'Review notifications', icon: Siren,
   });
   if (review.platform) checks.push({

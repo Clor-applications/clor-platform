@@ -40,7 +40,7 @@ export const guides = {
       'Open the item for its latest status. Look for Handling this and the next update time. If overdue, ask privately now. If nobody replies, tell your shift lead.',
       'Mark items read once reviewed. This changes your unread list in this browser only.',
     ],
-    verify: 'Reopen the original item to check progress. Reading a notice leaves the problem open.',
+    verify: 'Reopen the original item to check progress. A newly linked ticket can mark the incident unread again. Ask Support to check each ticket separately before reporting recovery.',
     help: 'If the inbox is incomplete, refresh it and check Monitoring & fixes separately.',
   },
   '/explore': {

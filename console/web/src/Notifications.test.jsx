@@ -81,3 +81,29 @@ it('keeps an unavailable inbox distinct from a successful empty result and suppo
   expect(await screen.findByText(/No active warnings/)).toBeVisible();
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+it('marks the same incident new when another ticket arrives without exposing client details', async () => {
+  const first = { ...incident, id: 'incident:1:support:1', supportCount: 1, alarmState: 'OK' };
+  const second = { ...first, id: 'incident:1:support:2', supportCount: 2 };
+  const load = vi.spyOn(api, 'notifications').mockResolvedValueOnce({ events: [first] }).mockResolvedValue({ events: [second] });
+  function Inbox() {
+    const notifications = useNotifications('support-count-test');
+    return <Notifications notifications={notifications} go={vi.fn()} />;
+  }
+  localStorage.removeItem('clor.console.notifications.support-count-test');
+  render(<Inbox />);
+  expect(await screen.findByText(/1 linked support ticket\./)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+  expect(screen.queryByText('New')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText('New')).toBeVisible();
+  expect(screen.getByText(/2 linked support tickets\./)).toHaveTextContent(/Support.*each ticket separately/);
+  expect(screen.getByRole('link', { name: /Open incident/ })).toHaveAttribute('href', incident.href);
+  expect(load).toHaveBeenCalledTimes(2);
+  localStorage.removeItem('clor.console.notifications.support-count-test');
+});
+
+it('keeps directions to contact Support out of a practice inbox', () => {
+  inbox([{ ...incident, supportCount: 2 }], { preview: true });
+  expect(screen.queryByText(/each ticket separately/)).toBeNull();
+});

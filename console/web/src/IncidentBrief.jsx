@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { alertImpact, contactAdvice, incidentReading } from './operatorStatus';
+import { alertImpact, contactAdvice, incidentReading, linkedTickets, supportSummary } from './operatorStatus';
 
 export default function IncidentBrief({ alarm, incident, preview, available }) {
   const id = incident?.alarmId || alarm.id;
@@ -19,7 +19,7 @@ export default function IncidentBrief({ alarm, incident, preview, available }) {
     reference, incident ? `Service check ${id}` : null,
     time ? `First reported ${new Date(time).toUTCString()}` : 'Start time unknown',
     state === 'ALARM' ? 'Warning active' : state === 'OK' ? 'Warning cleared' : 'Current status unknown',
-    impact, contact?.available ? `Team update time ${new Date(contact.nextAt).toUTCString()}. Please confirm affected tasks and current progress.`
+    impact, !preview && supportSummary(linkedTickets(incident)), contact?.available ? `Team update time ${new Date(contact.nextAt).toUTCString()}. Please confirm affected tasks and current progress.`
       : 'Please confirm affected tasks, who is investigating and when to check again.',
   ].filter(Boolean).join('\n');
   return <div className="con-handover">
