@@ -193,6 +193,7 @@ export const opsTickets = (params) => apiFetch(`/ops/tickets${q(params)}`, o);
 export const opsOpenTicket = (body) => apiFetch('/ops/tickets', { ...o, method: 'POST', body }).then((r) => r.ticket);
 export const opsTicketScreenshot = id => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/screenshot`, o);
 export const opsTicket = (id) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, o).then((r) => r?.ticket);
+export const opsSupportDraft = (id, body, runId) => apiFetch('/ops/tickets/' + enc(id) + '/ai-draft' + (runId ? '/' + enc(runId) : ''), { ...o, method: 'POST', body });
 export const opsTicketReply = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/reply`, { ...o, method: 'POST', body });
 export const opsReportTicket = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/engineering`, { ...o, method: 'POST', body });
 const ticketPlanPath = id => '/ops/tickets/' + encodeURIComponent(id) + '/follow-up';
@@ -240,6 +241,7 @@ export const opsSaveSavedReply = (id, body) => apiFetch(id ? `/ops/saved-replies
 export const opsRemoveSavedReply = (id) => apiFetch(`/ops/saved-replies/${enc(id)}`, { ...o, method: 'DELETE' });
 /* Insights and switches (server: routes/opsInsights.ts). */
 export const opsInsights = (params) => apiFetch('/ops/insights' + q(params), o);
+export const opsDraftActivity = () => apiFetch('/ops/insights/ai-workspace', o);
 export const opsSwitches = () => apiFetch('/ops/switches', o);
 export const opsSetSwitch = (name, body) => apiFetch(`/ops/switches/${enc(name)}`, { ...o, method: 'PUT', body });
 /* Every support grant the signed-in operator has asked for, across accounts: the console's Access requests page. */

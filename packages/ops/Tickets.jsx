@@ -1,3 +1,4 @@
+import { SupportDraft } from './SupportDraft';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { confirmDialog } from '@ui/components/ui/notify';
@@ -436,6 +437,9 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                   <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={working}
                     onClick={() => setReviewDraft(false)}>I reviewed the conversation</button>
                 </div>}
+                {t.canDraft && t.id === id && t.status === 'OPEN' && !internal && !busy && !body &&
+                  t.messages.filter(m => !m.internal).at(-1)?.fromStaff === false &&
+                  <SupportDraft key={t.updatedAt} ticket={t} onUse={text => { setReply(text); setSavedReplyId(''); }} />}
                 {!internal && !busy ? (
                   <SavedReplyPicker
                     ticketId={id}
