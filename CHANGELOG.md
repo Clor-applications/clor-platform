@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-fa60063 - 2026-12-28
+
+API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
+
+- #735 Report complete India-day sign-in trends and clear Admin Usage on account changes
+- #738 Check invoice delivery before sending another payment request in Ops
+- #737 Keep setup confirmation focus and match search dates to Admin invoices
+- #736 Prevent duplicate branches across manual entry and spreadsheet imports
+- #733 Give Console staff page-specific permissions, client impact and sign-in recovery
+- #711 Correct GST returns, e-invoice registration and subscription standing
+- #734 Recheck Ops staff access on return and retire the previous workspace on account or role changes
+- #732 Guide Console staff when a release is only partly confirmed and track portal verification
+- #730 Show Console operators failed app checks and mixed versions before handover
+- #731 Record the Ops server and platform web releases for #729
+
 ## Platform web update - 2026-12-27
 
 Web revision `19a93132`. Previous platform web revision `06695005`.
