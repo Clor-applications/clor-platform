@@ -161,7 +161,7 @@ export default function Monitoring({ go, me }) {
         <ConsoleLink go={go} href="/timeline?type=alert">Change timeline</ConsoleLink>
         <ConsoleLink go={go} href="/knowledge?section=troubleshooting">Browse troubleshooting</ConsoleLink>
       </PageHead>
-      {canEdit ? <RequestLookup incidents={!incidents.loading && !incidents.error && incidents.data?.reachable ? incidents.data : null} onAttached={incidents.reload} preview={guide.data?.preview || overview.data?.preview} /> : null}
+      {canEdit ? <RequestLookup validUntil={incidents.validUntil} incidents={!incidents.loading && !incidents.error && incidents.data?.reachable ? incidents.data : null} onAttached={incidents.reload} preview={guide.data?.preview || overview.data?.preview} /> : null}
       <CloudIncidents key={incident || alarm} canEdit={canEdit} result={incidents} incidentId={incident} alarmId={alarm} />
       <div className="con-monitor-columns">
         <PlatformStatus overview={overview} preview={guide.data?.preview || overview.data?.preview} />

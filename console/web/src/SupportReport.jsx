@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { CopyHandover } from './IncidentBrief';
 import { api } from './api';
+import IncidentLinkCheck, { IncidentLinkSuccess } from './IncidentLinkCheck';
+import { needsLinkCheck } from './incidentLink';
 import { checkTitle } from './operatorStatus';
 import { Notice, exact } from './kit';
 
@@ -56,32 +58,51 @@ export function LinkedReports({ reports, verified, checked = [], onCheck, busy, 
   </section>;
 }
 
-export default function SupportReport({ incidents, alarms, reload, canEdit, available }) {
+export default function SupportReport({ incidents, alarms, reload, canEdit, available, validUntil }) {
   const [handover, setHandover] = useState('');
   const [report, setReport] = useState(null);
   const [incidentId, setIncidentId] = useState('');
   const [status, setStatus] = useState({});
   const active = incidents.find(i => i.id === incidentId);
   const already = active?.events.some(e => e.kind === 'SUPPORT' && e.code === report?.code);
+  function clear(status = {}) {
+    setStatus(status);
+    setHandover('');
+    setReport(null);
+    setIncidentId('');
+  }
+  function finish() {
+    clear({ done: report.code, incidentId });
+    reload();
+  }
+  function check() {
+    setHandover('');
+    setStatus({ check: true });
+  }
   async function submit(e) {
     e.preventDefault();
-    if (status.busy || !available || !handover.trim() || (report && (!active || already))) return;
+    if (!canEdit || status.busy || status.check || !available || !handover.trim() || (report && (!active || already))) return;
+    if (validUntil && Date.now() >= validUntil) {
+      setStatus({ error: 'Refresh alerts, then confirm the ticket and incident before linking.' });
+      return;
+    }
     setStatus({ busy: true });
     try {
       const result = await api.supportReport(handover.trim(), report ? incidentId : undefined);
       if (!report) {
+        if (!result?.report?.code) throw new Error('The ticket could not be read. Ask Support for a fresh handover code.');
         setReport(result.report);
         setStatus({});
         return;
       }
-      setStatus({ done: result.code });
-      setHandover('');
-      setReport(null);
-      setIncidentId('');
-      reload();
+      if (result?.code !== report.code) return check();
     } catch (err) {
+      if (report && needsLinkCheck(err)) return check();
+      if (err.status === 400) return clear({ error: err.message });
       setStatus({ error: err.message });
+      return;
     }
+    finish();
   }
   return <details className="con-support-reports">
     <summary>{canEdit ? 'Link a support ticket' : 'How to handle a support ticket'}</summary>
@@ -89,6 +110,7 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
       <p>Give the ticket number to the engineer on duty privately. Only an engineer or owner can link it. Keep the client’s messages in Support.</p>
       <p>If several clients report the same problem, tell the engineer. Ask who is investigating and when to check back. If nobody replies, contact your shift lead.</p>
     </>
+      : status.check ? <IncidentLinkCheck incidentId={incidentId} ticket={report.code} onFound={finish} onLeave={() => clear()} />
       : !available ? <p>Refresh the alerts first. If the check still fails, ask the engineer on duty to check the service.</p>
       : !incidents.length ? <p>No open incidents. Check the alerts below. If no alert matches, keep the ticket with Support and ask an engineer to investigate.</p>
       : <form className="con-request-form" onSubmit={submit}>
@@ -102,7 +124,7 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
           <div className="con-request-results"><ReportDetails report={report} />
             <p>Check that the time and problem match the alert. Leave it unlinked if unsure.</p>
             <button type="button" className="con-link con-request-example" disabled={status.busy}
-              onClick={() => { setReport(null); setIncidentId(''); setHandover(''); setStatus({}); }}>Use a different code</button>
+              onClick={() => clear()}>Use a different code</button>
           </div>
           <label>Which incident explains the problem?
             <select value={active ? incidentId : ''} disabled={status.busy} required onChange={e => { setIncidentId(e.target.value); setStatus({}); }}>
@@ -119,6 +141,6 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
         </button>
       </form>}
     {status.error && <Notice tone="bad">{status.error}</Notice>}
-    {status.done && <Notice tone="ok">{status.done} linked. Open the incident below to follow the investigation.</Notice>}
+    {canEdit && status.done && <IncidentLinkSuccess incidentId={status.incidentId}>{status.done} linked.</IncidentLinkSuccess>}
   </details>;
 }

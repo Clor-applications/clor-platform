@@ -101,3 +101,12 @@
   flex-wrap: wrap;
   gap: 10px 24px;
 }
+
+.con-incident-link-check {
+  overflow-wrap: anywhere;
+  margin-block: 12px;
+}
+
+.con-incident-link-check .con-request-example {
+  margin-inline-start: 12px;
+}
