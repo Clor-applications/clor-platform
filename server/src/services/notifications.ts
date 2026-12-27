@@ -1,6 +1,7 @@
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { exclusive, leaseFor } from './jobLease.js';
 import { registerJob } from './jobRegistry.js';
+import { stillReached } from './outsideAccess.js';
 import { isSampleOrg } from './sampleIdentity.js';
 
 /**
@@ -65,8 +66,12 @@ export async function usersHoldingRoles(accountId: string, orgId: string, roleId
   if (!ids.length) return [];
   /* A stable order, by id (cuids, so roughly who was added first): it decides who a step names first and who is told first, so it must not change from one read to the next. */
   const active = await platformPrisma.user.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true }, orderBy: { id: 'asc' } });
-  return active.map((u) => u.id);
+  return stillReached(accountId, orgId, active.map((u) => u.id));
 }
+
+/** The app a kind of notice is about, for a person from another firm let into some apps only; null when it is the company's own. */
+const NOTICE_APPS: Record<string, string[]> = { people: ['people', 'attendance'], attendance: ['attendance', 'people'], reader: ['attendance', 'people'], payroll: ['payroll'], approval: ['accounting'] };
+const noticeApps = (kind: string) => NOTICE_APPS[String(kind).split('.')[0]] || null;
 
 /**
  * One row per person, and throws when the rows cannot be written: for the
@@ -81,6 +86,8 @@ export async function sendNotice(accountId: string, orgId: string, userIds: stri
   if (!ids.length) return 0;
   /* Explore's sample company: its visitor starts with, and keeps, a clean bell. */
   if (await isSampleOrg(orgId)) return 0;
+  ids = await stillReached(accountId, orgId, ids, noticeApps(notice.kind));
+  if (!ids.length) return 0;
   /* People who muted this kind for this company are skipped. */
   const muted = await db.notificationMute.findMany({ where: { orgId, kind: notice.kind, userId: { in: ids } }, select: { userId: true } });
   const off = new Set(muted.map((m) => m.userId));
@@ -106,6 +113,7 @@ export async function sendNotice(accountId: string, orgId: string, userIds: stri
 export async function upsertNotice(accountId: string, orgId: string, userId: string, notice: Notice, dedupeKey: string, opts: { retire?: { startsWith: string } } = {}) {
   if (!userId || userId.startsWith('portal:') || userId === 'system') return 0;
   if (await isSampleOrg(orgId)) return 0;
+  if (!(await stillReached(accountId, orgId, [userId], noticeApps(notice.kind))).length) return 0;
   if (await platformPrisma.notificationMute.findFirst({ where: { orgId, kind: notice.kind, userId }, select: { id: true } })) return 0;
   const key = String(dedupeKey).slice(0, 300);
   const data = { kind: notice.kind, title: notice.title.slice(0, 200), body: notice.body ? String(notice.body).slice(0, 1000) : null, linkJson: notice.link ? JSON.stringify(notice.link) : null };

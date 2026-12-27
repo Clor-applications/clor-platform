@@ -45,6 +45,15 @@ const eventFrom = (n: any): NormalizedEvent => ({
   raw: null,
 });
 
+/**
+ * A provider saying only that money arrived. It names no CLOR invoice, so
+ * neither the amount nor the period can be checked, and it never starts or
+ * extends a subscription. The paid payment link, which is checked against its
+ * invoice (paymentReview.ts), does that. Kept by type too, so an event stored
+ * before this rule cannot activate anything on Retry.
+ */
+const BARE_PAYMENTS = new Set(['payment.captured', 'PAYMENT_SUCCESS_WEBHOOK']);
+
 /** Subscription states a payment moves on; a cancelled or paused one waits for a person. */
 const LIVE = ['active', 'trialing', 'past_due'];
 
@@ -111,6 +120,7 @@ async function newerApplied(ev: NormalizedEvent, rowId: string) {
  */
 async function applyTo(ev: NormalizedEvent, rowId: string): Promise<{ status: EventStatus; detail: string | null }> {
   if (ev.invoice) return payInvoice(ev, rowId);
+  if (BARE_PAYMENTS.has(ev.type)) return { status: 'RECORDED', detail: 'Payment received. This event names no CLOR invoice, so no subscription changed. A paid payment link settles its invoice on its own; for any other payment, mark the invoice paid.' };
   if (!ev.subscription) return { status: 'RECORDED', detail: null };
   if (!ev.accountId) return { status: 'RECORDED', detail: 'The event did not name a CLOR account, so no subscription changed.' };
   const s = ev.subscription;
@@ -187,7 +197,8 @@ export async function applyGatewayEvent(ev: NormalizedEvent, by?: { userId?: str
 
 /** Whether Retry makes sense: it failed, or it waits for a subscription that may exist now. */
 export const retryable = (row: { status: string; normalized: unknown; receivedAt?: Date }) => {
-  const n = row.normalized as { subscription?: unknown; accountId?: string; invoice?: unknown } | null;
+  const n = row.normalized as { type?: string; subscription?: unknown; accountId?: string; invoice?: unknown } | null;
+  if (n?.type && BARE_PAYMENTS.has(n.type)) return false;
   if (n?.invoice) return row.status === 'FAILED' || (row.status === 'PROCESSING' && !!row.receivedAt && Date.now() - +row.receivedAt >= 120_000);
   return (row.status === 'FAILED' || row.status === 'RECORDED') && Boolean(n?.subscription && n?.accountId);
 };

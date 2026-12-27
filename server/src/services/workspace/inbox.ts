@@ -8,6 +8,7 @@ import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { resolveRoleIds } from '../access.js';
 import { isFeatureEnabled } from '../features.js';
+import { coversApp } from '../outsideAccess.js';
 import { isAppEntitled } from '../subscriptions.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE } from '../payroll/guards.js';
 import { inboxFor, needsApproval } from '../people/inbox.js';
@@ -62,7 +63,8 @@ const dayWords = (from: string | null, to: string | null) => {
 const PEOPLE_KIND: Record<string, string> = { APPROVAL: 'Request', LEAVE: 'Leave', ATTENDANCE: 'Attendance fix', HELPDESK: 'Help desk case', PUNCH: 'Field punch', OVERTIME: 'Overtime' };
 
 async function peopleRows(req: Request): Promise<InboxRow[]> {
-  const { accountId, orgId } = req.tenant!;
+  const { accountId, orgId, outsideApps } = req.tenant!;
+  if (!coversApp(outsideApps, ['people', 'attendance'])) return [];
   const [people, attendance] = await Promise.all([isAppEntitled(accountId, 'people'), isAppEntitled(accountId, 'attendance')]);
   if (!people && !attendance) return [];
   const on = (await isFeatureEnabled(accountId, orgId, 'people')) || (await isFeatureEnabled(accountId, orgId, 'attendance'));
@@ -102,7 +104,8 @@ async function peopleRows(req: Request): Promise<InboxRow[]> {
 }
 
 async function booksRows(req: Request): Promise<InboxRow[]> {
-  const { accountId, orgId, branchId } = req.tenant!;
+  const { accountId, orgId, branchId, outsideApps } = req.tenant!;
+  if (!coversApp(outsideApps, ['accounting'])) return [];
   if (!(await isAppEntitled(accountId, 'accounting'))) return [];
   const userId = req.auth!.userId;
   const roleIds = await resolveRoleIds(accountId, orgId, userId, branchId);

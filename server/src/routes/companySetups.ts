@@ -5,6 +5,7 @@ import { TicketError } from '../services/support/tickets.js';
 import { requireAuth } from '../middleware/auth.js';
 import { areaByKey, offeredAreas, pickerAreas } from '../services/companySetup/registry.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
+import { outsideAccessFor } from '../services/outsideAccess.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { SetupError, assertAccountAdmin, deleteSetup, listSetups, renameSetup, saveSetup } from '../services/companySetup/setups.js';
 import { acceptClientStart, cancelClientStart, listClientStarts, previewClientStart, resendClientStart, startClient } from '../services/companySetup/clientStart.js';
@@ -146,6 +147,10 @@ companySetupsRouter.get('/orgs/:orgId/start', requireAuth, async (req, res, next
     const found = await outsideTenant('company start: the line on the new company', async () => {
       const member = await platformPrisma.userOrgMembership.findFirst({ where: { userId, orgId }, select: { orgId: true } });
       if (!member) return undefined;
+      const org = await platformPrisma.org.findUnique({ where: { id: orgId }, select: { accountId: true } });
+      if (!org) return undefined;
+      const access = await outsideAccessFor(userId, orgId, org.accountId);
+      if (!access.own && 'refused' in access) return undefined;
       return platformPrisma.companyStart.findFirst({ where: { orgId }, orderBy: { createdAt: 'desc' }, select: { source: true, status: true, areas: true, areaStatus: true, createdAt: true } });
     });
     if (found === undefined) return res.status(404).json({ error: 'No such company.' });

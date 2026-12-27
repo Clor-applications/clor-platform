@@ -1,3 +1,4 @@
+import { OUTSIDE_APPS, coversApp } from '../services/outsideAccess.js';
 import type { Request, Response, NextFunction } from 'express';
 import { PermissionAction, type PermissionAction as PermissionActionType } from '../constants/enums.js';
 import { resolveAccess, resolveGrantAccess } from '../services/access.js';
@@ -54,6 +55,25 @@ export const appsForModule = (m: string, subModule?: string | null): string[] | 
   if (m === 'PEOPLE') return ATTENDANCE_OPENS_PEOPLE.has(String(subModule || '')) ? ['people', 'attendance'] : ['people'];
   return MODULE_APPS[m] || null;
 };
+
+/** Refuses a person from another account an app their engagement leaves out. For handlers that decide by role rather than permission, too. */
+export function outsideAppRefusal(req: Request, apps: string[] | null): Refusal | null {
+  if (!apps || coversApp(req.tenant?.outsideApps, apps)) return null;
+  return { status: 403, body: { error: `This company has not given you access to ${appByCode(apps[0])?.name || apps[0]}. Ask the company to add it to your access.`, app: apps[0], code: 'APP_NOT_IN_ENGAGEMENT' } };
+}
+
+/**
+ * Somebody let into some of the company's apps cannot reach the rest through
+ * its settings: who has access, the keys other systems use, and the copy of
+ * everything the company holds each span every app.
+ */
+function outsideSettingsRefusal(req: Request, m: string, sm: string, action: PermissionActionType): Refusal | null {
+  const apps = req.tenant?.outsideApps;
+  if (m !== 'SETTINGS' || !apps || OUTSIDE_APPS.every((a) => apps.includes(a))) return null;
+  const spans = sm === 'Company data' || sm === 'Credentials' || ((sm === 'Users' || sm === 'Roles') && action !== PermissionAction.VIEW);
+  if (!spans) return null;
+  return { status: 403, body: { error: 'Your access covers only some of this company’s apps, so an administrator of the company does this.', code: 'own_access' } };
+}
 
 /**
  * Decides one permission for this request, and records the caller's effective
@@ -129,12 +149,10 @@ export async function authorize(
         body: { error: `${appByCode(apps[0])?.name || pluginByCode(apps[0])?.name || apps[0]} is not on this account’s subscription. An owner can add it under Admin center → Billing.`, app: apps[0], code: 'APP_NOT_SUBSCRIBED' },
       };
     }
-    /* GAP-006: and, for a person from another account, an app the company let them use. */
-    const ceiling = req.tenant?.outsideApps;
-    if (ceiling && !apps.some((a) => ceiling.includes(a))) {
-      return { status: 403, body: { error: `This company has not given you access to ${appByCode(apps[0])?.name || apps[0]}. Ask the company to add it to your access.`, app: apps[0], code: 'APP_NOT_IN_ENGAGEMENT' } };
-    }
   }
+  /* GAP-006: and, for a person from another account, only what the company let them use. */
+  const outside = outsideAppRefusal(req, apps ?? (m === 'REPORTS' ? ['accounting'] : null)) || outsideSettingsRefusal(req, m, sm, action);
+  if (outside) return outside;
 
   // Effective access resolves direct role assignments AND role profiles.
   /* CLOR staff on a support grant act with the company's administrator roles, narrowed by supportGrantLimits. */

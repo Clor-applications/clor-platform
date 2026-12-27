@@ -68,7 +68,10 @@ describe('Cashfree webhooks', () => {
     const r = cf(answering(200, {})).checkWebhook(Buffer.from(body), { 'x-webhook-signature': sig, 'x-webhook-timestamp': ts });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.event).toMatchObject({ gateway: 'cashfree', eventId: 'PAYMENT_SUCCESS_WEBHOOK:5114910912345', accountId: 'acct_1', amount: 106200, reference: '5114910912345', subscription: { status: 'active' } });
+    expect(r.event).toMatchObject({ gateway: 'cashfree', eventId: 'PAYMENT_SUCCESS_WEBHOOK:5114910912345', accountId: 'acct_1', amount: 106200, reference: '5114910912345' });
+    /* Money arrived, for no named invoice: nothing about the subscription can be read from it. */
+    expect(r.event.subscription).toBeUndefined();
+    expect(normalizeRazorpay({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_y', amount: 5, notes: { accountId: 'a' } } } } }).subscription).toBeUndefined();
   });
   it('refuses a forged or unsigned event, saying why', () => {
     const g = cf(answering(200, {}));

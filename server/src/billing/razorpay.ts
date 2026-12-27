@@ -165,8 +165,7 @@ export function normalizeRazorpay(body: any, eventIdHeader?: string): Normalized
   }
   if (/^subscription\./.test(body.event) && SUBSCRIPTION_STATUS[sub.status]) {
     ev.subscription = { status: SUBSCRIPTION_STATUS[sub.status], gatewaySubscriptionId: sub.id || undefined, currentPeriodEnd: sub.current_end ? new Date(sub.current_end * 1000) : undefined };
-  } else if (body.event === 'payment.captured' && accountId) {
-    ev.subscription = { status: 'active' };
   }
+  /* payment.captured names no CLOR invoice and no period, so it never moves a subscription (events.ts, BARE_PAYMENTS). */
   return ev;
 }
