@@ -128,6 +128,14 @@ describe('the overview’s account-wide figures', () => {
     expect(body.dataHealth.status).toBe('ok');
     expect(body.dataHealth.sources).toEqual([{ key: 'readers', label: 'Attendance readers', total: 1, issues: 0 }]);
 
+    const collection = await peoplePrisma.readerAlert.create({ data: {
+      accountId, orgId: secondOrgId, key: 'no-punches', kind: 'no-punches', title: 'No attendance recorded today',
+      openedAt: new Date('2026-10-31T19:00:00Z'), details: 'Private diagnostic', severity: 'critical',
+    } });
+    const warning = (await overview(owner)).dataHealth.alerts[0];
+    expect(warning.title).toContain('1 Nov 2026');
+    expect(warning.title).not.toContain('today');
+    await peoplePrisma.readerAlert.update({ where: { id: collection.id }, data: { resolvedAt: new Date() } });
     await peoplePrisma.readerAlert.create({
       data: { accountId, orgId: secondOrgId, key: `offline:${device.id}`, kind: 'offline', deviceId: device.id, severity: 'high', title: 'Gate is offline', details: 'Nothing for an hour.' },
     });
