@@ -4,7 +4,7 @@ Support drafts are off by default. The pilot runs inside the existing platform s
 
 ## Enable for one test company
 
-1. Apply both AI Workspace platform migrations in order, including the row-level policies. Deploy the API before enabling either control.
+1. Apply the pending platform migrations in order, including the AI Workspace row-level policies and `20270122090000_ai_workspace_usage`. Deploy the API before enabling either control.
 2. An Ops owner opens **Platform → AI Workspace** and chooses **Allow support drafts**. The existing operator verification applies.
 3. A company profile editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
 4. On an open company ticket whose last public message came from a customer, a Support operator opens **Suggest reply**. The reply field must be empty. Try **Discard**, then request a new suggestion and choose **Use in reply**. Confirm the reply is editable and no message has been sent.
@@ -14,7 +14,7 @@ Support drafts are off by default. The pilot runs inside the existing platform s
 
 - Matching reads only the latest public customer message. Unknown or ambiguous topics use a clarification prompt. The service has no tool for sending a reply or changing a customer record.
 - Only the requesting operator can use or discard the preview. It expires after 15 minutes. A change to the ticket or either setting invalidates it. A retry for the same pending preview does not spend another slot.
-- Usage counts new previews, including discarded ones. Ops counts creation and decision events on their respective IST dates. Choosing a draft for editing does not establish delivery.
+- Usage counts new previews, including discarded ones. The Support activity counters count creation and decision events on their respective IST dates. Choosing a draft for editing does not establish delivery.
 - Agent history holds identifiers, timestamps, a template key and decisions. The audit log and platform events omit message text. Customer communications remain in the existing ticket system.
 
 ## Pause and recover
@@ -49,6 +49,17 @@ Only a predefined writing instruction goes to inference. The model never receive
 - Preview a reminder and put the invoice under payment review. Approval must now fail. Repeat with a closed demo request and a paused switch.
 - Approve a fresh preview once. Confirm no email, payment or sales transition occurred. A second decision on the same preview must fail.
 - Check morning and current totals as owner. Refreshing the page should change only the live numbers. Verify the actual snapshot time after the scheduled wake.
+
+## Monitoring and local cost estimates
+
+An Ops owner (`SUPER_ADMIN`) can open **Ops → Platform → AI Workspace → Monitoring** for today, the last seven days or the last 30 days. Each period includes today in India. Select **Refresh report** for current figures.
+
+- Draft reviews group Support, Sales and Finance decisions by the draft's creation day. The chosen percentage divides drafts selected for editing or approved for copying by all reviewed drafts. Expired or undecided drafts are excluded from that percentage. Delivery is unverified.
+- The model report counts local text generation attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
+- Under **Cost settings**, enter an optional rupee rate per 1,000 combined input and output tokens and a daily warning budget. Saving requires operator verification. Both fields start blank. A zero rate explicitly records zero cost for measured tokens. Each attempt keeps its original rate. Missing rates or token counts leave estimates unknown or partial. Estimates exclude audio, hosting and other AI services. These settings have no effect on customer prices or invoices.
+- The `ops.ai.monitor` job checks about every five minutes while the server is awake. A configured budget enables warnings for reaching the threshold or missing estimates today. With internal assistants enabled, it flags a missing morning snapshot after 09:00 IST or 30 minutes after enabling, whichever is later. With a local model configured it also flags three or more failures or rejected responses in the past hour.
+- Warnings appear in the owner's AI Workspace and clear on a successful check once the condition resolves. A check from a previous IST day or older than 15 minutes is marked stale. Check **System health** if updates stop. These checks never contact customers or pause work.
+- The job removes attempt measurements older than 90 days. They contain no prompt, response text, operator or customer identifiers. Existing operator audit retention is unchanged.
 
 ## Customer success and onboarding
 

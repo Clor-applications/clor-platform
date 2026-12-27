@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { Monitoring, MonitorNotice } from './Monitoring';
 import { CustomerSuccess } from './CustomerSuccess';
 import { Communications } from './Communications';
 import { OpsAssistants } from './OpsAssistants';
@@ -34,7 +35,7 @@ export function AiWorkspace({ me, go }) {
   const [section, setSection] = useState('Assistants');
   const support = owner || me?.role === 'SUPPORT';
   const success = support || me?.role === 'SALES';
-  const sections = ['Assistants', ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : [])];
+  const sections = ['Assistants', ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
   const active = sections.includes(section) ? section : 'Assistants';
   const load = useCallback(() => {
     setError('');
@@ -65,6 +66,8 @@ export function AiWorkspace({ me, go }) {
         className={'ws-btn ws-btn--small ' + (active === name ? 'ws-btn--primary' : 'ws-btn--quiet')}
         disabled={busy} onClick={() => setSection(name)}>{name}</button>)}
     </div>}
+    {owner && active === 'Monitoring' && <Monitoring />}
+    {owner && active === 'Assistants' && <MonitorNotice open={() => setSection('Monitoring')} />}
     {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
     {active === 'Customer success' && settings && (settings.internal?.open
       ? <CustomerSuccess go={go} />
