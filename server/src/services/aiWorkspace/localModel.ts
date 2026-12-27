@@ -1,3 +1,5 @@
+import { type Attempt, metered, reportedTokens } from './meter.js';
+
 // The provider boundary accepts a fixed task only. No prompt, customer text,
 // record ID, email, amount or business metric can be forwarded by the caller.
 const tasks = {
@@ -28,7 +30,8 @@ export function suggest(task: Task): Promise<Suggestion> {
   const entry = cache.get(task);
   if (entry && entry.model === model && entry.until > Date.now()) return entry.value;
   // Coalesce concurrent calls. Only generic wording is cached, never a draft.
-  const item = { model, until: Date.now() + 3_600_000, value: generate(model, task).catch(() => {
+  const agent = task === 'payment' ? 'finance' : task === 'intro' || task === 'follow' ? 'sales' : 'founder';
+  const item = { model, until: Date.now() + 3_600_000, value: metered(agent, attempt => generate(model, task, attempt)).catch(() => {
     item.until = Date.now() + 60_000;
     return fallback;
   }) };
@@ -36,7 +39,7 @@ export function suggest(task: Task): Promise<Suggestion> {
   return item.value;
 }
 
-async function generate(model: string, task: Task): Promise<Suggestion> {
+async function generate(model: string, task: Task, attempt: Attempt): Promise<Suggestion> {
   const question = ['intro', 'follow', 'payment'].includes(task);
   const port = process.env.OPS_AI_LOCAL_PORT || '11434';
   if (!/^\d{1,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw new Error('Invalid local port');
@@ -53,11 +56,13 @@ async function generate(model: string, task: Task): Promise<Suggestion> {
     }),
   });
   if (!response.ok) throw new Error('Local model unavailable');
-  const body = await response.json() as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
+  const body = await response.json() as { usage?: unknown; choices?: { message?: { content?: string }; finish_reason?: string }[] };
+  attempt.tokens = reportedTokens(body.usage);
   const choice = body.choices?.[0];
   const text = choice?.message?.content?.trim() || '';
   if (choice?.finish_reason !== 'stop' || !/^[A-Z][A-Za-z ,’'-]{14,145}[.?]$/.test(text) || text.endsWith('?') !== question ||
       !tasks[task][2].test(text) || /\b(not|never|ignore|skip|owner|customer|password|credentials?|otp|pins?|bank|card|account|link|click|transfer|pay|discount|price|cost|fee|free|offer|guarantee|send|share|provide|call|immediately|today|tomorrow|will|must|overcharge|refund|cancel|penalty|suspend|legal)\b/i.test(text)) {
+    attempt.outcome = 'rejected';
     throw new Error('Use the reviewed wording');
   }
   return { text, source: 'local-model' };

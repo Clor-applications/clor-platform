@@ -2826,3 +2826,16 @@ model OpsWhatsAppMessage {
   @@index([replyUntil])
   @@index([expiresAt])
 }
+
+/// One local inference attempt. No user, tenant, prompt, output or source identifier.
+model OpsAiUsage {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  agent      String
+  outcome    String
+  durationMs Int
+  tokens     Int?
+  ratePaise  Int?
+
+  @@index([at])
+}

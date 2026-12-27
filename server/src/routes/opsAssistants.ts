@@ -3,6 +3,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { outsideTenant } from '../utils/tenantScope.js';
+import { costsRequest, saveCosts } from '../services/aiWorkspace/meter.js';
+import { lastCheck, period, usageReport } from '../services/aiWorkspace/monitor.js';
 import { DraftError } from '../services/aiWorkspace/support.js';
 import { dashboard, draftRequest, preview, review, reviewRequest } from '../services/aiWorkspace/opsDrafts.js';
 
@@ -21,6 +23,20 @@ function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
     }
   };
 }
+
+opsAssistantsRouter.get('/ops/assistants/health', requireOperatorRole(), staffOnly(() => lastCheck()));
+
+opsAssistantsRouter.get('/ops/assistants/usage', requireOperatorRole(), staffOnly(req => {
+  const parsed = period.safeParse(req.query);
+  if (!parsed.success) throw new DraftError(400, 'Choose today, seven days or thirty days.');
+  return usageReport(Number(parsed.data.days));
+}));
+
+opsAssistantsRouter.put('/ops/assistants/costs', requireOperatorRole(), requireOperatorStepUp, staffOnly(req => {
+  const parsed = costsRequest.safeParse(req.body);
+  if (!parsed.success) throw new DraftError(400, 'Check the rate and daily budget.');
+  return saveCosts(req.auth!.userId, parsed.data);
+}));
 
 opsAssistantsRouter.get('/ops/assistants', requireOperatorRole('SALES', 'BILLING'),
   staffOnly((req, role) => dashboard(req.auth!.userId, role)));
