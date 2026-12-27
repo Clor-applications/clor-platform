@@ -54,3 +54,32 @@ export function publicationAlerts(evidence) {
     };
   });
 }
+
+// An incomplete rollout is a follow-up, not evidence of a service outage.
+// Keep this behind active warnings, missing health checks and owner decisions.
+export function publicationFollowUp(evidence) {
+  if (!evidence?.target || !evidence.rows?.length ||
+      !['CHECKED', 'CHECK', 'UNCONFIRMED', 'PARTIAL'].includes(evidence.status)) return {
+    title: 'Release version unknown',
+    detail: 'Refresh Releases. If the version is still missing, ask the release owner which update to check before telling clients it is ready.',
+  };
+  if (evidence.status === 'PARTIAL') {
+    const pending = Object.entries(destinations)
+      .filter(([id]) => evidence.rows.some(row => row.id === id && ['DIFFERENT', 'UNKNOWN'].includes(row.status)))
+      .map(([, name]) => name);
+    return {
+      title: 'Only part of the update is confirmed',
+      detail: (pending.length ? 'Check with the release owner about ' + pending.join(', ') + '. ' : 'Check the plan with the release owner. ') +
+        'Some clients may still see the previous version. Confirm which apps should change and test the affected task before announcing the update.',
+    };
+  }
+  if (evidence.status === 'CHECK') return {
+    title: 'The update still needs testing',
+    detail: 'Ask the release owner to confirm the remaining tests. A version match alone cannot tell you whether clients can finish their work.',
+  };
+  if (evidence.status === 'UNCONFIRMED' && evidence.rows.some(row => row.status !== 'UNCHANGED')) return {
+    title: 'Publication is unconfirmed',
+    detail: 'Ask the release owner whether this update is planned. Avoid starting it again or telling clients it is ready.',
+  };
+  return null;
+}

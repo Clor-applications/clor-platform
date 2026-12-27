@@ -204,3 +204,16 @@ it('flags a disappearing warning once and keeps the previous service claim out o
   expect(note).toContain('Notifications and Daily overview differ');
   expect(note).not.toContain('check for an existing record');
 });
+
+it('hands over a partial rollout alongside a decision without sharing private details or excluded destinations', () => {
+  const evidence = { target: 'a'.repeat(40), status: 'PARTIAL', rows: [
+    { id: 'api', status: 'CHECKED' }, { id: 'platform', status: 'DIFFERENT', note: 'private-note' },
+    { id: 'books', status: 'UNCHANGED' }, { id: 'private-name', status: 'UNKNOWN' },
+  ] };
+  const note = shiftNote(feed, overview, { ...release, evidence }, now);
+  expect(note).toContain('Only part of the update is confirmed');
+  expect(note).toContain('Check with the release owner about Platform apps.');
+  expect(note).toContain('Release decision');
+  expect(note).toContain('/releases?focus=publication');
+  expect(note).not.toMatch(/Standalone Books|private-/);
+});
