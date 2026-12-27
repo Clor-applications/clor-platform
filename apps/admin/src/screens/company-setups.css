@@ -1,0 +1,30 @@
+.ws-company-setups .ws-table tbody td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.ws-company-setups .ws-cell-sub { max-width: 38ch; }
+@media (max-width: 960px) {
+  .ws-company-setups .ws-table { min-width: 0; display: block; }
+  .ws-company-setups .ws-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ws-company-setups .ws-table tbody { display: grid; }
+  .ws-company-setups .ws-table tbody tr { display: grid; min-width: 0; gap: 6px; padding: 14px; border-bottom: 1px solid rgb(var(--ws-line)); }
+  /* The shared table density sets a fixed row height. Stacked cells must grow with their text. */
+  .ws-company-setups .ws-table tbody td {
+    display: block;
+    min-width: 0;
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+  .ws-company-setups .ws-row-link { min-height: 44px; display: inline-flex; gap: 5px; align-items: center; }
+  .ws-company-setups .ws-row-link:disabled { opacity: .6; }
+  .ws-company-setups .ws-table tbody td:last-child { margin-top: 6px; }
+  .ws-company-setups .ws-table tbody td[data-label]::before { content: attr(data-label); margin-right: .55rem; color: rgb(var(--muted)); font-weight: 600; }
+}

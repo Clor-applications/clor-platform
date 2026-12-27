@@ -249,6 +249,8 @@ export async function apiFetch(
      * not in.
      */
     skipAuth = false,
+    // Signed-in invitations prove the person without selecting their current company.
+    skipCompanyHeaders = false,
     isRetry = false,
     transientRetryCount = 0,
     stepUpRetried = false,
@@ -256,6 +258,7 @@ export async function apiFetch(
     asText = false,
   } = {}
 ) {
+  const includeCompany = !skipAuth && !skipCompanyHeaders;
   const token = skipAuth ? '' : getToken();
   const orgId = getOrgId();
   const branchId = getBranchId();
@@ -271,9 +274,9 @@ export async function apiFetch(
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(!skipAuth && orgId ? { 'x-org-id': orgId } : {}),
-        ...(!skipAuth && !skipBranchHeader && branchId ? { 'x-branch-id': branchId } : {}),
-        ...(!skipAuth && !skipWarehouseHeader && warehouseId ? { 'x-warehouse-id': warehouseId } : {}),
+        ...(includeCompany && orgId ? { 'x-org-id': orgId } : {}),
+        ...(includeCompany && !skipBranchHeader && branchId ? { 'x-branch-id': branchId } : {}),
+        ...(includeCompany && !skipWarehouseHeader && warehouseId ? { 'x-warehouse-id': warehouseId } : {}),
         ...(!skipAuth ? stepUpHeader(path) : {}),
         ...(() => {
           const k = idempotencyKeyFor(method, path, body);
@@ -290,7 +293,7 @@ export async function apiFetch(
     if (method === 'GET' && transientRetryCount < 2) {
       await new Promise((resolve) => setTimeout(resolve, transientRetryCount === 0 ? 250 : 750));
       return apiFetch(path, {
-        method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, isRetry, asText,
+        method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, skipCompanyHeaders, isRetry, asText,
         transientRetryCount: transientRetryCount + 1,
       });
     }
@@ -321,7 +324,7 @@ export async function apiFetch(
     // treating this as a sign-out.
     const refreshed = await refreshSession();
     if (refreshed) {
-      return apiFetch(path, { method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, isRetry: true, transientRetryCount, asText });
+      return apiFetch(path, { method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, skipCompanyHeaders, isRetry: true, transientRetryCount, asText });
     }
     throw endSession(data?.error);
   }
@@ -332,14 +335,14 @@ export async function apiFetch(
 
   if (res.status === 403 && data?.code === 'STEP_UP_REQUIRED' && !stepUpRetried && !skipAuth) {
     stepUps[operatorPath(path) ? 'operator' : 'company'] = null;
-    return stepUpAndRetry(path, { method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, isRetry, transientRetryCount, asText }, data);
+    return stepUpAndRetry(path, { method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, skipCompanyHeaders, isRetry, transientRetryCount, asText }, data);
   }
 
   if (!res.ok) {
     if (method === 'GET' && transientRetryCount < 2 && [500, 502, 503, 504].includes(res.status)) {
       await new Promise((resolve) => setTimeout(resolve, transientRetryCount === 0 ? 250 : 750));
       return apiFetch(path, {
-        method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, isRetry, asText,
+        method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, skipCompanyHeaders, isRetry, asText,
         transientRetryCount: transientRetryCount + 1,
       });
     }

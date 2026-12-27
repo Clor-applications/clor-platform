@@ -474,7 +474,7 @@ export async function deliver(outboxId: string, accountId?: string | null, orgId
 export async function deliverReviewedFailure(expected: Pick<OutboxRow, 'id' | 'accountId' | 'orgId' | 'updatedAt' | 'attempts'>) {
   const now = new Date();
   const { count } = await platformPrisma.emailOutbox.updateMany({
-    where: { ...expected, status: 'FAILED', ...unclaimed(now) },
+    where: { ...expected, status: 'FAILED', ...unclaimed(now), NOT: { templateKey: 'company_start.invite', nextAttemptAt: { not: null } } },
     data: { claimedAt: now },
   });
   if (!count) return null;
@@ -498,7 +498,7 @@ async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string
         status: deferred ? 'FAILED' : 'SUPPRESSED', claimedAt: null,
         nextAttemptAt: deferred ? gate : null,
         lastError: deferred ? 'Waiting for the account’s reminder hours.' : gate,
-        ...(!deferred && row.templateKey === 'account.invited' ? { bodyText: withoutLinkTokens(row.bodyText) } : {}),
+        ...(!deferred && ['account.invited', 'company_start.invite'].includes(row.templateKey) ? { bodyText: withoutLinkTokens(row.bodyText) } : {}),
       } });
     }
     if (transport.kind === 'smtp') {

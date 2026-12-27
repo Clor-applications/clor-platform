@@ -69,7 +69,8 @@ export default function TakeOverAccept({ token, onHome, onSignIn }) {
   }
 
   const who = invite.startedBy ? (invite.firmName && invite.firmName !== invite.startedBy ? `${invite.startedBy} of ${invite.firmName}` : invite.startedBy) : invite.firmName || 'Your accountant';
-  const subtitle = `${who} set up ${invite.companyName} for you on CLOR. Prove ${invite.email} is yours to take it over: you own the company and its trial.`;
+  const account = invite.hasLogin ? 'This adds the company to your existing account.' : 'This creates your account and starts a trial.';
+  const subtitle = `${who} set up ${invite.companyName} for you on CLOR. ${account} By accepting, you give ${who} outside access as an Accountant. Your account administrator can change or remove that access.`;
   const signedInAsInvited = user && String(user.email || '').toLowerCase() === String(invite.email).toLowerCase();
 
   if (user && !signedInAsInvited) {

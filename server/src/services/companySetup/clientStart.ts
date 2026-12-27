@@ -10,7 +10,9 @@ import { sendTemplate } from '../mailer.js';
 import { grantOutsideAccess } from '../outsideAccess.js';
 import { DEFAULT_POLICY, validatePassword } from '../policy.js';
 import { trialOffer } from '../trialPlan.js';
-import { applyStart, createStart } from './apply.js';
+import { unavailableClientStarts } from './clientEligibility.js';
+import { invitationDelivery, invitationIssue } from '../invitationDelivery.js';
+import { applyStart, pendingAreas } from './apply.js';
 import { orderAreas } from './registry.js';
 import { SetupError, assertAccountAdmin, loadSetup } from './setups.js';
 
@@ -56,7 +58,7 @@ const view = (s: StartRow) => ({
   setupId: s.setupId,
   companyName: s.companyName,
   clientEmail: s.clientEmail,
-  status: s.status === 'waiting' && s.expiresAt && s.expiresAt < new Date() ? 'expired' : s.status,
+  status: s.status === 'waiting' && s.expiresAt && s.expiresAt <= new Date() ? 'expired' : s.status,
   areas: s.areas,
   orgId: s.orgId,
   expiresAt: s.expiresAt,
@@ -65,7 +67,13 @@ const view = (s: StartRow) => ({
   createdAt: s.createdAt,
 });
 
-async function mailClient(start: { id: string; accountId: string; createdByUserId: string; companyName: string; clientEmail: string }, token: string, expiresAt: Date) {
+async function issueLink(row: StartRow & { accountId: string }, token: string, expiresAt: Date) {
+  // The invitation is already saved. A lost mail response is not a reason to start again.
+  const mail = await mailClient(row, token, expiresAt).catch(() => null);
+  return { start: { ...view(row), delivery: invitationDelivery(mail ?? undefined) }, token };
+}
+
+async function mailClient(start: StartRow & { accountId: string }, token: string, expiresAt: Date) {
   const [ca, account] = await scoped('who started it, for the email', () =>
     Promise.all([
       platformPrisma.user.findUnique({ where: { id: start.createdByUserId }, select: { fullName: true, email: true } }),
@@ -74,16 +82,16 @@ async function mailClient(start: { id: string; accountId: string; createdByUserI
   );
   const caName = ca?.fullName ? (account?.name && account.name !== ca.fullName ? `${ca.fullName} of ${account.name}` : ca.fullName) : account?.name || 'Your accountant';
   /* The outbox row is the account's, not one company's: written outside any company's scope, saying why. */
-  await scoped('the proof email', () => sendTemplate({
+  return scoped('the proof email', () => sendTemplate({
     templateKey: 'company_start.invite',
-    to: start.clientEmail,
+    to: String(start.clientEmail),
     accountId: start.accountId,
     relatedType: 'CompanyStart',
-    relatedId: start.id,
+    relatedId: invitationIssue(start),
     transactional: true,
     data: {
       caName,
-      companyName: start.companyName,
+      companyName: String(start.companyName),
       acceptUrl: `${APP_URL()}/take-over?token=${token}`,
       expiresOn: expiresAt.toISOString().slice(0, 10),
     },
@@ -104,18 +112,34 @@ export async function startClient(input: { accountId: string; userId: string; se
   const saved = (setup.areas as string[]) || [];
   const areas = input.areas === undefined ? saved : orderAreas(input.areas).filter((k) => saved.includes(k));
   if (!areas.length) throw new SetupError(400, 'Pick at least one area to copy.', 'SETUP_AREAS_REQUIRED');
-  const open = await scoped('one open start per client email', () =>
-    platformPrisma.companyStart.findFirst({ where: { accountId: input.accountId, clientEmail, status: 'waiting', companyName }, select: { id: true } })
-  );
-  if (open) throw new SetupError(409, 'This client already has a start waiting for that company. Send the email again from the list.', 'START_WAITING');
-
-  const start = await createStart({ accountId: input.accountId, userId: input.userId, orgId: null, source: 'setup', setupId: setup.id, areas, clientEmail, companyName, status: 'waiting' });
   const { token, tokenHash, expiresAt } = freshToken();
-  const row = await scoped('the proof link', () =>
-    platformPrisma.companyStart.update({ where: { id: start.id }, data: { tokenHash, expiresAt, lastSentAt: new Date(), sendCount: 1 } })
-  );
-  await mailClient({ id: row.id, accountId: row.accountId, createdByUserId: row.createdByUserId, companyName, clientEmail }, token, expiresAt);
-  return { start: view(row), token };
+  const row = await scoped('one client invitation per company', () => platformPrisma.$transaction(async tx => {
+    // Cover starts from different saved setups on the same account. Never hold locks over mail.
+    const { accountId, userId } = input;
+    await tx.$queryRaw`SELECT id FROM "Account" WHERE id=${accountId} FOR UPDATE`;
+    const [savedSetup] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "CompanySetup" WHERE id=${setup.id} AND "accountId"=${accountId} FOR UPDATE`;
+    if (!savedSetup) throw new SetupError(404, 'Setup not found.', 'SETUP_NOT_FOUND');
+    const open = await tx.companyStart.findFirst({
+      where: { accountId, clientEmail, status: { in: ['waiting', 'setting_up', 'failed'] }, companyName: { equals: companyName, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    if (open) throw new SetupError(409, 'This client already has a start for that company. Check Client companies before sending anything else.', 'START_WAITING');
+    return tx.companyStart.create({ data: {
+      accountId, createdByUserId: userId, source: 'setup', setupId: setup.id, areas, areaStatus: pendingAreas(areas),
+      clientEmail, companyName, status: 'waiting', tokenHash, expiresAt, lastSentAt: new Date(), sendCount: 1,
+    } });
+  }));
+  return issueLink(row, token, expiresAt);
+}
+
+async function deliveryFor(accountId: string, rows: StartRow[]) {
+  const waiting = rows.filter(r => r.status === 'waiting');
+  if (!waiting.length) return new Map<string, ReturnType<typeof invitationDelivery>>();
+  const messages = await scoped('status of current client links', () => platformPrisma.emailOutbox.findMany({
+    where: { accountId, templateKey: 'company_start.invite', relatedType: 'CompanyStart', relatedId: { in: waiting.map(invitationIssue) } },
+    select: { relatedId: true, status: true, nextAttemptAt: true },
+  }));
+  return new Map(messages.map(m => [m.relatedId, invitationDelivery(m)]));
 }
 
 /** The account's client starts, newest first. */
@@ -124,40 +148,64 @@ export async function listClientStarts(accountId: string, userId: string) {
   const rows = await scoped('the CA firm’s list', () =>
     platformPrisma.companyStart.findMany({ where: { accountId, source: 'setup', clientEmail: { not: null }, status: { not: 'cancelled' } }, orderBy: { createdAt: 'desc' } })
   );
-  return rows.map(view);
+  const [delivery, unavailable] = await Promise.all([
+    deliveryFor(accountId, rows), unavailableClientStarts(accountId, rows.filter(row => row.status === 'waiting')),
+  ]);
+  return rows.map(row => ({
+    ...view(row), blocked: unavailable.has(row.id), delivery: delivery.get(invitationIssue(row)) ?? 'unknown',
+  }));
 }
 
-async function ownWaiting(accountId: string, id: string) {
+async function requireCurrentStart(row: StartRow & { accountId: string }) {
+  if ((await unavailableClientStarts(row.accountId, [row])).size) {
+    throw new SetupError(409, 'This invitation needs a review. Ask the firm to check the original sender and saved setup.', 'START_REVIEW');
+  }
+}
+
+const changed = () => new SetupError(409, 'The invitation changed. Refresh Company setups and check the latest link.', 'START_CHANGED');
+
+async function ownWaiting(accountId: string, id: string, sendCount: unknown) {
   const row = await scoped('one start of the account', () => platformPrisma.companyStart.findFirst({ where: { id: String(id || ''), accountId, source: 'setup' } }));
   if (!row) throw new SetupError(404, 'No such client start.', 'START_NOT_FOUND');
   if (row.status !== 'waiting') throw new SetupError(409, 'The client has already taken this company over, or it was cancelled.', 'START_NOT_WAITING');
+  if (sendCount !== row.sendCount) throw changed();
   return row;
 }
 
 /** A new link and a new date; the old link stops working. */
-export async function resendClientStart(input: { accountId: string; userId: string; id: string }) {
+export async function resendClientStart(input: { accountId: string; userId: string; id: string; sendCount: unknown }) {
   await assertAccountAdmin(input.accountId, input.userId);
-  const row = await ownWaiting(input.accountId, input.id);
+  const row = await ownWaiting(input.accountId, input.id, input.sendCount);
+  await requireCurrentStart(row);
+  const delivery = await deliveryFor(input.accountId, [row]);
+  if (row.expiresAt && row.expiresAt > new Date() && delivery.get(invitationIssue(row)) === 'waiting') {
+    throw new SetupError(409, 'Email waiting. Check the current delivery before replacing the link.', 'START_DELIVERY_WAITING');
+  }
   const { token, tokenHash, expiresAt } = freshToken();
-  const next = await scoped('a fresh proof link', () =>
-    platformPrisma.companyStart.update({ where: { id: row.id }, data: { tokenHash, expiresAt, lastSentAt: new Date(), sendCount: { increment: 1 } } })
+  const lastSentAt = new Date();
+  const next = await scoped('replace only the reviewed client link', () =>
+    platformPrisma.companyStart.updateMany({
+      where: { id: row.id, accountId: input.accountId, status: 'waiting', sendCount: row.sendCount },
+      data: { tokenHash, expiresAt, lastSentAt, sendCount: { increment: 1 } },
+    })
   );
-  await mailClient({ id: row.id, accountId: row.accountId, createdByUserId: row.createdByUserId, companyName: String(row.companyName), clientEmail: String(row.clientEmail) }, token, expiresAt);
-  return { start: view(next), token };
+  if (!next.count) throw changed();
+  return issueLink({ ...row, lastSentAt, expiresAt, sendCount: row.sendCount + 1 }, token, expiresAt);
 }
 
-export async function cancelClientStart(input: { accountId: string; userId: string; id: string }) {
+export async function cancelClientStart(input: { accountId: string; userId: string; id: string; sendCount: unknown }) {
   await assertAccountAdmin(input.accountId, input.userId);
-  const row = await ownWaiting(input.accountId, input.id);
-  const done = await scoped('cancel', () => platformPrisma.companyStart.updateMany({ where: { id: row.id, status: 'waiting' }, data: { status: 'cancelled', tokenHash: null } }));
-  if (!done.count) throw new SetupError(409, 'The client has already taken this company over, or it was cancelled.', 'START_NOT_WAITING');
+  const row = await ownWaiting(input.accountId, input.id, input.sendCount);
+  const done = await scoped('cancel', () => platformPrisma.companyStart.updateMany({ where: { id: row.id, accountId: input.accountId, status: 'waiting', sendCount: row.sendCount }, data: { status: 'cancelled', tokenHash: null } }));
+  if (!done.count) throw changed();
 }
 
 async function liveByToken(token: string) {
   const t = String(token || '');
   const row = t ? await platformPrisma.companyStart.findUnique({ where: { tokenHash: sha256(t) } }) : null;
   if (!row || row.status !== 'waiting') throw new SetupError(404, 'This link is not valid. Ask your accountant to send it again.', 'INVALID_TOKEN');
-  if (!row.expiresAt || row.expiresAt < new Date()) throw new SetupError(410, 'This link has expired. Ask your accountant to send it again.', 'EXPIRED');
+  if (!row.expiresAt || row.expiresAt <= new Date()) throw new SetupError(410, 'This link has expired. Ask your accountant to send it again.', 'EXPIRED');
+  await requireCurrentStart(row);
   return row;
 }
 
@@ -216,8 +264,8 @@ export async function acceptClientStart(input: { token?: unknown; signedInUserId
     }
 
     /* The guard: only the request that moves the row out of `waiting` builds anything. */
-    const claimed = await platformPrisma.companyStart.updateMany({ where: { id: row.id, status: 'waiting' }, data: { status: 'setting_up', tokenHash: null } });
-    if (!claimed.count) throw new SetupError(409, 'This company has already been taken over.', 'ALREADY_ACCEPTED');
+    const claimed = await platformPrisma.companyStart.updateMany({ where: { id: row.id, status: 'waiting', tokenHash: row.tokenHash, expiresAt: { gt: new Date() } }, data: { status: 'setting_up', tokenHash: null } });
+    if (!claimed.count) throw new SetupError(409, 'This link is no longer current. Check the latest email or ask your accountant.', 'ALREADY_ACCEPTED');
 
     try {
       if (!user) {
@@ -239,7 +287,8 @@ export async function acceptClientStart(input: { token?: unknown; signedInUserId
       await platformPrisma.companyStart.update({ where: { id: row.id }, data: { orgId: org.id } });
       await applyStart(row.id);
 
-      /* The CA who started it works in it as an administrator from outside (OutsideAccess: every app the company has). */
+      /* Recheck after applying the setup, before granting outside Accountant access. */
+      await requireCurrentStart(row);
       const ca = await platformPrisma.user.findUnique({ where: { id: row.createdByUserId }, select: { id: true, accountId: true } });
       if (ca && ca.id !== user.id) await letTheCaIn({ accountId: user.accountId, orgId: org.id, branchId: branch.id, caUserId: ca.id, caAccountId: ca.accountId, byUserId: user.id });
 

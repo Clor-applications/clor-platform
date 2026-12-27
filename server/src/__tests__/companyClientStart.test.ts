@@ -111,10 +111,10 @@ describe('start a client from a setup', () => {
   it('cancel ends the link; resend replaces it', async () => {
     const { ca, setup } = await caWithSetup('cancel');
     const res = await start(ca.token, setup.id, { companyName: 'Gone Traders', clientEmail: `client.gone.${rnd()}@example.com` }).expect(201);
-    const again = await request(app).post(`/api/accounts/client-starts/${res.body.start.id}/resend`).set(bearer(ca.token)).expect(200);
+    const again = await request(app).post(`/api/accounts/client-starts/${res.body.start.id}/resend`).set(bearer(ca.token)).send({ sendCount: 1 }).expect(200);
     await request(app).post('/api/company-starts/preview').send({ token: res.body.devToken }).expect(404);
     await request(app).post('/api/company-starts/preview').send({ token: again.body.devToken }).expect(200);
-    await request(app).post(`/api/accounts/client-starts/${res.body.start.id}/cancel`).set(bearer(ca.token)).expect(200);
+    await request(app).post(`/api/accounts/client-starts/${res.body.start.id}/cancel`).set(bearer(ca.token)).send({ sendCount: 2 }).expect(200);
     await request(app).post('/api/company-starts/preview').send({ token: again.body.devToken }).expect(404);
     const list = await request(app).get('/api/accounts/client-starts').set(bearer(ca.token)).expect(200);
     expect(list.body.starts.map((s: any) => s.id)).not.toContain(res.body.start.id);
@@ -133,3 +133,103 @@ describe('start a client from a setup', () => {
     await start(other.token, setup.id, { companyName: 'Nope', clientEmail: `client.no.${rnd()}@example.com` }).expect(404);
   }, SLOW);
 });
+
+it('keeps one waiting invitation across concurrent starts and protects the template until cancellation', async () => {
+  const { ca, setup } = await caWithSetup('duplicate');
+  const clientEmail = `co.${rnd()}@example.com`;
+  const replies = await Promise.all(['Bharat  Stores', 'BHARAT stores'].map(companyName =>
+    start(ca.token, setup.id, { companyName, clientEmail })));
+  expect(replies.map(r => r.status).sort()).toEqual([201, 409]);
+  const id = replies.find(r => r.status === 201)!.body.start.id;
+  const sender = bearer(ca.token);
+  expect(await bypass(() => platformPrisma.emailOutbox.count({ where: { toEmail: clientEmail } }))).toBe(1);
+  await request(app).delete('/api/accounts/setups/' + setup.id).set(sender).expect(409);
+  await request(app).post('/api/accounts/client-starts/' + id + '/cancel').set(sender).send({ sendCount: 1 }).expect(200);
+  await request(app).delete('/api/accounts/setups/' + setup.id).set(sender).expect(204);
+}, SLOW);
+
+it('checks the reviewed link on replacement and cancellation and stops obsolete mail retries', async () => {
+  const { deliver } = await import('../services/mailer.js');
+  const { ca, setup } = await caWithSetup('replace');
+  const clientEmail = `replace.${rnd()}@example.com`;
+  const first = await start(ca.token, setup.id, { companyName: 'Client Co', clientEmail }).expect(201);
+  const path = '/api/accounts/client-starts/' + first.body.start.id;
+  const sender = bearer(ca.token);
+  const resend = () => request(app).post(path + '/resend').set(sender).send({ sendCount: 1 });
+  const replies = await Promise.all([resend(), resend()]);
+  expect(replies.map(r => r.status).sort()).toEqual([200, 409]);
+  await request(app).post(path + '/cancel').set(sender).send({ sendCount: 1 }).expect(409);
+  await request(app).post(path + '/resend').set(sender).expect(409);
+  const mail = await bypass(() => platformPrisma.emailOutbox.findMany({ where: { toEmail: clientEmail }, orderBy: { createdAt: 'asc' } }));
+  expect(mail).toHaveLength(2);
+  for (const [index, message] of mail.entries()) {
+    if (index) await request(app).post(path + '/cancel').set(sender).send({ sendCount: 2 }).expect(200);
+    await bypass(() => platformPrisma.emailOutbox.update({ where: { id: message.id }, data: { bodyText: 'test?token=private-test', status: 'FAILED' } }));
+    const after = await bypass(() => deliver(message.id));
+    expect(after?.status).toBe('SUPPRESSED');
+    expect(after?.bodyText).not.toContain('private-test');
+  }
+}, SLOW);
+
+it('distinguishes mail waiting for retry from a stopped email and hides provider and link details', async () => {
+  const { ca, setup } = await caWithSetup('delivery');
+  const clientEmail = `status.${rnd()}@example.com`;
+  const first = await start(ca.token, setup.id, { companyName: 'Entry Co', clientEmail }).expect(201);
+  expect(first.body.start.delivery).toBe('sent');
+  const list = async () => (await request(app).get('/api/accounts/client-starts').set(bearer(ca.token)).expect(200)).body.starts[0];
+  const message = await bypass(() => platformPrisma.emailOutbox.findFirstOrThrow({ where: { toEmail: clientEmail } }));
+  for (const nextAttemptAt of [new Date(Date.now() + 60000), null]) {
+    await bypass(() => platformPrisma.emailOutbox.update({ where: { id: message.id }, data: { status: 'FAILED', nextAttemptAt, lastError: 'private-error' } }));
+    const entry = await list();
+    expect(entry.delivery).toBe(nextAttemptAt ? 'waiting' : 'stopped');
+    expect(JSON.stringify(entry)).not.toMatch(/private-error|tokenHash|bodyText/);
+    if (nextAttemptAt) await request(app).post('/api/accounts/client-starts/' + entry.id + '/resend').set(bearer(ca.token)).send({ sendCount: 1 }).expect(409);
+  }
+  await bypass(() => platformPrisma.emailOutbox.delete({ where: { id: message.id } }));
+  expect((await list()).delivery).toBe('unknown');
+}, SLOW);
+
+it('asks the firm to review a withdrawn administrator or missing template before creating any client records', async () => {
+  const { ca, setup } = await caWithSetup('withdrawn');
+  const clientEmail = `withdrawn.${rnd()}@example.com`;
+  const first = await start(ca.token, setup.id, { companyName: 'Office', clientEmail }).expect(201);
+  const token = first.body.devToken;
+  const accept = () => request(app).post('/api/company-starts/accept').send({ token, fullName: 'Local Client', password: 'Sunrise#Ledger42' });
+  await bypass(() => platformPrisma.user.update({ where: { id: ca.userId }, data: { isActive: false } }));
+  await request(app).post('/api/company-starts/preview').send({ token }).expect(409);
+  await accept().expect(409);
+  await bypass(() => platformPrisma.user.update({ where: { id: ca.userId }, data: { isActive: true } }));
+  await bypass(() => platformPrisma.accountMembership.updateMany({ where: { accountId: ca.accountId, userId: ca.userId }, data: { role: 'MEMBER' } }));
+  await accept().expect(409);
+  await bypass(() => platformPrisma.accountMembership.updateMany({ where: { accountId: ca.accountId, userId: ca.userId }, data: { role: 'OWNER' } }));
+  // Simulate a setup deleted before the protection was introduced.
+  await bypass(() => platformPrisma.companySetup.delete({ where: { id: setup.id } }));
+  await accept().expect(409);
+  const list = await request(app).get('/api/accounts/client-starts').set(bearer(ca.token)).expect(200);
+  expect(list.body.starts[0].blocked).toBe(true);
+  await request(app).post('/api/accounts/client-starts/' + first.body.start.id + '/resend').set(bearer(ca.token)).send({ sendCount: 1 }).expect(409);
+  expect(await bypass(() => platformPrisma.user.count({ where: { email: clientEmail } }))).toBe(0);
+  expect(await bypass(() => platformPrisma.companyStart.findUnique({ where: { id: first.body.start.id } }))).toMatchObject({ status: 'waiting', orgId: null });
+}, SLOW);
+
+it('accepts one invitation into the invited existing account and never creates a second account or company', async () => {
+  const { ca, setup } = await caWithSetup('firm');
+  const client = await owner('current');
+  const companyName = 'Current Client ' + rnd();
+  const result = await start(ca.token, setup.id, { companyName, clientEmail: client.email }).expect(201);
+  const body = { token: result.body.devToken };
+  const path = '/api/company-starts/accept-signed-in';
+  await request(app).post(path).send(body).expect(401);
+  await request(app).post(path).set(bearer(ca.token)).send(body).expect(403);
+  const { createSession, signAccessToken } = await import('../services/auth.js');
+  const { session } = await createSession({ userId: client.userId, accountId: client.accountId, ssoOrgId: client.orgId });
+  const singleCompany = signAccessToken({ userId: client.userId, accountId: client.accountId, sid: session.id, so: client.orgId });
+  await request(app).post(path).set(bearer(singleCompany)).send(body).expect(403);
+  const accept = () => request(app).post(path).set(bearer(client.token)).send(body);
+  const replies = await Promise.all([accept(), accept()]);
+  expect(replies.filter(r => r.status === 200)).toHaveLength(1);
+  expect(replies.find(r => r.status === 200)?.body).toMatchObject({ accepted: true, created: false });
+  expect([404, 409]).toContain(replies.find(r => r.status !== 200)?.status);
+  expect(await bypass(() => platformPrisma.org.count({ where: { accountId: client.accountId, name: companyName } }))).toBe(1);
+  expect(await bypass(() => platformPrisma.user.count({ where: { email: client.email } }))).toBe(1);
+}, SLOW);

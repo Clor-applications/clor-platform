@@ -111,3 +111,16 @@ describe('email in the operator console', () => {
     expect((await lastAudit(sup.userId, 'EMAIL_RESENT'))?.detail).toMatchObject({ to, reason: 'Customer asked', status: 'SENT' });
   }, 90_000);
 });
+
+it('shows a pending client setup retry without letting Support compete with it', async () => {
+  const sup = await staff('SUPPORT');
+  const to = 'setup-' + Date.now() + '@example.test';
+  const message = await platformPrisma.emailOutbox.create({ data: {
+    templateKey: 'company_start.invite', toEmail: to, status: 'FAILED', subject: 'Client setup',
+    bodyText: 'private invitation', nextAttemptAt: new Date(Date.now() + 60000),
+  } });
+  const log = await request(app).get('/api/ops/email/log').query({ q: to }).set(sup.h).expect(200);
+  expect(log.body.messages[0].setupDelivery).toBe('waiting');
+  expect(JSON.stringify(log.body)).not.toContain('private invitation');
+  await request(app).post('/api/ops/email/log/' + message.id + '/resend').set(sup.h).send({ reason: 'Test waiting' }).expect(409);
+});
