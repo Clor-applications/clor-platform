@@ -105,9 +105,22 @@ it('links two signed reports to one incident without client identity and require
   await w.post(agent, endpoint, { handover: sign({ code: 'customer@example.com' }) }).expect(400);
   expect((await w.post(agent, endpoint, { handover }).expect(200)).body).toEqual({ report });
   expect((await w.store.getIncident(incidentId))!.events).toHaveLength(1);
+  const notice = async () => (await viewer.agent.get('/api/notifications').expect(200)).body.events
+    .find((event: { incidentId?: string }) => event.incidentId === incidentId);
+  const initial = await notice();
+  w.clock.at += 1000;
   await w.post(agent, endpoint, { handover, incidentId }).expect(201);
+  const one = await notice();
+  expect(one).toMatchObject({ supportCount: 1, at: w.clock.at, step: 'OPEN' });
+  expect(one.id).not.toBe(initial.id);
   await w.post(agent, endpoint, { handover, incidentId }).expect(409);
+  expect(await notice()).toEqual(one);
   await w.post(agent, endpoint, { handover: sign({ code: 'T-125', requestId: null }), incidentId }).expect(201);
+  // Both tickets were linked during the same clock tick.
+  const two = await notice();
+  expect(two).toMatchObject({ supportCount: 2, at: w.clock.at, step: 'OPEN', href: one.href });
+  expect(two.id).not.toBe(one.id);
+  expect(JSON.stringify([one, two])).not.toMatch(/T-124|T-125|request-1234|private-id|private@example|LOAD|people/);
   const saved = (await w.store.getIncident(incidentId))!;
   expect(saved.events).toHaveLength(3);
   expect(JSON.stringify(saved)).not.toMatch(/private-id|private@example/);
@@ -125,5 +138,6 @@ it('links two signed reports to one incident without client identity and require
   const reviewedTickets = ['T-124', 'T-125'];
   await w.patch(agent, url, { ...check, reviewedTickets }).expect(200);
   expect((await w.store.getIncident(incidentId))!.events.at(-1)).toMatchObject({ ...check, reviewedTickets });
+  expect(await notice()).toBeUndefined();
   await w.post(agent, endpoint, { handover: sign({ code: 'T-126' }), incidentId }).expect(409);
 });

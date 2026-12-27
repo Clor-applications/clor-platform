@@ -293,5 +293,6 @@
 }
 .con-shift-tools > .con-practice:has(> button[aria-expanded="true"]) { flex-basis: 100%; }
 .con-shift-note .con-handover { font-size: 15px; margin: 0; }
+.con-shift-note p[tabindex]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; scroll-margin-block: 80px; }
 .con-shift-note pre { margin-bottom: 10px; }
 .con-shift-note .ui-btn { white-space: normal; max-width: 100%; }

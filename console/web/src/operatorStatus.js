@@ -107,6 +107,17 @@ export function openedBy(incident) {
   return incident?.owner?.trim() ? 'Opened by ' + incident.owner.trim() : 'Opening staff member unknown';
 }
 
+export function linkedTickets(item) {
+  return item?.events?.filter(event => event.kind === 'SUPPORT').length ?? 0;
+}
+
+export function supportSummary(count) {
+  if (!Number.isSafeInteger(count) || count < 1) return '';
+  return count === 1
+    ? '1 linked support ticket. Ask Support to confirm the original task works before closing the ticket.'
+    : count + ' linked support tickets. Ask Support to check each ticket separately before reporting recovery.';
+}
+
 export function updateTime(at) {
   return new Date(at).toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
@@ -144,10 +155,14 @@ export function reviewNotifications(feed, release, inbox) {
   const changed = new Set();
   let urgent = false;
   let incident = false;
+  let ticketsDiffer = false;
   for (const event of notices) {
     const item = open.find(row => incidentFor(event, row));
     const reading = item && incidentReading(item, readings.find(alarm => alarm.id === item.alarmId));
-    if (item && event.alarmId === item.alarmId && event.alarmState === reading
+    // An older service may omit the count. Use the incident record then.
+    const mismatch = item && event.supportCount !== undefined && event.supportCount !== linkedTickets(item);
+    if (mismatch) ticketsDiffer = true;
+    if (item && !mismatch && event.alarmId === item.alarmId && event.alarmState === reading
       && (event.step === undefined || event.step === item.step)
       && (event.detectedAt === undefined || event.detectedAt === item.detectedAt)
       && ['at', 'nextAt', 'available', 'name'].every(key => event.contact?.[key] === item.contact?.[key])) continue;
@@ -180,7 +195,7 @@ export function reviewNotifications(feed, release, inbox) {
   const approval = decisions.some(event => !waiting.some(run => decisionFor(event, run)))
     || (complete && waiting.some(run => !decisions.some(event => decisionFor(event, run))));
   const platform = events.some(event => event.kind === 'PLATFORM_CHECK');
-  return { changed, changedWarnings, incident, urgent: urgent || warning, approval, platform };
+  return { changed, changedWarnings, incident, ticketsDiffer, urgent: urgent || warning, approval, platform };
 }
 
 export function shiftAdvice(overview, alarms, releases, role, notifications, reviewed) {

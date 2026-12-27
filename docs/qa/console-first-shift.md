@@ -120,3 +120,13 @@ Use disposable staff identities. Keep the test separate from real accounts, appr
 6. Simulate a failed page download. Confirm the menu and guide still work. Have the operator use the guide to identify an escalation path, then restore the page and reload. Escape should return focus to the guide control.
 
 Record observations separately for each role. Passing a simulated rehearsal does not establish that a first-time staff member can complete the task independently.
+
+## When another ticket joins the same incident
+
+Use a practice service with two fictional tickets. Use an isolated test configuration with simulated live readings and a substitute clipboard for the copy checks. Keep practice mode's normal restriction on copying examples.
+
+1. Have an engineer link the first ticket. In a Viewer session, read the notice and open **Prepare shift handover**. Leave the note open.
+2. Link a second ticket to the same incident. Keep the incident stage and contact unchanged. Refresh Notifications or wait for the next poll. Confirm the incident is **New** again and leads to the same record. A duplicate link should leave the notice unchanged.
+3. The old handover should lose its copy button. If Monitoring still has the earlier count, the next note should explain the disagreement and leave the stale count out. Ask the Viewer who should confirm which cases need checking.
+4. Refresh the handover when both readings agree. Keyboard focus should return to the beginning of the result. Confirm the note shows two linked tickets and asks Support to check each separately. The private note must exclude names, ticket numbers, descriptions and request details.
+5. Verify that refreshing leaves the notice unread and the incident open. No client message should be sent. If either task still fails, keep the incident open and follow up with Support.

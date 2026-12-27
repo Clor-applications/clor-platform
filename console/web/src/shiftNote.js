@@ -1,4 +1,4 @@
-import { nextCheck, alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime } from './operatorStatus';
+import { nextCheck, alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime, linkedTickets, supportSummary } from './operatorStatus';
 import { publicationAlerts, publicationFollowUp, publicationPath } from './publicationStatus';
 
 const services = {
@@ -40,7 +40,7 @@ function serviceWork(feed, now, review) {
       priority: state === 'ALARM' ? 0 : due ? 1 : 2,
       text: [label + ' · ' + serviceName(item.alarmId) + ' · ' + time(item.detectedAt),
         'Incident · ' + (Object.hasOwn(progress, item.step) ? progress[item.step] : 'Check progress') + '\n' + reference(item.id),
-        alertImpact(item.alarmId, state), followUp(contact, now)].join('\n'),
+        alertImpact(item.alarmId, state), supportSummary(linkedTickets(item)), followUp(contact, now)].filter(Boolean).join('\n'),
     };
   });
   work.push(...items.sort((a, b) => a.priority - b.priority).map(item => item.text));
@@ -53,6 +53,9 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
   if (review.urgent || review.incident) {
     work.unshift((review.urgent ? 'Urgent · Service warning' : 'Incident update') +
       ' · Notifications and Daily overview differ. Refresh and ask the engineer on duty to confirm the affected task, contact and next update.');
+  }
+  if (review.ticketsDiffer) {
+    work.push('Linked tickets differ between Notifications and Monitoring. Refresh and ask Support to check every linked ticket before reporting recovery.');
   }
   const missing = [];
   if (!feed?.reachable || !feed.alarms?.length || feed.alarms.some(a => !['OK', 'ALARM'].includes(a.state))) missing.push('service warnings');
