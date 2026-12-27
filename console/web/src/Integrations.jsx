@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, ArrowRight, Bell, ChartNoAxesCombined, Cloud, ExternalLink, GitFork, GitPullRequest, History, ListChecks, RefreshCw, Sparkles, Timer, TriangleAlert } from 'lucide-react';
 
+import { webhookHelp } from './clientQuestions';
 import AttendanceGuide from './AttendanceGuide';
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill } from './kit';
@@ -69,6 +70,7 @@ const CHECKS = {
       'Ask the admin to match the original log and the next punch to the attendance register before payroll. Never mark anyone absent from a warning alone. If the queue stops shrinking or rows were rejected, keep the case with Support until the missing records are checked.',
     ],
   },
+  webhook: { label: webhookHelp.title, steps: [webhookHelp.first, webhookHelp.contact, webhookHelp.verify] },
   access: {
     label: 'Sign-in or staff changes',
     steps: [
@@ -97,7 +99,7 @@ const CHECKS = {
 
 function ConnectionHelp({ go, data, loading, error }) {
   const [choice, setChoice] = useState(() => new URLSearchParams(window.location.search).get('check') === 'backlog' ? 'backlog' : 'start');
-  const shared = choice === 'shared' || choice === 'backlog';
+  const shared = choice === 'webhook' || choice === 'shared' || choice === 'backlog';
   const alarms = loading ? 'Checking alarm access…' : error || !data || !Object.hasOwn(CONNECTION, data.cloudWatch) ? 'Alarm access is unknown. Check with Engineering.'
     : data.preview ? 'Practice data only. Use the live Console before making a decision.'
     : data.cloudWatch === 'CONNECTED' ? 'Console can read alarms. Confirm the customer’s result separately.'

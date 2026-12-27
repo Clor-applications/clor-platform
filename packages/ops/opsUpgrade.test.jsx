@@ -104,6 +104,8 @@ it('keeps day-long outages separate from offline readers and marks limited resul
   expect(screen.getByText(/30 minutes/)).toBeVisible();
   expect(payments).not.toHaveBeenCalled();
   expect(check).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Failed app updates' }));
+  expect(go).toHaveBeenCalledWith('connections', { view: 'webhooks-failed' });
   fireEvent.click(screen.getByRole('button', { name: 'Open Attendance readers' }));
   expect(go).toHaveBeenCalledWith('connections', { view: 'readers-offline' });
 });

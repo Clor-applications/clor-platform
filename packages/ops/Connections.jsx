@@ -47,6 +47,7 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
         <PageHead crumbs={['Platform']} title={readers ? 'Offline readers' : 'Broken connections'}
           description={readers ? 'Active readers last seen more than 30 minutes ago, earliest contact first.' : 'Errors, missing or old queue reports, waiting punches, recent rejections and day-long outages. Open the customer to check progress.'}
           actions={<div className="ops-inline-actions">
+            {go && !readers && <button className="ws-name-link" onClick={() => go('connections', { view: 'webhooks-failed' })}>Failed app updates</button>}
             {go && <button className="ws-name-link" onClick={() => go('connections', readers ? {} : { view: 'readers-offline' })}>{readers ? 'All broken connections' : 'Offline readers'}</button>}
             <button className="ws-btn ws-btn--quiet" onClick={refresh}>Refresh</button>
           </div>} />

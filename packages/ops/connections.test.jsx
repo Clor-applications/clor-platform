@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ opsBrokenConnections: vi.fn() }));
 vi.mock('./api', () => api);
 
+import { FailedUpdates } from './FailedUpdates';
 import { BrokenConnections } from './Connections';
 
 beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
@@ -107,4 +108,31 @@ it('keeps a company warning visible with an online reader and removes it after a
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(await screen.findByText(/day-long outages reported/)).toBeVisible();
   expect(screen.queryByRole('region', { name: /Open attendance alerts/ })).toBeNull();
+});
+
+describe('Failed app updates', () => {
+  it('separates failures from waiting updates and opens the affected account without resending', async () => {
+    api.opsBrokenConnections.mockResolvedValue({ view: 'webhooks-failed', total: 5, unavailable: 1, truncated: true,
+      items: [{ customer: 'Kaveri Foods', accountId: 'a1', failed: 2, oldestAt: '2026-12-27T19:00:00Z' }] });
+    const open = vi.fn();
+    render(<FailedUpdates openCustomer={open} go={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kaveri Foods' }));
+    expect(open).toHaveBeenCalledWith('a1');
+    expect(api.opsBrokenConnections).toHaveBeenCalledWith('webhooks-failed');
+    expect(screen.getByText(/Showing the first/)).toHaveTextContent('1 customer');
+    expect(screen.getByText(/unavailable accounts/)).toHaveTextContent('1');
+    expect(screen.getByText(/Support checks daily/)).toBeVisible();
+    expect(screen.getByText(/28 Dec 2026/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /resend/i })).toBeNull();
+  });
+
+  it('rejects an old server response and lets Support check again', async () => {
+    api.opsBrokenConnections.mockResolvedValueOnce({ items: [], total: 0 })
+      .mockResolvedValue({ view: 'webhooks-failed', items: [], total: 0, unavailable: 0, truncated: false });
+    render(<FailedUpdates go={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText(/No failed updates/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/No failed updates/)).toBeVisible();
+  });
 });

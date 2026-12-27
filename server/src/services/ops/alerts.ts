@@ -6,7 +6,7 @@ import { exclusive, leaseFor } from '../jobLease.js';
 import { registerJob } from '../jobRegistry.js';
 import { sendTemplate } from '../mailer.js';
 import { checks, runStaffCheck, STAFF_PREFIX } from './staffChecks.js';
-import { offlineReaderWhere, workerLines } from './systemHealth.js';
+import { failedUpdateWhere, offlineReaderWhere, workerLines } from './systemHealth.js';
 import { renewalCandidates } from '../../billing/renewalCandidates.js';
 import { ticketCode } from '../support/tickets.js';
 import { customerTitle } from '../../routes/ops.js';
@@ -100,7 +100,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: at(7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: at(HOUR) } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: at(HOUR) } } }),
-    peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: at(DAY) } } }),
+    peoplePrisma.webhookDelivery.count({ where: failedUpdateWhere(now) }),
     peoplePrisma.attendanceDevice.groupBy({ by: ['accountId'], where: await offlineReaderWhere(now), _count: { _all: true } }),
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
     platformPrisma.billingInvoice.findMany({ where: { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date(now) } }, select: { id: true, number: true, accountId: true, dueDate: true, total: true }, take: 200 }),
@@ -138,7 +138,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     for (const w of late) out.push({ key: `worker-late:${w.worker}`, kind: 'worker', severity: 'warning', audience: 'SUPPORT', title: `Background job late: ${jobName(w.worker)}`, detail: `Usually runs ${w.usualGapMinutes != null && w.usualGapMinutes >= 60 ? `about every ${Math.round(w.usualGapMinutes / 60)} h` : `about every ${w.usualGapMinutes} min`}.`, link: { page: 'health' } });
   if (emailsFailedHour >= rules.emailsFailingPerHour) out.push({ key: 'emails-failing', kind: 'email', severity: 'critical', audience: 'SUPPORT', title: `${plural(emailsFailedHour, 'email')} failed in the last hour`, detail: 'Check the sending address and the mail provider.', link: { page: 'emailLog', params: { status: 'failed-hour' } } });
   if (emailsStuck) out.push({ key: 'emails-stuck', kind: 'email', severity: 'warning', audience: 'SUPPORT', title: `${plural(emailsStuck, 'email')} waiting more than an hour to send`, detail: 'The mail job may have stopped.', link: { page: 'emailLog', params: { status: 'queued-stuck' } } });
-  if (webhooksFailed >= rules.webhooksFailingPerDay) out.push({ key: 'webhooks-failing', kind: 'webhook', severity: 'warning', audience: 'SUPPORT', title: `${plural(webhooksFailed, 'webhook delivery', 'webhook deliveries')} failed in the last day`, link: { page: 'health' } });
+  if (webhooksFailed >= rules.webhooksFailingPerDay) out.push({ key: 'webhooks-failing', kind: 'webhook', severity: 'warning', audience: 'SUPPORT', title: `${plural(webhooksFailed, 'failed app update', 'failed app updates')} created in the last 24 hours`, link: { page: 'connections', params: { view: 'webhooks-failed' } } });
   if (closures) out.push({ key: 'closures-stuck', kind: 'closure', severity: 'critical', audience: 'SUPPORT', title: `${plural(closures, 'company deletion')} stopped part-way`, detail: 'Tell engineering; the customer asked for this data to go.', link: { page: 'health' } });
 
   const names = await customerNames([...offline.map((o) => o.accountId), ...overdue.map((i) => i.accountId), ...tickets.map((t) => t.accountId), ...trials.map((t) => t.accountId)]);

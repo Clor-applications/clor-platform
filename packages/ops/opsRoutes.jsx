@@ -64,6 +64,7 @@ import { TextMessages } from './TextMessages';
 import { AppCatalogue } from './AppCatalogue';
 import { AuditLog } from './AuditLog';
 import { Health } from './Health';
+import { FailedUpdates } from './FailedUpdates';
 import { BrokenConnections } from './Connections';
 import { NewOpsTicket, TicketPage, Tickets } from './Tickets';
 import { Alerts } from './Alerts';
@@ -343,7 +344,9 @@ export const SCREENS = {
   savedReplies: ({ me }) => <SavedReplies me={me} />,
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
   forms: ({ me }) => <Switches me={me} />,
-  connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
+  connections: ({ go, route }) => route.params.view === 'webhooks-failed'
+    ? <FailedUpdates go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />
+    : <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
   health: ({ route, go, me }) => <Health role={me.role} key={route.params.request || ''} go={go} request={route.params.request || ''} />,
   audit: ({ go, route, views }) => <AuditLog views={views} key={route.params.operator || 'all'} initialOperator={route.params.operator} openCustomer={(id) => go('customers', {}, id)} />,

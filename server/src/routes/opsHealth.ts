@@ -10,7 +10,7 @@ import { storeChecks } from './status.js';
 import { REQUEST_ID } from '../utils/log.js';
 import { ticketCode, ticketReference } from '../services/support/tickets.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
-import { accountConnections, systemHealth, brokenConnections, offlineReaders } from '../services/ops/systemHealth.js';
+import { accountConnections, systemHealth, brokenConnections, failedUpdates, offlineReaders } from '../services/ops/systemHealth.js';
 import { audit, customerTitle } from './ops.js';
 import { requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
@@ -95,7 +95,7 @@ opsHealthRouter.get('/ops/books-check', (_req, res) =>
 /** Every customer's connection that is not working: in error, or a reader or agent silent for a day. Every staff role reads it. */
 opsHealthRouter.get('/ops/connections/broken', (req, res) =>
   outsideTenant('ops: broken connections', async () =>
-    res.json(req.query.view === 'readers-offline' ? await offlineReaders() : await brokenConnections()),
+    res.json(req.query.view === 'webhooks-failed' ? await failedUpdates() : req.query.view === 'readers-offline' ? await offlineReaders() : await brokenConnections()),
   ),
 );
 

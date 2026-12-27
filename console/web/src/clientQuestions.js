@@ -4,6 +4,17 @@ const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
 
 // Only fixed wording and Ops destinations. Never put the operator's search
 // text, case history or client details into a link or a copied handover.
+export const webhookHelp = {
+  title: 'An update is missing in another app',
+  match: /\b(webhooks?|failed app updates?)\b|\b(leave|punch|attendance|update|sync)\b.*\b(another|other|external|connected) app\b/,
+  id: 'client-webhook', label: 'Missing app update', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+  caller: 'Which change did you expect to see in the other app, and when? Please pause before sending it again. We only need the type of change and time.',
+  first: 'A webhook tells another app about a change, such as approved leave. Ask the company admin to open Admin Centre → Apps → Integrations → Webhooks and expand Connection details. If an update is waiting, CLOR may try again. Do not resend it.',
+  contact: 'Ask Support to check Ops → Plugins and integrations → Failed app updates for the past 24 hours. A missing reply can mean the change already happened. An empty list cannot confirm delivery. Keep employee details, links and passwords private.',
+  verify: 'Have the other app’s administrator confirm the original change appears exactly once. A later success may belong to another update. Keep the ticket open if uncertain. If several companies are affected, check existing incidents and alert the engineer on duty.',
+  note: 'Please check the original update with the receiving administrator. Confirm whether it is waiting, failed or recorded once. Agree when Support will follow up. No resend requested.',
+};
+
 export const clientQuestions = [
   {
     urgent: true, title: 'A client sees another company’s records',
@@ -46,6 +57,7 @@ export const clientQuestions = [
     verify: 'Confirm the company and every ready row, including rows hidden by a filter. Only the authorised person should continue. Creating branches gives them access. Sending invitations emails each ready person. Compare the directory with the result before closing.',
     note: 'Please check the company, import step, row counts and whether the directory already changed. Confirm the remaining rows with the administrator before any retry. No spreadsheet or personal data is attached.',
   },
+  webhookHelp,
   {
     title: 'A Tally import may have run twice',
     match: /\btally(?:prime)?\b.*\b(import|export|sync|duplicate|duplicated|twice|vouchers?|retry)\b|\b(import|export|sync|duplicate|duplicated|vouchers?)\b.*\btally(?:prime)?\b/,
@@ -371,6 +383,7 @@ export function clientMatches(query) {
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-tally')
+    || matches.find(q => q.id === 'client-webhook')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))

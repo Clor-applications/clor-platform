@@ -46,3 +46,15 @@ Use an isolated test company with a recently contacted reader. Keep the device o
 3. Check that **Manage Attendance readers** opens the correct app. Compare the register with the reader log before making corrections. Escalate discrepancies to Support. Never mark people absent on the strength of the warning.
 4. Verify the alert is absent from a second company. Resolve the test alert and refresh both views. Verify that the warning clears and any independent device or connector issue stays visible.
 5. For a separate test, keep an open connector alert with a fresh empty queue. Only the matching connector should need attention. Resolve the alert and refresh. Keep diagnostic text and credentials out of the page.
+
+## A change is missing in another app
+
+Use a disposable company with a local receiving service. Leave client systems and real notifications alone.
+
+1. Queue one update, then acknowledge a different update on the same connection. In **Admin Centre → Apps → Integrations**, check that **Webhooks** still shows one waiting. Expand the details. Compare the oldest waiting time with the later confirmation. Refresh and verify the pending count disappears only when the original update leaves the queue. A failed update still needs attention.
+2. In **Ops**, open the failed update alert or select **See which customers** beside the count in Background jobs. The same list is available under **Plugins and integrations → Failed app updates**. Compare failed updates created in the last 24 hours, oldest first. Pending and successful updates are excluded. The customer’s Connections tab covers seven days. A suspended or unavailable account contributes to the total without exposing its name or link. The list covers the oldest 300 accounts. Ask Engineering for additional cases when the list is partial.
+3. Check keyboard navigation, a narrow phone, a failed refresh, an old service returning the general connections list, then a verified empty result. A read-only operator can check the list. A customer cannot read the staff list. No check resends an update.
+4. In **Console → Integrations** as a Viewer, choose **An update is missing in another app** while monitoring is unavailable. Find the same advice by searching for “webhook failed”. Verify that a payment issue still routes to Billing and possible exposure of another company’s data takes priority.
+5. Ask the receiving administrator to confirm the original change appears exactly once. Agree when Support will follow up. An empty list, a later success or an update aging out of the window cannot confirm recovery. Escalate a shared failure to the engineer on duty. Keep the ticket open if the result is uncertain.
+
+Publish the service before Ops and Admin Centre. Verify the Console web release separately.

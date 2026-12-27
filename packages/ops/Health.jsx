@@ -149,7 +149,7 @@ export function Health({ go, role, request = '' }) {
                       <td data-label="Count" className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
                       <td data-label="Open" className="num">
                         {s.screen === 'connections' && s.count ? (
-                          <button type="button" className="ops-link" onClick={() => s.key === 'readers-offline' ? go('connections', { view: s.key }) : go('connections')}>
+                          <button type="button" className="ops-link" onClick={() => ['readers-offline', 'webhooks-failed'].includes(s.key) ? go('connections', { view: s.key }) : go('connections')}>
                             See which customers
                           </button>
                         ) : s.screen && s.count ? (

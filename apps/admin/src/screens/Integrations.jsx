@@ -43,7 +43,11 @@ function nextCheck(kind, part) {
     if (part.reader?.batch) return 'Check the attendance register before payroll. A saved punch may still need a person or a shift assigned.';
   }
   if (kind === 'connectors') return 'Keep the office computer online and the connector running. Never clear the queue.';
-  if (kind === 'webhooks') return 'CLOR sends updates to your other app. Check its delivery history before retrying. A second delivery could repeat an action.';
+  if (kind === 'webhooks') {
+    const check = 'Ask the other app’s administrator to confirm the original change appears exactly once. A later success may be for a different update.';
+    return part.delivery?.pending > 0 ? 'CLOR may try again. Do not resend while an update is waiting. ' + check
+      : check + ' If anything is missing, contact Support before sending again.';
+  }
   if (kind === 'scim') return 'Your directory sends staff changes to CLOR. Compare the affected person in both lists before making another change.';
   if (kind === 'sso' && part.status === 'attention') return 'Ask your sign-in administrator to check the provider. Keep a working administrator session open.';
   return null;

@@ -222,3 +222,11 @@ it('opens the full connection list for attendance alerts even when all readers a
   fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
   expect(go).toHaveBeenCalledWith('connections');
 });
+
+it('takes the webhook failure count to the matching 24-hour list', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'webhooks-failed', label: 'Failed app updates', count: 2, screen: 'connections' }] });
+  const go = vi.fn();
+  render(<Health go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+  expect(go).toHaveBeenCalledWith('connections', { view: 'webhooks-failed' });
+});
