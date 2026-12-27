@@ -38,6 +38,23 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
+it('keeps failed tasks, mixed apps and pending approvals in the same private note without free text', () => {
+  const evidence = { target: 'a'.repeat(40), rows: [
+    { id: 'platform', status: 'MIXED', hosts: [
+      { id: 'ops', status: 'OK', sha: 'b'.repeat(40), name: 'private-name' },
+      { id: 'people', status: 'OK', sha: 'a'.repeat(40) },
+      { id: 'private-id', status: 'UNAVAILABLE' },
+    ] },
+    { id: 'books', status: 'FAILED', history: [{ note: 'private-task' }] },
+  ] };
+  const note = shiftNote(feed, overview, { ...release, evidence }, now);
+  expect(note).toContain('failed for Standalone Books');
+  expect(note).toContain('Check Ops Portal.');
+  expect(note).toContain('/releases?focus=publication');
+  expect(note).toContain('#55');
+  expect(note).not.toMatch(/People|private-/);
+});
+
 it('hands off a backup warning or a missing result without authorising recovery', () => {
   const note = tone => shiftNote(feed, { ...overview, rows: [{ key: 'backup', checkedAt: now, tone }] }, release, now);
   expect(note('bad')).toContain('pause the release');

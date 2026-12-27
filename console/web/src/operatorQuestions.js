@@ -1,3 +1,4 @@
+import { publicationPath } from './publicationStatus';
 import { clientMatches, clientQuestions, helpWords, isQuestionName, staffLogin } from './clientQuestions';
 
 // Local help only. These are suggested checks, never a diagnosis or a live status.
@@ -92,6 +93,7 @@ const questions = [
   },
   {
     title: 'Is the update live?',
+    href: publicationPath,
     match: /\b(live|released|deployed|deploy|published|production|update)\b/,
     path: '/releases',
     first: 'Compare the expected version with the service, apps and website that changed. A completed build only means the files were prepared.',

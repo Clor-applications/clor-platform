@@ -1,4 +1,5 @@
 import { useContactDeadline } from './useContactDeadline';
+import { platformSummary, publicationPath } from './publicationStatus';
 import React, { useState } from 'react';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
 import { ListSkeleton } from '@ui/components/ui/ListFeedback';
@@ -139,7 +140,8 @@ function ReleasePanel({ releases, overview, go, review }) {
       {live ? <strong><code>{live.revision}</code>{live.percent < 100 ? ` · ${live.percent}% of customer requests` : ''}</strong>
         : <strong>{overview.loading ? 'Checking…' : 'Unavailable'}</strong>}
       {live?.checkedAt ? <span className="con-quiet">Checked <When at={live.checkedAt} /></span> : null}
-      <small>App screens and the website can have different versions.</small>
+      <small>{platformSummary(release?.evidence) || 'App screens and the website can have different versions.'}</small>
+      <HomeLink go={go} href={publicationPath}>Which apps are live?<ArrowRight size={14} aria-hidden="true" /></HomeLink>
       <HomeLink go={go} href="/release-health">Check release health<ArrowRight size={14} aria-hidden="true" /></HomeLink>
     </div>
     <div className="con-home-release-next">

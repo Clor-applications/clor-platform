@@ -56,7 +56,7 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   const paths = Object.keys(guides).filter(path => path !== '/' && (role === 'OWNER' || path !== '/members'));
   const directory = within(guide.getByRole('group', { name: 'Guide pages and definitions' }));
   expect(directory.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
-  const allowedLinks = [...paths, ...clientQuestions.map(clientHelpHref)];
+  const allowedLinks = [...paths, '/releases?focus=publication', ...clientQuestions.map(clientHelpHref)];
   for (const link of guide.getAllByRole('link')) expect(allowedLinks).toContain(link.getAttribute('href'));
   for (const path of paths) {
     expect(guides[path].steps).toHaveLength(3);
@@ -64,6 +64,9 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
     expect(guides[path].help).toBeTruthy();
   }
   const input = guide.getByRole('searchbox');
+  await user.type(input, 'is it live?');
+  expect(guide.getByRole('link', { name: 'Open Releases' })).toHaveAttribute('href', '/releases?focus=publication');
+  await user.clear(input);
   await user.type(input, 'money deducted twice');
   expect(guide.getByText(/Do not ask them to pay again/)).toBeVisible();
   expect(guide.getByRole('link', { name: 'Open Monitoring & fixes' })).toHaveAttribute('href', '/monitoring');

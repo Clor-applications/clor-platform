@@ -140,6 +140,22 @@ describe('Releases', () => {
     expect(screen.queryByText('Record a pass')).toBeNull();
     expect(screen.queryByText('Leave unchanged')).toBeNull();
   });
+  it('focuses customer checks and shows a mismatched app before a separate waiting review', async () => {
+    window.history.replaceState({}, '', '/releases?focus=publication');
+    try {
+      const apiRow = { ...evidence.rows[0], matched: false, status: 'DIFFERENT', review: { status: 'waiting', url: 'https://github.com/review/44' } };
+      api.releases.mockResolvedValue(releases({ evidence: { ...evidence, rows: [apiRow, evidence.rows[1]] } }));
+      show(<Releases me={{ role: 'VIEWER' }} />);
+      expect(await screen.findByRole('heading', { name: 'What customers can use' })).toHaveFocus();
+      expect(screen.getByText('Check Ops Portal.')).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Open release run' })).toHaveAttribute('href', 'https://github.com/review/44');
+      expect(screen.getByRole('link', { name: 'Open web review' })).toBeVisible();
+      expect(screen.queryByText('Office check needed')).toBeNull();
+    } finally {
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
   it('requires an explicit signed-in result and sends the observed version without a release operation', async () => {
     const user = userEvent.setup();
     api.releases.mockResolvedValue(releases({ next: 'NOTHING', evidence }));
