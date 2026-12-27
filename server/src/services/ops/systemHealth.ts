@@ -85,6 +85,38 @@ export async function offlineReaders(now = Date.now()) {
   return { at: new Date(now), total, items, customers: new Set(items.map((r) => r.accountId)).size, kinds: {} };
 }
 
+// createdAt is when CLOR queued the original update. The final attempt may be later.
+export const failedUpdateWhere = (now: number) => ({
+  status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: new Date(now - DAY), lte: new Date(now) },
+});
+
+export async function failedUpdates(now = Date.now()) {
+  const where = failedUpdateWhere(now);
+  const [total, groups] = await Promise.all([
+    peoplePrisma.webhookDelivery.count({ where }),
+    peoplePrisma.webhookDelivery.groupBy({
+      by: ['accountId'], where, _count: { _all: true }, _min: { createdAt: true },
+      orderBy: [{ _min: { createdAt: 'asc' } }, { accountId: 'asc' }], take: BROKEN_SHOWN + 1,
+    }),
+  ]);
+  const page = groups.slice(0, BROKEN_SHOWN);
+  const accounts = await platformPrisma.account.findMany({
+    where: { id: { in: page.map(g => g.accountId) }, suspendedAt: null }, select: { id: true, name: true },
+  });
+  const names = new Map(accounts.map(a => [a.id, a.name]));
+  // Preserve the health count, but never send identifying details for unavailable accounts.
+  let unavailable = 0;
+  const items = page.flatMap(g => {
+    const failed = g._count._all;
+    if (!names.has(g.accountId)) {
+      unavailable += failed;
+      return [];
+    }
+    return [{ accountId: g.accountId, customer: names.get(g.accountId), failed, oldestAt: g._min.createdAt }];
+  });
+  return { view: 'webhooks-failed', at: new Date(now), total, items, unavailable, truncated: groups.length > page.length };
+}
+
 /** Everything the System health page shows. */
 export async function systemHealth(now = Date.now()) {
   const since = new Date(now - DAY);
@@ -93,7 +125,7 @@ export async function systemHealth(now = Date.now()) {
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: new Date(now - 7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: new Date(now - HOUR) } } }),
-    peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: since } } }),
+    peoplePrisma.webhookDelivery.count({ where: failedUpdateWhere(now) }),
     peoplePrisma.attendanceDevice.count({ where: readerWhere }),
     peoplePrisma.readerAlert.count({ where: { resolvedAt: null, accountId: readerWhere.accountId } }),
     prisma.eInvoiceSetting.count({ where: { lastError: { not: null } } }),
@@ -108,7 +140,7 @@ export async function systemHealth(now = Date.now()) {
     { key: 'activity-delayed', label: 'Company activity checks at least 30 minutes late', count: lateReports, screen: null },
     { key: 'emails-failed', label: 'Emails that failed in the last day', count: emailsFailed, screen: 'emails' },
     { key: 'emails-stuck', label: 'Emails waiting more than an hour', count: emailsStuck, screen: 'emails' },
-    { key: 'webhooks-failed', label: 'Webhook deliveries that failed in the last day', count: webhooksFailed, screen: null },
+    { key: 'webhooks-failed', label: 'Failed app updates (webhooks) created in the last 24 hours', count: webhooksFailed, screen: 'connections' },
     { key: 'readers-offline', label: 'Attendance readers offline', count: readersOffline, screen: 'connections' },
     { key: 'reader-alerts', label: 'Open attendance alerts', count: readerAlerts, screen: 'connections' },
     { key: 'einvoice-errors', label: 'Companies whose e-invoice connection reports an error', count: einvoiceErrors, screen: 'connections' },

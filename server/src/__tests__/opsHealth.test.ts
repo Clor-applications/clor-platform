@@ -127,6 +127,34 @@ describe('system health', () => {
     await request(app).get('/api/ops/accounts/nope/connections').set(ro.h).expect(404);
   }, 60_000);
 
+  it('opens the exact day of failed app updates, grouped by customer without exposing messages or paused accounts', async ({ onTestFinished }) => {
+    const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+    const ro = await staff('READ_ONLY');
+    const c = await company('hooks');
+    const paused = await company('paused');
+    const path = '/api/ops/connections/broken?view=webhooks-failed';
+    await request(app).get(path).set(at(c)).expect(403);
+    await db(() => platformPrisma.account.update({ where: { id: paused.accountId }, data: { suspendedAt: new Date() } }));
+    const before = (await request(app).get('/api/ops/health').set(ro.h)).body.signals.find((s: any) => s.key === 'webhooks-failed').count;
+    onTestFinished(async () => { await db(() => peoplePrisma.webhookDelivery.deleteMany({ where: { accountId: { in: [c.accountId, paused.accountId] } } })); });
+    const atTime = (hours: number) => new Date(Date.now() - hours * 3600000);
+    const oldest = atTime(22);
+    const data = { orgId: c.orgId, accountId: c.accountId, webhookId: 'private-hook', event: 'private-event', body: 'private-body', lastError: 'private-error', status: 'FAILED' };
+    await db(() => peoplePrisma.webhookDelivery.createMany({ data: [
+      { ...data, createdAt: oldest }, { ...data, status: 'DEAD' }, { ...data, status: 'OK' },
+      { ...data, status: 'PENDING' }, { ...data, createdAt: atTime(25) }, { ...data, createdAt: atTime(-1) },
+      { ...data, orgId: paused.orgId, accountId: paused.accountId },
+    ] }));
+    const signal = (await request(app).get('/api/ops/health').set(ro.h).expect(200)).body.signals.find((s: any) => s.key === 'webhooks-failed');
+    expect(signal).toMatchObject({ count: before + 3, screen: 'connections' });
+    const body = (await request(app).get(path).set(ro.h).expect(200)).body;
+    expect(body).toMatchObject({ view: 'webhooks-failed', total: signal.count, truncated: false });
+    expect(body.items.find((r: any) => r.accountId === c.accountId)).toMatchObject({ failed: 2, oldestAt: oldest.toISOString() });
+    expect(body.unavailable).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(body)).not.toContain(paused.accountId);
+    expect(JSON.stringify(body)).not.toContain('private-');
+  }, 60_000);
+
   it('treats a stale zero as unknown even when a connector keeps calling in', async () => {
     const { peoplePrisma } = await import('../utils/peoplePrisma.js');
     const ro = await staff('READ_ONLY');

@@ -1444,7 +1444,7 @@ function ConnectionList({ d, role, load, canRetry, onRetry }) {
         rows={[
           ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : d.openReaderAlerts ? ', check attendance alerts' : ', no issues reported in this list'}` : 'None set up'],
           ['Emails that failed this week', <span key="m" className="tabular-nums">{d.emailsFailedThisWeek}</span>],
-          ['Webhook deliveries that failed this week', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
+          ['Failed app updates (webhooks) created in the last 7 days', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
         ]}
       />
       {d.emailsFailedThisWeek && may(role, 'SUPPORT') ? (

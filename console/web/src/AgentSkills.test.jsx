@@ -112,3 +112,15 @@ it('keeps the handover in practice mode when there is only a sample report', asy
   expect(writeText.mock.calls[0][0]).toMatch(/^Practice only/);
   expect(writeText.mock.calls[0][0]).not.toContain('Both checks');
 });
+
+it('helps a Viewer check a missing update during a monitoring outage', async () => {
+  vi.spyOn(api, 'integrations').mockRejectedValue(new Error('offline'));
+  const go = vi.fn();
+  render(<Integrations go={go} />);
+  await screen.findByText(/Alarm access is unknown/);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'webhook' } });
+  expect(screen.getByText(/CLOR may try again/)).toBeVisible();
+  expect(screen.getByText(/exactly once/)).toBeVisible();
+  fireEvent.click(screen.getByRole('link', { name: 'Check existing incidents' }));
+  expect(go).toHaveBeenCalledWith('/monitoring');
+});

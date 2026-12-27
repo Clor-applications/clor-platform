@@ -148,11 +148,12 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
       const lastBad = h.lastStatus != null && (h.lastStatus < 200 || h.lastStatus >= 300);
       const waiting = waitingDeliveries.find(r => r.webhookId === h.id);
       const delivery = { pending: waiting?._count._all ?? 0, oldestAt: waiting?._min.createdAt ?? null, succeededAt: delivered.find(r => r.webhookId === h.id)?._max.deliveredAt ?? null };
-      return { name: h.name, delivery, status: n || lastBad || h.lastError ? 'attention' : 'ok', note: n ? `${plural(n, 'delivery', 'deliveries')} failed this week` : connectionProblem(h.lastError), lastSeenAt: iso(h.lastDeliveredAt) };
+      return { name: h.name, delivery, status: n || delivery.pending || lastBad || h.lastError ? 'attention' : 'ok', note: n ? `${plural(n, 'delivery', 'deliveries')} failed this week` : connectionProblem(h.lastError), lastSeenAt: iso(h.lastDeliveredAt) };
     });
+    const waiting = parts.reduce((sum, part) => sum + (part.delivery?.pending ?? 0), 0);
     out.push({
       key: 'webhooks', label: 'Webhooks', about: 'Addresses CLOR tells when something happens, such as a punch or approved leave.',
-      status: worst(parts), summary: plural(hooks.length, 'webhook'), lastActivityAt: iso(latest(hooks.map((h) => h.lastDeliveredAt))), parts, manage: { app: timeApp, screen: 'integrations' },
+      status: worst(parts), summary: plural(hooks.length, 'webhook') + (waiting ? `, ${plural(waiting, 'update')} waiting` : ''), lastActivityAt: iso(latest(hooks.map((h) => h.lastDeliveredAt))), parts, manage: { app: timeApp, screen: 'integrations' },
     });
   }
 

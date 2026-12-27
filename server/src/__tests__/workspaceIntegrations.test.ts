@@ -79,6 +79,14 @@ describe('Workspace integrations', () => {
 
     /* Failed webhook deliveries this week turn the webhook to needs a look. */
     const hook = await peoplePrisma.webhook.findFirstOrThrow({ where: { orgId: c.orgId } });
+    const event = { accountId: c.accountId, orgId: c.orgId, webhookId: hook.id, event: 'punch', body: 'private-event' };
+    const pending = await runInTenant(c.orgId, () => peoplePrisma.webhookDelivery.create({ data: { ...event, status: 'PENDING' } }));
+    await runInTenant(c.orgId, () => peoplePrisma.webhookDelivery.create({ data: { ...event, status: 'OK', deliveredAt: new Date() } }));
+    const waiting = of((await list(c).expect(200)).body, 'webhooks');
+    expect(waiting).toMatchObject({ status: 'attention', summary: '1 webhook, 1 update waiting', parts: [{ delivery: { pending: 1 }, status: 'attention' }] });
+    expect(JSON.stringify(waiting)).not.toContain('private-event');
+    await runInTenant(c.orgId, () => peoplePrisma.webhookDelivery.update({ where: { id: pending.id }, data: { status: 'OK', deliveredAt: new Date() } }));
+    expect(of((await list(c).expect(200)).body, 'webhooks').status).toBe('ok');
     await runInTenant(c.orgId, () => peoplePrisma.webhookDelivery.create({ data: { accountId: c.accountId, orgId: c.orgId, webhookId: hook.id, event: 'punch', body: '{}', status: 'FAILED' } }));
     const after = (await list(c).expect(200)).body;
     expect(of(after, 'webhooks').status).toBe('attention');
