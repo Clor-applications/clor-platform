@@ -1,7 +1,8 @@
+import { demoNotice } from './trialContact';
 import React, { useCallback, useEffect, useState } from 'react';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
 import { Empty, Err, Loading, Pager, may, errorWords } from './kit';
-import { useQueue } from './useQueue';
+import { useQueue, useQueueView } from './useQueue';
 import { inr } from './money';
 import { opsFollowUps, opsSaveFollowUp } from './api';
 import './lists.css';
@@ -31,12 +32,13 @@ function instruction(item) {
   if (item.status === 'past_due') return 'Check the overdue balance with Finance before following up.';
   if (item.total === 0 && !item.invoice) return 'The offer covers this period. Do not request payment. If the renewal date has passed, ask Billing to check access.';
   if (item.priceChanged || item.attention) return 'Compare the previous price with the next bill before contacting the customer.';
+  if (item.trial && item.trialContact?.demo) return 'Check Demo requests for the current owner and call result. Agree who will call before contacting the client.';
   if (item.trial) return 'Check whether the customer needs help getting started or choosing a plan.';
   if (!item.enabled) return 'Reminder emails are off. Respect the customer’s contact preferences.';
   return item.invoice ? 'Check the invoice and recent emails before calling.' : 'Confirm the next amount and renewal date with the customer.';
 }
 
-function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice }) {
+function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice, openDemo }) {
   const [action, setAction] = useState('');
   const [note, setNote] = useState('');
   const [next, setNext] = useState('');
@@ -117,6 +119,9 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
       <div>
         <h3 className="ws-h2">Contact history</h3>
         <p>{item.mine ? 'Assigned to you' : item.owner || 'Unassigned'} · {item.contactAt ? 'Last contact ' + date(item.contactAt) : 'No contact recorded'}</p>
+        {item.trialContact?.demo && <p>{demoNotice(item.trialContact)} (India). The separate callback stays in Demo requests.</p>}
+        {item.trialContact?.demo && item.demoRequestId && openDemo && !uncertain && <button type="button" className="ws-link"
+          disabled={busy || Boolean(action || note || next)} onClick={() => openDemo(item.demoRequestId)}>Review demo callback</button>}
         {item.next && <p>Next contact {date(item.next)}</p>}
         {item.note && <p>{item.note}</p>}
         <p className="ws-item-sub">{item.enabled ? 'Email window ' + item.fromHour + ':00 to ' + item.untilHour + ':00 IST' : 'Reminder emails switched off'}</p>
@@ -160,13 +165,13 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
 
 // A queue snapshot is never enough to contact a client. Load the current
 // invoice, contact restrictions and history before showing any decision.
-export function QueueFollowUp({ row, canEdit = true, onClose, onDone, openCustomer, openInvoice }) {
+export function QueueFollowUp({ row, canEdit = true, onClose, onDone, openCustomer, openInvoice, openDemo }) {
   const accountId = row.accountId;
   const declined = Boolean(row.declined);
   const { data, error, reload } = useQueue(useCallback(() =>
     opsFollowUps({ accountId, ...(declined && { view: 'declined' }) }), [accountId, declined]), 'check this follow-up');
   const item = data?.items.find(r => r.accountId === accountId && r.cycle === row.followUp.cycle && r.version === row.followUp.version);
-  if (item && Boolean(item.declined) === declined) return <FollowUp item={item} canEdit={canEdit} onClose={onClose} onDone={onDone} openCustomer={openCustomer} openInvoice={openInvoice} />;
+  if (item && Boolean(item.declined) === declined) return <FollowUp item={item} canEdit={canEdit} onClose={onClose} onDone={onDone} openCustomer={openCustomer} openInvoice={openInvoice} openDemo={openDemo} />;
   return <WsDrawer open title="Check follow-up" description={row.customer} onClose={onClose}>
     {error ? <Err onRetry={reload}>{error}</Err> : data ? <div className="grid gap-3">
       <p role="alert">This follow-up changed or closed. Check the latest details before contacting the client.</p>
@@ -175,9 +180,9 @@ export function QueueFollowUp({ row, canEdit = true, onClose, onDone, openCustom
   </WsDrawer>;
 }
 
-export function RenewalWork({ role, openCustomer, openInvoice }) {
-  const [filter, setFilter] = useState({ view: 'all', page: 0, q: '' });
-  const [search, setSearch] = useState('');
+export function RenewalWork({ role, views: savedViews, openCustomer, openInvoice, openDemo }) {
+  const [filter, setFilter] = useQueueView(savedViews, 'renewals', 'queue', { view: 'all', page: 0, q: '' });
+  const [search, setSearch] = useState(filter.q);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [item, setItem] = useState(null);
@@ -218,6 +223,7 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
           <td data-label="Customer"><button className="ws-name-link" onClick={() => setItem(r)}>{r.name}</button>
             <div className="ws-item-sub">{r.plan || (r.trial ? 'Free trial' : 'Plan not set')}</div></td>
           <td data-label="Next date">{r.trial ? 'Trial ends' : 'Renewal'} · {date(r.date)}
+            {r.trialContact?.demo && <div className="ws-item-sub">{demoNotice(r.trialContact)}</div>}
             {r.offerEnds && <div className="ws-item-sub">Offer ends {date(r.offerEnds)}</div>}</td>
           <td data-label="Amount">{r.total == null ? r.trial ? 'Free trial' : 'Check plan' : inr(r.total)}
             {r.total != null && <div className="ws-item-sub">{r.invoice ? 'Invoiced' : 'Estimate'} incl. GST</div>}</td>
@@ -225,7 +231,7 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
           <td data-label="Next step">
             {r.declined ? 'Declined' : r.attention || checkPayment(r) || r.invoice?.held ? <span className="ws-pill ws-pill--warn">
               {r.invoice?.held ? 'Payment under review' : checkPayment(r) ? 'Check payment' : 'Needs review'}
-            </span> : r.next ? (r.next < today() ? 'Overdue · ' : 'Follow up ') + date(r.next) : 'Check with customer'}
+            </span> : r.next ? (r.next < today() ? 'Overdue · ' : 'Follow up ') + date(r.next) : r.trialContact?.demo ? 'Check demo callback' : 'Check with customer'}
             <div><button className="ws-link" onClick={() => setItem(r)}>View follow-up</button></div>
           </td>
         </tr>)}</tbody>
@@ -233,6 +239,6 @@ export function RenewalWork({ role, openCustomer, openInvoice }) {
     {data && <Pager page={filter.page} hasMore={data.more} onPage={page => reload({ page })} />}
     {item && <QueueFollowUp row={{ accountId: item.accountId, followUp: item, customer: item.name, declined: item.declined }}
       canEdit={may(role, 'BILLING', 'SALES')} onClose={() => { setItem(null); reload({}); }}
-      onDone={msg => { setItem(null); reload({}, msg); }} openCustomer={openCustomer} openInvoice={openInvoice} />}
+      onDone={msg => { setItem(null); reload({}, msg); }} openCustomer={openCustomer} openInvoice={openInvoice} openDemo={openDemo} />}
   </>;
 }

@@ -1,3 +1,4 @@
+import { demoNotice, trialNotice } from './trialContact';
 import { TrialExtension } from './TrialExtension';
 import { quoteOrigin } from './trialQuoteRoute';
 import { TrialQuote } from './TrialQuote';
@@ -156,6 +157,8 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                     </td>
                     <td data-label="Trial ends">
                       {day(a.trialEndsAt)}
+                      {a.trialContact?.demo && <div className="ws-item-sub">{demoNotice(a.trialContact)}</div>}
+                      {!a.trialDeclined && a.trialContact?.next && <div className="ws-item-sub">{trialNotice(a.trialContact)}</div>}
                       {a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
                       {a.suspended && <div className="ws-item-sub">Account suspended</div>}
                       <div className="ws-item-sub">{daysLeft(a.trialEndsAt, now)}</div>

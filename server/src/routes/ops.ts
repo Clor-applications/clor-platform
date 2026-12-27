@@ -1,3 +1,4 @@
+import { trialContacts } from '../services/ops/trialContacts.js';
 import { demoPricingStatus } from '../services/ops/demoPricing.js';
 import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
@@ -436,11 +437,11 @@ opsRouter.get('/ops/accounts', (req, res) =>
     /* Worst first; among equals the list's own order (newest first) stays. */
     if (sort === 'health') rows = [...rows].sort((a, b) => healthRank(b.health) - healthRank(a.health));
     const accounts = rows.slice(page * limit, page * limit + limit);
-    const declined = trialList ? await declinedTrials(accounts.map(r => ({ accountId: r.id, trialEndsAt: r.trialEndsAt }))) : null;
+    const contacts = trialList ? await trialContacts(accounts.map(r => r.id)) : null;
     res.json({ total: rows.length, page, pageSize: limit, trialsEndingIn7d,
       accounts: accounts.map(r => ({
         ...r,
-        ...(declined && { trialDeclined: declined.has(r.id) }),
+        ...(contacts && { trialDeclined: Boolean(contacts.get(r.id)?.declined), trialContact: contacts.get(r.id) }),
         ...(quotes && { trialQuote: quotes.get(r.id) ?? null }),
       })) });
   }),

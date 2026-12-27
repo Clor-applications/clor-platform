@@ -12,6 +12,29 @@ beforeEach(() => {
   api.save.mockReset().mockResolvedValue({ version: 4 });
 });
 
+it('rechecks the demo callback date when opening a trial even if the renewal version did not change', async () => {
+  const trial = { ...item, cycle: 'trial:2030-01-01', trial: true, status: 'trialing', total: null };
+  api.get.mockResolvedValueOnce({ items: [{ ...trial, trialContact: { demo: '2029-12-28' } }] })
+    .mockResolvedValueOnce({ items: [{ ...trial, trialContact: { demo: '2029-12-28' } }] })
+    .mockResolvedValue({ items: [{ ...trial, demoRequestId: 'current-demo', trialContact: { demo: '2029-12-30' } }] });
+  const openDemo = vi.fn(), views = new Map();
+  const view = render(<RenewalWork role="SALES" views={views} openDemo={openDemo} />);
+  expect(await screen.findByText(/Demo callback.*28 Dec 2029/)).toBeVisible();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Bright' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/Agree who will call/)).toBeVisible();
+  expect(screen.getByText(/Demo callback.*30 Dec 2029 .*India/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review demo callback' }));
+  expect(openDemo).toHaveBeenCalledWith('current-demo');
+  view.unmount();
+  render(<RenewalWork role="SALES" views={views} />);
+  expect(screen.getByRole('searchbox')).toHaveValue('Bright');
+  await screen.findByText('Bright Textiles');
+  expect(api.get).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Bright' }));
+  expect(api.save).not.toHaveBeenCalled();
+});
+
 it('retries a failed list, supports empty results and clears search', async () => {
   api.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [] });
   render(<RenewalWork role="SALES" />);
