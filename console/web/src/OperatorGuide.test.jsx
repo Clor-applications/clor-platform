@@ -52,13 +52,19 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   const user = userEvent.setup();
   render(<App />);
   await user.click(await screen.findByText('How to use this page'));
-  const guide = within(screen.getByText(roleNotes[role]).closest('details'));
+  const guide = within(screen.getByText('How to use this page').closest('details'));
+  expect(guide.getByText(roleNotes[role])).not.toBeVisible();
+  await user.click(guide.getByText(/About your .* role/));
+  expect(guide.getByText(roleNotes[role])).toBeVisible();
   const paths = Object.keys(guides).filter(path => path !== '/' && (role === 'OWNER' || path !== '/members'));
   const directory = within(guide.getByRole('group', { name: 'Guide pages and definitions' }));
   expect(directory.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
   const allowedLinks = [...paths, '/releases?focus=publication', ...clientQuestions.map(clientHelpHref)];
   for (const link of guide.getAllByRole('link')) expect(allowedLinks).toContain(link.getAttribute('href'));
   for (const path of paths) {
+    const { access, impact } = guides[path];
+    expect(typeof access === 'string' ? access : access[role]).toBeTruthy();
+    expect(impact).toBeTruthy();
     expect(guides[path].steps).toHaveLength(3);
     expect(guides[path].verify).toBeTruthy();
     expect(guides[path].help).toBeTruthy();
@@ -633,4 +639,45 @@ it('directs a caller to the company tab and private report schedules', () => {
   expect(answer.caller).toContain('Security → Audit log → This company');
   expect(answer.contact).toContain('Add another recipient');
   expect(answer.verify).toContain('Never forward');
+});
+
+it.each([
+  ['VIEWER', '/releases', 'send the test result to an engineer', 'You can change the release plan'],
+  ['ENGINEER', '/releases', 'Only an owner can change the plan', 'You can change the release plan'],
+  ['OWNER', '/releases', 'You can change the release plan', 'send the test result to an engineer'],
+  ['VIEWER', '/monitoring', 'Ask an engineer to look up a request', 'You can look up a request'],
+  ['ENGINEER', '/monitoring', 'Check the reference and client consent', 'Ask an engineer to look up a request'],
+  ['VIEWER', '/pulls', 'Read the proposal', 'you can run full tests'],
+  ['ENGINEER', '/pulls', 'Only an owner can merge it', 'you can run full tests, close the proposal or merge it'],
+  ['OWNER', '/members', 'Only an owner can change staff access', 'You can look up a request'],
+  ['UNKNOWN', '/control', 'Send failed checks to the engineer', 'you can run tests and prepare'],
+])('explains actions and client impact for %s on %s', async (role, path, allowed, forbidden) => {
+  const current = { path, label: guides[path].goal };
+  render(<OperatorGuide current={current} screens={[current]} role={role} go={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByText('How to use this page'));
+  const advice = screen.getByRole('heading', { name: 'What you can do here' }).nextElementSibling;
+  expect(advice).toBeVisible();
+  expect(advice).toHaveTextContent(allowed);
+  expect(advice).not.toHaveTextContent(forbidden);
+  expect(screen.getByText(guides[path].impact)).toBeVisible();
+});
+
+it('matches client consequences and role-specific actions only on the available pages', async () => {
+  const screens = [{ path: '/', label: 'Daily overview' }, { path: '/releases', label: 'Releases' }];
+  const show = role => <OperatorGuide role={role} current={screens[0]} screens={screens} go={vi.fn()} />;
+  const { rerender } = render(show('VIEWER'));
+  const user = userEvent.setup();
+  await user.click(screen.getByText('How to use this page'));
+  const search = screen.getByRole('searchbox');
+  const matches = within(screen.getByRole('group', { name: 'Guide pages and definitions' }));
+  await user.type(search, 'leaving an app out');
+  expect(matches.getByRole('link')).toHaveAttribute('href', '/releases');
+  await user.clear(search);
+  await user.type(search, 'start publication');
+  expect(matches.queryByRole('link')).toBeNull();
+  rerender(show('OWNER'));
+  expect(matches.getByRole('link')).toHaveAttribute('href', '/releases');
+  rerender(show('VIEWER'));
+  expect(matches.queryByRole('link')).toBeNull();
 });

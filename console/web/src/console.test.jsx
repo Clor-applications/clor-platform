@@ -146,7 +146,8 @@ describe('Releases', () => {
       const apiRow = { ...evidence.rows[0], matched: false, status: 'DIFFERENT', review: { status: 'waiting', url: 'https://github.com/review/44' } };
       api.releases.mockResolvedValue(releases({ evidence: { ...evidence, rows: [apiRow, evidence.rows[1]] } }));
       show(<Releases me={{ role: 'VIEWER' }} />);
-      expect(await screen.findByRole('heading', { name: 'What customers can use' })).toHaveFocus();
+      const heading = await screen.findByRole('heading', { name: 'What customers can use' });
+      await waitFor(() => expect(heading).toHaveFocus());
       expect(screen.getByText('Check Ops Portal.')).toBeVisible();
       expect(screen.getByRole('link', { name: 'Open release run' })).toHaveAttribute('href', 'https://github.com/review/44');
       expect(screen.getByRole('link', { name: 'Open web review' })).toBeVisible();
@@ -600,8 +601,11 @@ it.each(['81', '79', 'garbage', '80&run=81'])('never offers a different approval
     show(<Releases me={{ role: 'OWNER' }} />);
     expect(await screen.findByRole('link', { name: 'Release #80' })).toHaveAttribute('href', '/releases?run=80');
     if (id === '81') {
-      expect(document.getElementById('release-run-81')).toHaveFocus();
-      expect(api.runSteps).toHaveBeenCalledWith(81);
+      // The other run's link can render before focus and step loading effects run.
+      await waitFor(() => {
+        expect(document.getElementById('release-run-81')).toHaveFocus();
+        expect(api.runSteps).toHaveBeenCalledWith(81);
+      });
     } else {
       expect(screen.getByText(/linked run could not be confirmed/)).toBeVisible();
       expect(api.runSteps).not.toHaveBeenCalled();
