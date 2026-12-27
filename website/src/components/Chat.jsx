@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SendHorizontal, X } from 'lucide-react';
+import { RotateCcw, SendHorizontal, X } from 'lucide-react';
+import { appendQuestion } from '../chat/replies.js';
+import { guidedReply } from '../chat/guide.js';
 import { firstVisit } from '../firstVisit.js';
 import { Link, usePath } from '../router.jsx';
 import { NOT_FOUND, routeFor } from '../routes.jsx';
@@ -10,8 +12,8 @@ import '../styles/chat.css';
 /*
  * The chat on every page of clor.in.
  *
- * Answers come from /api/chat (functions/api/chat.js), which knows what the
- * site says and nothing else. A visitor's details are asked for with a short
+ * Common answers come from shared public CLOR articles. Other questions
+ * go to /api/chat for a match from the published site. A visitor's details are asked for with a short
  * form inside the conversation, never fished out of what they typed, and are
  * sent to the CLOR API as a demo request marked "chat" with the conversation
  * so far (server/src/routes/demoRequests.ts); the team sees it in Ops, Demo
@@ -23,16 +25,15 @@ import '../styles/chat.css';
  */
 const KEY = 'clor.chat';
 const MAX_CHARS = 600;
-const HELLO = 'Hello. Ask me about CLOR Books, Payroll, People or Attendance. These are automated answers; when you are ready, start a free trial or request a demo below.';
-const STARTERS = ['What does CLOR do?', 'Can I move from Tally?', 'Which biometric readers work?'];
-/* Words that mean the visitor wants a person or a price: the answer comes with an offer to leave details. */
-const WANTS_TEAM = /\b(pric\w*|cost\w*|quote|quotation|demo|sign\s?up|register|get started|start|try|call\s?back|call me|contact|talk|speak|sales|buy|purchase|subscri\w*|discount|trial|human|person|someone)\b/i;
+const HELLO = 'Hi, I’m CLOR’s automated assistant. What would you like to do? Tell me about your work or choose a question below. Keep passwords and personal details out of chat.';
+const STARTERS = ['What does CLOR do?', 'Can I move from Tally?', 'Which biometric readers work?', 'How much does CLOR cost?', 'I need help'];
 const EMPTY = { name: '', company: '', contact: '', question: '', website: '' };
 
 function restore() {
   try {
     const kept = JSON.parse(window.sessionStorage.getItem(KEY) || 'null');
-    if (kept && Array.isArray(kept.messages)) return kept;
+    if (Array.isArray(kept?.messages) && kept.messages.every(m =>
+      ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string')) return kept;
   } catch {
     /* Storage blocked or not ours: start fresh. */
   }
@@ -148,16 +149,19 @@ function Details({ kind, messages, page, onSent, onClose }) {
   const enquiry = kind === 'enquiry';
   const products = useProducts().filter((p) => p.status === 'available');
   const onPage = products.find((p) => page === `/products/${p.slug}`)?.slug;
-  const [form, setForm] = useState(EMPTY);
+  const last = messages.at(-1);
+  const suggested = products.find(p => p.slug === last?.product)?.slug || onPage;
+  const [form, setForm] = useState(() => ({ ...EMPTY, question: enquiry ? last?.brief || '' : '' }));
   const [picked, setPicked] = useState(null);
   const [errors, setErrors] = useState({});
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState('');
   const ref = useRef(null);
-  const apps = new Set(picked ?? (onPage ? [onPage] : []));
+  const apps = new Set(picked ?? (suggested ? [suggested] : []));
 
   useEffect(() => {
-    ref.current?.querySelector('input')?.focus();
+    ref.current?.querySelector('input')?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView({ block: 'start' });
   }, []);
 
   const set = (k) => (e) => {
@@ -294,18 +298,19 @@ export default function Chat() {
   useEffect(() => {
     try {
       if (messages.length || sent) window.sessionStorage.setItem(KEY, JSON.stringify({ messages, sent }));
+      else window.sessionStorage.removeItem(KEY);
     } catch {
       /* Storage blocked: the conversation lasts until the page is left. */
     }
   }, [messages, sent]);
 
   useEffect(() => {
-    if (open) input.current?.focus();
-    else if (wasOpen.current) launcher.current?.focus();
+    if (open && !asking) input.current?.focus();
+    else if (!open && wasOpen.current) launcher.current?.focus();
     wasOpen.current = open;
-  }, [open]);
+  }, [open, asking]);
   useEffect(() => {
-    if (open) end.current?.scrollIntoView({ block: 'end' });
+    if (open && !asking) end.current?.scrollIntoView({ block: 'end' });
   }, [open, messages, busy, asking, sent]);
 
   const asked = messages.filter((m) => m.role === 'user').length;
@@ -314,27 +319,13 @@ export default function Chat() {
   const send = async (text) => {
     const content = text.trim().slice(0, MAX_CHARS);
     if (!content || busy) return;
-    const next = [...messages, { role: 'user', content }];
+    const next = appendQuestion(messages, content);
     setMessages(next);
     setDraft('');
     setBusy(true);
-    const add = (m) => setMessages((list) => [...list, m]);
     try {
-      const r = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next.filter((m) => !m.local).map(({ role, content: c }) => ({ role, content: c })), page }),
-      });
-      const body = await r.json().catch(() => ({}));
-      if (r.ok && typeof body.text === 'string' && body.text) {
-        add({ role: 'assistant', content: body.text, offer: canOffer && (WANTS_TEAM.test(content) || asked + 1 >= 2) });
-      } else if (body.code === 'RATE_LIMITED') {
-        add({ role: 'assistant', local: true, content: 'That is a lot of questions in a short time. Give me a few minutes, or request a demo below and the team will reply.', offer: canOffer });
-      } else {
-        add({ role: 'assistant', local: true, content: `I cannot answer just now. Request a demo below and the team will reply, or write to ${SITE.salesEmail}.`, offer: canOffer });
-      }
-    } catch {
-      add({ role: 'assistant', local: true, content: `I could not reach CLOR. Check your connection and ask again, or write to ${SITE.salesEmail}.`, offer: canOffer });
+      const reply = await guidedReply(next, page);
+      setMessages(list => [...list, { role: 'assistant', ...reply }]);
     } finally {
       setBusy(false);
       input.current?.focus();
@@ -344,9 +335,16 @@ export default function Chat() {
   const onKey = (e) => {
     if (e.key === 'Escape') setOpen(false);
   };
-  const full = asked >= 12;
+  function startOver() {
+    setMessages([]);
+    setDraft('');
+    setSent(null);
+    input.current?.focus();
+  }
   /* Sign-up opens with the product of the page the visitor is on, when it is one that can be bought. */
-  const onProduct = useProducts().find((p) => p.status === 'available' && page === `/products/${p.slug}`)?.slug;
+  const available = useProducts().filter(p => p.status === 'available');
+  const onProduct = available.find(p => p.slug === messages.at(-1)?.product)?.slug ||
+    available.find(p => page === `/products/${p.slug}`)?.slug;
   const signUp = signUpFor(onProduct);
   const mood = busy ? 'think' : messages[messages.length - 1]?.local ? 'oops' : sent ? 'grin' : 'smile';
 
@@ -362,6 +360,8 @@ export default function Chat() {
               <h2>Ask CLOR</h2>
               <p key={mood}>{MOOD_LINES[mood]}</p>
             </div>
+            {(asked > 0 || sent) && !asking && <button className="nx-chat-close" type="button" aria-label="Clear chat" title="Clear chat"
+              disabled={busy} onClick={startOver}><RotateCcw size={17} aria-hidden="true" /></button>}
             <button type="button" className="nx-chat-close" aria-label="Close chat" onClick={() => setOpen(false)}>
               <X size={20} aria-hidden="true" />
             </button>
@@ -373,19 +373,18 @@ export default function Chat() {
                 <p className="nx-chat-msg" data-from={m.role}>
                   {m.role === 'assistant' ? <Words text={m.content} /> : m.content}
                 </p>
-                {m.offer && canOffer && i === messages.length - 1 ? (
+                {i === messages.length - 1 && !busy && !asking && Array.isArray(m.choices) && (
+                  <div className="nx-chat-starters">
+                    {m.choices.map(choice => <button type="button" key={choice} onClick={() => send(choice)}>{choice}</button>)}
+                  </div>
+                )}
+                {m.action && canOffer && i === messages.length - 1 && (
                   <div className="nx-chat-next">
-                    <a className="nx-chat-offer" data-kind="trial" href={signUp}>
-                      Start free trial
-                    </a>
-                    <button type="button" className="nx-chat-offer" onClick={() => setAsking('demo')}>
-                      Request a demo
-                    </button>
-                    <button type="button" className="nx-chat-offer" data-kind="enquiry" onClick={() => setAsking('enquiry')}>
-                      Send an enquiry
+                    <button type="button" className="nx-chat-offer" onClick={() => setAsking(m.action)}>
+                      {m.action === 'demo' ? 'Request a demo' : 'Review enquiry'}
                     </button>
                   </div>
-                ) : null}
+                )}
               </React.Fragment>
             ))}
             {busy ? (
@@ -418,7 +417,7 @@ export default function Chat() {
             ) : null}
             <div ref={end} />
           </div>
-          <form
+          {!asking && <form
             className="nx-chat-ask"
             onSubmit={(e) => {
               e.preventDefault();
@@ -426,11 +425,11 @@ export default function Chat() {
             }}
           >
             <label htmlFor="chat-ask" className="sr-only">Your question</label>
-            <input id="chat-ask" ref={input} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={MAX_CHARS} placeholder={full ? 'Leave your details to carry on' : 'Type your question'} autoComplete="off" disabled={full} />
-            <button type="submit" aria-label="Send" disabled={busy || full || !draft.trim()}>
+            <input id="chat-ask" ref={input} value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={MAX_CHARS} placeholder="Type your question" autoComplete="off" />
+            <button type="submit" aria-label="Send" disabled={busy || !draft.trim()}>
               <SendHorizontal size={18} aria-hidden="true" />
             </button>
-          </form>
+          </form>}
           {asking ? null : (
             <p className="nx-chat-team">
               <a href={signUp}>Start free trial</a>
