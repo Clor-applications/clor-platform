@@ -13,7 +13,7 @@ import cors from 'cors';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
-import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { operatorUserIds, requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { demoRequestLimiter } from '../middleware/rateLimit.js';
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
@@ -343,7 +343,9 @@ const contactMatches = (db: PlatformDb, { email, phone }: z.infer<typeof findLea
     select: { id: true, name: true, company: true, email: true, phone: true, status: true, assignedToUserId: true, createdAt: true },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 26,
   });
-const leadWriters = requireOperatorRole('SALES', 'SUPPORT', 'BILLING');
+const leadRoles = ['SALES', 'SUPPORT', 'BILLING'] as const;
+const leadWriters = requireOperatorRole(...leadRoles);
+const hostRoles = ['SUPER_ADMIN', ...leadRoles];
 opsDemoRequestsRouter.post('/ops/demo-requests/find', leadWriters, (req, res) =>
   outsideTenant('ops: check existing leads', async () => {
     const parsed = findLead.safeParse(req.body);
@@ -527,10 +529,34 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
 /** Who a lead can be given to: CLOR staff who can act (not read-only). Before /:id so "team" is not read as an id. */
 opsDemoRequestsRouter.get('/ops/demo-requests/team', (req, res) =>
   outsideTenant('ops: demo request team', async () => {
-    const staff = await platformPrisma.platformOperator.findMany({ where: { active: true, role: { not: 'READ_ONLY' } }, select: { userId: true, role: true, user: { select: { fullName: true, email: true } } } });
-    res.json({ me: req.auth!.userId, team: staff.map((s) => ({ userId: s.userId, name: s.user.fullName || s.user.email, role: s.role })).sort((a, b) => a.name.localeCompare(b.name)) });
+    const owners = operatorUserIds();
+    const staff = await platformPrisma.user.findMany({
+      where: {
+        isActive: true, totpEnabledAt: { not: null },
+        OR: [{ id: { in: [...owners] } }, { platformOperator: { active: true, role: { in: hostRoles } } }],
+      },
+      select: { id: true, fullName: true, email: true, platformOperator: { select: { role: true } } },
+    });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ me: req.auth!.userId, team: staff.map(s => ({
+      userId: s.id, name: s.fullName || s.email, role: owners.has(s.id) ? 'SUPER_ADMIN' : s.platformOperator?.role,
+    })).sort((a, b) => a.name.localeCompare(b.name)) });
   }),
 );
+
+const unavailableHost = { code: 'DEMO_HOST_UNAVAILABLE', error: 'This person cannot take new work. Choose another team member and save the request first.' };
+
+// Serialize bookings even for a host with no slots. Keep access stable until the handover commits.
+async function lockDemoHost(tx: PlatformDb, host: string) {
+  const users = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "User" WHERE id = ${host} AND "isActive" AND "totpEnabledAt" IS NOT NULL FOR NO KEY UPDATE`;
+  if (!users.length) return false;
+  if (operatorUserIds().has(host)) return true;
+  const staff = await tx.$queryRaw<{ userId: string }[]>`
+    SELECT "userId" FROM "PlatformOperator"
+    WHERE "userId" = ${host} AND active AND role = ANY(${hostRoles}::text[]) FOR SHARE`;
+  return staff.length > 0;
+}
 
 async function matchingTrial(email: string) {
   const signup = await platformPrisma.trialSignup.findFirst({
@@ -674,6 +700,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
     const saved = await platformPrisma.$transaction(async tx => {
       const r = await tx.demoRequest.findUnique({ where: { id } });
       if (!r?.followUpAt || !CALLBACK_STATUSES.includes(r.status) || +r.updatedAt !== Date.parse(reviewedAt)) return null;
+      if (followUpAt && r.assignedToUserId && !await lockDemoHost(tx, r.assignedToUserId)) return 'staff';
       const status = outcome === 'REACHED' && r.status === 'NEW' ? 'CONTACTED' : r.status;
       const updatedAt = new Date(Math.max(Date.now(), +r.updatedAt + 1));
       const changed = await tx.demoRequest.updateMany({
@@ -686,6 +713,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
       }, { tx, customerLog: false });
       return { id, updatedAt, outcome, followUpAt, status };
     });
+    if (saved === 'staff') return res.status(400).json(unavailableHost);
     if (!saved) return res.status(409).json({ code: 'REQUEST_CHANGED', error: 'This request changed. Check the latest call history before trying again.' });
     res.json({ callback: saved });
   }),
@@ -742,12 +770,10 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     const followUpAt = status === 'NOT_A_FIT' ? null : b.followUpAt === undefined ? r.followUpAt : b.followUpAt;
     const moved = status !== r.status;
     const result = await platformPrisma.$transaction(async (tx) => {
-      if (host && (handingOff || booking)) {
-        // Lock one host, including when they have no appointments yet. An adjacent slot is allowed.
-        const staff = await tx.$queryRaw<{ userId: string }[]>`
-          SELECT "userId" FROM "PlatformOperator" WHERE "userId" = ${host} AND active AND role <> 'READ_ONLY' FOR UPDATE`;
-        if (!staff.length) return 'staff';
-        if (demoAt && demoMinutes) {
+      const newCall = followUpAt && followUpAt.getTime() !== r.followUpAt?.getTime();
+      if (host && (handingOff || booking || newCall)) {
+        if (!await lockDemoHost(tx, host)) return 'staff';
+        if ((handingOff || booking) && demoAt && demoMinutes) {
           const others = await tx.demoRequest.findMany({
             where: { id: { not: id }, assignedToUserId: host, demoAt: {
               gt: new Date(+demoAt - 120 * 60000), lt: new Date(+demoAt + demoMinutes * 60000),
@@ -769,7 +795,7 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
       if (!claimed.count) return 'stale';
       return tx.demoRequest.findUniqueOrThrow({ where: { id } });
     });
-    if (result === 'staff') return res.status(400).json({ error: 'Choose an active member of the CLOR team.' });
+    if (result === 'staff') return res.status(400).json(unavailableHost);
     if (result === 'overlap') return res.status(409).json({ error: 'That person has another demo at this time. Choose a different host or time.', code: 'DEMO_OVERLAP' });
     if (result === 'stale') return stale();
     const row = result;

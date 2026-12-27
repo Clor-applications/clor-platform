@@ -294,7 +294,9 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
 
 const callWords = { REACHED: 'Spoke to client', NO_ANSWER: 'No answer', CLOSED: 'No call needed' };
 
-function CallResult({ request, close, refresh }) {
+const hostRejected = err => (err.code || err.data?.code) === 'DEMO_HOST_UNAVAILABLE';
+
+function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
   const [outcome, setOutcome] = useState('');
   const [next, setNext] = useState('');
   const [note, setNote] = useState('');
@@ -304,7 +306,8 @@ function CallResult({ request, close, refresh }) {
   const reviewButton = useRef(null);
   useEffect(() => { if (check) reviewButton.current?.focus(); }, [check]);
   const today = todayInIndia();
-  const valid = outcome && (next ? next >= today : outcome !== 'NO_ANSWER');
+  const needsHandover = unavailable && (next || outcome === 'NO_ANSWER');
+  const valid = outcome && !needsHandover && (next ? next >= today : outcome !== 'NO_ANSWER');
   const submit = async e => {
     e.preventDefault();
     if (busy || check || !valid) return;
@@ -318,7 +321,10 @@ function CallResult({ request, close, refresh }) {
         || (next ? istDay(callback.followUpAt) !== next : callback.followUpAt !== null)) throw new Error();
       refresh(callWords[outcome] + ' saved. ' + (next ? 'Next call on ' + day(callback.followUpAt) + ' (India).' : 'No further call scheduled.'));
     } catch (err) {
-      if (err.status === 400) setError(errorWords(err, 'save this result'));
+      if (hostRejected(err)) {
+        reloadTeam();
+        setError('The call was not saved. Check who can take the next call.');
+      } else if (err.status === 400) setError(errorWords(err, 'save this result'));
       else {
         setCheck(true);
         setError(err.status === 409 || err.code === 'REQUEST_CHANGED'
@@ -357,8 +363,9 @@ function CallResult({ request, close, refresh }) {
           <textarea id="call-note" className="ui-input" rows={3} maxLength={500} disabled={busy || check} value={note} onChange={e => setNote(e.target.value)} />
         </div>
         {outcome && <p className="ws-notice" role="status">
-          {outcome === 'REACHED' && request.status === 'NEW' && 'This marks the request as contacted. '}
-          {!valid ? 'Choose today or a later date in India for the next call.'
+          {!needsHandover && outcome === 'REACHED' && request.status === 'NEW' && 'This marks the request as contacted. '}
+          {needsHandover ? 'Close this form and choose another team member under Looked after by. Save the handover before scheduling the next call.'
+            : !valid ? 'Choose today or a later date in India for the next call.'
             : next ? 'My work will show the next call for ' + (request.assignedToName || 'unassigned work') + '.'
             : 'This clears only the callback date.'}
         </p>}
@@ -442,6 +449,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     if (!may(role, 'SALES', 'SUPPORT', 'BILLING')) return;
     let live = true;
     setTeamError('');
+    setTeamLoaded(false);
     opsDemoTeam()
       .then((t) => { if (live) { setTeam(t?.team || []); setTeamLoaded(true); } })
       .catch((e) => { if (live) setTeamError(errorWords(e, 'load the team')); });
@@ -455,9 +463,15 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const done = !remove && (action === 'done' || (r?.demoAt && status === 'DEMO_DONE' && r.status !== status));
   const scheduled = !remove && !done && (editing || Boolean(r?.demoAt));
   const slotChanged = editing && (slot !== istInput(r?.demoAt) || minutes !== (r?.demoMinutes || 30));
+  const selectedHost = team.find(t => t.userId === owner);
+  const unavailable = Boolean(owner && teamLoaded && !selectedHost);
+  const ownerChanged = owner !== (r?.assignedToUserId || '');
+  const newCall = status !== 'NOT_A_FIT' && followUp && followUp !== wasFollowUp;
+  const blockedHost = Boolean(owner && (!teamLoaded || unavailable) && (ownerChanged || (scheduled && slotChanged) || newCall));
+  const reloadTeam = () => retryTeam(n => n + 1);
   const slotTime = Date.parse(slot + ':00+05:30');
   const invalidSlot = scheduled && (!owner || !slot || (slotChanged && !(slotTime > Date.now())));
-  const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || owner !== (r.assignedToUserId || '') || followUp !== wasFollowUp);
+  const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || ownerChanged || followUp !== wasFollowUp);
   /* Leaving the page, or closing the tab, with a change not saved asks first. */
   useUnsavedChanges(changed);
   if (!d) return error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />;
@@ -469,7 +483,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const lastCall = d.history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
   const save = async (e) => {
     e.preventDefault();
-    if (invalidSlot || locked || !changed) return;
+    if (invalidSlot || blockedHost || locked || !changed) return;
     setReceipt('');
     setSaving(true);
     setSaveError('');
@@ -487,6 +501,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       countsChanged();
       load();
     } catch (err) {
+      if (hostRejected(err)) {
+        reloadTeam();
+        setSaveError('Nothing was saved. Check the team and choose who will take over.');
+        return;
+      }
       setStale(err.code === 'REQUEST_CHANGED' || err.data?.code === 'REQUEST_CHANGED');
       setSaveError(errorWords(err, 'save the demo request'));
     } finally {
@@ -602,15 +621,18 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                 </label>}
                 <label className="grid gap-1">
                   <span className="text-sm font-semibold">Looked after by</span>
-                  <SelectField className="ui-select" disabled={!teamLoaded} value={owner} onChange={(e) => setOwner(e.target.value)}>
+                  <SelectField className="ui-select" disabled={!teamLoaded} value={owner} onChange={(e) => { setOwner(e.target.value); setSaveError(''); }}>
                     <option value="">Nobody yet</option>
                     {team.map((t) => (
                       <option key={t.userId} value={t.userId}>{t.name}</option>
                     ))}
-                    {owner && !team.some((t) => t.userId === owner) ? <option value={owner}>{r.assignedToName || 'Someone who left the team'}</option> : null}
+                    {owner && !selectedHost && <option value={owner} disabled>{ownerChanged ? 'Selected person' : r.assignedToName || 'Assigned person'}{unavailable && ' (unavailable)'}</option>}
                   </SelectField>
                 </label>
-                {teamError ? <Err onRetry={() => retryTeam(n => n + 1)}>{teamError}</Err>
+                {unavailable && <p role="status" className="ws-notice">
+                  {ownerChanged ? 'The selected person' : r.assignedToName || 'The assigned person'} cannot take new work. Choose another team member before booking a demo or scheduling a call. Existing dates stay in place until you change them.
+                </p>}
+                {teamError ? <Err onRetry={reloadTeam}>{teamError}</Err>
                   : !teamLoaded ? <span role="status">Loading team…</span>
                   : !team.length && <p role="status">No hosts available. Ask the owner to check Staff and roles.</p>}
                 <div className="grid gap-2">
@@ -643,14 +665,14 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                     setAction(''); setSlot(istInput(r.demoAt)); setMinutes(r.demoMinutes || 30);
                   }}>Undo demo changes</button>}
                   {invalidSlot && <p role="status" className="ws-card-blurb">{!owner ? 'Choose who will run the demo above.' : 'Choose a future time in India.'}</p>}
-                  {scheduled && owner && owner !== r.assignedToUserId && <p className="ws-card-blurb">The demo will appear in My work for {team.find(t => t.userId === owner)?.name || 'the selected person'}.</p>}
+                  {scheduled && teamLoaded && selectedHost && ownerChanged && <p className="ws-card-blurb">The demo will appear in My work for {selectedHost.name}.</p>}
                 </div>
                 <label className="grid gap-1">
                   <span className="text-sm font-semibold">Follow up on</span>
                   <input type="date" className="ui-input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={status === 'NOT_A_FIT'} />
                 </label>
-                {followUp !== wasFollowUp && status !== 'NOT_A_FIT' && <span role="status" className="ws-card-blurb">
-                  {followUp ? 'The callback will appear in My work for ' + (owner ? team.find(t => t.userId === owner)?.name || 'the assigned person' : 'the unassigned team queue') + ' on ' + day(followUp) + ' (India).' : 'Saving clears the date without recording a call result.'}
+                {!blockedHost && followUp !== wasFollowUp && status !== 'NOT_A_FIT' && <span role="status" className="ws-card-blurb">
+                  {followUp ? 'The callback will appear in My work for ' + (owner ? selectedHost?.name || 'the assigned person' : 'the unassigned team queue') + ' on ' + day(followUp) + ' (India).' : 'Saving clears the date without recording a call result.'}
                 </span>}
                 {!closed ? <>
                   <label className="grid gap-1">
@@ -661,7 +683,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                 <Err>{saveError}</Err>
                 {stale && <button type="button" className="ws-name-link" onClick={load}>Discard my edits and reload</button>}
                 <div>
-                  <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed || invalidSlot || locked} type="submit">
+                  <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed || invalidSlot || blockedHost || locked} type="submit">
                     {action === 'cancel' ? 'Confirm cancellation' : done ? 'Save outcome' : editing || closed ? 'Save demo' : 'Save status and note'}
                   </Button>
                 </div>
@@ -705,7 +727,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         </aside>
       </div>
 
-      {calling && mayMove && <CallResult request={r} close={() => setCalling(false)} refresh={message => {
+      {calling && mayMove && <CallResult request={r} unavailable={unavailable} reloadTeam={reloadTeam} close={() => setCalling(false)} refresh={message => {
         setCalling(false);
         returnTo.current = message ? confirmation : history;
         setReceipt(message || '');

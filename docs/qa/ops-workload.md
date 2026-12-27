@@ -22,3 +22,11 @@ Use a disposable account for each role and an isolated test company. Keep real s
 5. From **Staff and roles**, open **Review handovers**. My work should open with **Needs handover** selected. Simulate a failed list request and confirm the selection stays in place with a retry. Check the loading, error and empty states at phone width.
 
 The server checks access on each request. The additional browser check runs when the window regains focus. It does not provide immediate notification of changes in a continuously active window.
+
+## Demo handover when a staff member loses access
+
+1. With two practice staff accounts, book a demo and add a separate callback. Leave the booking open in another tab.
+2. Disable the host's sign-in in the test environment. Repeat with a missing authenticator. Keep their Ops role active for each check.
+3. As the second staff member, open **My work → Needs handover**. Check that both dates appear. In the original tab try to move the booking or the callback. The save must stop, refresh the team and preserve the draft. Check that no new call history appears.
+4. Open the saved request. The current host should be marked unavailable. Try **Record call result → No answer**. Confirm the explanation about choosing a replacement. Closing a callback or cancelling a booking must still work without assigning new work.
+5. Choose a replacement with the keyboard under **Looked after by**. Keep both dates and save. Check that both entries move to the new person's My work. A stale tab must not overwrite the handover. Confirm that a booking conflict keeps the original dates and host.
