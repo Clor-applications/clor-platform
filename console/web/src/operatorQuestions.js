@@ -2,7 +2,17 @@ import { publicationPath } from './publicationStatus';
 import { clientMatches, clientQuestions, helpWords, isQuestionName, staffLogin } from './clientQuestions';
 
 // Local help only. These are suggested checks, never a diagnosis or a live status.
+const healthQuestion = {
+  title: 'Are clients having trouble after an update?',
+  match: /\b(release health|(?:slow(?:er)?|errors?|failures?|timeouts?|trouble|problems?) (?:since|after) (?:(?:an?|the|last|latest|new) )*(?:release|update|deployment))\b/,
+  path: '/release-health',
+  first: 'Compare the live version and time with the first report. Check for a warning and compare failed requests and response times. A change in timing alone cannot prove the update caused the problem.',
+  contact: 'If clients are blocked, tell the engineer on duty and the release owner now. Keep customer updates with Support.',
+  verify: 'Ask Support to check for a saved record before retrying and confirm the original task after signing in. Verify the published pages separately.',
+};
+
 const questions = [
+  healthQuestion,
   {
     title: 'The results are old or missing',
     match: /\b(stale|out of date|old results|old data|last checked|not refreshing|refresh(?! (?:access|notices|billing|queue)\b)|missing checks|no results|how recent)\b/,
@@ -128,6 +138,7 @@ export function operatorQuestions(query, screens) {
   const client = clientMatches(query);
   // Give possible exposure of another company's records priority over routine checks.
   if (client.some(q => q.urgent)) return client.filter(q => q.urgent && available(q));
+  if (!client.length && matches(healthQuestion) && available(healthQuestion)) return [healthQuestion];
   if (client.length === 1 && isQuestionName(client[0], words) && available(client[0])) return client;
   const explicitRelease = /\b(software|release|deployment|deploy|production|staging|pull request|github)\b/.test(words);
   const teamUpdate = /\b((overdue|missed|next|late|team|incident) update|update (?:is )?(?:overdue|late|missed)|who is handling|handling this)\b/.test(words);

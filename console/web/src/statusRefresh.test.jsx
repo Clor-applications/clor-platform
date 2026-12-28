@@ -264,6 +264,62 @@ it('stops a delayed code from restarting a release step after the review expires
   expect(screen.getByText(/review the latest version/)).toBeVisible();
 });
 
+const health = {
+  at: now, status: 'ATTENTION', windowMinutes: 15, readiness: true,
+  live: { revision: 'rel-example', at: now - 3600000 },
+  concerns: ['An API alarm is firing now.'],
+  alarms: [{ id: 'clor-api-errors', title: 'Failed actions', state: 'ALARM', changedAt: now }],
+};
+
+it.each([
+  ['VIEWER', /Tell the engineer on duty and the release owner/],
+  ['ENGINEER', /Check the failed task with Support/],
+  ['OWNER', /Pause further releases/],
+])('gives a %s the safe next step before the release charts', async (role, action) => {
+  vi.spyOn(api, 'releaseHealth').mockResolvedValue(health);
+  await show(<ReleaseHealth me={{ role }} go={go} />);
+  const verdict = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(verdict.getByText(/clients may be unable to load or save/i)).toBeVisible();
+  expect(verdict.getByText(action)).toBeVisible();
+  expect(verdict.getByRole('link', { name: 'Check the warning' })).toHaveAttribute('href', '/monitoring?alarm=clor-api-errors');
+  expect(screen.getByText('An API alarm is firing now.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
+  await advance(300000);
+  expect(screen.queryByText(action)).toBeNull();
+});
+
+it('keeps practice instructions separate from real escalation and removes them on failure', async () => {
+  vi.spyOn(api, 'releaseHealth').mockResolvedValueOnce({ ...health, preview: true })
+    .mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ ...health, alarms: [], concerns: ['Slow requests took longer after the release.'] });
+  await show(<ReleaseHealth me={me} go={go} />);
+  expect(screen.getByText(/Do not contact anyone/)).toBeVisible();
+  expect(screen.queryByText(/Tell the engineer on duty/)).toBeNull();
+  await click('Refresh');
+  expect(screen.queryByText('Check the warning')).toBeNull();
+  expect(screen.getByText(/Release health could not be refreshed/)).toBeVisible();
+  await click('Refresh');
+  expect(screen.getByRole('link', { name: 'Review incidents' })).toHaveAttribute('href', '/monitoring');
+  expect(screen.queryByText('Check the warning')).toBeNull();
+});
+
+it('distinguishes waiting for measurements, missing evidence and the signed-in check', async () => {
+  const result = { ...health, alarms: [], concerns: [] };
+  vi.spyOn(api, 'releaseHealth')
+    .mockResolvedValueOnce({ ...result, status: 'MONITORING', trafficState: 'COLLECTING', compareAt: now + 30000 })
+    .mockResolvedValueOnce({ ...result, status: 'UNAVAILABLE', trafficState: 'LOW_TRAFFIC', minRequests: 30 })
+    .mockResolvedValue({ ...result, status: 'VERIFIED' });
+  await show(<ReleaseHealth me={me} go={go} />);
+  expect(screen.getByText(/every 30 seconds/)).toBeVisible();
+  await advance(30000);
+  expect(screen.getByText(/too few requests/i)).toBeVisible();
+  expect(screen.queryByText('Verified')).toBeNull();
+  await click('Refresh');
+  expect(screen.getByRole('link', { name: 'Check published pages' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.getByText(/ask Support to test the changed task after signing in/i)).toBeVisible();
+  await advance(300000);
+  expect(screen.queryByText('Check published pages')).toBeNull();
+});
+
 it('does not leave a verified release verdict on a screen that needs a new check', async () => {
   vi.spyOn(api, 'releaseHealth').mockResolvedValue({ status: 'VERIFIED', alarms: [], readiness: true, at: now, windowMinutes: 15 });
   await show(<ReleaseHealth me={me} go={go} />);

@@ -12,6 +12,14 @@ Use a Viewer and simulated results. Keep the service healthy and give Ops a diff
 4. On a local test fixture with handover enabled, verify that the handover keeps both the problem and the pending decision. Check that private notes, staff names and GitHub links stay out. Practice mode must keep copying disabled.
 5. Leave the overview open for five minutes. Check that the count disappears until you refresh.
 
+## When an update looks slow
+
+Ask a Viewer to search for “slow after the update”. Open Release health. Compare the release time with the first report and ask whether the two events prove a cause. In practice mode, no one should be contacted.
+
+- Show a responding service with a warning about failed actions. The Viewer should recognise that saving may fail and follow the warning to Monitoring. Repeat with an Engineer and an Owner. Check who investigates and who decides whether to pause further releases.
+- Try low traffic, incomplete timing data and a failed refresh. None justifies an all-clear. Leave the page open for five minutes. Previous advice should disappear until a fresh check succeeds.
+- With a verified service, follow Check published pages. Ask Support to check for an existing record before safely repeating the affected task after sign-in.
+
 ## What to check
 
 1. Match the target with the reviewed commit. A main branch change limited to the release record uses the associated release tag. If the service and the release record disagree, ask Engineering to check the traffic and rollback history.

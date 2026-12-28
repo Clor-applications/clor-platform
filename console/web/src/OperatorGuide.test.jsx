@@ -103,6 +103,15 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   expect(screen.getByText('How to use this page').closest('details').open).toBe(false);
 });
 
+it('helps with a slow update without displacing an urgent customer report', () => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  for (const query of ['slow after the update', 'app slower after release', 'failures since the latest deployment']) {
+    expect(operatorQuestions(query, screens)).toMatchObject([{ path: '/release-health' }]);
+  }
+  expect(operatorQuestions('charged twice after update', screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company errors since release', screens)[0].id).toBe('client-privacy');
+});
+
 it.each([
   ["a client can't log in", '/control'], ['screen is blank', '/control'],
   ['money deducted twice', '/monitoring'], ['invoice won’t save', '/monitoring'],
@@ -112,6 +121,7 @@ it.each([
   ['did the release request go through?', '/releases'], ['rollback failed', '/releases'],
   ['backup overdue', '/overview'], ['snapshot failed', '/overview'], ['recovery point', '/overview'],
   ['why staging?', '/releases'], ['how to approve it', '/releases'],
+  ['release health', '/release-health'], ['errors since release', '/release-health'],
   ['is it live?', '/releases'], ['can I say it is fixed?', '/monitoring'],
 ])('answers “%s” only with an available screen', (query, path) => {
   const screens = Object.keys(guides).map(path => ({ path }));
