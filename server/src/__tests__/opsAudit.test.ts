@@ -302,5 +302,8 @@ describe('audit words', () => {
     expect(words).toContain('Step manual');
     expect(words).not.toMatch(/invoiceId|auto:|kind:|reason:/);
     expect(auditDetails(null)).toBe('');
+    expect(auditDetails({ scope: 'page', page: 0, rows: 50 }, 'SUBSCRIPTION_LIST_EXPORTED')).toBe('Page 1 only · Rows 50');
+    expect(auditDetails({ scope: 'all', rows: 51 }, 'SUBSCRIPTION_LIST_EXPORTED')).toBe('All matching rows · Rows 51');
+    expect(auditDetails({ page: 1 })).toBe('Page 1');
   });
 });

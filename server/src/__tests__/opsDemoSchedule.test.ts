@@ -152,7 +152,8 @@ it('keeps a linked callback in every queue, records one outcome and retains the 
   expect((await list('unassigned')).total).toBe(1);
   const claim = (await patch(sales, lead.id, record.updatedAt, { assignedToUserId: sales.userId }).expect(200)).body.request;
   expect((await list('mineOverdue'))).toMatchObject({ total: 1, views: { due: 1, mine: 1, unassigned: 0 } });
-  const report = await request(app).post(url + 'export').set(sales.h).send({ source, view: 'due', expected: 1, hidden: [] }).expect(200);
+  const report = await request(app).post(url + 'export').set(sales.h)
+    .send({ source, reviewedVersion: (await list('due')).exportReview.all.version, view: 'due', expected: 1, hidden: [] }).expect(200);
   expect(report.body.rows[0]).toMatchObject({ id: lead.id, followUpAt: due });
   const account = async () => (await request(app).get('/api/ops/my-work').set(sales.h)
     .query({ accountId: sales.accountId, kind: 'demo', q: lead.name }).expect(200)).body;
@@ -198,7 +199,8 @@ it('keeps a linked callback in every queue, records one outcome and retains the 
   expect(calls[1]).toMatchObject({ mine: true, detail: {
     previous: due, outcome: 'NO_ANSWER', at: follow.followUpAt, reviewedAt: moved.updatedAt, savedAt: follow.updatedAt,
   } });
-  const exported = await request(app).post(url + 'export').set(sales.h).send({ source, expected: 1, hidden: [] }).expect(200);
+  const exported = await request(app).post(url + 'export').set(sales.h)
+    .send({ source, reviewedVersion: (await list('all')).exportReview.all.version, expected: 1, hidden: [] }).expect(200);
   expect(JSON.stringify(exported.body.rows)).not.toContain('Confirmed setup');
   await patch(next, lead.id, detail.request.updatedAt, { appointment: 'done' }).expect(200);
   expect((await account()).total).toBe(0);
@@ -283,7 +285,9 @@ it('checks a linked demo against this trial across queues and exports without ca
   expect(tasks).toHaveLength(2);
   for (const task of tasks) expect(task.trialContact).toEqual(stopped);
   const list = (await request(app).get(url).set(support.h).query({ source }).expect(200)).body.requests;
-  const report = (await request(app).post(url + 'export').set(sales.h).send({ source, expected: 2, hidden: ['owner'] }).expect(200)).body.rows;
+  const review = (await request(app).get(url).set(sales.h).query({ source }).expect(200)).body.exportReview;
+  const report = (await request(app).post(url + 'export').set(sales.h)
+    .send({ source, expected: 2, reviewedVersion: review.all.version, hidden: ['owner'] }).expect(200)).body.rows;
   for (const rows of [list, report]) {
     expect(rows.find((r: any) => r.id === lead.id).trialContact).toEqual(stopped);
     expect(rows.find((r: any) => r.id === separate.id).trialContact).toBeUndefined();
