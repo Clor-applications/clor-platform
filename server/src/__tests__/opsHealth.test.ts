@@ -155,6 +155,47 @@ describe('system health', () => {
     expect(await broken()).toEqual([]);
   }, 60_000);
 
+  it('keeps open attendance warnings visible independently of reader contact, without disclosing raw alerts', async () => {
+    const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+    const ro = await staff('READ_ONLY');
+    const c = await company('collection');
+    const other = await company('closedsite');
+    const openedAt = new Date('2026-12-24T19:00:00Z');
+    const warning = { accountId: c.accountId, orgId: c.orgId, openedAt, key: 'no-punches', kind: 'no-punches',
+      severity: 'critical', title: 'private-marker today', details: 'private-marker employee', lastError: 'private-marker token' };
+    await db(async () => {
+      await platformPrisma.account.update({ where: { id: other.accountId }, data: { suspendedAt: new Date() } });
+      const gate = await peoplePrisma.attendanceDevice.create({ data: { accountId: c.accountId, orgId: c.orgId, createdByUserId: c.userId,
+        serialNumber: randomUUID(), name: 'Gate', lastSeenAt: new Date() } });
+      await peoplePrisma.readerAlert.createMany({ data: [
+        warning, { ...warning, key: 'old', resolvedAt: new Date() },
+        { ...warning, accountId: other.accountId, orgId: other.orgId },
+        { ...warning, key: 'unknown', kind: 'private-marker', orgId: other.orgId, deviceId: gate.id },
+        { ...warning, key: 'clock', kind: 'clock', deviceId: gate.id },
+      ] });
+    });
+    const broken = async () => (await request(app).get('/api/ops/connections/broken').set(ro.h).expect(200)).body;
+    const list = await broken();
+    expect(list.items.some((i: any) => i.accountId === c.accountId)).toBe(false);
+    const alerts = list.attendanceAlerts;
+    const mine = alerts.items.filter((i: any) => i.accountId === c.accountId);
+    expect(mine).toHaveLength(3);
+    expect(mine).toContainEqual(expect.objectContaining({ kind: 'clock', reader: 'Gate' }));
+    expect(mine).toContainEqual(expect.objectContaining({ company: expect.any(String), customer: expect.any(String), kind: 'no-punches', openedAt: openedAt.toISOString() }));
+    expect(mine).toContainEqual(expect.objectContaining({ company: null, customer: null, kind: 'reader', reader: null }));
+    expect(alerts.items.some((i: any) => i.accountId === other.accountId)).toBe(false);
+    expect(JSON.stringify(alerts)).not.toContain('private-marker');
+    const health = (await request(app).get('/api/ops/health').set(ro.h).expect(200)).body;
+    expect(health.signals.find((s: any) => s.key === 'reader-alerts')).toMatchObject({ count: alerts.total, screen: 'connections' });
+    const account = (await request(app).get('/api/ops/accounts/' + c.accountId + '/connections').set(ro.h).expect(200)).body;
+    expect(account.items[0].state).toBe('ok');
+    expect(account.openReaderAlerts).toBe(3);
+    expect(account.attendanceAlerts.items).toEqual(mine);
+    await request(app).get('/api/ops/accounts/' + c.accountId + '/connections').set(at(c)).expect(403);
+    await db(() => peoplePrisma.readerAlert.updateMany({ where: { accountId: c.accountId }, data: { resolvedAt: new Date() } }));
+    expect((await broken()).attendanceAlerts.items.some((i: any) => i.accountId === c.accountId)).toBe(false);
+  }, 90_000);
+
   it('lists every customer’s connection that is not working, longest broken first, and leaves out what is switched off', async () => {
     const { peoplePrisma } = await import('../utils/peoplePrisma.js');
     const ro = await staff('READ_ONLY');

@@ -167,3 +167,12 @@ it('distinguishes an unusable published book from an absent one on an offer link
   expect(go).toHaveBeenCalledWith('pricing');
   expect(calc).not.toHaveBeenCalled();
 });
+
+it('shows open attendance alerts even with no device outages', async () => {
+  vi.spyOn(api, 'opsBrokenConnections').mockImplementation(async view => view
+    ? { total: 0, items: [] } : { items: [], attendanceAlerts: { total: 1 } });
+  render(<Integrations go={() => {}} has={path => path === 'connections'} />);
+  expect(await screen.findByText('1 attendance alert')).toBeVisible();
+  expect(screen.queryByText('No reported faults in this list')).toBeNull();
+  expect(screen.getByText('None reported offline')).toBeVisible();
+});

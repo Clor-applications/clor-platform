@@ -731,3 +731,19 @@ it('removes the previous invitation and address filter when Support loses access
   expect(screen.queryByLabelText('Find invitation by email')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Resend invite' })).toBeNull();
 });
+
+it('distinguishes reader contact from saved attendance for a read-only staff member', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerConnections.mockResolvedValue({
+    items: [{ kind: 'Attendance reader', id: 'd1', name: 'Gate', state: 'ok', lastAt: '2026-12-27T01:00:00Z', error: null }],
+    credentials: [], emailsFailedThisWeek: 0, webhooksFailedThisWeek: 0, openReaderAlerts: 1,
+    attendanceAlerts: { total: 1, items: [{ id: 'w', kind: 'clock', reader: 'Gate', company: 'West depot', openedAt: '2026-12-24T19:00:00Z' }] },
+  });
+  render(<CustomerPage id="a1" tab="connections" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+  expect(await screen.findByText('West depot')).toBeVisible();
+  expect(screen.getByText('In contact')).toBeVisible();
+  expect(screen.queryByText(/no issues reported/i)).toBeNull();
+  fireEvent.click(screen.getByText('Reader time may be wrong'));
+  expect(screen.getByText(/verify recorded shifts/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send failed emails again' })).toBeNull();
+});

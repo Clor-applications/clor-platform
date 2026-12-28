@@ -27,7 +27,9 @@ const services = [
       ? [senders.filter(s => s.set).length + ' of ' + senders.length + ' customised', 'off'] : ['Status unknown', 'warn'] },
   { path: 'connections', label: 'Customer connections', icon: Plug, load: () => opsBrokenConnections(),
     hint: 'Check failed connections, delayed uploads and day-long outages. A recent reader outage may appear only in Offline readers.',
-    summary: ({ items, truncated }) => truncated ? [items.length + ' shown · Partial list', 'warn']
+    summary: ({ items, truncated, attendanceAlerts }) => attendanceAlerts?.total
+      ? [attendanceAlerts.total + (attendanceAlerts.total === 1 ? ' attendance alert' : ' attendance alerts') + (items.length ? ' · ' + items.length + (truncated ? ' connections shown' : ' to review') : ''), 'warn']
+      : truncated ? [items.length + ' shown · Partial list', 'warn']
       : items.length ? [items.length + ' to review', 'warn'] : ['No reported faults in this list', 'ok'] },
   { path: 'connections', label: 'Attendance readers', icon: Plug, params: { view: 'readers-offline' }, load: () => opsBrokenConnections('readers-offline'),
     hint: 'Readers silent for over 30 minutes can delay payroll. Ask the office to check power and internet, then confirm the next punch.',

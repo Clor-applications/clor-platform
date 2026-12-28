@@ -1,3 +1,4 @@
+import { AttendanceAlerts } from './AttendanceAlerts';
 import { dayText, dayTimeText } from '@ui/utils/errorWords';
 import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
 import { SupportDraftSettings } from './SupportDraftSettings';
@@ -1448,12 +1449,12 @@ function ConnectionList({ d, role, load, canRetry, onRetry }) {
   const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting', 'unknown'].includes(i.state)).length;
   return (
     <>
+      <AttendanceAlerts alerts={d.attendanceAlerts} count={d.openReaderAlerts} />
       <Facts
         rows={[
-          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : ', no issues reported in this list'}` : 'None set up'],
+          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : d.openReaderAlerts ? ', check attendance alerts' : ', no issues reported in this list'}` : 'None set up'],
           ['Emails that failed this week', <span key="m" className="tabular-nums">{d.emailsFailedThisWeek}</span>],
           ['Webhook deliveries that failed this week', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
-          ['Open reader alerts', <span key="r" className="tabular-nums">{d.openReaderAlerts}</span>],
         ]}
       />
       {d.emailsFailedThisWeek && may(role, 'SUPPORT') ? (
@@ -1468,7 +1469,7 @@ function ConnectionList({ d, role, load, canRetry, onRetry }) {
         {d.items.length ? (
           <ul className="ws-list">
             {d.items.map((i) => {
-              const [word, cls] = CONNECTION_STATE[i.state] || [i.state, ''];
+              const [word, cls] = i.kind === 'Attendance reader' && i.state === 'ok' ? ['In contact', 'ok'] : CONNECTION_STATE[i.state] || [i.state, ''];
               return (
                 <li key={`${i.kind}-${i.id}`}>
                   <div className="ws-item" style={{ flexWrap: 'wrap', alignItems: 'start' }}>

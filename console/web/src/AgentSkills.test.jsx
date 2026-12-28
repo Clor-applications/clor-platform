@@ -59,6 +59,9 @@ it('guides a viewer through uncertain results and shared incidents without chang
   expect(screen.getByText(/Stop before sending again/)).toBeTruthy();
   fireEvent.change(choice, { target: { value: 'office' } });
   expect(screen.getByText(/Do not clear its queue/)).toBeTruthy();
+  expect(screen.getByText(/online reader can still miss punches/)).toBeTruthy();
+  expect(screen.getByText(/when the alert opened/)).toBeTruthy();
+  expect(screen.getByText(/Never mark anyone absent/)).toBeTruthy();
   fireEvent.change(choice, { target: { value: 'access' } });
   expect(screen.getByText(/Never request a password/)).toBeTruthy();
   fireEvent.change(choice, { target: { value: 'shared' } });
