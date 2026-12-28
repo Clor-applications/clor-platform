@@ -1,0 +1,64 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { Agents } from './Agents';
+import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
+
+vi.mock('./api', () => ({ opsAgents: vi.fn(), opsSaveAgent: vi.fn(), opsAgentReport: vi.fn() }));
+const basic = { id: 'support', name: 'Support', description: 'Urgent requests', checks: ['support'], instructions: 'Check the oldest ticket first.',
+  threshold: 1, schedule: 'every15m', starter: 'Show urgent tickets' };
+const team = { agents: [basic], revision: null, enabled: true, latest: null };
+const button = name => screen.getByRole('button', { name });
+const change = (name, value) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+beforeEach(() => { vi.resetAllMocks(); opsAgents.mockResolvedValue(team); });
+
+it('builds an agent from a job, previews locally and saves only after explicit creation', async () => {
+  const go = vi.fn();
+  opsSaveAgent.mockResolvedValue({ id: 'new' });
+  render(<Agents go={go} create />);
+  await screen.findByLabelText('Describe the job');
+  change('Describe the job', 'Check urgent tickets and critical alerts');
+  fireEvent.click(button('Suggest setup'));
+  expect(screen.getByLabelText('Urgent tickets')).toBeChecked();
+  expect(screen.getByLabelText('Critical alerts')).toBeChecked();
+  change('Name', 'Safety lead');
+  change('Check first', 'support');
+  change('Flag at this many items', '3');
+  fireEvent.click(button('What needs my attention?'));
+  expect(screen.getByRole('status')).toHaveTextContent('oldest urgent ticket');
+  expect(opsAgentReport).not.toHaveBeenCalled();
+  expect(opsSaveAgent).not.toHaveBeenCalled();
+  fireEvent.click(button('Create agent'));
+  await waitFor(() => expect(go).toHaveBeenCalledWith('agents', {}, 'new'));
+  expect(opsSaveAgent).toHaveBeenCalledWith(expect.objectContaining({ revision: null,
+    agent: expect.objectContaining({ name: 'Safety lead', checks: ['support', 'incidents'], threshold: 3, schedule: 'manual' }) }));
+});
+
+it('rejects an unassigned question and uses a live report for the saved starter', async () => {
+  const go = vi.fn();
+  opsAgentReport.mockResolvedValue({ at: new Date().toISOString(), revision: null, results: [{ id: basic.id, rows: [{ check: 'support', count: 4 }] }] });
+  render(<Agents go={go} id="support" />);
+  await screen.findByLabelText('Agent question');
+  expect(button('Review support enquiries')).toBeVisible();
+  expect(screen.queryByText('Prepare reminders')).toBeNull();
+  change('Agent question', 'Show sales');
+  fireEvent.click(button('Ask'));
+  expect(opsAgentReport).not.toHaveBeenCalled();
+  fireEvent.click(button('Show urgent tickets'));
+  expect(await screen.findByText('4')).toBeVisible();
+  fireEvent.click(button('Open queue'));
+  expect(go).toHaveBeenCalledWith('tickets', {});
+});
+
+it('can pause a report and preserves the revision reviewed', async () => {
+  const go = vi.fn();
+  opsSaveAgent.mockResolvedValue({ id: 'support' });
+  render(<Agents editing id="support" go={go} />);
+  await screen.findByLabelText('Report schedule');
+  change('Report schedule', 'paused');
+  fireEvent.click(button('Save changes'));
+  await waitFor(() => expect(go).toHaveBeenCalledWith('agents', {}, 'support'));
+  expect(opsSaveAgent).toHaveBeenCalledWith(expect.objectContaining({
+    id: 'support', revision: null, agent: expect.objectContaining({ schedule: 'paused' }),
+  }));
+});

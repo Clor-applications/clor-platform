@@ -1,3 +1,4 @@
+import { listAgents, runAgents, saveAgent, saveAgentInput } from '../services/aiWorkspace/agents.js';
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
@@ -25,6 +26,17 @@ function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
     }
   };
 }
+
+opsAssistantsRouter.get('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), staffOnly(() => listAgents()));
+
+opsAssistantsRouter.post('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp, staffOnly(req => {
+  const parsed = saveAgentInput.safeParse(req.body);
+  if (!parsed.success) throw new DraftError(400, 'Check the agent name, instructions, schedule and selected checks.');
+  return saveAgent(req.auth!.userId, parsed.data);
+}));
+
+opsAssistantsRouter.get('/ops/assistants/agents/:id/report', requireOperatorRole('SUPER_ADMIN'),
+  staffOnly(req => runAgents(String(req.params.id))));
 
 opsAssistantsRouter.get('/ops/assistants/enquiries', requireOperatorRole('SALES', 'SUPPORT'), staffOnly((req, role) => {
   const query = enquiryQuery.safeParse(req.query);
