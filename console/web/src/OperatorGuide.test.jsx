@@ -575,6 +575,8 @@ it('helps a first-time operator check a missed callback after trial setup', () =
   expect(answer.first).toContain('India time');
   expect(answer.contact).toContain('latest call result, even if the trial has started');
   expect(answer.contact).toContain('Console cannot book or place calls');
+  expect(answer.contact).toContain('Check contact status');
+  expect(answer.contact).toContain('return only a call the client asked for');
   expect(answer.verify).toContain('What the team did');
 });
 

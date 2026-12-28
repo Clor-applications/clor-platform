@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ call: vi.fn(), views: vi.fn(), saveViews: vi.fn(), find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
+const api = vi.hoisted(() => ({ export: vi.fn(), call: vi.fn(), views: vi.fn(), saveViews: vi.fn(), find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
 vi.mock('./api', () => ({
+  opsExportDemos: api.export,
   opsDemoViews: api.views,
   opsRecordDemoCallback: api.call,
   opsSaveDemoViews: api.saveViews,
@@ -460,6 +461,45 @@ describe('Calls after account setup', () => {
     fireEvent.change(screen.getByLabelText('Call result'), { target: { value: outcome } });
     return screen.getByRole('button', { name: 'Save call result' });
   };
+
+  it('stops a stale call list when only the trial refusal changed', async () => {
+    api.list.mockResolvedValue({ total: 1, page: 0, pageSize: 25, counts: {}, requests: [linked] });
+    api.export.mockResolvedValue({ rows: [{ ...linked, trialContact: { declined: true, demo: '2026-01-03', next: null } }] });
+    render(<DemoRequests role="SALES" openRequest={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Trial follow-up (IST)');
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(await screen.findByText(/download no longer matches/)).toBeVisible();
+    expect(api.export).toHaveBeenCalledOnce();
+  });
+
+  it('checks the current trial before a callback without losing a draft or restarting follow-ups', async () => {
+    const first = { ...linked, trialContact: { declined: true, next: null, demo: '2026-01-03' } };
+    api.list.mockResolvedValue({ total: 1, page: 0, pageSize: 25, counts: {}, requests: [first] });
+    const list = render(<DemoRequests openRequest={vi.fn()} />);
+    expect(await screen.findByText('Trial follow-ups stopped')).toBeVisible();
+    list.unmount();
+    api.one.mockResolvedValueOnce({ request: first, history: [] })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ request: { ...linked, trialContact: { declined: false, next: '2030-01-09', demo: '2026-01-03' } }, history: [] });
+    render(<DemoRequestDetail id="d1" role="SUPPORT" />);
+    expect(await screen.findByText(/Only return a call the client specifically requested/)).toBeVisible();
+    const refresh = screen.getByRole('button', { name: 'Check contact status' });
+    const input = screen.getByLabelText(/Follow up on/);
+    const day = input.value;
+    fireEvent.change(input, { target: { value: '2030-01-15' } });
+    expect(refresh).toBeDisabled();
+    fireEvent.change(input, { target: { value: day } });
+    fireEvent.click(refresh);
+    expect(await screen.findByText(/Contact status unavailable/)).toBeVisible();
+    expect(screen.queryByRole('link', { name: asha.email })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Record call result' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByText(/Trial follow-up planned for 9 Jan 2030/)).toBeVisible();
+    expect(screen.getByRole('link', { name: asha.email })).toBeVisible();
+    expect(api.call).not.toHaveBeenCalled();
+    expect(api.set).not.toHaveBeenCalled();
+  });
 
   it('shows India dates for linked requests and keeps read-only staff out of the form', async () => {
     api.list.mockResolvedValue({ total: 1, page: 0, pageSize: 25, counts: {}, requests: [linked] });

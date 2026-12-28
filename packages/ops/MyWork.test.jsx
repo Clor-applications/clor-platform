@@ -9,6 +9,17 @@ const me = { user: { id: 'op' }, role: 'SUPPORT' };
 const ticket = { id: 't1', kind: 'ticket', title: 'T-12 · Attendance', urgent: true, updatedAt: '2026-12-20T19:00:00Z', accountId: 'a1', customer: 'River Mill', unassigned: true };
 const page = (items = [ticket]) => ({ items, counts: { all: items.length, mine: 0, due: 0, waiting: 0, unassigned: items.length }, total: items.length, pageSize: 25 });
 
+it('keeps a requested demo callback separate from a trial refusal', async () => {
+  const demo = { ...ticket, kind: 'demo', id: 'd1', title: 'Asha', urgent: false, unassigned: false,
+    dueAt: '2030-05-08T06:00:00Z', trialContact: { declined: true, demo: '2030-05-08', next: null } };
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([demo]));
+  const go = vi.fn();
+  render(<MyWork me={me} go={go} />);
+  expect(await screen.findByText('Trial follow-ups stopped')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review callback' }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'my-work' }, 'd1');
+});
+
 it('opens the right record and restores the staff view without adding search text to the address', async () => {
   const work = vi.spyOn(api, 'opsWork').mockResolvedValue(page());
   const go = vi.fn(), views = new Map();

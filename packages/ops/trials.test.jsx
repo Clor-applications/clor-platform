@@ -40,6 +40,15 @@ beforeEach(() => {
 });
 
 describe('Trials in the operator console', () => {
+  it('keeps a requested demo callback visible when the trial follow-up was declined', async () => {
+    api.accounts.mockResolvedValue({ total: 1, page: 0, pageSize: 25, accounts: [{ ...rao,
+      trialDeclined: true, trialContact: { declined: true, next: null, demo: '2030-01-09' } }] });
+    render(<Trials role="SUPPORT" openAccount={() => {}} />);
+    expect(await screen.findByText('Follow-ups stopped for this trial')).toBeVisible();
+    expect(screen.getByText(/Demo callback scheduled for 9 Jan 2030/)).toBeVisible();
+    expect(screen.queryByText(/Trial follow-up planned/)).toBeNull();
+  });
+
   it('counts the days left in plain words', () => {
     expect(daysLeft(new Date(Date.now() + 3 * DAY).toISOString())).toBe('3 days left');
     expect(daysLeft(new Date(Date.now() + 0.5 * DAY).toISOString())).toBe('1 day left');

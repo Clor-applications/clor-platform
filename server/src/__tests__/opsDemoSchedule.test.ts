@@ -239,3 +239,53 @@ it('still allows cancellation and closing a callback after the host loses access
   const cancelled = (await patch(editor, lead.id, saved.updatedAt, { appointment: null }).expect(200)).body.request;
   await request(app).post(url + lead.id + '/callback').set(editor.h).send({ reviewedAt: cancelled.updatedAt, next: null, outcome: 'CLOSED' }).expect(200);
 });
+
+it('checks a linked demo against this trial across queues and exports without cancelling the agreed booking', async () => {
+  const sales = await staff('SALES'), support = await staff('SUPPORT');
+  const { accountId, email } = await opsKit(app).company();
+  const source = 'handover-' + rnd(), end = new Date(at(2880));
+  const { istDate } = await import('../utils/istDate.js');
+  const cycle = 'trial:' + istDate(end);
+  await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end } });
+  const callback = new Date(istDate(end) + 'T00:00:00+05:30');
+  const lead = await db.demoRequest.create({ data: { name: rnd(), company: 'South Mill', source, email, apps: ['people'],
+    accountId, status: 'ACCOUNT_CREATED', assignedToUserId: sales.userId, followUpAt: callback, demoAt: end, demoMinutes: 30 } });
+  const separate = await db.demoRequest.create({ data: { name: rnd(), company: 'South Mill', source, email, apps: ['people'], followUpAt: callback } });
+  const detail = async (id = lead.id) => (await request(app).get(url + id).set(support.h).expect(200)).body.request;
+  const work = async (kind: string) => (await request(app).get('/api/ops/my-work').set(sales.h).query({ accountId, kind }).expect(200)).body.items;
+  const path = '/api/ops/invoicing/follow-ups';
+  const save = (version: number, action: string, extra = {}) => request(app).post(path + '/' + accountId).set(sales.h)
+    .send({ action, version, cycle, ...extra }).expect(200);
+  await save(0, 'CLAIM');
+  await save(1, 'CONTACT', { note: 'Sensitive trial conversation', next: istDate(end) });
+  const scheduled = { declined: false, next: istDate(end), demo: istDate(callback) };
+  expect((await detail()).trialContact).toEqual(scheduled);
+  expect((await detail(separate.id)).trialContact).toBeUndefined();
+  expect(await work('renewal')).toMatchObject([{ trialContact: scheduled }]);
+  expect((await request(app).get(path).set(sales.h).query({ accountId }).expect(200)).body.items[0]).toMatchObject({ demoRequestId: lead.id, trialContact: scheduled });
+  await save(2, 'DECLINE', { note: 'Private refusal reason' });
+  const stopped = { declined: true, next: null, demo: istDate(callback) };
+  expect(await detail()).toMatchObject({ trialContact: stopped, demoAt: end.toISOString(), followUpAt: callback.toISOString() });
+  expect(await work('renewal')).toEqual([]);
+  const tasks = await work('demo');
+  expect(tasks).toHaveLength(2);
+  for (const task of tasks) expect(task.trialContact).toEqual(stopped);
+  const list = (await request(app).get(url).set(support.h).query({ source }).expect(200)).body.requests;
+  const report = (await request(app).post(url + 'export').set(sales.h).send({ source, expected: 2, hidden: ['owner'] }).expect(200)).body.rows;
+  for (const rows of [list, report]) {
+    expect(rows.find((r: any) => r.id === lead.id).trialContact).toEqual(stopped);
+    expect(rows.find((r: any) => r.id === separate.id).trialContact).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain('Private refusal reason');
+  }
+  expect(JSON.stringify(report)).not.toContain(accountId);
+  expect(JSON.stringify(report)).not.toContain('assignedTo');
+  expect((await request(app).get('/api/ops/accounts').set(sales.h).query({ status: 'trialing', q: email }).expect(200))
+    .body.accounts.find((r: any) => r.id === accountId)).toMatchObject({ trialDeclined: true, trialContact: stopped });
+  await save(3, 'REOPEN', { note: 'Client asked to resume', next: istDate(end) });
+  expect((await detail()).trialContact).toEqual(scheduled);
+  await save(4, 'DECLINE', { note: 'Client asked to stop' });
+  await db.subscription.update({ where: { accountId }, data: { trialEndsAt: new Date(+end + 86400000) } });
+  expect((await detail()).trialContact).toEqual({ ...stopped, declined: false });
+  await db.subscription.update({ where: { accountId }, data: { status: 'active', currentPeriodEnd: end } });
+  expect((await detail()).trialContact).toBeUndefined();
+}, 90000);

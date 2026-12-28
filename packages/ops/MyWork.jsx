@@ -1,3 +1,4 @@
+import { trialNotice, demoNotice } from './trialContact';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
@@ -194,6 +195,8 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             <span className="ws-item-sub">{handoverTeam[row.kind]}</span>
             {row.owner && <span className="ws-item-sub">Previously {row.owner}</span>}
           </> : row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}
+          {row.kind === 'demo' && trialNotice(row.trialContact) && <div className="ws-item-sub"><strong>{trialNotice(row.trialContact)}</strong></div>}
+          {row.kind === 'renewal' && demoNotice(row.trialContact) && <div className="ws-item-sub">{demoNotice(row.trialContact)}</div>}
           <Ownership row={row} />
           {row.followUp && <div className="ws-item-sub">{row.followUp.contactAt ? 'Last contact ' + date.format(new Date(row.followUp.contactAt)) : 'No contact recorded'}</div>}
           </div>
@@ -217,6 +220,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     </div>)}
     {data && <Pager page={page} pages={Math.ceil(data.total / data.pageSize)} onPage={page => update({ page })} />}
     {follow && canFollow && <QueueFollowUp row={follow} onClose={() => finish()} onDone={finish}
+      openDemo={id => go('demos', origin, id)}
       openCustomer={id => go('customers', origin, id, 'subscription')}
       openInvoice={id => go('invoices', origin, id)} />}
   </section>;

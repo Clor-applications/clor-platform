@@ -1,3 +1,4 @@
+import { trialContacts } from './trialContacts.js';
 import { operatorUserIds } from '../../middleware/operator.js';
 import { Prisma } from '../../generated/platform/index.js';
 import { renewalCandidates } from '../../billing/renewalCandidates.js';
@@ -144,5 +145,8 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       'overdue', count(*) FILTER (WHERE timing = 'overdue'), 'due', count(*) FILTER (WHERE timing IN ('overdue', 'today'))) AS counts,
       coalesce((SELECT json_agg(selected) FROM selected), '[]'::json) AS items FROM matched
   `;
-  return { ...result, total: result.counts[view], pageSize, page };
+  const relevant = (r: WorkItem) => r.kind === 'demo' || (r.kind === 'renewal' && r.followUp?.cycle.startsWith('trial:'));
+  const contacts = await trialContacts(result.items.filter(relevant).map(r => r.accountId));
+  const items = result.items.map(r => r.accountId && relevant(r) ? { ...r, trialContact: contacts.get(r.accountId) } : r);
+  return { ...result, items, total: result.counts[view], pageSize, page };
 }

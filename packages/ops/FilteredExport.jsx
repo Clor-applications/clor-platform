@@ -11,7 +11,7 @@ function asText(value) {
 
 const cell = (row, read) => typeof read === 'function' ? read(row) : row[read];
 
-export function FilteredExport({ data, visible, subject, description, fileName, columns, load, refresh, allowPage = false }) {
+export function FilteredExport({ data, visible, subject, description, fileName, columns, load, refresh, sameRecord, allowPage = false }) {
   // Keep confirmation, progress and errors attached to the reviewed result.
   const [request, setRequest] = useState(null);
   const current = useRef(null);
@@ -42,6 +42,7 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
         || visible.some((shown, index) => {
           const row = rows[offset + index];
           return !row || shown.id !== row.id || shown.updatedAt !== row.updatedAt ||
+            (sameRecord && !sameRecord(shown, row)) ||
             (allowPage && columns.some(([, read]) => cell(row, read) !== cell(shown, read)));
         })) {
         setRequest({ data, error: 'The download no longer matches this list. Refresh and check it again.' });
