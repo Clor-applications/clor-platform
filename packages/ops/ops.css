@@ -1473,14 +1473,16 @@ html[data-portal='ops'] #ops-main .ops-leads :is(td, th, .ws-item-sub, .ws-name-
   html[data-portal='ops'] #ops-main .ops-leads :is(th, td) { padding-inline: 10px; }
 }
 
+.ops-offers .ws-tabs .ws-tab { white-space: normal; overflow-wrap: anywhere; }
 .ops-offers .ws-item-text { gap: 4px; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .ops-offers .ws-item--wrap { flex-wrap: wrap; }
   .ops-offers .ws-item--wrap > .ws-item-text { flex-basis: 100%; }
   .ops-offers .ws-item--wrap > .ws-item-actions { flex-basis: auto; }
-  html[data-portal='ops'] #ops-main .ops-offers .ws-btn { min-height: 44px; }
+  html[data-portal='ops'] #ops-main .ops-offers :is(.ws-btn, .ws-name-link, .ops-offer-search) { min-height: 44px !important; }
+  html[data-portal='ops'] #ops-main .ops-offers .ops-offer-search { font-size: 16px !important; }
 }
-@media (max-width: 375px) {
+@media (max-width: 560px) {
   html[data-portal='ops'] #ops-main .ops-offers .ws-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

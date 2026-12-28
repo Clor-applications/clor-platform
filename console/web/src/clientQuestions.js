@@ -286,6 +286,27 @@ export const clientQuestions = [
     },
   },
   {
+    title: 'Can Sales still use this offer?',
+    match: /\b(?:offer|discount|coupon)(?: code)? (?:missing|unavailable|paused|archived|changed|used up|sold out|not found|not showing)|\b(?:missing|paused|archived|expired|unavailable) (?:offer|discount code|coupon)|\b(?:offer availability|offer limit|places? left on (?:an? |the )?offer|refresh offers|all places taken)\b/,
+    id: 'staff-offer', label: 'Offer availability', team: 'Billing', workspace: 'Offers', destination: 'offers',
+    caller: 'Which plan and billing period did you discuss? I’ll ask Billing to check whether the discount is still available before we confirm a price.',
+    first: 'A place is one use of the discount. A preview or a saved quote does not reserve one. Leave any existing subscription alone while Billing checks.',
+    contact: 'Ask Sales or Billing to open Offers in Ops, choose Refresh offers and search by code. The numbers on the tabs show where it was found. Only Billing or the Ops owner can change the terms.',
+    verify: 'Ask Billing to confirm the current price and deadline in India time. If an existing customer lost a discount, ask Billing to check the subscription and invoice before anyone requests payment.',
+    advice: {
+      label: 'What does the Offers page show?',
+      hint: 'Use the latest check. Console cannot apply or restart an offer.',
+      choices: {
+        'In force': 'Compare the plan and billing period, places left and cutoff. Ask Sales to preview the price again. The final place can go to another customer before approval.',
+        'Scheduled': 'Wait for the start time in India. Check again before quoting the discount.',
+        'Paused or over': 'Do not promise it to a new customer. An existing discount can continue. Ask Billing to check the saved terms before changing anything.',
+        'Changed while saving': 'Close the panel and refresh offers. Have Billing compare the new terms with the original request. Do not repeat the old change.',
+        'Missing or check failed': 'Check the spelling and all four tabs. Try again. If the check still fails, give Support the time of the last successful check. Keep the original quote.',
+      },
+    },
+    note: 'Please check offer availability in Ops. Confirm the plan, billing period, remaining places, cutoff in India time and current price. Compare any existing agreement before contacting the client. No change is requested.',
+  },
+  {
     title: 'The price changed or a quote needs approval',
     match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval|another plan change|check other change|trial decision pending)\b/,
     id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
@@ -663,6 +684,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
     || matches.find(q => q.id === 'client-plan-check')
+    || matches.find(q => q.id === 'staff-offer')
     || matches.find(q => q.id === 'staff-prices' || q.id === 'client-seats')
     || (/\b(quote|quotes|quotation|another plan change|check other change|trial decision pending|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
     || (renewalOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))

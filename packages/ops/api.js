@@ -25,9 +25,9 @@ export const opsSetCustomerFeature = (id, key, state, reason) =>
   apiFetch(`/ops/accounts/${encodeURIComponent(id)}/features/${encodeURIComponent(key)}`, { ...o, method: 'POST', body: { state, reason } });
 /* Offers, custom plans and subscription deals (server: routes/opsDeals.ts). */
 const enc = encodeURIComponent;
-export const opsOffers = () => apiFetch('/ops/offers', o);
+export const opsOffers = filters => apiFetch('/ops/offers' + q(filters), o);
 export const opsOfferSave = (id, body) => apiFetch(id ? `/ops/offers/${enc(id)}` : '/ops/offers', { ...o, method: id ? 'PATCH' : 'POST', body });
-export const opsOfferStep = (id, step, reason) => apiFetch(`/ops/offers/${enc(id)}/${step}`, { ...o, method: 'POST', body: { reason } });
+export const opsOfferStep = (id, step, reason, reviewedAt) => apiFetch(`/ops/offers/${enc(id)}/${step}`, { ...o, method: 'POST', body: { reason, reviewedAt } });
 export const opsCustomPlans = (accountId) => apiFetch(`/ops/custom-plans${q({ accountId })}`, o);
 export const opsCustomPlanSave = (id, body) => apiFetch(id ? `/ops/custom-plans/${enc(id)}` : '/ops/custom-plans', { ...o, method: id ? 'PATCH' : 'POST', body });
 export const opsCustomPlanArchive = (id) => apiFetch(`/ops/custom-plans/${enc(id)}/archive`, { ...o, method: 'POST', body: {} });
