@@ -1061,6 +1061,31 @@ it.each(['trial countdown', 'stopped trial email', 'no trial email', 'trial ende
   expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
 });
 
+it.each(['review prices in Insights', 'MRR', 'confirm regular price', 'monthly recurring revenue'])('helps staff explain %s and prioritises a reported charge', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)[0]).toMatchObject({ id: 'staff-insight-rates', destination: 'insights', team: 'Billing' });
+  expect(operatorQuestions('charged twice ' + query, screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
+});
+
+it('takes a Viewer to Insights and explains how Billing resolves a missing price', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-insight-rates" />);
+  expect(screen.getByRole('link', { name: 'Open Insights in Ops' })).toHaveAttribute('href', 'https://ops.clor.in/#/insights');
+  const status = screen.getByLabelText('What does Insights show?');
+  for (const [option, advice] of [
+    ['Confirm regular price', /draft on hold/], ['Zero amount', /add-ons and tax/],
+    ['Records changed', /before downloading/], ['Price still missing', /existing case open/],
+  ]) {
+    await user.selectOptions(status, option);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(advice);
+  }
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  expect(await navigator.clipboard.readText()).toContain('Review prices in Ops Insights');
+});
+
 it('guides a Viewer through renewal decisions and prepares a private Billing handover', async () => {
   const user = userEvent.setup();
   const { ClientHelp } = await import('./ClientHandover');

@@ -72,6 +72,26 @@ export const clientQuestions = [
     note: 'Please check the original Tally transfer with the authorised accountant. Confirm the direction, time, counts and whether balances agree. Do not repeat or reverse the transfer.',
   },
   {
+    title: 'Check a missing price in monthly revenue',
+    match: /\b(review prices|check prices|confirm regular price|monthly (?:recurring )?revenue|mrr|insights prices?|prices? in insights|revenue in insights)\b/,
+    id: 'staff-insight-rates', label: 'Review prices in Insights', team: 'Billing', workspace: 'Insights', destination: 'insights',
+    caller: 'Is the price blank, zero or different from the invoice? Keep the customer name and amounts out of Console.',
+    first: 'Monthly recurring revenue (MRR) estimates what active paid plans bring in each month. Billing checks Ops → Insights → Review prices daily and before quoting. A missing rate after an offer ends can leave revenue understated.',
+    contact: 'With separate Ops access, choose Open customer to check the plan and offer end date. Ask Billing to confirm the agreed rate, invoices and payments. A Viewer cannot change prices in Console.',
+    verify: 'Refresh Insights after Billing confirms the rate. Check the account leaves Review prices. Overdue plans still contribute nothing to monthly revenue. If the warning remains, ask Support to check the update.',
+    note: 'Please check Review prices in Ops Insights. Confirm the agreed rate, offer end date and existing invoices before contacting the client. Refresh the report and confirm the outcome in the existing case.',
+    advice: {
+      label: 'What does Insights show?',
+      hint: 'Choose the wording on screen. This leaves the plan unchanged.',
+      choices: {
+        'Confirm regular price': 'The offer ended and the regular price is missing. Treat the blank amount as unknown. Keep the draft on hold and ask Billing to check the agreement.',
+        'Zero amount': 'A zero contribution to revenue does not prove the invoice is free. Check the plan status, add-ons and tax with Billing before quoting.',
+        'Records changed': 'Discard the old selection. Refresh Insights and check the accounts again before downloading. Keep the file private.',
+        'Price still missing': 'Check the time of the last refresh and ask Support to verify the saved change with Billing. Keep the existing case open.',
+      },
+    },
+  },
+  {
     title: 'Check subscription prices and missing rows',
     match: /\b(next plan estimate|next plan price|plan price rises|renewal estimate)\b|\b(subscriptions?|renewals?|plans?)\b.*\b(export|download|csv|spreadsheet)\b|\b(export|download|csv|spreadsheet)\b.*\b(subscriptions?|renewals?|plans?)\b/,
     id: 'staff-export', label: 'Download subscriptions', team: 'Billing', workspace: 'Subscriptions', destination: 'subscriptions',
@@ -793,6 +813,7 @@ export function clientMatches(query) {
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'client-webhook')
+    || matches.find(q => q.id === 'staff-insight-rates')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
     || matches.find(q => q.id === 'client-departure')
     || matches.find(q => q.id === 'staff-invoice-schedule' && !booksWords.test(words))
