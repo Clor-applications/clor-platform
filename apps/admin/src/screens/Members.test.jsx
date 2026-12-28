@@ -101,6 +101,54 @@ describe('Workspace → Members', () => {
     expect(api.accountPeople).toHaveBeenLastCalledWith({ download: true });
   });
 
+  it.each(['ROLE_ELSEWHERE', 'NO_ACTIVE_BRANCH'])('shows the existing member and preserves limits for %s', async branchIssue => {
+    const current = { ...DIR.people[1], companies: [DIR.people[0].companies[0], { ...DIR.people[1].companies[0], branchIssue }] };
+    api.accountPeople.mockResolvedValue({ ...DIR, people: [DIR.people[0], current] });
+    api.memberAccess.mockResolvedValue({ ...ACCESS, companies: [DIR.people[0].companies[0], {
+      ...ACCESS.companies[0], branchIssue, words: [{ app: 'payroll', label: 'Payroll', lines: ['Run payroll'] }],
+    }] });
+    render(<Members params={{ risk: 'branch', companyId: 'c2' }} tenant={{ id: 'c2' }} />);
+    expect(await screen.findByText('Kavya')).toBeVisible();
+    expect(screen.queryByText('Rohit')).toBeNull();
+    expect(screen.getByRole('button', { name: '1 needs a branch check' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Kavya/ }));
+    const issue = await screen.findByText(branchIssue === 'ROLE_ELSEWHERE' ? 'App roles do not match assigned branches' : 'No active branch assigned');
+    expect(issue).toBeVisible();
+    expect(screen.getByText(/A new invitation will not fix this/)).toBeVisible();
+    expect(screen.queryByText('What they can do')).toBeNull();
+    expect(screen.getByText(/Assigned roles include sensitive data/)).toBeVisible();
+    expect(api.createInvitation).not.toHaveBeenCalled();
+    expect(companyApi.assignUserBranches).not.toHaveBeenCalled();
+    expect(filterMembers([current], { risk: 'branch', companyId: 'c1' })).toHaveLength(0);
+  });
+
+  it('keeps a setup link in the current company when a different company has a branch warning', async () => {
+    const other = { ...ACCESS.companies[0], orgId: 'c1', name: 'Anand Traders', branchIssue: 'ROLE_ELSEWHERE' };
+    const current = { ...DIR.people[1], companies: [other, DIR.people[1].companies[0]] };
+    api.accountPeople.mockResolvedValue({ ...DIR, people: [current] });
+    api.memberAccess.mockResolvedValue({ ...ACCESS, companies: [other, ACCESS.companies[0]] });
+    render(<Members params={{ member: 'u2' }} tenant={{ id: 'c2' }} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Kavya' });
+    await waitFor(() => expect(dialog).toHaveTextContent('Can reach sensitive data'));
+    expect(dialog).not.toHaveTextContent('App roles do not match assigned branches');
+  });
+
+  it('checks the branch warning again before exporting the selected company', async () => {
+    csv.mockClear();
+    const people = [{ ...DIR.people[1], companies: [{ ...DIR.people[1].companies[0], branchIssue: 'ROLE_ELSEWHERE' }] }];
+    const download = { orgId: 'c2', expiresAt: new Date(Date.now() + 60000) };
+    api.accountPeople.mockResolvedValue({ ...DIR, people, download });
+    render(<Members params={{ risk: 'branch', companyId: 'c2' }} tenant={{ id: 'c2' }} />);
+    await screen.findByText('Kavya');
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(csv).toHaveBeenCalledOnce());
+    expect(csv.mock.calls[0][0].rows[0]['Branch check']).toBe('Anand Exports — App roles do not match assigned branches');
+    api.accountPeople.mockResolvedValue({ ...DIR, download });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('members list changed');
+    expect(csv).toHaveBeenCalledOnce();
+  });
+
   it('reviews setup in the current company and warns before suspending a member', async () => {
     const { confirmDialog } = await import('@ui/components/ui/notify');
     confirmDialog.mockResolvedValueOnce(false);

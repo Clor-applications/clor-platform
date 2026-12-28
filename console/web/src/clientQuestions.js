@@ -510,11 +510,20 @@ export const clientQuestions = [
   },
   {
     title: 'A client cannot open an app or branch',
-    match: /\b(client|customer|employee|member|user|branch)\b.*\b(access|permission|permissions|denied|disabled)\b|\b(missing|no access to|cannot open|cant open)\b.*\b(branch|company|app)\b/,
+    match: /\b(branch check|check branch access|no active branch|roles do not match assigned branches)\b|\b(client|customer|employee|member|user|branch)\b.*\b(access|permission|permissions|denied|disabled)\b|\b(missing|no access to|cannot open|cant open)\b.*\b(branch|company|app)\b/,
     id: 'client-access', label: 'Missing access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
     caller: 'Can you sign in? Which app or branch is missing? If you see records that belong to someone else, please stop there and leave them closed.',
     first: 'Ask whether the client can sign in and which company, app or branch is missing. If they see someone else’s records, stop and alert the security lead immediately.',
     contact: 'Ask their company administrator to check the invitation, role and branch in Admin Centre. Support can check the subscription. Do not ask for sign-in codes or grant wider access.',
+    advice: {
+      label: 'What does Admin Centre show in Members?',
+      hint: 'An app can be listed even if the person cannot open it at their office. Console cannot change client access.',
+      choices: {
+        'No active branch': 'Ask the company administrator which active office this member should use. Check Branches on the existing member. Avoid sending another invitation.',
+        'Role at another branch': 'Check Branches and Roles by branch for the same office. A role at a different office cannot open this one. Ask the administrator to review the smallest change needed.',
+        'No warning': 'Check sign-in, company, subscription and the exact task. A branch check alone cannot confirm permission for every action. If it still fails, ask Support to review the message without passwords or codes.',
+      },
+    },
     verify: 'Ask the client to sign in again and confirm only the intended company, app and branch are available.',
     note: 'Please check the invitation, role, branch and subscribed apps with the company administrator. Confirm the smallest access needed and how the client can verify it.',
   },

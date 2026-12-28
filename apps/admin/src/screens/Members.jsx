@@ -57,6 +57,12 @@ function memberRoles(person, companyId) {
   return [...roles.values()];
 }
 
+function branchWarning(issue) {
+  if (issue === 'NO_ACTIVE_BRANCH') return 'No active branch assigned';
+  if (issue === 'ROLE_ELSEWHERE') return 'App roles do not match assigned branches';
+  return '';
+}
+
 function memberCsvRow(m, accountReach, companyId) {
   const companies = companiesIn(m, accountReach ? companyId : '');
   return {
@@ -65,6 +71,7 @@ function memberCsvRow(m, accountReach, companyId) {
     Status: STATUS[m.status]?.label, Companies: companies.map(c => c.name).join('; '),
     Apps: [...new Set(companies.flatMap(c => c.apps))].map(x => APP_LABEL[x] || x).join('; '),
     Roles: [...new Set(companies.flatMap(c => c.roles.map(r => r.name)))].join('; '),
+    ...(accountReach && { 'Branch check': companies.filter(c => c.branchIssue).map(c => c.name + ' — ' + branchWarning(c.branchIssue)).join('; ') }),
   };
 }
 
@@ -77,7 +84,8 @@ function MemberPhoneRow({ person, roles, status, accountReach, companyId, select
     roleSummary = companyAdmin ? 'Company admin' : 'No role';
     if (accountReach && person.accountRole === 'OWNER') roleSummary = 'Full access';
   }
-  const details = [person.code, roleSummary].filter(Boolean).join(' · ');
+  const checkBranch = companiesIn(person, companyId).some(c => c.branchIssue);
+  const details = [person.code, checkBranch ? 'Check branch access' : roleSummary].filter(Boolean).join(' · ');
 
   return (
     <li>
@@ -98,7 +106,7 @@ function MemberPhoneRow({ person, roles, status, accountReach, companyId, select
 
 /** The directory rows that pass the filters. */
 /* What a link may ask this page to show: Home's "Review members" opens the admins without an authenticator, search opens one person. */
-const RISKS = ['privileged', 'no2fa'];
+const RISKS = ['privileged', 'no2fa', 'branch'];
 const COMPANY_CREATE = 'SETTINGS::Users::CREATE';
 const COMPANY_EDIT = 'SETTINGS::Users::EDIT';
 const COMPANY_DELETE = 'SETTINGS::Users::DELETE';
@@ -151,12 +159,13 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
   useEffect(() => { load(); }, [load]);
 
   /* Only account members in account reach have the richer account drawer. */
-  const openMember = (person) => {
+  const openMember = (person, linkedCompany) => {
     const requestId = ++detailRequest.current;
     setOpenId(person.userId);
     setShowCompanyAccess(false);
     setDetail(null);
-    setDetailCompany('');
+    const flagged = companiesIn(person, filters.companyId).filter(c => c.branchIssue);
+    setDetailCompany(linkedCompany || filters.companyId || flagged.find(c => c.orgId === tenant?.id)?.orgId || flagged[0]?.orgId || '');
     setError('');
     setNotice('');
     if (accountReach && person.home === 'own' && person.accountRole) {
@@ -173,10 +182,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     const person = data?.people.find((m) => m.userId === wanted);
     if (!person || openedFromLink.current) return;
     openedFromLink.current = true;
-    openMember(person);
+    openMember(person, tenant?.id);
     // Once, when the list arrives: openMember is made anew each render and must not re-run this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wanted, data]);
+  }, [wanted, data, tenant?.id]);
 
   const rows = useMemo(() => (data ? filterMembers(data.people, visibleFilters) : []), [data, visibleFilters]);
   const { pageCount, safePage, pageRows } = usePaged(rows, perPage, page);
@@ -370,6 +379,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           (() => {
             const privileged = data.people.filter(isPrivileged);
             const exposed = privileged.filter((m) => m.authenticator === false && m.status === 'ACTIVE');
+            const branchCount = filterMembers(data.people, { risk: 'branch', companyId: filters.companyId }).length;
             const suspended = data.people.filter((m) => m.status === 'SUSPENDED').length;
             const toggle = (risk) => setFilters((f) => ({ ...f, risk: f.risk === risk ? '' : risk }));
             return (
@@ -377,6 +387,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                 { key: 'members', label: data.people.length === 1 ? 'member' : 'members', value: data.people.length },
                 ...(accountReach ? [
                   { key: 'privileged', label: 'can administer', value: privileged.length, onClick: () => toggle('privileged'), active: filters.risk === 'privileged' },
+                  ...(branchCount || filters.risk === 'branch' ? [{
+                    key: 'branch', label: branchCount === 1 ? 'needs a branch check' : 'need a branch check',
+                    value: branchCount, tone: 'warn', onClick: () => toggle('branch'), active: filters.risk === 'branch',
+                  }] : []),
                   { key: 'no2fa', label: exposed.length === 1 ? 'admin without an authenticator' : 'admins without an authenticator', value: exposed.length, tone: 'warn', onClick: () => toggle('no2fa'), active: filters.risk === 'no2fa' },
                 ] : []),
                 { key: 'suspended', label: 'suspended', value: suspended },
@@ -457,7 +471,9 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                             </span> : null}
                           </td>
                           <td style={{ whiteSpace: 'normal' }}>
-                            {m.accountRole === 'OWNER' && !roles.length ? (
+                            {companiesIn(m, directoryCompanyId).some(c => c.branchIssue) ? (
+                              <span className="ws-state" data-tone="warn">Check branch access</span>
+                            ) : m.accountRole === 'OWNER' && !roles.length ? (
                               <span className="ws-tag ws-tag--workspace">Full access</span>
                             ) : roles.length ? (
                               <span className="ws-tags">
@@ -583,7 +599,17 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   {' '}Review the agreement in Outside access. Their own account stays separate.
                   {shown.outsideAccess === 'ACTIVE' && !shown.roles.length && ' Use Change role to choose what they may do.'}
                 </p>}
-                <p className="ws-kicker">Apps</p>
+                {shown.branchIssue && <div className="ws-notice grid gap-1" role="status">
+                  <strong>{branchWarning(shown.branchIssue)}</strong>
+                  <p>{shown.branchIssue === 'NO_ACTIVE_BRANCH'
+                    ? 'Check which active branch this person should work in. A role alone cannot open a branch.'
+                    : 'The assigned apps and roles below do not give this person access in any of their active branches.'}</p>
+                  <p>{companyOrgId
+                    ? 'Ask a company administrator to compare Branches with Roles by branch for the intended office.'
+                    : 'Switch to this company and ask its administrator to check the intended branch and role.'}
+                    {' '}Keep intentional limits. A new invitation will not fix this.</p>
+                </div>}
+                <p className="ws-kicker">{shown.branchIssue ? 'Assigned apps' : 'Apps'}</p>
                 {shown.apps.length ? (
                   <ul className="ws-member-apps" aria-label={`Apps: ${shown.apps.map((a) => APP_LABEL[a] || a).join(', ')}`}>
                     {shown.apps.map((a) => (
@@ -610,7 +636,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   {shown.roles.length === 0 ? <li className="ui-caption">No role here.</li> : null}
                 </ul>
                 {/* The roles above, as what they let this person do: read from the same permissions the server checks. */}
-                {shown.words?.length ? (
+                {!shown.branchIssue && shown.words?.length ? (
                   <>
                     <p className="ws-kicker">What they can do</p>
                     <dl className="ws-member-words">
@@ -689,7 +715,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                 ) : null}
                 {shown.sensitive?.length ? (
                   <p className="ws-member-sensitive">
-                    <ShieldAlert size={16} aria-hidden="true" className="shrink-0" /> Can reach sensitive data: {shown.sensitive.length} permission{shown.sensitive.length === 1 ? '' : 's'} on payroll, people, salary, bank or documents.
+                    <ShieldAlert size={16} aria-hidden="true" className="shrink-0" /> {shown.branchIssue ? 'Assigned roles include sensitive data' : 'Can reach sensitive data'}: {shown.sensitive.length} permission{shown.sensitive.length === 1 ? '' : 's'} on payroll, people, salary, bank or documents.
                   </p>
                 ) : null}
               </section>

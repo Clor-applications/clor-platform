@@ -13,6 +13,20 @@ describe('setup guide', () => {
   };
   const done = (s) => Object.fromEntries(s.map((x) => [x.key, x.done]));
 
+  it('resumes Books setup on the existing member when the role is in another branch', () => {
+    const person = (userId, branchIssue, orgId = 'c1') => ({ userId, status: 'ACTIVE', canSignIn: true,
+      companies: [{ orgId, apps: ['accounting'], branchIssue }] });
+    const steps = (...extra) => setupSteps({ ...base, directory: { members: [...base.directory.members, ...extra] },
+      subscriptions: ['accounting'], checks: { accounting: { state: 'ready', count: 1 } } });
+    const clerk = person('clerk', 'ROLE_ELSEWHERE');
+    const current = steps(clerk, person('other', 'NO_ACTIVE_BRANCH', 'c2'));
+    expect(done(current)).toEqual({ company: false, invite: true, access: false, accounting: true, secure: false });
+    expect(current[2]).toMatchObject({ screen: 'members', params: { member: 'clerk' }, text: expect.stringContaining('1 member needs a branch access check') });
+    expect(steps(clerk, person('second', 'NO_ACTIVE_BRANCH'))[2].params).toEqual({ companyId: 'c1', risk: 'branch' });
+    expect(steps(clerk, { ...person('off', 'NO_ACTIVE_BRANCH'), canSignIn: false })[2].params).toEqual({ companyId: 'c1' });
+    expect(steps(person('clerk', null))[2].done).toBe(true);
+  });
+
   it('starts with nothing done for a fresh company', () => {
     expect(done(setupSteps(base))).toEqual({ company: false, invite: false, access: true, secure: false });
   });

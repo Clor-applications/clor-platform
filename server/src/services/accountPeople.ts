@@ -2,7 +2,7 @@ import { publicLogin } from '../utils/staffLogin.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { resolveAccess } from './access.js';
-import { appsOfPermissions } from './accountMembers.js';
+import { appsOfPermissions, branchReview } from './accountMembers.js';
 import { enabledAppsByCompany } from './companyApps.js';
 import { appsOf, refusalOf } from './outsideAccess.js';
 
@@ -109,6 +109,7 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
     const companiesOfUser = new Map<string, string[]>();
     for (const m of inCompanies) companiesOfUser.set(m.userId, [...(companiesOfUser.get(m.userId) || []), m.orgId]);
 
+    const review = wide ? await branchReview(accountId, orgIds, userIds) : null;
     const people = [];
     for (const userId of userIds) {
       const u = userOf.get(userId);
@@ -124,13 +125,16 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
         const engagement = outsideOf.get(key(userId, id));
         const outside = own ? null : outsideState(engagement);
         const allowed = own ? null : outside === 'ACTIVE' ? appsOf(engagement ?? null) : [];
+        const apps = appsOfPermissions(access.permissions, access.isAdmin).filter(app => enabled.includes(app) && (!allowed || allowed.includes(app)));
+        const branchIssue = review && own && member?.status === 'ACTIVE' && u.isActive
+          ? await runInTenant(id, () => review(id, userId, access.isAdmin, apps)) : null;
         companies.push({
           orgId: id,
           name: orgOf.get(id)!.name,
           isAdmin: access.isAdmin,
           roles: (rolesOf.get(key(userId, id)) || []).map((a) => ({ id: a.role.id, name: a.role.name, branchId: a.branchId })),
           branches: (branchesOf.get(key(userId, id)) || []).map((b) => ({ id: b.branch.id, name: b.branch.branchName })),
-          apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app) && (!allowed || allowed.includes(app))),
+          apps, ...(branchIssue && { branchIssue }),
           /* Only for someone from another account: whether this company lets them in now. */
           ...(own ? {} : { outsideAccess: outside, outsideExpiresAt: engagement?.expiresAt ?? null }),
         });

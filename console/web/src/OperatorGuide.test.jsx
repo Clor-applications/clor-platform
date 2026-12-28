@@ -943,3 +943,12 @@ it('keeps the original attendance ticket and the private reader report separate 
   expect(question.contact).toContain('out of Console');
   expect(question.note).not.toContain('Reader report at opening');
 });
+
+it.each(['check branch access', 'no active branch assigned', 'app roles do not match assigned branches', 'branch check'])('explains a blocked member without changing access for %s', query => {
+  const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
+  expect(answer).toMatchObject({ id: 'client-access', team: 'Support', destination: 'tickets' });
+  expect(answer.advice.choices['No active branch']).toContain('Avoid sending another invitation');
+  expect(answer.advice.choices['Role at another branch']).toContain('Roles by branch');
+  expect(answer.advice.choices['No warning']).toContain('exact task');
+  expect(answer.verify).toContain('only the intended company');
+});

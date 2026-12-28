@@ -32,10 +32,12 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
   // Membership can stay active when the person's sign-in has been switched
   // off. Keep them on the team and review the existing record before inviting.
   const disabled = here.filter(m => m.canSignIn === false);
-  const missingAccess = here.filter(m => m.canSignIn !== false && !m.place.isAdmin && !m.place.apps?.length);
-  const review = [...disabled, ...missingAccess];
+  const branchIssues = here.filter(m => m.canSignIn !== false && m.place.branchIssue);
+  const missingAccess = here.filter(m => m.canSignIn !== false && !m.place.branchIssue && !m.place.isAdmin && !m.place.apps?.length);
+  const review = [...disabled, ...branchIssues, ...missingAccess];
   const accessHelp = [
     disabled.length && `Sign-in is off for ${disabled.length} ${disabled.length === 1 ? 'member' : 'members'}. Check their status in Members. Keep intentional restrictions in place.`,
+    branchIssues.length && `${branchIssues.length} ${branchIssues.length === 1 ? 'member needs' : 'members need'} a branch access check. Check the existing member’s branches and roles before sending another invitation.`,
     missingAccess.length && `${missingAccess.length} active ${missingAccess.length === 1 ? 'person needs' : 'people need'} an app role in this company. Review their branch access in Members.`,
   ].filter(Boolean).join(' ');
   const details = [!profile?.pan && 'PAN', !profile?.addressLine && 'registered address'].filter(Boolean);
@@ -64,10 +66,11 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
     {
       key: 'access',
       title: 'Check app access for active members',
-      result: pending ? 'Active members have access. Check new members again after they accept.' : 'Active members have access.',
+      result: pending ? 'Active members have an app role and a branch. Check new members again after they accept.' : 'Active members have an app role and a branch.',
       text: accessHelp || 'Check company membership and assign a role that opens an app.',
       screen: 'members',
-      params: review.length === 1 && review[0].userId ? { member: review[0].userId } : { companyId: tenantId },
+      params: review.length === 1 && review[0].userId ? { member: review[0].userId }
+        : { companyId: tenantId, ...(branchIssues.length && branchIssues.length === review.length ? { risk: 'branch' } : {}) },
       done: here.length > 0 && review.length === 0,
     },
     ...appSteps(subscriptions, checks),

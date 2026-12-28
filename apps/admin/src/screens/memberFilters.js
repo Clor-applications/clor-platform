@@ -6,6 +6,7 @@ export const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole ==
 export function filterMembers(members, { q = '', status = '', companyId = '', app = '', role = '', risk = '', auth = '' }) {
   const needle = q.trim().toLowerCase();
   return members.filter((m) => {
+    if (risk === 'branch' && !companiesIn(m, companyId).some(c => c.branchIssue)) return false;
     if (risk === 'privileged' && !isPrivileged(m)) return false;
     if (risk === 'no2fa' && !(isPrivileged(m) && m.authenticator === false && m.status === 'ACTIVE')) return false;
     if (needle) {

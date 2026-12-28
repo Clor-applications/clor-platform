@@ -40,3 +40,16 @@ Use disposable firm and client accounts and a captured mailbox. This invitation 
 8. As a Console Viewer, search for “client setup link expired”. Check that Support can reach the email log with separate Ops access. A report of another company’s records must still go to the privacy response. Confirm ownership and the correct company with the client before closing.
 
 Release the service before platform web. Refresh Admin Centre before resending or cancelling. Verify Console web separately. Review any custom takeover email wording for the Accountant role. No new database fields are needed.
+
+## Check an app role against an active branch
+
+Use a disposable Books-only company. Do not alter a real client's restrictions for a test.
+
+1. Give an existing active member Head office membership and an Accountant role limited to East. Confirm the member cannot check customers at either branch. Repeat with a role profile. Having an assigned app is insufficient.
+2. As the account administrator, open setup on Home and via the shortcut. The team step stays complete. The access check should open the existing member in the current company. Compare Branches with Roles by branch. Opening the page must leave access and invitations unchanged.
+3. With two affected people, follow the count to the filtered Members list. Change companies and confirm the affected count follows the filter. Export as an authorised administrator. The branch check column should describe only the selected company. Change membership before the next export and confirm a stale list prompts a refresh.
+4. In Console as a Viewer, search for “check branch access”. Try the missing branch, wrong role and no warning options. Prepare a private Support note without the search text. This must send nothing and change no permissions.
+5. Confirm which office is intended. Assign only the required East membership. As the member, open East and save one test customer. Check Head office still refuses the Books task. Reopen setup and confirm both the access and customer checks are complete. Compare invitations with the initial list.
+6. Deactivate East. Expect the mismatch again. Remove the remaining active membership and check for the missing branch warning. Keep disabled sign-in separate. Recheck the exact task after a correction, since one working app cannot prove every permission.
+
+Local coverage on 28 December used the setup shortcut and Members in a browser, a direct fixture change to membership, and a customer saved through the service. It covered 320, 390, 768, 1024 and 1440 pixels. The Console exercise used simulated services. Hosted sign-in, Home navigation, the branch editor and customer form remain separate checks.
