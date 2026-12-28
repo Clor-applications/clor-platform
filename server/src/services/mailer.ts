@@ -370,6 +370,9 @@ export async function sendTemplate(opts: SendOptions) {
         : null,
       status: 'QUEUED',
       reminderKey: opts.relatedType === 'TrialReminder' ? opts.relatedId : null,
+      // Preserve the exact time used to render the countdown, including when
+      // a long scheduler pass crosses the next 24-hour boundary.
+      ...(opts.relatedType === 'TrialReminder' && opts.reminderAt && { createdAt: opts.reminderAt }),
       /* In hand from the start: the retry job leaves it alone while this send is under way. */
       claimedAt: new Date(),
       relatedType: opts.relatedType ?? null,
