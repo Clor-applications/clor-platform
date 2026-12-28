@@ -5,7 +5,7 @@ import { switchState } from '../services/platformSwitches.js';
 import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
 import { Router } from 'express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcrypt';
 
@@ -1036,60 +1036,82 @@ opsRouter.get('/ops/home', (req, res) =>
  * or the work itself, so neither is in the staff audit log.
  */
 const QUEUE_KEY = /^(trials|invoices|tickets|approvals|payments|renewals|quiet|stalled):[A-Za-z0-9_-]{1,64}$/;
-const markBody = z.object({ key: z.string().regex(QUEUE_KEY, 'That is not a row of the queue.'), kind: z.enum(['MINE', 'LATER']) });
+const markBody = z.object({ key: z.string().regex(QUEUE_KEY, 'That is not a row of the queue.'), kind: z.enum(['MINE', 'LATER']), reviewedMark: z.string().min(1).max(100).optional() });
 /** A "Mine" nobody released is forgotten after two weeks: the row it was on is long gone. */
 const MINE_KEPT = 14 * DAY;
 
 async function queueMarks(userId: string, now: number) {
   const rows = await platformPrisma.opsQueueMark.findMany({
     where: { OR: [{ kind: 'MINE', createdAt: { gte: new Date(now - MINE_KEPT) } }, { kind: 'LATER', operatorUserId: userId, until: { gt: new Date(now) } }] },
-    select: { key: true, kind: true, operatorUserId: true },
+    // For any duplicates left by an earlier concurrent write, show the newest holder.
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, key: true, kind: true, operatorUserId: true },
   });
   const holders = [...new Set(rows.filter((r) => r.kind === 'MINE').map((r) => r.operatorUserId))];
   const names = new Map((holders.length ? await platformPrisma.user.findMany({ where: { id: { in: holders } }, select: { id: true, fullName: true, email: true } }) : []).map((u) => [u.id, u.fullName || u.email]));
-  const mine: Record<string, { name: string; me: boolean }> = {};
-  for (const r of rows) if (r.kind === 'MINE') mine[r.key] = { name: names.get(r.operatorUserId) || 'A colleague', me: r.operatorUserId === userId };
+  const mine: Record<string, { name: string; me: boolean; markId: string }> = {};
+  for (const r of rows) if (r.kind === 'MINE') mine[r.key] = { markId: r.id, name: names.get(r.operatorUserId) || 'A colleague', me: r.operatorUserId === userId };
   return { mine, later: rows.filter((r) => r.kind === 'LATER').map((r) => r.key) };
 }
 
 /** Tomorrow at midnight in India: when a row put away today comes back. */
 const nextMorning = (now: number) => new Date(new Date(`${new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`).getTime() + DAY);
 
-/** Take a row, or put it away until tomorrow. Any staff member but Read-only. Taking a row somebody else has takes it over. */
-opsRouter.post('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), (req, res) =>
-  outsideTenant('ops: mark a queue row', async () => {
+// A mark is a coordination hint, never a change to the underlying assignment.
+function changeQueueMark(req: Request, res: Response) {
+  return outsideTenant('ops: update a queue row', async () => {
     const parsed = markBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields.', code: 'INVALID' });
-    const { key, kind } = parsed.data;
+    const { key, kind, reviewedMark } = parsed.data;
     const userId = req.auth!.userId;
-    const now = Date.now();
-    await platformPrisma.$transaction([
-      /* Old marks go as new ones come: lapsed "Not today" rows, and forgotten "Mine" ones. */
-      platformPrisma.opsQueueMark.deleteMany({ where: { OR: [{ kind: 'LATER', until: { lte: new Date(now) } }, { kind: 'MINE', createdAt: { lt: new Date(now - MINE_KEPT) } }] } }),
-      /* One holder per row: whoever takes it now is the holder. */
-      ...(kind === 'MINE' ? [platformPrisma.opsQueueMark.deleteMany({ where: { key, kind: 'MINE' } })] : []),
-      platformPrisma.opsQueueMark.upsert({
-        where: { key_kind_operatorUserId: { key, kind, operatorUserId: userId } },
-        create: { key, kind, operatorUserId: userId, until: kind === 'LATER' ? nextMorning(now) : null },
-        update: { until: kind === 'LATER' ? nextMorning(now) : null, createdAt: new Date(now) },
-      }),
-    ]);
-    res.json({ marks: await queueMarks(userId, now) });
-  }),
-);
+    const role = res.locals.operatorRole;
+    const release = req.method === 'DELETE';
+    const result = await platformPrisma.$transaction(async (tx) => {
+      // Lock even when the row does not exist yet. Different private snoozes do not transfer ownership.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'ops-home:' + key}, 0))`;
+      const now = Date.now();
+      if (kind === 'LATER') {
+        const identity = { key, kind, operatorUserId: userId };
+        if (release) await tx.opsQueueMark.deleteMany({ where: identity });
+        else await tx.opsQueueMark.upsert({
+          where: { key_kind_operatorUserId: identity },
+          create: { ...identity, until: nextMorning(now) },
+          update: { until: nextMorning(now), createdAt: new Date(now) },
+        });
+        return 'ok';
+      }
 
-/** Let a row go, or bring one back today. "Mine" is released by whoever holds it; an owner can release anybody's. */
-opsRouter.delete('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), (req, res) =>
-  outsideTenant('ops: unmark a queue row', async () => {
-    const parsed = markBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields.', code: 'INVALID' });
-    const { key, kind } = parsed.data;
-    const userId = req.auth!.userId;
-    const anybodys = kind === 'MINE' && res.locals.operatorRole === 'SUPER_ADMIN';
-    await platformPrisma.opsQueueMark.deleteMany({ where: { key, kind, ...(anybodys ? {} : { operatorUserId: userId }) } });
-    res.json({ marks: await queueMarks(userId, Date.now()) });
-  }),
-);
+      if (!release && key.startsWith('approvals:')) {
+        const approval = await tx.opsApproval.findUnique({
+          where: { id: key.slice('approvals:'.length) }, select: { requestedBy: true, status: true, expiresAt: true },
+        });
+        if (!approval || approval.status !== 'PENDING' || approval.expiresAt.getTime() <= now) return 'changed';
+        if (!approvalReview(approval.requestedBy, userId, role, approval.status).canDecide) return 'denied';
+      }
+
+      // No mark supplied means the operator saw an unclaimed row. A release
+      // and re-claim by the same person is still a different decision.
+      const current = await tx.opsQueueMark.findFirst({
+        where: { key, kind, createdAt: { gte: new Date(now - MINE_KEPT) } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, operatorUserId: true },
+      });
+      if (reviewedMark !== current?.id || (release && !current)) return 'changed';
+      if (release && role !== 'SUPER_ADMIN' && current?.operatorUserId !== userId) return 'denied';
+      await tx.opsQueueMark.deleteMany({ where: { key, kind } });
+      if (!release) await tx.opsQueueMark.create({ data: { key, kind, operatorUserId: userId } });
+      return 'ok';
+    });
+    if (result === 'changed') return res.status(409).json({ code: 'QUEUE_CHANGED', error: 'This row changed. Refresh Overview before taking it.' });
+    if (result === 'denied') return res.status(403).json({ code: 'QUEUE_DENIED', error: 'You cannot take or release this row.' });
+    const now = Date.now();
+    await platformPrisma.opsQueueMark.deleteMany({ where: { OR: [{ kind: 'LATER', until: { lte: new Date(now) } }, { kind: 'MINE', createdAt: { lt: new Date(now - MINE_KEPT) } }] } });
+    res.json({ marks: await queueMarks(userId, now) });
+  });
+}
+
+opsRouter.post('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), changeQueueMark);
+opsRouter.delete('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), changeQueueMark);
 
 /* -------------------------------------------------------------- handover */
 

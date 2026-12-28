@@ -193,7 +193,16 @@ describe('the audit log and home', () => {
       expect(row).toMatchObject({ id: asked.id, mine, canDecide, expiresAt: detail.expiresAt });
       expect(row).not.toHaveProperty('requestedBy');
       expect(row).not.toHaveProperty('payload');
+      const mark = { key: 'approvals:' + asked.id, kind: 'MINE' };
+      const result = await request(app).post('/api/ops/home/marks').set(operator.h).send(mark).expect(canDecide ? 200 : 403);
+      if (canDecide) await request(app).delete('/api/ops/home/marks').set(operator.h)
+        .send({ ...mark, reviewedMark: result.body.marks.mine[mark.key].markId }).expect(200);
     }
+    await platformPrisma.opsApproval.update({ where: { id: asked.id }, data: { expiresAt: new Date(Date.now() - 1) } });
+    const reviewer = await staff('BILLING');
+    await request(app).post('/api/ops/home/marks').set(reviewer.h)
+      .send({ key: 'approvals:' + asked.id, kind: 'MINE' }).expect(409);
+    expect((await platformPrisma.opsApproval.findUniqueOrThrow({ where: { id: asked.id } })).status).toBe('PENDING');
   });
 
   it('shows five of each kind and counts the rest', async () => {
@@ -208,6 +217,31 @@ describe('the audit log and home', () => {
 });
 
 describe('marks on the Home queue', () => {
+  it('keeps one reviewer when two colleagues take a row together and rejects a stale handover', async () => {
+    const a = await staff('SALES');
+    const b = await staff('SUPPORT');
+    const owner = await staff('SUPER_ADMIN');
+    const key = `quiet:joint${Date.now()}`;
+    const url = '/api/ops/home/marks';
+    const take = (who: typeof a, reviewedMark?: string) => request(app).post(url).set(who.h).send({ key, kind: 'MINE', reviewedMark });
+    const [first, second] = await Promise.all([take(a), take(b)]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const [won, other] = first.status === 200 ? [first, b] : [second, a];
+    const initial = won.body.marks.mine[key].markId;
+    expect(initial).toBeTruthy();
+    expect(await platformPrisma.opsQueueMark.count({ where: { key, kind: 'MINE' } })).toBe(1);
+    const next = (await take(other, initial).expect(200)).body.marks.mine[key].markId;
+    expect(next).not.toBe(initial);
+    await take(owner, initial).expect(409);
+    await request(app).delete(url).set(owner.h).send({ key, kind: 'MINE', reviewedMark: initial }).expect(409);
+    const held = await platformPrisma.opsQueueMark.findMany({ where: { key, kind: 'MINE' } });
+    expect(held).toMatchObject([{ id: next, operatorUserId: other.userId }]);
+    await request(app).delete(url).set(owner.h).send({ key, kind: 'MINE', reviewedMark: next }).expect(200);
+    await take(a, next).expect(409);
+    expect(await platformPrisma.opsQueueMark.count({ where: { key } })).toBe(0);
+  });
+
+
   it('"Mine" shows who is on a row to everybody; "Not today" puts it away for that person alone, until tomorrow', async () => {
     const sales = await staff('SALES');
     const support = await staff('SUPPORT');
@@ -217,6 +251,8 @@ describe('marks on the Home queue', () => {
     const marksOf = async (who: { h: Record<string, string> }) => (await request(app).get('/api/ops/home').set(who.h).expect(200)).body.marks;
 
     await request(app).post(url).set(reader.h).send({ key, kind: 'MINE' }).expect(403);
+    await request(app).post(url).set(reader.h).send({ key, kind: 'LATER' }).expect(403);
+    await request(app).delete(url).set(reader.h).send({ key, kind: 'MINE' }).expect(403);
     await request(app).post(url).set(sales.h).send({ key: 'nothing:here', kind: 'MINE' }).expect(400);
     await request(app).post(url).set(sales.h).send({ key, kind: 'SOMETHING' }).expect(400);
 
@@ -226,12 +262,15 @@ describe('marks on the Home queue', () => {
     expect((await marksOf(support)).mine[key].me).toBe(false);
     expect((await marksOf(reader)).mine[key].name).toBeTruthy();
     /* Somebody else cannot let it go for them, but can take it over; then there is one holder, not two. */
-    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE' }).expect(200);
+    const reviewedMark = taken.mine[key].markId;
+    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE', reviewedMark }).expect(403);
     expect((await marksOf(sales)).mine[key].me).toBe(true);
-    await request(app).post(url).set(support.h).send({ key, kind: 'MINE' }).expect(200);
+    await request(app).post(url).set(support.h).send({ key, kind: 'MINE' }).expect(409);
+    const changed = await request(app).post(url).set(support.h).send({ key, kind: 'MINE', reviewedMark }).expect(200);
     expect((await marksOf(sales)).mine[key].me).toBe(false);
     expect(await platformPrisma.opsQueueMark.count({ where: { key, kind: 'MINE' } })).toBe(1);
-    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE' }).expect(200);
+    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE' }).expect(409);
+    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE', reviewedMark: changed.body.marks.mine[key].markId }).expect(200);
     expect((await marksOf(sales)).mine[key]).toBeUndefined();
 
     /* Not today: only the person who said it, and only until the next morning in India. */
