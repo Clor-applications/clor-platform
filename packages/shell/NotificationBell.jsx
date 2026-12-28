@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlarmClock, Bell, BellOff, Check, X } from '@ui/components/ui/lineIcons';
 
 import { Popover } from '@base-ui/react/popover';
@@ -22,6 +22,7 @@ const kindApp = (kind = '') => {
   const head = String(kind).split('.')[0];
   return ['people', 'payroll', 'attendance'].includes(head) ? head : 'admin';
 };
+const pendingMessage = 'Setting reminder…';
 const KIND_MARK = { people: 'Pe', payroll: 'Pa', attendance: 'At', admin: 'Wo' };
 
 const ago = (iso) => {
@@ -37,26 +38,48 @@ const ago = (iso) => {
  * plus the reader's own open tasks): the badge says it, so the bell, Home and
  * the Inbox never disagree. Unread notices stay the list underneath.
  */
-export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell, waiting = 0, onOpenWaiting }) {
+export default function NotificationBell(props) {
+  // An old company's pending reads and private feedback end with its bell.
+  return <CompanyBell key={props.tenantKey} {...props} />;
+}
+
+function CompanyBell({ tenantKey, onOpen, icon: Icon = Bell, waiting = 0, onOpenWaiting }) {
   /* `failed`: the last read did not arrive. The panel says so, with a retry, instead of "No notifications yet". */
   const [state, setState] = useState({ key: '', unread: 0, items: [], failed: false });
   const [open, setOpen] = useState(false);
   const [mutes, setMutes] = useState([]);
 
+  const latest = useRef(0);
+  const saving = useRef(false);
+  const mounted = useRef(false);
+  const [reminder, setReminder] = useState('');
+  const feedback = useRef(null);
   const load = useCallback(() => {
-    if (!tenantKey) return;
+    if (!tenantKey || !mounted.current || saving.current) return;
+    const check = ++latest.current;
     getInbox(30)
-      .then((d) => setState({ key: tenantKey, unread: Number(d?.unread) || 0, items: Array.isArray(d?.notifications) ? d.notifications : [], failed: false }))
-      .catch(() => setState((s) => (s.key === tenantKey ? { ...s, failed: true } : { key: tenantKey, unread: 0, items: [], failed: true })));
+      .then((d) => {
+        if (!mounted.current || check !== latest.current) return;
+        if (!Array.isArray(d?.notifications)) throw new Error('Incomplete inbox');
+        setState({ key: tenantKey, unread: Number(d.unread) || 0, items: d.notifications, failed: false });
+      })
+      .catch(() => {
+        if (mounted.current && check === latest.current) setState(s => ({ ...s, key: tenantKey, failed: true }));
+      });
   }, [tenantKey]);
 
   useEffect(() => {
+    mounted.current = true;
     load();
     const i = setInterval(load, 60_000);
-    return () => clearInterval(i);
+    return () => {
+      mounted.current = false;
+      clearInterval(i);
+    };
   }, [load]);
   useEffect(() => {
     if (!open) return;
+    if (!saving.current) setReminder('');
     load();
     getMutes().then(setMutes).catch(() => undefined);
   }, [open, load]);
@@ -87,10 +110,30 @@ export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell,
     if (n.link && onOpen) onOpen(n.link);
   };
   const readAll = () => markAllRead().then(load).catch(() => notify.error('Could not mark them read. Try again.'));
-  const snooze = (n) => {
-    /* Gone from the list at once; the server keeps it until 9 AM tomorrow (India time). */
-    setState((s) => ({ ...s, items: s.items.filter((x) => x.id !== n.id), unread: n.readAt ? s.unread : Math.max(0, s.unread - 1) }));
-    snoozeNotice(n.id).then(load).catch(load);
+  const snooze = async (n, button) => {
+    if (saving.current) return;
+    // An earlier read must never put an item back while the reminder saves.
+    ++latest.current;
+    saving.current = true;
+    // Move keyboard focus inside the popup before removing its active button.
+    if (document.activeElement === button) feedback.current?.focus();
+    setReminder(pendingMessage);
+    setState(s => ({ ...s, items: s.items.filter(x => x.id !== n.id), unread: n.readAt ? s.unread : Math.max(0, s.unread - 1) }));
+    try {
+      const result = await snoozeNotice(n.id);
+      if (!Number.isFinite(Date.parse(result?.snoozedUntil))) throw new Error('Reminder time missing');
+      const time = new Date(result.snoozedUntil).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+      });
+      setReminder('Reminder set for ' + time + ' IST.');
+    } catch {
+      setReminder(n.kind === 'workspace.activity_report'
+        ? 'We could not confirm the reminder. Refresh Scheduled activity links in Admin Centre before trying again.'
+        : 'We could not confirm the reminder. Check the list before trying again.');
+    } finally {
+      saving.current = false;
+      load();
+    }
   };
 
   return (
@@ -121,12 +164,14 @@ export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell,
               </button>
             ) : null}
           </div>
-          {failed && !items.length ? (
+          <div ref={feedback} tabIndex={-1} className={reminder ? 'ui-caption px-2 py-2' : undefined} role="status">{reminder}</div>
+          {failed && (
             <div className="flex items-center justify-between gap-2 px-2 py-3" role="status">
               <span className="ui-caption">Could not load your notifications.</span>
               <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={load}>Try again</button>
             </div>
-          ) : items.length ? (
+          )}
+          {items.length ? (
             <ul className="max-h-[60vh] overflow-auto">
               {items.map((n) => (
                 <li key={n.id}>
@@ -141,7 +186,7 @@ export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell,
                       </span>
                     </button>
                     {/* Round 55 (snooze A): "Remind me tomorrow" hides the notice until 9 AM tomorrow, when it comes back unread at the top. */}
-                    <button type="button" className="ui-icon-btn mt-1" aria-label={`Remind me tomorrow: ${n.title}`} title="Remind me tomorrow at 9 AM" onClick={() => snooze(n)}>
+                    <button type="button" className="ui-icon-btn mt-1" aria-label={`Remind me tomorrow: ${n.title}`} disabled={reminder === pendingMessage} title="Remind me tomorrow at 9 am India time" onClick={event => snooze(n, event.currentTarget)}>
                       <AlarmClock size={14} aria-hidden="true" />
                     </button>
                     <button type="button" className="ui-icon-btn mt-1" aria-label={`Stop showing ${kindLabel(n.kind).toLowerCase()}`} title={`Stop showing ${kindLabel(n.kind).toLowerCase()}`} onClick={() => toggleMute(n.kind, true)}>
@@ -151,7 +196,7 @@ export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell,
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : !failed && !reminder && (
             <p className="ui-caption px-2 py-3">No notifications yet. Approvals, attendance machine alerts and bank detail changes will appear here.</p>
           )}
           {mutes.length ? (
