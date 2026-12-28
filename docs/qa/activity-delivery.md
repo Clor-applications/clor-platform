@@ -42,3 +42,15 @@ Use a disposable company with two branches. Sign in as the creator and a second 
 5. If the schedule says **Earlier link unconfirmed**, ask the recipient to compare dates and filters. A previous check can also appear beside a delayed check. Never use the previous result as proof the current link arrived. In Ops, check Background jobs for delays. In Console, search for **Earlier link unconfirmed** and follow the missing report guidance. Confirm the next link with the recipient before closing the case.
 
 Release the platform service before the Admin Centre and Ops pages. Publish Console help separately. No data migration is required for this change. An older or unavailable notification can leave a delivery unconfirmed until the next successful check.
+
+## Two reports arrive together
+
+Each morning the recipient can compare dates in Notifications and in Admin Centre → Inbox → Updates. A link is labelled with the dates it covers. “Remind me tomorrow” moves the notification to 9 am India time the next day. It leaves the report dates and the schedule unchanged. No email is sent.
+
+1. Use a disposable company, an administrator and a colleague who can read this branch’s activity. Schedule daily links for the colleague. Deliver two consecutive completed days. Check the date in each title and the period each opens. Repeat using an older notification that was created before dates appeared in titles.
+2. As the recipient, choose **Remind me tomorrow** on one link using the keyboard. Check the return time. In **Scheduled activity links**, refresh the branch. Confirm that **Open report** still points to that period. Only the recipient sees the reminder time. Confirm the creator cannot see it. Removing the recipient’s branch access must prevent a fresh read.
+3. Lose the confirmation after the server saves. Keep focus on the message. Refresh the schedule without repeating the save. If the list also fails, **Try again** should only read. Check from another company and verify it has no reminder message from the first company.
+4. Check the next morning with the recipient. Old and new links may arrive together. Compare the report dates rather than the delivery times. A late job may be showing a new period due. Never label a new period with an older reminder. An unreadable link must direct the reader to check the schedule.
+5. As Support, open **Background jobs** in Ops. With zero delayed checks and no recent job, confirm the page says it cannot verify the job. Check again before escalating. Staff cannot inspect individual reminder choices. In Console as a Viewer, search for “snoozed report” and compare “Remind me tomorrow” and “Two links together”. Check that copying a Support note sends nothing and excludes the original query.
+
+Publish the platform service before the shared notification bell, Admin Centre and Ops. Verify the independent Console web release. Confirm a real overnight return at 9 am with approved test recipients. A controlled clock and two local reports cannot establish overnight delivery.

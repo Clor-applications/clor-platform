@@ -162,6 +162,10 @@ it.each([
   ['accountant sees wrong company', 'client-privacy', 'tickets'],
   ['accountant charged twice', 'client-payment', 'payments'],
   ['reader sync stopped', 'client-attendance', 'tickets'],
+  ['snoozed report', 'client-report', 'health'],
+  ['remind me tomorrow report', 'client-report', 'health'],
+  ['two activity links', 'client-report', 'health'],
+  ['snoozed report from another company', 'client-privacy', 'tickets'],
   ['missing monthly report', 'client-report', 'health'],
   ['earlier link unconfirmed', 'client-report', 'health'],
   ['report still shows old filters', 'client-report', 'health'],
@@ -899,6 +903,7 @@ it('walks a Viewer through each missing activity link outcome without copying a 
   const status = screen.getByLabelText('Which status does the recipient see?');
   for (const [choice, text] of [
     ['No checks yet', /original filters/], ['Due or delayed', /30 minutes/],
+    ['Remind me tomorrow', /9 am India time/], ['Two links together', /report dates/],
     ['Earlier link unconfirmed', /next link/], ['Link posted', /previous result/],
     ['No new link or muted', /Only the recipient/], ['Paused', /skips missed/],
     ['Access changed', /creator and the recipient/],

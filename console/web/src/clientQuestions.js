@@ -625,7 +625,7 @@ export const clientQuestions = [
   },
   {
     title: 'A scheduled activity report is missing',
-    match: /\b(scheduled (?:activity )?(?:reports?|links?)|activity (?:reports?|links?|notifications?)|company activity|report recipients?|schedule (?:a |the )?report|report (?:link|notification|missing|late|didnt arrive|hasnt arrived|still shows old filters|schedule changed)|old report link|earlier link unconfirmed|missing (?:monthly |weekly |daily )?report)\b/,
+    match: /\b(snoozed (?:activity )?(?:report|link)|remind me tomorrow (?:report|link)|report (?:snoozed|remind me tomorrow)|two report links|scheduled (?:activity )?(?:reports?|links?)|activity (?:reports?|links?|notifications?)|company activity|report recipients?|schedule (?:a |the )?report|report (?:link|notification|missing|late|didnt arrive|hasnt arrived|still shows old filters|schedule changed)|old report link|earlier link unconfirmed|missing (?:monthly |weekly |daily )?report)\b/,
     id: 'client-report', label: 'Missing activity report', team: 'Support', workspace: 'Background jobs', destination: 'health',
     caller: 'In Admin Centre, open Security → Audit log → This company. Choose the branch and open Scheduled activity links. What status and dates do you see? You can keep the report private.',
     first: 'Check the branch and the due date. Checks start from 9 am India time. The link appears in Notifications under Review company activity. No email is sent.',
@@ -639,6 +639,8 @@ export const clientQuestions = [
         'No checks yet': 'Check the first date. A new or replaced schedule starts at its next check. Earlier links keep their original filters. Avoid creating a second schedule.',
         'Due or delayed': 'Refresh schedules. Checks run every 15 minutes. If the check is at least 30 minutes late, ask Support to check Background jobs and alert the engineer on duty. The recipient can use Open report for the dates shown without posting another link.',
         'Earlier link unconfirmed': 'An older link may use different filters or no longer be available. Ask the recipient to check the next link against the branch, dates and fields. If it still differs, contact Support.',
+        'Remind me tomorrow': 'This hides one link until 9 am India time the next day. Ask the recipient to refresh Scheduled activity links and use Open report for the dates shown. Only they can see the reminder time. Leave the schedule and notification settings alone.',
+        'Two links together': 'Match the report dates in each title. A reminder can return alongside a new report. Open the period the client needs. If the dates are unclear, use Scheduled activity links in Admin Centre. Do not create another schedule.',
         'Link posted': 'Check the date. A previous result cannot confirm a later report. Ask the recipient to look for Review company activity in Notifications and check the dates before using it.',
         'No new link or muted': 'A link may already exist or notifications may be muted. Only the recipient can choose Review notification settings. Turning them on affects future activity links across this company. Older links are not sent again.',
         'Paused': 'Ask whether the pause was intentional. Only the person who set up the schedule can resume it. Restarting skips missed notifications.',
