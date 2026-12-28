@@ -52,3 +52,9 @@ Use a test account for the provider in use. Compare the stored link identifier w
 - Check the customer's account and a different account. Confirm payment options, reminders and overdue notices stay off for held invoices. Verify a read-only operator cannot act or read the evidence. Confirm receipts print and that a return leaves collection paused.
 - Simulate an unavailable page, a cancelled request that still shows an active page, zero received, an interrupted browser return and a later success. No second link should be issued while the first result is uncertain. Test account billing access separately from company editing rights. Change the subject, send twice concurrently and verify one linked question and one original message. Confirm the number in Ops, recovery of the unsent message, access after a role change and the final receipt.
 - Verify real provider callbacks, previously issued links, message delivery, subscription access and the deployed application separately. Local simulated provider responses do not establish those results.
+
+## Compare the invoice lists before contacting a client
+
+1. In a test company, compare an issued invoice just before its deadline, exactly at the deadline and just after. Overview, My work, the Billing group in Workload report and Invoices should agree on when it becomes overdue. The invoice becomes overdue only after the due time. Day counts use the calendar in India.
+2. Create a payment link using a test provider. The invoice remains outstanding until payment is confirmed. Check that Overview and My work tell staff to check with Finance before asking for another payment. Open the same invoice by number. Do not send a reminder.
+3. Repeat with a payment on hold and a paid invoice. Neither belongs in overdue work. A read-only operator can open the invoice without being able to send a reminder. Changing the browser time zone must not change the date or the outstanding amount.

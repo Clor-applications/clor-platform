@@ -65,6 +65,16 @@ export function checkMeaning(key) {
   return Object.hasOwn(services, key) ? services[key] : 'Ask the engineer responsible for this check what it covers.';
 }
 
+export function fullTestReading({ tests, testsAvailable }) {
+  if (testsAvailable === false) return { state: 'Could not check', tone: 'none' };
+  if (!tests) return { state: 'No result', tone: 'warn' };
+  const { status, conclusion, url } = tests;
+  if (status !== 'completed') return { state: status === 'in_progress' ? 'Running' : 'Queued', tone: 'warn', url };
+  if (conclusion === 'success') return { state: 'Passed', tone: 'ok', url };
+  if (['failure', 'timed_out'].includes(conclusion)) return { state: 'Failed', tone: 'bad', url };
+  return { state: 'Stopped', tone: 'warn', url };
+}
+
 export function nextCheck(row) {
   if (row.key === 'backup') {
     if (!row.checkedAt || row.tone === 'none') return 'Select Check again. If the time is still unknown, ask the engineer on duty to verify recovery before the owner approves an update.';
@@ -72,6 +82,14 @@ export function nextCheck(row) {
     return 'Tell the engineer on duty and the release owner now. Recent work may be harder to recover. Ask them to pause the release and verify the backup. Do not restore data yourself.';
   }
   if (!row.checkedAt || row.tone === 'none') return 'Refresh the check. If the result is still missing, ask engineering to confirm it directly.';
+  if (row.key === 'tests' || row.key === 'security') {
+    if (row.tone === 'bad') return 'Tell the engineer on duty and the release owner which check failed. Pause the update until they confirm a successful check on this version.';
+    if (row.tone === 'ok') return 'This check passed. The owner still needs to review any proposed release. Confirm what is live in Releases.';
+    if (['Full tests stopped', 'Quick checks stopped', 'Stopped'].includes(row.state)) return 'Ask engineering why the run stopped before anyone starts another check.';
+    if (['Full tests running', 'Full tests queued'].includes(row.state)) return 'Wait for the full tests in Releases. Avoid starting another run.';
+    if (row.key === 'security') return 'Ask engineering to confirm the security result for this version before the owner approves an update.';
+    return 'Check Releases and ask engineering to confirm the full tests for this version. Quick checks alone cannot confirm it is ready.';
+  }
   if (row.tone === 'ok') return 'This check passed. If a client still has trouble, record the failing step and time for support.';
   if (row.key === 'api') return 'Check app availability and contact the engineer on duty now. Avoid repeating payments or other changes.';
   if (row.tone === 'warn') return 'Review the details below. If the check is running, wait for the result before making a decision.';
@@ -158,11 +176,13 @@ export function reviewNotifications(feed, release, inbox) {
   let ticketsDiffer = false;
   for (const event of notices) {
     const item = open.find(row => incidentFor(event, row));
-    const reading = item && incidentReading(item, readings.find(alarm => alarm.id === item.alarmId));
+    const alarm = item && readings.find(row => row.id === item.alarmId);
+    const reading = incidentReading(item, alarm);
     // An older service may omit the count. Use the incident record then.
     const mismatch = item && event.supportCount !== undefined && event.supportCount !== linkedTickets(item);
     if (mismatch) ticketsDiffer = true;
     if (item && !mismatch && event.alarmId === item.alarmId && event.alarmState === reading
+      && (event.clearedAt === undefined || event.clearedAt === alarm?.changedAt)
       && (event.step === undefined || event.step === item.step)
       && (event.detectedAt === undefined || event.detectedAt === item.detectedAt)
       && ['at', 'nextAt', 'available', 'name'].every(key => event.contact?.[key] === item.contact?.[key])) continue;
@@ -235,11 +255,16 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
     contact && (!contact.available || contact.overdue || Date.now() >= contact.nextAt));
   if (followUp) return advice('Follow up on an open incident', contactSummary(followUp.contact) + ' ' + contactAdvice(followUp.contact),
     '/monitoring?incident=' + encodeURIComponent(followUp.id), 'Open incident');
+  const cleared = feed?.reachable && !preview && incidents.find(item =>
+    incidentReading(item, feed.alarms?.find(alarm => alarm.id === item.alarmId)) === 'OK');
+  if (cleared) return advice('Check recovery with Support', checkTitle(null, cleared.alarmId) + ' · ' +
+    alertImpact(cleared.alarmId, 'OK') + ' Check for an existing payment or saved record before any retry.',
+    '/monitoring?incident=' + encodeURIComponent(cleared.id), 'Review recovery');
   if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
   const alert = publicationAlerts(release?.evidence)[0];
   if (alert) return advice(alert.title, alert.detail, publicationPath, 'See release checks', alert.tone);
   const failed = rows.find(r => r.tone === 'bad');
-  if (failed) return advice(`${failed.name} needs attention`, failed.key === 'backup' ? nextCheck(failed) : checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
+  if (failed) return advice(`${failed.name} needs attention`, ['backup', 'tests', 'security'].includes(failed.key) ? nextCheck(failed) : checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
   if (!feed?.reachable || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {
     return advice('Some warnings could be missing', 'Refresh alerts. If they remain unavailable, ask engineering to check the service directly.', '/monitoring', 'Check alerts');
   }
@@ -258,6 +283,8 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
     : 'Notify the designated owner. You can follow the decision here.', `/releases?run=${waiting.id}`, 'See decision');
   if (update.needsReview) return advice('Check the change list',
     'Console could not confirm the full list. Ask the owner to compare versions on GitHub before reporting what changed.', '/releases', 'Review changes');
+  const pending = rows.find(r => r.tone === 'warn' && ['tests', 'security'].includes(r.key));
+  if (pending) return advice('Review pending checks', nextCheck(pending), '/overview', 'Review checks');
   if (rows.some(r => r.tone === 'warn')) return advice('Review pending checks', 'Some results still need review. Check their time and status before reporting completion.', '/overview', 'Review checks');
   if (notifications?.loading) return advice('Checking notifications…', 'Wait for the latest warnings and decisions.', null, null, 'none');
   if (notifications?.error || notifications?.data?.incomplete) return advice('Some notifications may be missing', 'Refresh Notifications and confirm outstanding work with your shift lead.', '/notifications', 'Review messages');

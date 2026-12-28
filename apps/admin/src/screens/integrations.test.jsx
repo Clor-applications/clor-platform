@@ -172,3 +172,13 @@ it('clears a company search and ignores its late refresh when the administrator 
   expect(screen.getByText('No integrations are set up for this company yet.')).toBeVisible();
   expect(screen.queryByText('Head office server')).toBeNull();
 });
+
+it('warns against a repeat update when another delivery has succeeded', async () => {
+  http.apiFetch.mockResolvedValue({ integrations: [{ key: 'webhooks', label: 'Webhooks', status: 'attention', summary: '1 webhook, 1 update waiting',
+    parts: [{ name: 'Payroll', status: 'attention', delivery: { pending: 1, oldestAt: '2026-12-27T11:00:00Z', succeededAt: '2026-12-27T12:00:00Z' } }] }] });
+  render(<Integrations />);
+  fireEvent.click(await screen.findByText(/Connection details/));
+  expect(screen.getByText(/CLOR may try again/)).toBeVisible();
+  expect(screen.getByText(/exactly once/)).toBeVisible();
+  expect(http.apiFetch).toHaveBeenCalledTimes(1);
+});

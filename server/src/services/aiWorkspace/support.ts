@@ -26,7 +26,7 @@ export class DraftError extends Error {
 }
 
 type Company = { accountId: string; orgId: string };
-type Review = { runId: string; decision: 'USED' | 'DISCARDED'; preview: string };
+type Review = { runId: string; decision: 'USED' | 'DISCARDED' | 'CHECK'; preview: string };
 
 export async function draftAvailable(company: Company) {
   return runInTenant(company.orgId, async () => Boolean(await platformPrisma.agentDefinition.findFirst({
@@ -73,26 +73,37 @@ export async function supportDraft(ticketId: string, operator: string, reviewedA
     const now = new Date();
     const source = { ...company, agentId: agent.id, subjectId: ticketId, subjectUpdatedAt: current.updatedAt,
       sourceMessageId: last.id, createdByUserId: operator, templateKey: key };
-    const pending = await tx.agentRun.findFirst({
+    // A lost decision can be checked only for this operator, the same ticket version,
+    // the same template and the original lifetime. Never create or decide a run on CHECK.
+    const checking = review?.decision === 'CHECK';
+    const run = await tx.agentRun.findFirst({
       where: { ...source, ...(review && { id: review.runId }), startedAt: { gte: agent.validFrom },
-        approval: { status: 'PENDING', expiresAt: { gt: now } } },
-      select: { id: true, approval: { select: { expiresAt: true } } },
+        approval: { ...(!checking && { status: 'PENDING' }), expiresAt: { gt: now } } },
+      select: { id: true, approval: { select: { expiresAt: true, status: true, decidedByUserId: true } } },
     });
     const audit = (action: string, runId: string) => tx.operatorAuditEvent.create({ data: {
       at: now, operatorUserId: operator, action, targetAccountId: company.accountId, detail: { ticketId, runId },
     } });
     if (review) {
-      if (!pending || review.preview !== text) throw new DraftError(409, 'This draft changed or expired. Request a new one.');
+      if (!run?.approval || review.preview !== text) throw new DraftError(409, 'This draft changed or expired. Check the latest ticket.');
+      if (review.decision === 'CHECK') {
+        const { status, decidedByUserId } = run.approval;
+        if (status === 'PENDING') return { decision: status };
+        if (decidedByUserId !== operator || (status !== 'USED' && status !== 'DISCARDED')) {
+          throw new DraftError(409, 'Check the latest ticket before preparing another reply.');
+        }
+        return { decision: status, ...(status === 'USED' && { text }) };
+      }
       const result = await tx.agentActionApproval.updateMany({
-        where: { orgId: company.orgId, runId: pending.id, status: 'PENDING', expiresAt: { gt: now } },
+        where: { orgId: company.orgId, runId: run.id, status: 'PENDING', expiresAt: { gt: now } },
         data: { status: review.decision, decidedAt: now, decidedByUserId: operator },
       });
       if (!result.count) throw new DraftError(409, 'Already reviewed.');
-      await audit(review.decision === 'USED' ? actions.used : actions.discarded, pending.id);
-      await emitEvent(tx, company, 'workspace.agent.reviewed.v1', { agent: agentKey, decision: review.decision }, pending.id);
+      await audit(review.decision === 'USED' ? actions.used : actions.discarded, run.id);
+      await emitEvent(tx, company, 'workspace.agent.reviewed.v1', { agent: agentKey, decision: review.decision }, run.id);
       return { decision: review.decision, ...(review.decision === 'USED' && { text }) };
     }
-    if (pending) return { runId: pending.id, text, topic: key, expiresAt: pending.approval!.expiresAt };
+    if (run?.approval) return { runId: run.id, text, topic: key, expiresAt: run.approval.expiresAt };
     const today = { ...company, agentId: agent.id, startedAt: { gte: todayIST(+now) } };
     const used = await tx.agentRun.count({ where: today });
     if (used >= agent.dailyLimit) throw new DraftError(429, 'Daily draft limit reached. It resets at midnight IST.');
@@ -101,10 +112,10 @@ export async function supportDraft(ticketId: string, operator: string, reviewedA
       if (forTicket >= agent.ticketDailyLimit) throw new DraftError(429, 'This ticket reached its daily draft limit. It resets at midnight IST.');
     }
     const expiresAt = new Date(+now + 15 * 60_000);
-    const run = await tx.agentRun.create({ data: { ...source, startedAt: now } });
-    await tx.agentActionApproval.create({ data: { orgId: company.orgId, runId: run.id, expiresAt } });
-    await audit(actions.created, run.id);
-    await emitEvent(tx, company, 'workspace.agent.drafted.v1', { agent: agentKey }, run.id);
-    return { runId: run.id, text, topic: key, expiresAt };
+    const created = await tx.agentRun.create({ data: { ...source, startedAt: now } });
+    await tx.agentActionApproval.create({ data: { orgId: company.orgId, runId: created.id, expiresAt } });
+    await audit(actions.created, created.id);
+    await emitEvent(tx, company, 'workspace.agent.drafted.v1', { agent: agentKey }, created.id);
+    return { runId: created.id, text, topic: key, expiresAt };
   }));
 }

@@ -423,3 +423,22 @@ it('keeps focus on an invitation search started while a page is arriving', async
   expect(search).toHaveValue('first');
   expect(screen.getByRole('button', { name: 'Resend' })).toBeDisabled();
 });
+
+it('rechecks the current company email queue without sending and can return to account history', async () => {
+  api.listInvitations.mockResolvedValueOnce({ invitations: [{ id: 'one', email: 'new@example.test', status: 'PENDING', delivery: 'stopped',
+    companies: [{ orgId: tenant.id, name: tenant.name }] },
+    { id: 'two', email: 'queued@example.test', status: 'PENDING', delivery: 'waiting', companies: [{ orgId: tenant.id, name: tenant.name }] },
+    { id: 'three', email: 'other@example.test', status: 'PENDING', delivery: 'stopped', companies: [{ orgId: 'c2', name: 'Other' }] }] });
+  render(<Invitations tenant={tenant} params={{ status: 'DELIVERY' }} />);
+  expect(await screen.findByText(/Email stopped/)).toBeVisible();
+  expect(screen.getByText('queued@example.test')).toBeVisible();
+  expect(screen.queryByText('other@example.test')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Resend' })).toHaveLength(1);
+  expect(api.listInvitations).toHaveBeenCalledWith(expect.objectContaining({ view: 'delivery' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  expect(await screen.findByText(/No invitation emails need checking/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show all invitations' }));
+  await waitFor(() => expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'all' })));
+  expect(api.createInvitation).not.toHaveBeenCalled();
+  expect(api.resendInvitation).not.toHaveBeenCalled();
+});

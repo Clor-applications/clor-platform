@@ -105,15 +105,21 @@ it('keeps an uncertain queue open, closes on fresh evidence, and retries only on
   const failure = await run('sync');
   expect(failure?.failed).toBe(true);
   expect(JSON.stringify(failure)).not.toContain('sensitive text');
+  const home = async () => (await request(app).get('/api/ops/home').set(support.h).expect(200)).body.staffChecks;
+  const failed = await home();
+  expect(failed).toEqual([{ key: 'sync', current: { enabled: true, team: 'SUPPORT', version: 1, at: expect.any(String) },
+    runs: [{ version: 1, failed: true, retry: false, at: failure!.at }] }]);
   const retry = (h: Record<string, string>, id: string) => request(app).post(base + '/retry').set(h).send({ key: 'sync', id });
   await retry(support.h, failure!.id).expect(403);
   await retry(bearer(owner), failure!.id).expect(403);
   expect((await Promise.all([retry(owner.h, failure!.id), retry(owner.h, failure!.id)])).map(r => r.status).sort()).toEqual([200, 409]);
   expect(await active(key)).toHaveLength(1);
+  expect((await home())[0].runs).toMatchObject([{ failed: false, retry: true }, { failed: true, retry: false }]);
   read.mockRejectedValueOnce(new Error('offline'));
   const second = await run('sync');
   expect(await active(key)).toHaveLength(1);
   await save(owner.h, { ...sync, version: 1 }, false).expect(200);
+  expect(await home()).toEqual([]);
   await retry(owner.h, second!.id).expect(409);
   expect(await run('sync')).toBeNull();
   expect(await active(key)).toHaveLength(0);
@@ -121,3 +127,19 @@ it('keeps an uncertain queue open, closes on fresh evidence, and retries only on
     action: { in: ['STAFF_CHECK_PUBLISHED', 'STAFF_CHECK_PAUSED', 'STAFF_CHECK_RETRIED'] } } })).toBe(3);
   await peoplePrisma.siteAgent.delete({ where: { id: agent.id } });
 }, 60000);
+
+it('keeps the alert list readable when automation settings cannot be verified', async () => {
+  const reader = await staff('READ_ONLY');
+  const row = await db.opsAlert.create({ data: {
+    key: 'staff-check:lead:' + rnd(), kind: 'lead', severity: 'warning', audience: 'SALES',
+    title: 'Unanswered enquiry', detail: 'Check the original enquiry.', firstSeenAt: new Date(), lastSeenAt: new Date(),
+  } });
+  await db.platformSetting.create({ data: { key: 'ops.staffChecks.lead', value: { damaged: 'never show this' } } });
+  const home = await request(app).get('/api/ops/home').set(reader.h).expect(200);
+  expect(home.body.staffChecks).toBeNull();
+  expect(home.body.alertsOpen).toBeGreaterThan(0);
+  const alerts = await request(app).get('/api/ops/alerts').set(reader.h).expect(200);
+  expect(alerts.body.open.some((item: { id: string }) => item.id === row.id)).toBe(true);
+  expect(alerts.body.automations).toEqual([]);
+  expect(JSON.stringify([alerts.body, home.body])).not.toContain('never show this');
+});

@@ -18,8 +18,17 @@ describe('setup guide', () => {
   });
 
   it('uses the current company check separately from account-wide pending totals', () => {
-    expect(done(setupSteps({ ...base, pendingHere: true })).invite).toBe(true);
+    expect(setupSteps({ ...base, pendingHere: true })[1]).toMatchObject({ done: false, screen: 'invitations', params: { status: 'PENDING' } });
     expect(done(setupSteps({ ...base, pendingHere: false, invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] })).invite).toBe(false);
+  });
+
+  it.each([['stopped', 'Support'], ['waiting', 'Wait'], ['unknown', 'recipient']])('keeps %s email open after another admin joins', (state, hint) => {
+    const directory = { members: [...base.directory.members, { ...base.directory.members[0], userId: 'next' }] };
+    const counts = { sent: 2, stopped: 0, waiting: 0, unknown: 0, [state]: 1 };
+    const step = setupSteps({ ...base, directory, pendingHere: true, pendingDeliveryHere: counts })[1];
+    expect(step).toMatchObject({ done: false, screen: 'invitations', params: { status: 'DELIVERY' } });
+    expect(step.text).toContain(hint);
+    expect(setupSteps({ ...base, directory, pendingHere: true, pendingDeliveryHere: { ...counts, [state]: 0 } })[1]).toMatchObject({ done: true, result: expect.stringContaining('email service') });
   });
 
   it('ticks each step from real data', () => {
@@ -27,7 +36,7 @@ describe('setup guide', () => {
       ...base,
       overview: { companies: [{ orgId: 'c1', gstin: '29ABCDE1234F1Z5' }] },
       profile: { pan: 'AABCC1234D', addressLine: '8, Main Road' },
-      invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }],
+      invitations: [{ status: 'PENDING', delivery: 'sent', grants: [{ orgId: 'c1' }] }],
       policy: { requireAdminTwoFactor: true },
     });
     expect(done(s)).toEqual({ company: true, invite: true, access: true, secure: true });

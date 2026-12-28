@@ -1,3 +1,4 @@
+import { trialNotice, demoNotice } from './trialContact';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
@@ -7,6 +8,7 @@ import { opsSaveFollowUp, opsTicketChange, opsWork, opsSetDemoStatus } from './a
 import { Err, Loading, Pager, countsChanged, errorWords, may } from './kit';
 import { ticketActions, ticketClock } from './ticketActions';
 import { inr } from './money';
+import { paymentCheck } from './invoiceFollowUp';
 import { useQueue, useQueueView } from './useQueue';
 
 const viewsList = { all: 'All work', mine: 'Assigned to me', due: 'Due or overdue', overdue: 'Overdue', unassigned: 'Unassigned', handover: 'Needs handover', waiting: 'Waiting on client' };
@@ -184,6 +186,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             {row.amount != null && <strong>{inr(row.amount)}</strong>}
           </div>
           <button type="button" className="ws-name-link" onClick={() => open(row)}>{row.title}</button>
+          {row.kind === 'invoice' && row.paymentStarted && <span className="ws-item-sub">{paymentCheck}</span>}
           {row.ticketAction && <span className="ws-item-sub">{ticketActions[row.ticketAction]}</span>}
           {!compact && (row.accountId ? <button type="button" className="ops-link ops-work-customer" onClick={() => go('customers', { from: 'my-work' }, row.accountId)}>
             {row.customer || 'Open account'}
@@ -194,13 +197,15 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             <span className="ws-item-sub">{handoverTeam[row.kind]}</span>
             {row.owner && <span className="ws-item-sub">Previously {row.owner}</span>}
           </> : row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}
+          {row.kind === 'demo' && trialNotice(row.trialContact) && <div className="ws-item-sub"><strong>{trialNotice(row.trialContact)}</strong></div>}
+          {row.kind === 'renewal' && demoNotice(row.trialContact) && <div className="ws-item-sub">{demoNotice(row.trialContact)}</div>}
           <Ownership row={row} />
           {row.followUp && <div className="ws-item-sub">{row.followUp.contactAt ? 'Last contact ' + date.format(new Date(row.followUp.contactAt)) : 'No contact recorded'}</div>}
           </div>
         </td>
         <td><span className="ops-work-mobile">Timing · IST</span>
           <div>{row.timing === 'overdue' ? <strong className="ws-pill ws-pill--danger">Overdue</strong> : row.timing === 'today' ? 'Due today' : row.demoMinutes ? 'Booked' : row.dueAt ? 'Due' : 'Updated'}
-            <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}{row.ticketAction && ' · ' + ticketClock(row.dueAt)}</span>
+            <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}{row.ticketAction && ' · ' + ticketClock(row.dueAt)}{row.kind === 'invoice' && row.dueAt && ' · ' + clock.format(new Date(row.dueAt))}</span>
             {row.demoMinutes && <span className="ws-item-sub">{clock.format(new Date(row.dueAt))} · {row.demoMinutes} min</span>}</div>
         </td>
         <td>
@@ -217,6 +222,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     </div>)}
     {data && <Pager page={page} pages={Math.ceil(data.total / data.pageSize)} onPage={page => update({ page })} />}
     {follow && canFollow && <QueueFollowUp row={follow} onClose={() => finish()} onDone={finish}
+      openDemo={id => go('demos', origin, id)}
       openCustomer={id => go('customers', origin, id, 'subscription')}
       openInvoice={id => go('invoices', origin, id)} />}
   </section>;

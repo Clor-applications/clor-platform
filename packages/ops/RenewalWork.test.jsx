@@ -12,6 +12,29 @@ beforeEach(() => {
   api.save.mockReset().mockResolvedValue({ version: 4 });
 });
 
+it('rechecks the demo callback date when opening a trial even if the renewal version did not change', async () => {
+  const trial = { ...item, cycle: 'trial:2030-01-01', trial: true, status: 'trialing', total: null };
+  api.get.mockResolvedValueOnce({ items: [{ ...trial, trialContact: { demo: '2029-12-28' } }] })
+    .mockResolvedValueOnce({ items: [{ ...trial, trialContact: { demo: '2029-12-28' } }] })
+    .mockResolvedValue({ items: [{ ...trial, demoRequestId: 'current-demo', trialContact: { demo: '2029-12-30' } }] });
+  const openDemo = vi.fn(), views = new Map();
+  const view = render(<RenewalWork role="SALES" views={views} openDemo={openDemo} />);
+  expect(await screen.findByText(/Demo callback.*28 Dec 2029/)).toBeVisible();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Bright' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/Agree who will call/)).toBeVisible();
+  expect(screen.getByText(/Demo callback.*30 Dec 2029 .*India/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review demo callback' }));
+  expect(openDemo).toHaveBeenCalledWith('current-demo');
+  view.unmount();
+  render(<RenewalWork role="SALES" views={views} />);
+  expect(screen.getByRole('searchbox')).toHaveValue('Bright');
+  await screen.findByText('Bright Textiles');
+  expect(api.get).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Bright' }));
+  expect(api.save).not.toHaveBeenCalled();
+});
+
 it('retries a failed list, supports empty results and clears search', async () => {
   api.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [] });
   render(<RenewalWork role="SALES" />);
@@ -105,4 +128,32 @@ it('shows the same future renewal estimate without asking staff to collect it', 
   expect(await screen.findByText(/After the offer.*1,416.*month/)).toBeVisible();
   expect(screen.getByText(/current add-ons and GST/i)).toBeVisible();
   expect(screen.queryByText('Save follow-up')).toBeNull();
+});
+
+it('refreshes payment advice before a call and keeps the exact invoice and opt-out available', async () => {
+  const invoice = { id: 'renew-12', status: 'ISSUED', number: 'INV12', paymentStarted: true };
+  const linked = { ...item, invoice, attention: true };
+  api.get.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [linked] });
+  const open = vi.fn();
+  render(<RenewalWork role="SALES" openInvoice={open} />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/A payment link exists/)).toHaveTextContent(/Finance/);
+  expect(screen.queryByText(/Check the invoice and recent emails before calling/)).toBeNull();
+  expect(screen.getByRole('option', { name: 'Customer declined follow-up' })).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Open INV12'));
+  expect(open).toHaveBeenCalledWith('renew-12');
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it('identifies payment checks in the list and keeps declined follow-ups closed', async () => {
+  const invoice = { status: 'ISSUED', paymentStarted: true, number: 'INV12' };
+  api.get.mockResolvedValue({ items: [{ ...item, invoice, attention: true }] });
+  render(<RenewalWork role="READ_ONLY" />);
+  expect(await screen.findByText('Check payment')).toBeVisible();
+  api.get.mockResolvedValue({ items: [{ ...item, invoice, declined: true, enabled: false }] });
+  fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'declined' } });
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/Customer declined/)).toBeVisible();
+  expect(screen.queryByLabelText('Action')).toBeNull();
+  expect(api.save).not.toHaveBeenCalled();
 });

@@ -528,3 +528,31 @@ it('retries an interrupted draft only while its saved period and prices still ag
   expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 1 });
   expect(await db.billingInvoice.findMany({ where: { accountId } })).toMatchObject([{ id: draft.id, status: 'ISSUED', subtotal: deal.listAmount }]);
 });
+
+it('warns both sides about a renewal payment link without treating it as a payment or disclosing it', async () => {
+  const c = await company(), other = await company(), sales = await staff('SALES');
+  const accountId = c.accountId;
+  await db.subscription.update({ where: { accountId }, data: { ...deal, offerCode: null, offerEndsAt: null, periodAmount: 120001 } });
+  expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 1 });
+  const { id } = await db.billingInvoice.findFirstOrThrow({ where: { accountId, source: 'RENEWAL' } });
+  const preview = async () => (await request(app).get(client).set(at(c)).expect(200)).body.period.invoice;
+  const review = async () => (await request(app).get(queue).query({ accountId, view: 'review' }).set(sales.h).expect(200)).body.items;
+  const work = async () => (await request(app).get('/api/ops/my-work').query({ accountId, kind: 'renewal' }).set(sales.h).expect(200)).body.items;
+  expect(await review()).toEqual([]);
+  const mail = () => db.emailOutbox.count({ where: { accountId } });
+  const before = await mail();
+  await db.billingInvoice.update({ where: { id }, data: { payLinkId: 'private-link-id', payLinkUrl: 'https://example.test/private-link-url' } });
+  const [customer, renewals, tasks] = await Promise.all([preview(), review(), work()]);
+  expect(customer).toMatchObject({ id, status: 'ISSUED', held: false, paymentStarted: true });
+  expect(renewals).toMatchObject([{ attention: true, invoice: customer }]);
+  expect(tasks).toMatchObject([{ followUp: { attention: true }, title: expect.stringContaining('Check payment') }]);
+  expect(JSON.stringify([customer, renewals, tasks])).not.toMatch(/private-link|payLinkUrl|payLinkId/);
+  await request(app).get('/api/billing/invoices/' + id).set(at(other)).expect(404);
+  await db.billingInvoice.update({ where: { id }, data: { paymentReviewId: 'review' } });
+  expect(await preview()).toMatchObject({ held: true, paymentStarted: false });
+  expect(await work()).toMatchObject([{ title: expect.stringContaining('Payment under review') }]);
+  await db.billingInvoice.update({ where: { id }, data: { status: 'VOID', paymentReviewId: null } });
+  expect(await preview()).toMatchObject({ status: 'VOID', paymentStarted: false });
+  expect((await work())[0].title).not.toContain('Check payment');
+  expect(await mail()).toBe(before);
+});

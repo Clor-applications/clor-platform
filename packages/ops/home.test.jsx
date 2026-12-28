@@ -28,6 +28,34 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Overview', () => {
+  it('distinguishes matching requests, deadlines in India and who can make the decision', async () => {
+    const deal = { summary: 'Growth plan', kindWord: 'Subscription deal', askedBy: 'Riya', createdAt: '2030-04-10T00:00:00Z', expiresAt: '2030-04-11T19:00:00Z' };
+    api.opsHome.mockResolvedValue({ ...quiet, work: { approvals: { total: 2, items: [
+      { ...deal, id: 'first', customer: 'River Mill', mine: true, canDecide: false },
+      { ...deal, id: 'second', customer: 'Valley Mill', mine: false, canDecide: true },
+    ] } } });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} me={{ role: 'BILLING' }} />);
+    const list = within(await screen.findByRole('list', { name: 'Approvals waiting' }));
+    expect(list.getByText('Your request needs another reviewer.')).toBeVisible();
+    expect(list.getByText('Review the terms before deciding.')).toBeVisible();
+    expect(list.getAllByText(/Expires 12 Apr 2030.*12:30.*IST/i)).toHaveLength(2);
+    fireEvent.click(list.getByRole('button', { name: 'Growth plan for Valley Mill' }));
+    expect(go).toHaveBeenCalledWith('approvals', { from: 'home' }, 'second');
+    expect(list.queryByRole('button', { name: /^Mine:.*River Mill/ })).toBeNull();
+  });
+
+  it('does not offer a decision on a missing permission or a route the staff member cannot open', async () => {
+    const approval = { id: 'only', summary: 'Free access', customer: 'River Mill', askedBy: 'Isha', createdAt: '2030-04-10T00:00:00Z' };
+    api.opsHome.mockResolvedValue({ ...quiet, work: { approvals: { total: 1, items: [approval] } } });
+    const go = vi.fn();
+    const view = render(<Home go={go} has={() => true} me={{ role: 'SUPPORT' }} />);
+    expect(await screen.findByText('Finance or an Ops owner can review this request.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Mine: Free access/ })).toBeNull();
+    view.rerender(<Home go={go} has={key => key !== 'approvals'} me={{ role: 'SUPPORT' }} />);
+    expect(screen.queryByText('Free access')).toBeNull();
+  });
+
   it('opens permitted work lists from the welcome card, including a queue at zero', async () => {
     api.opsHome.mockResolvedValue({ ticketsOpen: 2, approvalsWaiting: 1, alertsOpen: 0 });
     const go = vi.fn();
@@ -49,9 +77,8 @@ describe('Overview', () => {
     render(<Home go={go} has={(k) => k !== 'trials' && k !== 'payments'} />);
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(await screen.findByText('412')).toBeInTheDocument();
-    expect(screen.getByText('+9 this week')).toBeInTheDocument();
     expect(screen.getByText('70% of accounts')).toBeInTheDocument();
-    expect(screen.getByText('Every app is open to them: move each to a plan')).toBeInTheDocument();
+    expect(screen.getByText('Review unrestricted access with the account owner')).toBeInTheDocument();
     expect(await screen.findByText('Notify email')).toBeInTheDocument();
     expect(screen.getByText('Failing')).toBeInTheDocument();
     expect(await screen.findByText('3 new requests wait for a call · 1 came in today')).toBeInTheDocument();
@@ -62,14 +89,39 @@ describe('Overview', () => {
     expect(await screen.findByText(/Reason: #4821/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open Failed emails' }));
     expect(go).toHaveBeenCalledWith('emailLog', { status: 'failed-week' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open Trials ending this week' }));
-    expect(go).toHaveBeenCalledWith('customers', { status: 'trialing' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Trials ending in the next 7 days' }));
+    expect(go).toHaveBeenCalledWith('customers', { status: 'ending' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo requests' }));
     expect(go).toHaveBeenCalledWith('demos', { status: 'NEW' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo callbacks' }));
     expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
-    fireEvent.click(screen.getByRole('button', { name: /Paying/ }));
-    expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
+    fireEvent.click(screen.getByRole('button', { name: /Active subscriptions/ }));
+    expect(go).toHaveBeenCalledWith('customers', { status: 'subscribed' });
+  });
+
+  it('helps Support plan onboarding and opens only the records behind the totals', async () => {
+    const signups = Array.from({ length: 30 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 11, i + 1)).toISOString().slice(0, 10),
+      count: i === 29 ? 55 : i === 28 ? 9 : i === 21 ? 11 : 0,
+    }));
+    api.opsHome.mockResolvedValue(quiet);
+    api.opsOverview.mockResolvedValue({ ...overview, signups, suspended: 1 });
+    const go = vi.fn();
+    const { rerender } = render(<Home go={go} has={() => true} />);
+    const panel = within(await screen.findByRole('region', { name: 'New accounts' }));
+    expect(panel.getByText(/23 Dec to 29 Dec · 2 fewer than the previous 7 days/)).toBeVisible();
+    fireEvent.click(panel.getByRole('button', { name: /Review 9 accounts/ }));
+    expect(go).toHaveBeenLastCalledWith('customers', { status: 'new-week' });
+    fireEvent.click(panel.getByRole('button', { name: /Last 30 days/ }));
+    expect(panel.getByText(/55 today so far/)).toBeVisible();
+    const ledger = within(screen.getByRole('region', { name: 'Customers in numbers' }));
+    fireEvent.click(ledger.getByRole('button', { name: /Older accounts/ }));
+    expect(go).toHaveBeenLastCalledWith('customers', { status: 'legacy' });
+    fireEvent.click(ledger.getByRole('button', { name: /Suspended/ }));
+    expect(go).toHaveBeenLastCalledWith('customers', { status: 'suspended' });
+    rerender(<Home go={go} has={() => false} />);
+    expect(panel.queryByRole('button', { name: /Review 9/ })).toBeNull();
+    expect(ledger.queryByRole('button')).toBeNull();
   });
 
   it('opens the matching queue when the demo reminder is about due calls', async () => {
@@ -86,10 +138,28 @@ describe('Overview', () => {
     render(<Home go={go} has={() => true} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Failed payments' }));
     expect(go).toHaveBeenCalledWith('payments', { status: 'failed-week' });
-    fireEvent.click(screen.getByRole('button', { name: /Trials ending in 7 days/ }));
-    expect(go).toHaveBeenCalledWith('trials');
+    fireEvent.click(screen.getByRole('button', { name: /Trials ending in the next 7 days/ }));
+    expect(go).toHaveBeenCalledWith('trials', { ending: '7' });
     fireEvent.click(screen.getByRole('button', { name: 'Post an announcement' }));
     expect(go).toHaveBeenCalledWith('announcements');
+  });
+
+  it('counts overdue days by India date and flags an existing payment link before staff follow up', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2030-04-11T18:31:00Z'));
+    api.opsHome.mockResolvedValue({ ...quiet, work: { invoices: { total: 2, items: [
+      { id: 'pay', number: 'I-1', customer: 'River Mill', total: 4500, paymentStarted: true, dueDate: '2030-04-11T18:29:00Z' },
+      { id: 'due', number: 'I-2', customer: 'Valley Mill', total: 2300, dueDate: '2030-04-11T18:30:00Z' },
+    ] } } });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} me={{ role: 'BILLING' }} />);
+    const list = within(await screen.findByRole('list', { name: 'Overdue invoices' }));
+    expect(list.getByText(/1 day overdue/)).toBeVisible();
+    expect(list.getByText(/due time passed today/i)).toBeVisible();
+    expect(list.getByText('Check payment')).toBeVisible();
+    expect(list.getByText(/before asking the client to pay again/i)).toBeVisible();
+    fireEvent.click(list.getByRole('button', { name: 'River Mill' }));
+    expect(go).toHaveBeenCalledWith('invoices', {}, 'pay');
   });
 
   it('lists the work itself, each row opening the thing and each "See all" its list already filtered', async () => {
@@ -122,11 +192,11 @@ describe('Overview', () => {
     expect(await screen.findByRole('heading', { name: 'Needs you today' })).toBeInTheDocument();
 
     /* A trial opens the account's Subscription tab; "See all" opens Trials narrowed to the same week. */
-    const trials = within(screen.getByRole('list', { name: 'Trials ending this week' }));
+    const trials = within(screen.getByRole('list', { name: 'Trials ending in the next 7 days' }));
     expect(trials.getByText('3 days left')).toBeInTheDocument();
     fireEvent.click(trials.getByRole('button', { name: 'Rao Textiles' }));
     expect(go).toHaveBeenLastCalledWith('customers', {}, 'a1', 'subscription');
-    fireEvent.click(screen.getByRole('button', { name: 'See all 9: Trials ending this week' }));
+    fireEvent.click(screen.getByRole('button', { name: 'See all 9: Trials ending in the next 7 days' }));
     expect(go).toHaveBeenLastCalledWith('trials', { ending: '7' });
 
     /* An invoice shows who, its number, the amount and how late, and opens the invoice. */
@@ -150,8 +220,8 @@ describe('Overview', () => {
     /* One approval, all of it shown: no "See all". */
     const approvals = within(screen.getByRole('list', { name: 'Approvals waiting' }));
     expect(approvals.getByText('Subscription deal · Rao Textiles · asked by Meena')).toBeInTheDocument();
-    fireEvent.click(approvals.getByRole('button', { name: 'Growth, yearly, 40% off' }));
-    expect(go).toHaveBeenLastCalledWith('approvals');
+    fireEvent.click(approvals.getByRole('button', { name: 'Growth, yearly, 40% off for Rao Textiles' }));
+    expect(go).toHaveBeenLastCalledWith('approvals', { from: 'home' }, 'p1');
     expect(screen.queryByRole('button', { name: /Approvals waiting$/ })).toBeNull();
 
     /* A payment matched to nobody opens the Payments log. */
@@ -162,7 +232,7 @@ describe('Overview', () => {
 
     /* What is listed is not counted a second time underneath. */
     expect(screen.queryByRole('button', { name: 'Open Tickets' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open Trials ending this week' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Trials ending in the next 7 days' })).toBeNull();
   });
 
   it('lists paying customers gone quiet and trials nobody came back to, and says yesterday in numbers', async () => {
@@ -206,7 +276,7 @@ describe('Overview', () => {
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
     expect(await screen.findByRole('list', { name: 'Overdue invoices' })).toBeInTheDocument();
-    for (const name of ['Trials ending this week', 'Tickets: urgent or not taken', 'Approvals waiting', 'Failed payments']) expect(screen.queryByRole('heading', { name })).toBeNull();
+    for (const name of ['Trials ending in the next 7 days', 'Tickets: urgent or not taken', 'Approvals waiting', 'Failed payments']) expect(screen.queryByRole('heading', { name })).toBeNull();
     expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
     /* Four open tickets, all taken and none urgent: still said, as a number that opens Tickets. */
     fireEvent.click(screen.getByRole('button', { name: 'Open Tickets' }));
@@ -347,4 +417,24 @@ describe('quote readiness on Overview', () => {
     render(<Home me={{ role }} has={() => true} go={vi.fn()} />);
     expect(await screen.findByText('Nothing needs you today.')).toBeVisible();
   });
+});
+
+it('opens Staff automations even with zero alerts when the latest attendance check failed', async () => {
+  api.opsHome.mockResolvedValue({ ...quiet, staffChecks: [
+    { key: 'sync', current: { version: 2, enabled: true, team: 'SUPPORT' }, runs: [{ version: 2, failed: true }] },
+  ] });
+  const go = vi.fn();
+  render(<Home go={go} has={() => true} me={{ role: 'READ_ONLY' }} />);
+  expect(await screen.findByText('Delayed attendance check failed')).toBeVisible();
+  expect(screen.queryByText('Nothing needs you today.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Review staff checks' }));
+  expect(go).toHaveBeenCalledWith('alerts', { section: 'automations' });
+});
+
+it('distinguishes missing staff check details from disabled rules and respects route access', async () => {
+  api.opsHome.mockResolvedValue({ ...quiet, staffChecks: null });
+  const ui = render(<Home go={vi.fn()} has={() => true} me={{ role: 'SUPPORT' }} />);
+  expect(await screen.findByText('Staff checks could not be verified')).toBeVisible();
+  ui.rerender(<Home go={vi.fn()} has={key => key !== 'alerts'} me={{ role: 'SUPPORT' }} />);
+  expect(screen.queryByText('Staff checks could not be verified')).toBeNull();
 });

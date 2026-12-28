@@ -117,6 +117,23 @@ describe('System health', () => {
   });
 });
 
+it('keeps a staff rule separate from the general job status and returns to its latest results', async () => {
+  const go = vi.fn();
+  api.opsHealth.mockResolvedValueOnce({ ...health, overall: 'ok', workers: [{ ...health.workers[1], worker: 'ops.alerts' }] })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(health);
+  render(<Health fromChecks go={go} role="READ_ONLY" />);
+  expect(await screen.findByText(/A rule can still fail/)).toBeVisible();
+  expect(screen.getByLabelText('Find a background job')).toHaveValue('ops.alerts');
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.queryByText(/A rule can still fail/)).toBeNull());
+  expect(screen.getByText('Return to staff checks')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/No recent Ops alerts job/)).toBeVisible();
+  fireEvent.click(screen.getByText('Return to staff checks'));
+  expect(go).toHaveBeenCalledWith('alerts', { section: 'automations' });
+});
+
 describe('the search box', () => {
   it('finds customers, people, invoices and request IDs, and opens the one picked', async () => {
     api.opsSearch.mockResolvedValue({
@@ -213,4 +230,20 @@ it('never turns an absent activity count into zero or lets an older check replac
   finish({ ...health, signals: [{ key: 'activity-delayed', count: 0 }] });
   await waitFor(() => expect(screen.getByText('Delay count unavailable.')).toBeVisible());
   expect(screen.queryByText('No checks are 30 minutes late.')).toBeNull();
+});
+
+it('opens the full connection list for attendance alerts even when all readers are online', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'reader-alerts', label: 'Open attendance alerts', count: 1, screen: 'connections' }] });
+  const go = vi.fn();
+  render(<Health go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+  expect(go).toHaveBeenCalledWith('connections');
+});
+
+it('takes the webhook failure count to the matching 24-hour list', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'webhooks-failed', label: 'Failed app updates', count: 2, screen: 'connections' }] });
+  const go = vi.fn();
+  render(<Health go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+  expect(go).toHaveBeenCalledWith('connections', { view: 'webhooks-failed' });
 });

@@ -55,6 +55,13 @@ it('keeps failed tasks, mixed apps and pending approvals in the same private not
   expect(note).not.toMatch(/People|private-/);
 });
 
+it('hands off pending checks without copying version details or requesting a duplicate run', () => {
+  const rows = overview.rows.map(row => row.key === 'tests' ? { ...row, tone: 'warn', state: 'Full tests running', fact: 'private-version' } : row);
+  const note = shiftNote(feed, { ...overview, rows }, release, now);
+  expect(note).toContain('Wait for the full tests');
+  expect(note).not.toContain('private-version');
+});
+
 it('hands off a backup warning or a missing result without authorising recovery', () => {
   const note = tone => shiftNote(feed, { ...overview, rows: [{ key: 'backup', checkedAt: now, tone }] }, release, now);
   expect(note('bad')).toContain('pause the release');
@@ -76,7 +83,7 @@ it('refreshes on opening and copies open work once even with a filter applied', 
   expect(note).toContain('#43');
   expect(note).toContain('#55');
   expect(note).not.toContain('private-');
-  expect(api.incidents).toHaveBeenCalledTimes(2);
+  expect(api.incidents).toHaveBeenCalledTimes(3);
   expect(panel().getByText(/Copied. Nothing was sent/)).toBeVisible();
   await act(async () => vi.advanceTimersByTimeAsync(60001));
   expect(panel().getByText(/Update overdue/)).toBeVisible();
@@ -86,6 +93,95 @@ it('refreshes on opening and copies open work once even with a filter applied', 
   await click('Refresh handover');
   expect(panel().getByRole('button', { name: 'Copy handover' })).toBeVisible();
   expect(copy).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['decision completed', () => api.releases.mockResolvedValue({ ...release, next: 'NOTHING', runs: [] })],
+  ['target changed', () => api.releases.mockResolvedValue({ ...release, head: { sha: 'b'.repeat(40) } })],
+  ['backup failed', () => api.overview.mockResolvedValue({ ...overview, rows: [{ key: 'backup', checkedAt: now, tone: 'bad' }] })],
+  ['more tickets', () => api.incidents.mockResolvedValue({ ...feed, incidents: [{ ...incident, events: [...incident.events, { kind: 'SUPPORT', code: 'T-92' }] }] })],
+  ['another contact', () => api.incidents.mockResolvedValue({ ...feed, incidents: [{ ...incident, contact: { ...incident.contact, name: 'private-new' } }] })],
+  ['practice', () => api.incidents.mockResolvedValue({ ...feed, preview: true })],
+  ['offline', () => api.releases.mockRejectedValue(Error('private-outage'))],
+])('withdraws a shift note before copying when the next read shows %s', async (scenario, change) => {
+  await open();
+  change();
+  panel().getByRole('button', { name: 'Copy handover' }).focus();
+  await click('Copy handover');
+  expect(copy).not.toHaveBeenCalled();
+  expect(panel().queryByText(/#55|private-|Select and copy/)).toBeNull();
+  expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
+  const reason = {
+    'decision completed': /release changed/, 'target changed': /release changed/, 'backup failed': /checks and deadlines/,
+    'more tickets': /linked tickets/, 'another contact': /who is handling it/, practice: /shift lead/, offline: /shift lead/,
+  };
+  expect(panel().getByRole('status')).toHaveTextContent(reason[scenario]);
+  expect(panel().getByRole('status')).toHaveTextContent(/Refresh handover.*Nothing was copied/);
+  expect(panel().getByRole('button', { name: 'Refresh handover' })).toHaveFocus();
+});
+
+it('rechecks the inbox before the next scheduled poll and never marks it read', async () => {
+  const markSeen = vi.fn();
+  const data = { events: [], preview: false, incomplete: true };
+  vi.spyOn(api, 'notifications').mockResolvedValue({ ...data, events: [{ kind: 'PLATFORM_CHECK', id: 'warning' }] });
+  render(<DeveloperHome me={{ role: 'VIEWER' }} go={vi.fn()} notifications={{ data, events: [], reload: vi.fn(), markSeen }} />);
+  await click('Prepare shift handover');
+  await click('Copy handover');
+  expect(copy).not.toHaveBeenCalled();
+  expect(api.notifications).toHaveBeenCalledTimes(1);
+  expect(markSeen).not.toHaveBeenCalled();
+});
+
+it.each(['close', 'hide', 'refresh', 'deadline', 'timeout'])('prevents duplicate checks and cancels a pending shift copy after %s', async action => {
+  await open();
+  let finish;
+  api.incidents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const button = panel().getByRole('button', { name: 'Copy handover' });
+  await click('Copy handover');
+  await click('Copy handover');
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  expect(api.incidents).toHaveBeenCalledTimes(3);
+  if (action === 'close') await click('Prepare shift handover');
+  if (action === 'hide') fireEvent(document, new Event('visibilitychange'));
+  if (action === 'refresh') await click('Refresh handover');
+  if (action === 'deadline') vi.setSystemTime(now + 60001);
+  if (action === 'timeout') await act(async () => vi.advanceTimersByTimeAsync(30001));
+  await act(async () => finish(feed));
+  expect(copy).not.toHaveBeenCalled();
+});
+
+it('requires another review when missing incident records return before copying', async () => {
+  api.incidents.mockRejectedValue(Error('unavailable'));
+  await open();
+  expect(panel().getByText(/Could not confirm service warnings/)).toBeVisible();
+  api.incidents.mockResolvedValue(feed);
+  await click('Copy handover');
+  expect(copy).not.toHaveBeenCalled();
+  expect(panel().getByRole('status')).toHaveTextContent(/linked tickets/);
+  await click('Refresh handover');
+  await click('Copy handover');
+  expect(copy.mock.calls[0][0]).toContain(incident.id);
+});
+
+it('does not copy a partial report when access is refused on recheck', async () => {
+  api.incidents.mockRejectedValue(Error('unavailable'));
+  await open();
+  api.incidents.mockRejectedValue(Object.assign(Error('private'), { status: 403 }));
+  await click('Copy handover');
+  expect(copy).not.toHaveBeenCalled();
+  expect(panel().getByRole('status')).toHaveTextContent(/shift lead/);
+});
+
+it('leaves focus on the control chosen while a release is being checked', async () => {
+  await open();
+  let finish;
+  api.releases.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await click('Copy handover');
+  const toggle = panel().getByRole('button', { name: 'Prepare shift handover' });
+  toggle.focus();
+  await act(async () => finish({ ...release, runs: [], next: 'NOTHING' }));
+  expect(toggle).toHaveFocus();
+  expect(copy).not.toHaveBeenCalled();
 });
 
 it('blocks a stale copy even before a sleeping tab processes its timers', async () => {
@@ -159,6 +255,7 @@ it('stops copying on an inbox change and keeps a saved platform warning after re
   expect(reload).toHaveBeenCalledTimes(1);
   expect(panel().getByRole('button', { name: 'Copy handover' })).toBeVisible();
   const saved = { kind: 'PLATFORM_CHECK', id: 'private-check', label: 'private-label' };
+  vi.spyOn(api, 'notifications').mockResolvedValue({ events: [saved], preview: false });
   rerender(home([saved]));
   expect(panel().getByText(/Notifications changed/)).toBeVisible();
   expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
@@ -222,11 +319,12 @@ it('requires a fresh incident read when a second support ticket arrives during h
   const notice = { kind: 'INCIDENT', incidentId: incident.id, id: 'incident:1', alarmId: incident.alarmId,
     alarmState: 'ALARM', step: incident.step, contact: incident.contact, supportCount: 1 };
   const home = count => <DeveloperHome me={{ role: 'VIEWER' }} go={vi.fn()} notifications={{
-    data: { events: [{ ...notice, supportCount: count }] }, events: [notice], reload: vi.fn(),
+    data: { preview: false, events: [{ ...notice, supportCount: count }] }, events: [notice], reload: vi.fn(),
   }} />;
   const { rerender } = render(home(1));
   await click('Prepare shift handover');
   expect(panel().getByRole('button', { name: 'Copy handover' })).toBeVisible();
+  vi.spyOn(api, 'notifications').mockResolvedValue({ preview: false, events: [{ ...notice, supportCount: 2 }] });
   rerender(home(2));
   expect(panel().getByText(/Notifications changed/)).toBeVisible();
   expect(panel().queryByRole('button', { name: 'Copy handover' })).toBeNull();
@@ -242,4 +340,14 @@ it('requires a fresh incident read when a second support ticket arrives during h
   expect(copy.mock.calls[0][0]).toContain('each ticket separately');
   expect(copy.mock.calls[0][0]).not.toMatch(/private-|differ/);
   expect(copy).toHaveBeenCalledTimes(1);
+});
+
+it('retains the incident start and only shares a matching warning clearance time', () => {
+  const cleared = { ...feed, alarms: [{ ...feed.alarms[0], state: 'OK', changedAt: now }] };
+  const notice = { kind: 'INCIDENT', incidentId: incident.id, alarmId: incident.alarmId, alarmState: 'OK', contact: incident.contact };
+  const note = clearedAt => shiftNote(cleared, overview, release, now, now, { events: [{ ...notice, clearedAt }] });
+  expect(note(now)).toMatch(/Started .*10:29.*IST\nWarning cleared .*10:30.*IST/);
+  expect(note(now)).toContain('before repeating a save or payment');
+  expect(note(now + 60000)).toContain('Notifications and Daily overview differ');
+  expect(note(now + 60000)).not.toMatch(/Warning cleared|Check recovery/);
 });

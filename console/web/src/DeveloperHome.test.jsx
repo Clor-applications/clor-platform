@@ -73,6 +73,7 @@ describe('Daily overview', () => {
     expect(screen.queryByText('rel-012abcd')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent health checks' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Find by ticket' })).toHaveAttribute('href', '/monitoring?focus=ticket');
   });
 
   it('opens a client guide without putting the full call description in the address', async () => {
@@ -111,7 +112,7 @@ describe('Daily overview', () => {
     const select = screen.getByRole('combobox', { name: 'What does the CLOR invoice say?' });
     for (const [value, words] of [
       ['Payment under review', /Leave this invoice out of reminders/],
-      ['Check payment', /does not prove that money moved/],
+      ['Check payment', /does not prove that money moved.*Plan & seats.*Check payment status.*same invoice/],
       ['Paid', /second charge/],
       ['Due, unpaid or overdue', /before sending a reminder/],
       ['Cancelled', /Do not pay a cancelled invoice/],
@@ -317,4 +318,21 @@ describe('Console guidance for the signed-in role', () => {
     view.rerender(<Knowledge go={go} />);
     expect(screen.getByLabelText('Search articles')).toHaveFocus();
   });
+});
+
+it('directs the Viewer to the exact open incident for a client retest and withholds it when the readings differ', async () => {
+  const clearedAt = at + 10000;
+  vi.mocked(api.incidents).mockResolvedValue({ ...alarms, preview: false, alarms: [{ ...alarms.alarms[0], state: 'OK', changedAt: clearedAt }] });
+  const home = time => {
+    const events = [{ id: 'incident:1', kind: 'INCIDENT', incidentId: 'books-demo', alarmId: 'clor-api-errors', alarmState: 'OK', clearedAt: time }];
+    return <DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} notifications={{ events, data: { events } }} />;
+  };
+  const { rerender } = render(home(clearedAt));
+  expect(await screen.findByRole('link', { name: 'Review recovery' })).toHaveAttribute('href', '/monitoring?incident=books-demo');
+  expect(screen.getByText(/Ask support to confirm the original task/)).toBeVisible();
+  expect(screen.getByText('Check recovery')).toBeVisible();
+  rerender(home(clearedAt + 30000));
+  expect(screen.queryByText('Check recovery')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Review recovery' })).toBeNull();
+  expect(screen.getByText('Confirm the latest incident update')).toBeVisible();
 });

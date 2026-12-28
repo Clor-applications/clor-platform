@@ -139,3 +139,60 @@ it.each([true, false])('keeps the choice of who acts next on a retry (Support %s
   expect(send.mock.calls[0][1].keepWithSupport === true).toBe(keep);
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
 });
+
+it('explains which deadline a reply completes and keeps it during an internal note', async () => {
+  const due = { ...saved, followUp: { ...plan, action: 'REPLY' } };
+  api.opsTicket.mockResolvedValue(due);
+  const send = vi.spyOn(api, 'opsTicketReply').mockResolvedValue({ ticket: { ...due, followUp: null, status: 'WAITING' }, told: false });
+  render(<TicketPage me={me} id="a" />);
+  expect(await screen.findByText(/Sending a reply completes/)).toHaveTextContent(/Dev.*11:00.*IST/);
+  const note = screen.getByRole('checkbox', { name: /Internal note/ });
+  fireEvent.click(note);
+  expect(screen.queryByText(/Sending a reply completes/)).toBeNull();
+  expect(screen.getByText(/A private note keeps/)).toBeVisible();
+  fireEvent.click(note);
+  fireEvent.change(screen.getByLabelText('Reply to Customer'), { target: { value: 'Please check the branch.' } });
+  fireEvent.click(await button('Send reply'));
+  expect(await screen.findByText(/Reply task completed/)).toHaveTextContent(/Email delivery is unconfirmed/);
+  expect(await button('Plan follow-up')).toBeEnabled();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('shows when a client response will complete the reminder and avoids promising to clear unrelated work', async () => {
+  const row = { ...saved, followUp: { ...plan, action: 'CHECK_CLIENT' } };
+  api.opsTicket.mockResolvedValue(row);
+  const send = vi.spyOn(api, 'opsTicketReply').mockResolvedValue({ ticket: row, told: true });
+  render(<TicketPage me={me} id="a" />);
+  expect(await screen.findByText(/A client reply or check result/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Reply to Customer'), { target: { value: 'Please try the existing invoice.' } });
+  fireEvent.click(await button('Send reply'));
+  expect(await screen.findByText(/email service accepted/)).toBeVisible();
+  expect(screen.queryByText(/Reply task completed/)).toBeNull();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('does not claim a replacement deadline was cleared after a retry', async () => {
+  const due = { ...saved, followUp: { ...plan, action: 'REPLY' } };
+  api.opsTicket.mockResolvedValue(due);
+  const send = vi.spyOn(api, 'opsTicketReply').mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ticket: saved, replayed: true });
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.change(await screen.findByLabelText('Reply to Customer'), { target: { value: 'Please confirm.' } });
+  fireEvent.click(await button('Send reply'));
+  const retry = await button('Retry same reply');
+  await waitFor(() => expect(retry).toHaveFocus());
+  fireEvent.click(retry);
+  expect(await screen.findByText(/already saved/)).toHaveFocus();
+  expect(screen.getByText('Call the client')).toBeVisible();
+  expect(screen.queryByText(/Reply task completed/)).toBeNull();
+  expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+});
+
+it('shows one name for an unchanged owner and avoids asking staff to hand it over', async () => {
+  api.opsTicket.mockResolvedValue(saved);
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Edit follow-up'));
+  fireEvent.click(await button('Review follow-up'));
+  expect(screen.getByText(/Stays with/)).toHaveTextContent('Dev');
+  expect(screen.queryByText(/Tell the new owner|Next owner/)).toBeNull();
+});

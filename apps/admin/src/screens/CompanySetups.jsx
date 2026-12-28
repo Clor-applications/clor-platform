@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Pencil, Plus, RotateCw, Send, Trash2, XCircle } from '@ui/components/ui/lineIcons';
 
 import { cancelClientStart, deleteSetup, listClientStarts, listSetups, renameSetup, resendClientStart, saveSetup, startClient } from '@platform/admin/setups';
@@ -8,6 +8,7 @@ import { confirmDialog } from '@ui/components/ui/notify';
 import { errorWords } from '@ui/utils/errorWords';
 import { LoadError, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
 import './workspace.css';
+import './company-setups.css';
 
 /**
  * Admin center → Company setups (start-from-setup plan, U5 and U6).
@@ -22,14 +23,23 @@ import './workspace.css';
  * everyone else, and the server refuses them besides.
  */
 
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const START_STATUS = {
   waiting: 'Waiting for the client',
-  expired: 'Link expired, send it again',
+  expired: 'Link expired',
   setting_up: 'Being set up',
   done: 'Taken over',
-  failed: 'Set up with gaps',
+  failed: 'Setup incomplete. Contact Support before starting again.',
 };
+
+function deliveryText(c) {
+  if (c?.blocked) return 'Check the original sender and saved setup. The client cannot accept this link. Ask Support for help before starting again.';
+  if (c?.status === 'expired') return 'The old link no longer works. Confirm the address before replacing it.';
+  if (c?.delivery === 'waiting') return 'Email waiting. CLOR will try to deliver it. Check again before contacting the client.';
+  if (c?.delivery === 'stopped') return 'Email stopped. Confirm the address and check with Support before replacing the link.';
+  if (c?.delivery === 'sent') return 'The email service accepted the message. Ask the client to check their inbox and spam.';
+  return 'Email status unknown. Check with Support before sending another link.';
+}
 
 function useSaveForm({ open, companies, areas, onSaved, onClose }) {
   const [orgId, setOrgId] = useState(companies[0]?.id || '');
@@ -167,10 +177,12 @@ function useStartForm({ open, setup, areas, onStarted, onClose }) {
     setBusy(true);
     setError('');
     try {
-      await startClient(setup.id, { companyName: companyName.trim(), clientEmail: clientEmail.trim(), areas: ticked });
-      onStarted(`Sent to ${clientEmail.trim()}. ${companyName.trim()} is made when they prove the email.`);
+      const result = await startClient(setup.id, { companyName: companyName.trim(), clientEmail: clientEmail.trim(), areas: ticked });
+      onStarted(`Invitation saved for ${companyName.trim()}. ${deliveryText(result?.start)}`);
     } catch (err) {
-      setError(errorWords(err, 'start the client'));
+      if (err?.code === 'START_WAITING' || !err?.status || err.status >= 500) {
+        onStarted('Check the latest invitation in Client companies before starting again. Refreshing sends nothing.');
+      } else setError(errorWords(err, 'start the client'));
     } finally {
       setBusy(false);
     }
@@ -202,7 +214,7 @@ function useStartForm({ open, setup, areas, onStarted, onClose }) {
           <AreaChecklist areas={offered} ticked={ticked} onToggle={toggle} legend="Setup areas to copy" idPrefix="start-area" />
         </div>
         {rule ? <p className="ui-caption">{rule}</p> : null}
-        <p className="ws-notice">The client owns the company and its trial. You get in as an administrator once they prove the email.</p>
+        <p className="ws-notice">The client accepts the company into their account. You get outside access with the Accountant role. The client can change or remove that access.</p>
       </form>
     ),
   };
@@ -212,24 +224,42 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
   const reachable = useMemo(() => (allCompanies?.length ? allCompanies : companies.length ? companies : tenant ? [tenant] : []), [allCompanies, companies, tenant]);
   const [setups, setSetups] = useState(null);
   const [areas, setAreas] = useState([]);
-  const [starts, setStarts] = useState([]);
+  const [starts, setStarts] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const [clientError, setClientError] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [drawer, setDrawer] = useState(null);
   const [rowBusy, setRowBusy] = useState('');
+  const revision = useRef(0);
 
   const load = useCallback(() => {
-    Promise.all([listSetups(), listClientStarts().catch(() => ({ starts: [] }))])
-      .then(([s, c]) => {
-        setSetups(s?.setups || []);
-        setAreas(s?.areas || []);
-        setStarts(c?.starts || []);
-        setLoadError('');
-      })
-      .catch((e) => setLoadError(errorWords(e, 'load the setups')));
+    const current = ++revision.current;
+    setLoadError('');
+    setClientError(false);
+    setStarts(null);
+    listSetups().then(s => {
+      if (revision.current !== current) return;
+      if (!Array.isArray(s?.setups) || !Array.isArray(s?.areas)) throw new Error('Setup list unavailable.');
+      setSetups(s.setups);
+      setAreas(s.areas);
+    }).catch(e => {
+      if (revision.current !== current) return;
+      setSetups(null);
+      setLoadError(errorWords(e, 'load the setups'));
+    });
+    listClientStarts().then(c => {
+      if (revision.current !== current) return;
+      if (!Array.isArray(c?.starts)) throw new Error('Client list unavailable.');
+      setStarts(c.starts);
+    }).catch(() => {
+      if (revision.current === current) setClientError(true);
+    });
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { revision.current += 1; };
+  }, [load]);
 
   const close = () => setDrawer(null);
   const done = (message) => { setNotice(message); setDrawer(null); load(); };
@@ -246,11 +276,14 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
     setError('');
     setNotice('');
     try {
-      await fn();
-      setNotice(message);
+      const result = await fn();
+      setNotice(typeof message === 'function' ? message(result) : message);
       load();
     } catch (err) {
-      setError(errorWords(err, 'make the change'));
+      setError(key.endsWith(':delete') ? errorWords(err, 'delete the setup')
+        : !err?.status || err.status >= 500 ? 'The change was not confirmed. Check the latest invitation before trying again.'
+        : errorWords(err, 'change the invitation'));
+      load();
     } finally {
       setRowBusy('');
     }
@@ -259,34 +292,48 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
     if (!(await confirmDialog({ title: `Delete “${s.name}”?`, message: 'Companies already started from it stay as they are.', confirmLabel: 'Delete setup', tone: 'danger' }))) return;
     act(`${s.id}:delete`, () => deleteSetup(s.id), `Deleted “${s.name}”.`);
   };
+  const resend = async (c) => {
+    if (!(await confirmDialog({
+      title: `Replace the link for ${c.companyName}?`,
+      message: `CLOR will email ${c.clientEmail}. The old link stops working. Confirm the address with the client first.`,
+      confirmLabel: 'Replace and send',
+    }))) return;
+    act(`${c.id}:resend`, () => resendClientStart(c.id, c.sendCount), result => deliveryText(result?.start));
+  };
   const cancel = async (c) => {
-    if (!(await confirmDialog({ title: `Cancel ${c.companyName}?`, message: `The link sent to ${c.clientEmail} stops working. No company was made.`, confirmLabel: 'Cancel the start', tone: 'danger' }))) return;
-    act(`${c.id}:cancel`, () => cancelClientStart(c.id), `Cancelled ${c.companyName}.`);
+    if (!(await confirmDialog({ title: `Cancel ${c.companyName}?`, message: `The link for ${c.clientEmail} stops working. No company was made.`, confirmLabel: 'Cancel the start', tone: 'danger' }))) return;
+    act(`${c.id}:cancel`, () => cancelClientStart(c.id, c.sendCount), `Cancelled ${c.companyName}.`);
   };
   const areaLabel = (k) => areas.find((a) => a.key === k)?.label || k;
-  const waiting = starts.filter((c) => c.status === 'waiting' || c.status === 'expired');
+  const waiting = starts?.filter(c => c.status === 'waiting' && !c.blocked && c.delivery === 'sent') || [];
+  const review = starts?.filter(c => c.status === 'failed' || c.status === 'expired' || (c.status === 'waiting' && (c.blocked || c.delivery !== 'sent'))) || [];
+  const used = new Set(starts?.filter(c => ['waiting', 'expired', 'setting_up', 'failed'].includes(c.status)).map(c => c.setupId));
 
   return (
-    <div className="ws">
+    <div className="ws ws-company-setups">
       <div className="ws-inner">
         <PageHead
           crumbs={['Companies', 'Company setups']} scope="account"
           title="Company setups"
           description="Save how a company is set up, then start client companies from it. Records are never copied."
-          actions={
+          actions={<div className="flex flex-wrap gap-2">
+            <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(rowBusy) || (!starts && !clientError)} onClick={() => { setNotice(''); setError(''); load(); }}>Refresh invitations</button>
             <button type="button" className="ws-btn ws-btn--primary" onClick={() => open({ kind: 'save' })}>
               <Plus size={16} aria-hidden="true" /> Save a setup
             </button>
-          }
+          </div>}
         />
 
-        {setups?.length ? (
+        {setups?.length && starts ? (
           <CountLine label="Setup figures" items={[
             { key: 'setups', label: setups.length === 1 ? 'setup' : 'setups', value: setups.length },
-            { key: 'waiting', label: 'waiting for the client', value: waiting.length },
+            { key: 'waiting', label: 'awaiting acceptance', value: waiting.length },
+            { key: 'review', label: 'to check', value: review.length },
           ]} />
         ) : null}
 
+        {clientError ? <p role="alert">Could not check client invitations. Refresh invitations before starting a client or deleting a setup.</p>
+          : !starts ? <p role="status">Checking client invitations…</p> : null}
         {notice ? <p role="status" className="ws-notice">{notice}</p> : null}
         {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
 
@@ -316,22 +363,23 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
                 {setups.map((s) => (
                   <tr key={s.id}>
                     <td><strong style={{ fontWeight: 600 }}>{s.name}</strong></td>
-                    <td>{s.sourceName || 'A company since closed'}</td>
-                    <td>{(s.areas || []).map(areaLabel).join(', ')}</td>
-                    <td>{day(s.createdAt)}</td>
-                    <td>{s.createdByName || ''}</td>
+                    <td data-label="Source">{s.sourceName || 'A company since closed'}</td>
+                    <td data-label="Areas">{(s.areas || []).map(areaLabel).join(', ')}</td>
+                    <td data-label="Saved">{day(s.createdAt)}</td>
+                    <td data-label="Saved by">{s.createdByName || ''}</td>
                     <td className="num">
-                      <span className="inline-flex gap-4">
-                        <button type="button" className="ws-row-link" disabled={Boolean(rowBusy)} onClick={() => open({ kind: 'start', setup: s })}>
+                      <span className="inline-flex flex-wrap gap-4">
+                        <button type="button" className="ws-row-link" disabled={!starts || Boolean(rowBusy)} onClick={() => open({ kind: 'start', setup: s })}>
                           <Send size={14} aria-hidden="true" /> Start a client
                         </button>
                         <button type="button" className="ws-row-link" disabled={Boolean(rowBusy)} onClick={() => open({ kind: 'rename', setup: s })}>
                           <Pencil size={14} aria-hidden="true" /> Rename
                         </button>
-                        <button type="button" className="ws-row-link ws-row-link--danger" disabled={Boolean(rowBusy)} aria-busy={rowBusy === `${s.id}:delete` || undefined} onClick={() => remove(s)}>
+                        <button type="button" className="ws-row-link ws-row-link--danger" disabled={!starts || used.has(s.id) || Boolean(rowBusy)} aria-busy={rowBusy === `${s.id}:delete` || undefined} onClick={() => remove(s)}>
                           <Trash2 size={14} aria-hidden="true" /> Delete
                         </button>
                       </span>
+                      {used.has(s.id) && <p className="ws-cell-sub">A client still needs this setup. Check Client companies below.</p>}
                     </td>
                   </tr>
                 ))}
@@ -340,7 +388,7 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
           </div>
         )}
 
-        {starts.length ? (
+        {starts?.length ? (
           <section aria-labelledby="ws-client-starts" className="grid gap-3">
             <h2 id="ws-client-starts" className="ws-h2">Client companies</h2>
             <div className="ws-table-wrap">
@@ -351,7 +399,7 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
                     <th>Company</th>
                     <th>Client email</th>
                     <th>Status</th>
-                    <th>Sent</th>
+                    <th>Link issued (India)</th>
                     <th><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
@@ -362,14 +410,17 @@ export default function CompanySetups({ tenant, companies = [], allCompanies = n
                       <tr key={c.id}>
                         <td><strong style={{ fontWeight: 600 }}>{c.companyName}</strong></td>
                         <td>{c.clientEmail}</td>
-                        <td>{START_STATUS[c.status] || c.status}</td>
-                        <td>{day(c.lastSentAt || c.createdAt)}</td>
+                        <td>
+                          <strong>{c.status === 'waiting' && (c.blocked || c.delivery !== 'sent') ? 'Check invitation' : START_STATUS[c.status] || c.status}</strong>
+                          {open && <p className="ws-cell-sub">{deliveryText(c)}</p>}
+                        </td>
+                        <td data-label="Issued in India">{day(c.lastSentAt) || 'Unknown'}{open && c.expiresAt && <p className="ws-cell-sub">Expires {day(c.expiresAt)}</p>}</td>
                         <td className="num">
                           {open ? (
-                            <span className="inline-flex gap-4">
-                              <button type="button" className="ws-row-link" disabled={Boolean(rowBusy)} aria-busy={rowBusy === `${c.id}:resend` || undefined} onClick={() => act(`${c.id}:resend`, () => resendClientStart(c.id), `Sent again to ${c.clientEmail}.`)}>
+                            <span className="inline-flex flex-wrap gap-4">
+                              {!c.blocked && (c.status === 'expired' || c.delivery !== 'waiting') && <button type="button" className="ws-row-link" disabled={Boolean(rowBusy)} aria-busy={rowBusy === `${c.id}:resend` || undefined} onClick={() => resend(c)}>
                                 <RotateCw size={14} aria-hidden="true" /> Resend
-                              </button>
+                              </button>}
                               <button type="button" className="ws-row-link ws-row-link--danger" disabled={Boolean(rowBusy)} aria-busy={rowBusy === `${c.id}:cancel` || undefined} onClick={() => cancel(c)}>
                                 <XCircle size={14} aria-hidden="true" /> Cancel
                               </button>

@@ -125,7 +125,7 @@ export function fakeGitHub(
       up();
       if (workflow === 'ci.yml') return state.ci;
       if (workflow === 'release.yml') return state.release;
-      if (workflow === 'security.yml') return [sampleRun({ id: 7000, workflow, event: 'schedule' })];
+      if (workflow === 'security.yml') return [sampleRun({ id: 7000, workflow, event: 'schedule', headSha: state.head })];
       return [];
     },
     async runSteps() {

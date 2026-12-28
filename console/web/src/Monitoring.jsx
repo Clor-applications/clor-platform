@@ -5,6 +5,7 @@ import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
 import CloudIncidents from './CloudIncidents';
+import TicketLookup from './TicketLookup';
 import RequestLookup from './RequestLookup';
 import { knowledgeArticles, knowledgeHref } from './knowledgeArticles';
 import useTargetFocus from './useTargetFocus';
@@ -161,6 +162,7 @@ export default function Monitoring({ go, me }) {
         <ConsoleLink go={go} href="/timeline?type=alert">Change timeline</ConsoleLink>
         <ConsoleLink go={go} href="/knowledge?section=troubleshooting">Browse troubleshooting</ConsoleLink>
       </PageHead>
+      <TicketLookup focus={params.get('focus') === 'ticket'} incidents={incidents} />
       {canEdit ? <RequestLookup validUntil={incidents.validUntil} incidents={!incidents.loading && !incidents.error && incidents.data?.reachable ? incidents.data : null} onAttached={incidents.reload} preview={guide.data?.preview || overview.data?.preview} /> : null}
       <CloudIncidents key={incident || alarm} canEdit={canEdit} result={incidents} incidentId={incident} alarmId={alarm} />
       <div className="con-monitor-columns">

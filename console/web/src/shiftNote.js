@@ -32,13 +32,15 @@ function serviceWork(feed, now, review) {
       ' Ask the engineer on duty to check for an existing record now.');
   }
   const items = open.filter(item => !review.changed.has(item.id)).map(item => {
-    const state = incidentReading(item, readings.find(a => a.id === item.alarmId));
+    const alarm = readings.find(a => a.id === item.alarmId);
+    const state = incidentReading(item, alarm);
     const label = state === 'ALARM' ? 'Urgent' : state === 'OK' ? 'Check recovery' : 'Warning status unknown';
     const contact = item.contact;
     const due = !contact?.available || contact.overdue || !(contact.nextAt > now);
     return {
       priority: state === 'ALARM' ? 0 : due ? 1 : 2,
-      text: [label + ' · ' + serviceName(item.alarmId) + ' · ' + time(item.detectedAt),
+      text: [label + ' · ' + serviceName(item.alarmId) + ' · Started ' + time(item.detectedAt),
+        state === 'OK' && 'Warning cleared ' + time(alarm.changedAt) + '. Check for existing records before repeating a save or payment.',
         'Incident · ' + (Object.hasOwn(progress, item.step) ? progress[item.step] : 'Check progress') + '\n' + reference(item.id),
         alertImpact(item.alarmId, state), supportSummary(linkedTickets(item)), followUp(contact, now)].filter(Boolean).join('\n'),
     };
@@ -75,7 +77,7 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
     const name = Object.hasOwn(services, row.key) ? services[row.key] : 'Platform check';
     if (row.key === 'api' && row.tone === 'bad') {
       work.unshift('Urgent · The shared service failed a check at ' + time(row.checkedAt) + '. Ask engineering to check affected apps now. Avoid repeating payments or saves.');
-    } else if (row.key === 'backup') {
+    } else if (['backup', 'tests', 'security'].includes(row.key)) {
       work.push(name + ' needs review. Checked ' + time(row.checkedAt) + '. ' + nextCheck(row));
     } else {
       work.push(name + (row.tone === 'bad' ? ' needs engineering attention.' : ' needs review.') + ' Check the latest result in Overview.');

@@ -313,6 +313,21 @@ describe('Releases', () => {
     await waitFor(() => expect(api.rollback).toHaveBeenCalledWith('clor-api-00127-622', 'Errors after release', 'clor-api-00131-abc'));
   });
 
+  it.each([
+    [false, 'completed', 'success', 'Could not check'],
+    [true, 'queued', null, 'Queued'],
+    [true, 'in_progress', null, 'Running'],
+    [true, 'completed', 'cancelled', 'Stopped'],
+    [true, 'completed', 'timed_out', 'Failed'],
+    [true, 'completed', 'success', 'Passed'],
+  ])('shows only confirmed full results (%s, %s, %s)', async (testsAvailable, status, conclusion, label) => {
+    api.releases.mockResolvedValue(releases({ next: 'UNKNOWN', reachable: false, testsAvailable, tests: { status, conclusion, url: 'https://github.example/run' } }));
+    show(<Releases me={{ role: 'VIEWER' }} />);
+    const row = (await screen.findByText('Full tests')).closest('div');
+    expect(row).toHaveTextContent(label);
+    expect(Boolean(within(row).queryByRole('link'))).toBe(testsAvailable);
+  });
+
   // protects=when the sources cannot be reached the page says so and offers no step; fails_when=a step is offered on unknown state; no_claim=none beyond protects
   it('says so when nothing could be checked', async () => {
     api.releases.mockResolvedValue(releases({ reachable: false, next: 'UNKNOWN' }));
@@ -504,9 +519,12 @@ describe('signing in', () => {
     api.signInOptions.mockResolvedValue(options);
     render(<App />);
     await screen.findByRole('heading', { name: 'Sign in to the Console' });
-    await waitFor(() => expect(screen.queryAllByRole('link').map((a) => a.textContent)).toEqual(links));
-    expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
-    expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
+    // An empty link list also matches while the sign-in options are loading.
+    await waitFor(() => {
+      expect(screen.queryAllByRole('link').map(a => a.textContent)).toEqual(links);
+      expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
+      expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
+    });
   });
 
   // protects=a password sign-in sends the address and password typed, and a setup sends the code too; fails_when=the wrong call is made or a field is dropped; no_claim=the API checks them

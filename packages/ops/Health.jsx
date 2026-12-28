@@ -52,7 +52,7 @@ function ReportChecks({ signal, worker }) {
   </section>;
 }
 
-export function Health({ go, role, request = '' }) {
+export function Health({ go, role, request = '', fromChecks = false }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const latest = React.useRef(null);
@@ -79,7 +79,8 @@ export function Health({ go, role, request = '' }) {
   };
   const status = d?.overall === 'ok' && !d.workers.length ? 'unknown' : d?.overall;
   const [word, cls, says] = OVERALL[status] || OVERALL.unknown;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(fromChecks ? 'ops.alerts' : '');
+  const scheduler = fromChecks && d?.workers.find(w => w.worker === 'ops.alerts');
   const [failuresOnly, setFailuresOnly] = useState(false);
   const needle = search.trim().toLowerCase();
   const matching = (d?.workers || []).filter(w =>
@@ -98,6 +99,15 @@ export function Health({ go, role, request = '' }) {
           </button>
         }
       />
+      {fromChecks && <section className="ws-notice grid gap-2" aria-label="Staff alert schedule">
+        <strong>Staff alert schedule</strong>
+        {d && <p>{scheduler?.state === 'ok'
+          ? 'The alert job is on time. A rule can still fail. Check for a new successful scheduled result on the rule itself.'
+          : scheduler ? 'The alert job is late or failing. Give the engineer on duty the job name and the last check time.'
+            : 'No recent Ops alerts job was found. Ask the engineer on duty to check the schedule.'}</p>}
+        <p>Check the original work with the responsible team. A manual retry only checks once.</p>
+        <button type="button" className="ws-btn ws-btn--quiet justify-self-start" onClick={() => go('alerts', { section: 'automations' })}>Return to staff checks</button>
+      </section>}
       <Err onRetry={refresh}>{error}</Err>
       {!d ? (
         error ? null : <Loading />
@@ -149,7 +159,7 @@ export function Health({ go, role, request = '' }) {
                       <td data-label="Count" className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
                       <td data-label="Open" className="num">
                         {s.screen === 'connections' && s.count ? (
-                          <button type="button" className="ops-link" onClick={() => s.key === 'readers-offline' ? go('connections', { view: s.key }) : go('connections')}>
+                          <button type="button" className="ops-link" onClick={() => ['readers-offline', 'webhooks-failed'].includes(s.key) ? go('connections', { view: s.key }) : go('connections')}>
                             See which customers
                           </button>
                         ) : s.screen && s.count ? (

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 const { currentPrice } = await import('../services/ops/recurringRevenue.js');
@@ -381,6 +381,69 @@ it('recovers the latest decision for this exact quote independently of other pen
   expect((await read()).decision).toBeNull();
   expect((await q.plan()).status).toBe('trialing');
   expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('ends the decision with the quote in India and releases the trial for a replacement', async () => {
+  const q = await fixture(40);
+  const validThrough = new Date(Date.now() + (24 * 60 + 330) * 60000).toISOString().slice(0, 10);
+  const end = validThrough + 'T18:29:59.999Z';
+  const { quoteId } = (await q.save({ previousId: q.quoteId, validThrough }).expect(201)).body;
+  const { approval } = (await q.submit({ quoteId }).expect(202)).body;
+  expect(approval.expiresAt).toBe(end);
+  const row = await q.lead();
+  const read = async () => (await request(app).get('/api/ops/demo-requests/' + row.id).set(sales.h).expect(200)).body.quote;
+  expect(await read()).toMatchObject({ pending: true, decision: { expiresAt: end } });
+  const detail = async () => (await request(app).get('/api/ops/approvals?id=' + approval.id).set(reviewer.h).expect(200)).body.approvals[0];
+  expect(await detail()).toMatchObject({ canDecide: true, expiresAt: end, terms: { deadlineSource: 'quote' } });
+  // Move the stored deadline into the past without advancing staff sessions.
+  await db.opsApproval.update({ where: { id: approval.id }, data: { expiresAt: new Date(Date.now() - 1) } });
+  expect(await detail()).toMatchObject({ canDecide: false, status: 'EXPIRED' });
+  expect(await read()).toMatchObject({ pending: false, decision: { status: 'EXPIRED' } });
+  const result = await request(app).post('/api/ops/approvals/' + approval.id + '/approve').set(reviewer.h).send({}).expect(409);
+  expect(result.body.error).toMatch(/expired/i);
+  expect(result.body.error).not.toMatch(/72/);
+  await q.save({ previousId: quoteId }).expect(201);
+  expect((await q.plan()).status).toBe('trialing');
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('uses an earlier offer deadline and never shortens a deal for a customer already holding it', async () => {
+  const q = await fixture(40);
+  const endsAt = new Date(Date.now() + 3600000);
+  const offer = await db.offer.update({ where: { code: q.code }, data: { endsAt } });
+  const { approval } = (await q.submit().expect(202)).body;
+  expect(approval.expiresAt).toBe(endsAt.toISOString());
+  const read = (who: typeof billing) => request(app).get('/api/ops/approvals?id=' + approval.id).set(who.h).expect(200);
+  expect((await read(reviewer)).body.approvals[0].terms.deadlineSource).toBe('offer');
+  expect((await read(sales)).body.approvals[0].terms).toBeNull();
+  await request(app).post('/api/ops/approvals/' + approval.id + '/withdraw').set(billing.h).send({}).expect(200);
+  await db.subscription.update({ where: { accountId: q.accountId }, data: { offerId: offer.id } });
+  const seen = await q.review();
+  const start = Date.now();
+  const next = (await q.submit({ reviewedSubscription: seen.current.updatedAt }).expect(202)).body.approval;
+  expect(Date.parse(next.expiresAt)).toBeGreaterThanOrEqual(start + 72 * 3600000);
+  expect(Date.parse(next.expiresAt)).toBeLessThanOrEqual(Date.now() + 72 * 3600000);
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it.each([
+  ['ended', { endsAt: new Date(0) }],
+  ['discount changed', { value: 5 }],
+  ['duration changed', { durationPeriods: 1 }],
+  ['places filled', { maxRedemptions: 1, redemptions: 1 }],
+] as const)('does not claim an offer that changed between pricing and redemption (%s)', async (_, change) => {
+  const q = await fixture(10);
+  const before = await q.offer();
+  // The pricing reads saw the earlier offer. The conditional write sees
+  // the real, concurrently edited row in the disposable database.
+  const edited = await db.offer.update({ where: { id: before.id }, data: change });
+  const read = vi.spyOn(db.offer, 'findUnique').mockResolvedValue(before);
+  try {
+    await q.submit().expect(409);
+  } finally { read.mockRestore(); }
+  expect((await q.offer()).redemptions).toBe(edited.redemptions);
+  expect((await q.lead()).quoteConvertedAt).toBeNull();
+  expect((await q.plan()).status).toBe('trialing');
 });
 
 it('never leaves a pending request for a quote replaced during submission', async () => {

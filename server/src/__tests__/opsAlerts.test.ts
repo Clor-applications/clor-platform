@@ -26,6 +26,21 @@ const db = <T>(fn: () => Promise<T>) => outsideTenant('test: alerts', fn);
 const HOUR = 3_600_000;
 
 describe('what the alerts job finds', () => {
+  it('routes the daily failed update alert straight to the matching list', async ({ onTestFinished }) => {
+    const { orgId, accountId } = await company('alerts');
+    const webhookId = rnd();
+    const now = Date.now();
+    const data = { orgId, accountId, webhookId, event: 'punch', body: '{}', status: 'FAILED' };
+    onTestFinished(async () => { await db(() => peoplePrisma.webhookDelivery.deleteMany({ where: { webhookId } })); });
+    await db(() => peoplePrisma.webhookDelivery.createMany({ data:
+      Array.from({ length: 10 }, () => ({ ...data, createdAt: new Date(now - HOUR) })),
+    }));
+    const findings = await db(() => collectFindings(now));
+    expect(findings.find(f => f.key === 'webhooks-failing')).toMatchObject({
+      audience: 'SUPPORT', link: { page: 'connections', params: { view: 'webhooks-failed' } },
+    });
+  }, 60_000);
+
   it('an overdue CLOR invoice, an urgent ticket left unanswered, readers offline and a trial about to end', async ({ onTestFinished }) => {
     const c = await company('alrt');
     const now = Date.now();

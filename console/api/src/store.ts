@@ -86,7 +86,7 @@ export interface Store {
   setTotpLastStep(id: string, step: number): Promise<void>;
   addAudit(e: Omit<AuditEvent, 'id' | 'at'>): Promise<AuditEvent>;
   listAudit(f: AuditFilter): Promise<AuditEvent[]>;
-  listIncidents(): Promise<Incident[]>;
+  listIncidents(ticket?: string): Promise<Incident[]>;
   getIncident(id: string): Promise<Incident | null>;
   openIncident(incident: Incident): Promise<boolean>;
   confirmContact(id: string, reviewedEvents: number, event: IncidentContact): Promise<boolean>;
@@ -184,8 +184,9 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
         .sort((a, b) => +b.at - +a.at || Number(b.id) - Number(a.id))
         .slice(0, f.limit);
     },
-    async listIncidents() {
+    async listIncidents(ticket) {
       return [...incidents.values()]
+        .filter(row => ticket === undefined || row.events.some(event => 'kind' in event && event.kind === 'SUPPORT' && event.code === ticket))
         .sort((a, b) => Number(a.step === 'VERIFIED') - Number(b.step === 'VERIFIED') || b.detectedAt - a.detectedAt)
         .slice(0, 50);
     },
@@ -368,8 +369,12 @@ export function pgStore(pool: Pool): Store {
       const r = await q(`SELECT * FROM console_audit_event ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT $${values.length}`, values);
       return r.rows.map(toAudit);
     },
-    async listIncidents() {
-      const rows = await pool.query<IncidentRow>(`SELECT * FROM console_incident ORDER BY (step = 'VERIFIED'), detected_at DESC LIMIT 50`);
+    async listIncidents(ticket) {
+      // Filter before limiting so old tickets remain findable after the recent list rolls over.
+      const filter = ticket === undefined ? '' : 'WHERE events @> $1::jsonb';
+      const rows = await pool.query<IncidentRow>(`SELECT * FROM console_incident ${filter}
+        ORDER BY (step = 'VERIFIED'), detected_at DESC LIMIT 50`,
+        ticket === undefined ? [] : [JSON.stringify([{ kind: 'SUPPORT', code: ticket }])]);
       return rows.rows.map(toIncident);
     },
     async getIncident(id) {

@@ -12,3 +12,15 @@ export function quoteBack(params, go, fallback) {
   if (from === 'subscription') return { backLabel: 'Subscription', back: () => go('customers', {}, account, 'subscription') };
   return fallback;
 }
+
+// Keep each pricing visit tied to its own browser history entry, even across
+// reloads. Avoid copying contact details, search text or notes to that entry.
+const listKeys = new Set(['view', 'status', 'source', 'page', 'dateBy', 'from', 'to', 'hide']);
+export function demoReturnPath(params) {
+  const { from, account, via } = params;
+  if (from === 'my-work') return { from };
+  if (from === 'account' && account) return { from, account, ...(via === 'my-work' && { via }) };
+  if (from === 'trials' || from === 'subscription') return quoteOrigin(params);
+  return Object.fromEntries(Object.entries(params).filter(([key, value]) =>
+    listKeys.has(key) && (key !== 'from' && key !== 'to' || /^\d{4}-\d{2}-\d{2}$/.test(value))));
+}

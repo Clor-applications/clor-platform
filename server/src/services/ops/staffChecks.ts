@@ -41,6 +41,26 @@ export async function staffChecks() {
   return Promise.all(checks.map(async key => ({ key, ...await read(db, key) })));
 }
 
+// Home needs a signal even when a failed check produced no open alerts.
+// Keep the scheduled result separate from any later one-off owner retry.
+export async function homeStaffChecks() {
+  const settings = await db.platformSetting.findMany({
+    where: { key: { in: checks.map(store) } }, select: { key: true, value: true },
+  });
+  return checks.flatMap(key => {
+    const setting = settings.find(s => s.key === store(key));
+    if (!setting) return [];
+    const { current, runs } = saved.parse(setting.value);
+    if (!current.enabled) return [];
+    const { version, team, at, enabled } = current;
+    const recent = runs.filter(r => r.version === version);
+    const scheduled = recent.find(r => !r.retry);
+    return [{ key, current: { version, team, at, enabled }, runs: recent
+      .filter((r, index) => index === 0 || r === scheduled)
+      .map(({ at, version, failed, retry }) => ({ at, version, failed, retry })) }];
+  });
+}
+
 type Match = {
   key: string; title: string; detail: string; accountId: string | null;
   link: { page: string; id: string; tab?: string };

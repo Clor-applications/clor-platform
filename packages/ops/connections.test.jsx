@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ opsBrokenConnections: vi.fn() }));
 vi.mock('./api', () => api);
 
+import { FailedUpdates } from './FailedUpdates';
 import { BrokenConnections } from './Connections';
 
 beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
@@ -87,4 +88,51 @@ it('marks an old zero unknown and keeps it out of current waiting totals', async
   expect(screen.getByText(/last report showed 0 waiting/)).toBeVisible();
   expect(screen.queryByText(/Punches waiting at the office · 0/)).toBeNull();
   expect(screen.queryByText(/Count unchanged/)).toBeNull();
+});
+
+it('keeps a company warning visible with an online reader and removes it after a successful recheck', async () => {
+  const base = { items: [], kinds: {}, customers: 0 };
+  const alert = { id: 'w', kind: 'no-punches', openedAt: '2026-12-24T19:00:00Z', company: 'Mysuru', customer: 'Kaveri Foods', accountId: 'a1' };
+  api.opsBrokenConnections.mockResolvedValueOnce({ ...base, attendanceAlerts: { total: 1, items: [alert] } })
+    .mockResolvedValue({ ...base, attendanceAlerts: { total: 0, items: [] } });
+  const openCustomer = vi.fn();
+  render(<BrokenConnections openCustomer={openCustomer} />);
+  const warnings = within(await screen.findByRole('region', { name: /Open attendance alerts/ }));
+  expect(warnings.getByText('Mysuru')).toBeVisible();
+  expect(warnings.getByText(/25 Dec 2026.*IST/)).toBeVisible();
+  expect(screen.queryByText(/day-long outages reported/)).toBeNull();
+  fireEvent.click(warnings.getByText('No punches received when the alert opened'));
+  expect(warnings.getByText(/Compare the reader log.*before payroll/)).toBeVisible();
+  fireEvent.click(warnings.getByRole('button', { name: 'Kaveri Foods' }));
+  expect(openCustomer).toHaveBeenCalledWith('a1');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(await screen.findByText(/day-long outages reported/)).toBeVisible();
+  expect(screen.queryByRole('region', { name: /Open attendance alerts/ })).toBeNull();
+});
+
+describe('Failed app updates', () => {
+  it('separates failures from waiting updates and opens the affected account without resending', async () => {
+    api.opsBrokenConnections.mockResolvedValue({ view: 'webhooks-failed', total: 5, unavailable: 1, truncated: true,
+      items: [{ customer: 'Kaveri Foods', accountId: 'a1', failed: 2, oldestAt: '2026-12-27T19:00:00Z' }] });
+    const open = vi.fn();
+    render(<FailedUpdates openCustomer={open} go={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kaveri Foods' }));
+    expect(open).toHaveBeenCalledWith('a1');
+    expect(api.opsBrokenConnections).toHaveBeenCalledWith('webhooks-failed');
+    expect(screen.getByText(/Showing the first/)).toHaveTextContent('1 customer');
+    expect(screen.getByText(/unavailable accounts/)).toHaveTextContent('1');
+    expect(screen.getByText(/Support checks daily/)).toBeVisible();
+    expect(screen.getByText(/28 Dec 2026/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /resend/i })).toBeNull();
+  });
+
+  it('rejects an old server response and lets Support check again', async () => {
+    api.opsBrokenConnections.mockResolvedValueOnce({ items: [], total: 0 })
+      .mockResolvedValue({ view: 'webhooks-failed', items: [], total: 0, unavailable: 0, truncated: false });
+    render(<FailedUpdates go={vi.fn()} />);
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText(/No failed updates/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/No failed updates/)).toBeVisible();
+  });
 });

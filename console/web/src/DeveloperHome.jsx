@@ -33,13 +33,16 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
   const activeById = new Map(feed?.alarms?.map((alarm) => [alarm.id, alarm]));
   const tracked = open.filter(item => !review.changed.has(item.id)).map((incident) => {
     const alarm = activeById.get(incident.alarmId);
-    const firing = available && incidentReading(incident, alarm) === 'ALARM';
+    const reading = available && incidentReading(incident, alarm);
+    const firing = reading === 'ALARM';
+    const cleared = reading === 'OK' && !feed.preview;
     const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
     const latest = evidence.at(-1)?.request;
     return {
       key: incident.id, priority: firing ? 0 : 1, title: checkTitle(alarm, incident.alarmId),
       detail: [latest?.operation, available && !feed.preview && supportSummary(linkedTickets(incident)), openedBy(incident), available && !feed.preview && contactSummary(incident.contact), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
-      time: incident.detectedAt, label: firing ? 'Action needed now' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
+      time: cleared ? alarm.changedAt : incident.detectedAt,
+      label: firing ? 'Action needed now' : cleared ? 'Check recovery' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
       guide: incidentGuide(incident.alarmId, evidence),
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
     };
@@ -73,7 +76,7 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
     label: 'Review needed', tone: 'warn', href: '/notifications', action: 'Find saved check', icon: Activity,
   });
   for (const check of rows.filter(({ key, tone }) => ['tests', 'security', 'backup', 'migration'].includes(key) && tone === 'bad')) {
-    const title = { tests: 'Main branch checks are failing', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
+    const title = { tests: 'Software checks need attention', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
     checks.unshift({ key: check.key, priority: 2, title, detail: check.fact, time: check.since || check.checkedAt,
       label: check.state, tone: 'bad', href: '/overview', action: 'Review check status', icon: Activity });
   }
@@ -221,7 +224,10 @@ export default function DeveloperHome({ me, go, notifications }) {
     </div>
     <CheckSummary overview={overview} go={go} />
     <div className="con-home-quick">
-      {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
+      <div className="con-home-lookups">
+        <HomeLink go={go} href="/monitoring?focus=ticket" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find by ticket <ArrowRight size={16} aria-hidden="true" /></HomeLink>
+        {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
+      </div>
       <form role="search" aria-label="Search the Knowledge base" onSubmit={(event) => {
         event.preventDefault();
         const query = event.currentTarget.elements.namedItem('developer-knowledge-search').value.trim();

@@ -1,3 +1,5 @@
+import { outsideTenant } from '../utils/tenantScope.js';
+import { collectFindings } from '../services/ops/alerts.js';
 import { afterAll, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../app.js';
@@ -107,4 +109,101 @@ it('keeps a promised call with Support after a public update, including a replay
   expect(waiting.body.items).toEqual([]);
   const ask = (await post({ body: 'Does that time work?', keepWithSupport: false, submissionId: crypto.randomUUID(), reviewedAt: sent.ticket.updatedAt }).expect(200)).body;
   expect(ask.ticket).toMatchObject({ status: 'WAITING', followUp: sent.ticket.followUp });
+}, 60000);
+
+it('keeps one owner after competing plans and retires a reply deadline once, without closing the case', async ({ onTestFinished }) => {
+  const client = await company('reply'), first = await staff('SUPPORT'), second = await staff('SUPPORT');
+  const { accountId } = client;
+  const ticket = await db.supportTicket.create({ data: { accountId, openedByUserId: client.userId, subject: rnd() } });
+  onTestFinished(async () => { await db.supportTicket.deleteMany({ where: { accountId } }); });
+  const url = '/api/ops/tickets/' + ticket.id;
+  const dueAt = new Date(Date.now() + 60000).toISOString();
+  const plan = (op: typeof first, task: string, reviewedAt: string) => request(app).put(url + '/follow-up').set(op.h)
+    .send({ action: 'schedule', assignedOperatorId: op.userId, task, dueAt, reviewedAt });
+  const results = await Promise.all([first, second].map(op => plan(op, 'REPLY', ticket.updatedAt.toISOString())));
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  const [winner, other] = results[0].status === 200 ? [first, second] : [second, first];
+  const queue = async (op: typeof first) => (await request(app).get('/api/ops/my-work').set(op.h)
+    .query({ q: ticket.subject, kind: 'ticket', view: 'mine', report: 'summary' }).expect(200)).body;
+  expect((await queue(other)).total).toBe(0);
+  const overdue = await db.supportTicket.update({ where: { id: ticket.id }, data: { followUpAt: new Date(Date.now() - 5000) } });
+  const taskAlert = () => outsideTenant('test: overdue reply', async () =>
+    (await collectFindings()).filter(f => f.key.startsWith('ticket-task:' + ticket.id + ':')));
+  expect((await queue(winner)).workload.overdue.support).toBe(1);
+  expect(await taskAlert()).toHaveLength(1);
+  const reply = { body: 'Please confirm the branch.', reviewedAt: overdue.updatedAt.toISOString(), submissionId: crypto.randomUUID() };
+  const send = (payload: object) => request(app).post(url + '/reply').set(winner.h).send(payload);
+  await send({ ...reply, submissionId: crypto.randomUUID(), reviewedAt: ticket.updatedAt.toISOString() }).expect(409);
+  await send({ ...reply, submissionId: crypto.randomUUID(), internal: true }).expect(200);
+  expect((await queue(winner)).items).toMatchObject([{ timing: 'overdue', ticketAction: 'REPLY' }]);
+  mail.mockClear();
+  const answered = (await send(reply).expect(200)).body.ticket;
+  expect(answered).toMatchObject({ followUp: null, assignedTo: { id: winner.userId }, status: 'WAITING' });
+  expect(await queue(winner)).toMatchObject({ items: [{ id: ticket.id, dueAt: null, ticketAction: null, waiting: true }], counts: { overdue: 0 } });
+  expect((await queue(winner)).workload.overdue.support).toBeUndefined();
+  expect(await taskAlert()).toHaveLength(0);
+  const next = (await plan(winner, 'CALL', answered.updatedAt).expect(200)).body.ticket;
+  const replay = (await send(reply).expect(200)).body;
+  expect(replay).toMatchObject({ replayed: true, ticket: { followUp: next.followUp, updatedAt: next.updatedAt } });
+  expect(mail).toHaveBeenCalledTimes(1);
+  expect(await db.supportMessage.count({ where: { ticketId: ticket.id, internal: false } })).toBe(1);
+}, 60000);
+
+it('finishes a wait for a client reply while preserving the owner, a replacement plan and unrelated promises', async ({ onTestFinished }) => {
+  const client = await company('waiting'), agent = await staff('SUPPORT');
+  const { accountId } = client;
+  onTestFinished(async () => { await db.supportTicket.deleteMany({ where: { accountId } }); });
+  for (const task of ['CALL', 'CHECK_ENGINEERING', 'REPLY', 'CHECK_CLIENT']) {
+    const ticket = await db.supportTicket.create({ data: { accountId, openedByUserId: client.userId, subject: rnd(), status: 'WAITING',
+      assignedOperatorId: agent.userId, followUpAction: task, followUpAt: new Date(Date.now() - 1000) } });
+    const url = '/api/support/tickets/' + ticket.id + '/reply';
+    const reply = { body: 'It was the main branch.', reviewedAt: ticket.updatedAt.toISOString(), submissionId: crypto.randomUUID() };
+    const send = () => request(app).post(url).set(at(client)).send(reply).expect(200);
+    const visible = (await send()).body.ticket;
+    expect(visible).not.toHaveProperty('followUp');
+    const row = () => db.supportTicket.findUniqueOrThrow({ where: { id: ticket.id } });
+    expect(await row()).toMatchObject({ status: 'OPEN', assignedOperatorId: agent.userId,
+      followUpAction: task === 'CHECK_CLIENT' ? null : task, followUpAt: task === 'CHECK_CLIENT' ? null : ticket.followUpAt });
+    const due = new Date(Date.now() + 60000);
+    await db.supportTicket.update({ where: { id: ticket.id }, data: { followUpAction: 'CHECK_CLIENT', followUpAt: due } });
+    expect((await send()).body.replayed).toBe(true);
+    expect((await row()).followUpAt).toEqual(due);
+  }
+}, 60000);
+
+it('returns a failed client check to Support without chasing a reply already received', async ({ onTestFinished }) => {
+  const client = await company('retest'), agent = await staff('SUPPORT');
+  const { accountId } = client;
+  onTestFinished(async () => { await db.supportTicket.deleteMany({ where: { accountId } }); });
+  const ticket = await db.supportTicket.create({ data: { accountId, openedByUserId: client.userId, subject: rnd(), status: 'OPEN',
+    assignedOperatorId: agent.userId, followUpAction: 'CHECK_CLIENT', followUpAt: new Date(Date.now() + 60000) } });
+  const pending = (await request(app).post('/api/ops/tickets/' + ticket.id + '/reply').set(agent.h)
+    .send({ body: 'Please check again.', requestCheck: true, reviewedAt: ticket.updatedAt.toISOString() }).expect(200)).body.ticket;
+  expect(pending.followUp.action).toBe('CHECK_CLIENT');
+  await request(app).post('/api/support/tickets/' + ticket.id + '/check').set(at(client))
+    .send({ result: 'FAILED', reviewedAt: pending.updatedAt, note: 'Still missing.' }).expect(200);
+  const mine = await request(app).get('/api/ops/my-work').set(agent.h).query({ accountId, view: 'mine' }).expect(200);
+  expect(mine.body.items).toMatchObject([{ id: ticket.id, waiting: false, checkState: 'FAILED', ticketAction: null, dueAt: null }]);
+}, 60000);
+
+it('preserves a plan for an unversioned reply and preserves separate promises through a failed retest', async ({ onTestFinished }) => {
+  const client = await company('promise'), agent = await staff('SUPPORT');
+  const { accountId } = client;
+  onTestFinished(async () => { await db.supportTicket.deleteMany({ where: { accountId } }); });
+  for (const task of ['REPLY', 'CALL', 'CHECK_ENGINEERING']) {
+    const due = new Date(Date.now() + 60_000);
+    const ticket = await db.supportTicket.create({ data: { accountId, openedByUserId: client.userId, subject: rnd(),
+      assignedOperatorId: agent.userId, followUpAction: task, followUpAt: due } });
+    const send = (payload: object) => request(app).post('/api/ops/tickets/' + ticket.id + '/reply').set(agent.h).send(payload).expect(200);
+    const legacy = (await send({ body: 'A short update from an earlier version.' })).body.ticket;
+    expect(legacy.followUp).toEqual({ action: task, dueAt: due.toISOString() });
+    const pending = (await send({ body: 'Check the date shown.', reviewedAt: legacy.updatedAt, requestCheck: true })).body.ticket;
+    expect(pending.followUp).toEqual(task === 'REPLY' ? null : legacy.followUp);
+    await request(app).post('/api/support/tickets/' + ticket.id + '/check').set(at(client))
+      .send({ result: 'FAILED', reviewedAt: pending.updatedAt, note: 'Still not working.' }).expect(200);
+    expect(await db.supportTicket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({
+      status: 'OPEN', checkState: 'FAILED', assignedOperatorId: agent.userId, followUpAt: task === 'REPLY' ? null : due,
+      followUpAction: task === 'REPLY' ? null : task,
+    });
+  }
 }, 60000);

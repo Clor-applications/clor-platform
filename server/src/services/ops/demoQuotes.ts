@@ -18,7 +18,8 @@ export type SavedQuote = {
   validThrough: string;
 };
 
-export const expired = (date: string) => !(Date.parse(date + 'T23:59:59.999+05:30') > Date.now());
+export const quoteExpiry = (date: string) => new Date(date + 'T23:59:59.999+05:30');
+export const expired = (date: string) => !(quoteExpiry(date).getTime() > Date.now());
 
 export function checkQuote(saved: unknown, deal: Deal, renewal: number | null) {
   if (!saved) throw new DealError('This quote was replaced, used or belongs to another account. Reopen the demo request.', 409);

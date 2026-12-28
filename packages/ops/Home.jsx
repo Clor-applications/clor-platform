@@ -8,11 +8,13 @@ import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
 import welcomeScene from './assets/ops-scene.webp';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
-import { Err, Loading, ROLE, Tabs, day, may, useRowBusy, errorWords } from './kit';
+import { Err, Loading, ROLE, Tabs, day, when, may, useRowBusy, errorWords } from './kit';
 import { workerName } from './Health';
 import { daysLeft } from './trialDays';
+import { daysLate, paymentCheck } from './invoiceFollowUp';
 import { inr } from './money';
 import { opsAudit, opsHandover, opsHealth, opsHome, opsMarkQueue, opsOverview, opsUnmarkQueue, opsWriteHandover } from './api';
+import { useStaffAttention } from './useStaffAttention';
 import { Button } from '@ui/components/ui/Primitives';
 import { FigureLedger, PartsRing, ViewSwitch } from '@ui/components/ui/FigureViews';
 
@@ -50,6 +52,7 @@ const getOverview = () => opsOverview();
 const getHome = () => opsHome();
 const getHealth = () => opsHealth();
 const getAudit = () => opsAudit({});
+const openEndingTrials = (go, has) => has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'ending' });
 
 export function Home({ go, has, me }) {
   const ov = usePart(getOverview);
@@ -122,9 +125,15 @@ export function Home({ go, has, me }) {
         <div className="dashboard-panel ops-home-wide"><NeedsAction role={me?.role} d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
         <div className="dashboard-panel"><Handover canWrite={canTriage} /></div>
         {views.length > 0 && views[0].points.some(point => point.value > 0) && (
-          <section className="dashboard-panel ops-signups" aria-labelledby="ops-signups">
-            <h2 id="ops-signups" className="ops-h2">Sign-ups</h2>
-            <ViewSwitch views={views} label="Sign-ups, how to look" />
+          <section className="dashboard-panel ops-signups ops-section" aria-labelledby="ops-signups">
+            <h2 id="ops-signups" className="ops-h2">New accounts</h2>
+            <p className="ws-card-blurb">Weekly Support review · Who still needs help with setup?</p>
+            <ViewSwitch views={views} initial="weeks" label="Sign-up period" />
+            {has('customers') && ov.d.newThisWeek > 0 && (
+              <div><button type="button" className="ops-link" onClick={() => go('customers', { status: 'new-week' })}>
+                Review {nf(ov.d.newThisWeek, 'account', 'accounts')} from the past 7 full days
+              </button></div>
+            )}
           </section>
         )}
         <div className="dashboard-panel"><RecentActions d={audit.d} error={audit.error} onRetry={audit.reload} go={go} has={has} /></div>
@@ -153,22 +162,21 @@ function Figures({ d, error, onRetry, go, has }) {
     label: 'Customer accounts',
     value: all.toLocaleString('en-IN'),
     words: people ? `${people} signed up` : 'Accounts on CLOR',
-    pill: d.newThisWeek ? `+${d.newThisWeek} this week` : 'None new this week',
-    tone: d.newThisWeek ? 'pos' : undefined,
   };
+  const accountList = status => has('customers') ? () => go('customers', { status }) : undefined;
   const rows = [
-    { key: 'paying', label: 'Paying', sub: `${pct}% of accounts`, value: paying, share: share(paying), tone: 'pos', onClick: () => go('customers', { status: 'active' }) },
+    { key: 'paying', label: 'Active subscriptions', sub: `${pct}% of accounts`, value: paying, share: share(paying), tone: 'pos', onClick: accountList('subscribed') },
     {
       key: 'trials',
-      label: 'Trials ending in 7 days',
-      sub: 'Each owner is emailed before it ends',
+      label: 'Trials ending in the next 7 days',
+      sub: 'Check contact preferences before following up',
       value: d.trialsEndingIn7d,
       share: share(d.trialsEndingIn7d),
       tone: 'warn',
-      onClick: () => (has('trials') ? go('trials') : go('customers', { status: 'trialing' })),
+      onClick: has('trials') || has('customers') ? () => openEndingTrials(go, has) : undefined,
     },
-    { key: 'legacy', label: 'Older accounts with no plan', sub: 'Every app is open to them: move each to a plan', value: d.legacy ?? 0, share: share(d.legacy), tone: 'neg', onClick: () => go('customers') },
-    { key: 'suspended', label: 'Suspended', sub: 'Signed out until staff bring them back', value: d.suspended ?? 0, share: share(d.suspended), onClick: () => go('customers', { status: 'suspended' }) },
+    { key: 'legacy', label: 'Older accounts with no plan', sub: 'Review unrestricted access with the account owner', value: d.legacy ?? 0, share: share(d.legacy), tone: 'neg', onClick: accountList('legacy') },
+    { key: 'suspended', label: 'Suspended', sub: 'Signed out until staff bring them back', value: d.suspended ?? 0, share: share(d.suspended), onClick: accountList('suspended') },
   ];
   return <div className="dashboard-panel"><FigureLedger label="Customers in numbers" hero={hero} rows={rows} /></div>;
 }
@@ -247,8 +255,8 @@ const renewIn = (at, now) => {
   return d <= 0 ? 'Today' : d === 1 ? 'Tomorrow' : `In ${d} days`;
 };
 const daysOverdue = (due, now) => {
-  const d = Math.floor((now - new Date(due).getTime()) / DAY);
-  return d < 1 ? 'due today' : n(d, 'day overdue', 'days overdue');
+  const d = daysLate(due, now);
+  return d < 1 ? 'Due time passed today' : n(d, 'day overdue', 'days overdue');
 };
 
 /**
@@ -257,7 +265,7 @@ const daysOverdue = (due, now) => {
  * ticket. A group shows five; "See all" opens its list already filtered to the
  * same rows, and is left out where the list has no such filter yet.
  */
-function workGroups(d, go, has, now) {
+function workGroups(d, go, has, now, role) {
   const w = d.work || {};
   const items = (k) => w[k]?.items || [];
   const total = (k) => Math.max(w[k]?.total || 0, items(k).length);
@@ -265,8 +273,8 @@ function workGroups(d, go, has, now) {
   return [
     {
       k: 'trials',
-      title: 'Trials ending this week',
-      more: seeAll('trials', () => (has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'trialing' }))),
+      title: 'Trials ending in the next 7 days',
+      more: seeAll('trials', () => openEndingTrials(go, has)),
       rows: items('trials').map((t) => ({
         id: t.accountId,
         pill: [daysLeft(t.trialEndsAt, now).replace(/^./, (c) => c.toUpperCase()), 'warn'],
@@ -281,11 +289,12 @@ function workGroups(d, go, has, now) {
       more: seeAll('invoices', () => go('invoices', { status: 'OVERDUE' })),
       rows: items('invoices').map((i) => ({
         id: i.id,
-        pill: ['Overdue', 'danger'],
+        pill: i.paymentStarted ? ['Check payment', 'warn'] : ['Overdue', 'danger'],
         title: i.customer || 'A customer',
         sub: (
           <>
             <span className="ui-mono">{i.number || 'No number'}</span> · {daysOverdue(i.dueDate, now)}
+            {i.paymentStarted && <span className="ws-item-sub">{paymentCheck}</span>}
           </>
         ),
         money: i.total,
@@ -315,14 +324,21 @@ function workGroups(d, go, has, now) {
       k: 'approvals',
       title: 'Approvals waiting',
       more: seeAll('approvals', () => go('approvals')),
-      rows: items('approvals').map((a) => ({
-        id: a.id,
-        pill: ['Waiting', 'warn'],
-        title: a.summary,
-        sub: [a.kindWord, a.customer, a.askedBy && `asked by ${a.askedBy}`].filter(Boolean).join(' · '),
-        end: ago(a.createdAt),
-        open: () => go('approvals'),
-      })),
+      rows: has('approvals') ? items('approvals').map((a) => {
+        const canReview = a.canDecide === true && !a.mine && may(role, 'BILLING');
+        return {
+          id: a.id,
+          pill: ['Waiting', 'warn'],
+          title: a.summary,
+          label: a.customer ? a.summary + ' for ' + a.customer : a.summary,
+          sub: [a.kindWord, a.customer, a.mine ? 'asked by you' : a.askedBy && 'asked by ' + a.askedBy].filter(Boolean).join(' · '),
+          advice: a.mine ? 'Your request needs another reviewer.' : canReview
+            ? 'Review the terms before deciding.' : 'Finance or an Ops owner can review this request.',
+          deadline: a.expiresAt,
+          canTake: canReview,
+          open: () => go('approvals', { from: 'home' }, a.id),
+        };
+      }) : [],
     },
     {
       k: 'payments',
@@ -384,12 +400,23 @@ function workGroups(d, go, has, now) {
 }
 
 /** What Home still knows only as a number: each opens its list. */
-function countRows(d, go, has, role) {
+function countRows(d, go, has, role, attention) {
   const pricing = may(role, 'SALES', 'BILLING') && quotePricingAdvice(d.demoPricingStatus, role);
   const reviewBook = d.demoPricingStatus !== 'UNAVAILABLE' && may(role, 'BILLING');
   const pricePage = reviewBook ? 'pricing' : 'demoPricing';
   const listed = (k) => Boolean(d.work?.[k]?.items?.length);
+  const problem = attention[0];
+  const checksUnavailable = d.staffChecks === null;
   return [
+    has('alerts') && (checksUnavailable || problem) ? {
+      k: 'staffChecks', tag: 'Platform', tone: 'warn', action: 'Review staff checks',
+      title: checksUnavailable ? 'Staff checks could not be verified'
+        : attention.length > 1 ? 'Two staff checks need review' : problem.title,
+      note: checksUnavailable || attention.length > 1
+        ? 'Check new enquiries and attendance manually. Ask an Ops owner to verify both rules.'
+        : problem.team + (problem.key === 'sync' ? ' · Check attendance before payroll.' : ' · Check new enquiries before calling.'),
+      open: () => go('alerts', { section: 'automations' }),
+    } : null,
     d.alertsOpen
       ? { k: 'alerts', tag: 'Platform', tone: d.alertsCritical ? 'danger' : 'warn', label: 'Alerts', title: n(d.alertsOpen, 'alert is open', 'alerts are open'), note: d.alertsCritical ? `${n(d.alertsCritical, 'is urgent', 'are urgent')}` : 'Nothing urgent', open: () => go('alerts') }
       : null,
@@ -424,7 +451,7 @@ function countRows(d, go, has, role) {
         }
       : null,
     d.trialsEnding && !listed('trials')
-      ? { k: 'trials', tag: 'Trials', tone: 'warn', label: 'Trials ending this week', title: n(d.trialsEnding, 'trial ends this week', 'trials end this week'), note: `${n(d.trialsEnding, 'trial ends', 'trials end')} in the next 7 days`, open: () => (has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'trialing' })) }
+      ? { k: 'trials', tag: 'Trials', tone: 'warn', label: 'Trials ending in the next 7 days', title: `${n(d.trialsEnding, 'trial ends', 'trials end')} in the next 7 days`, note: 'Check the latest contact before calling.', open: () => openEndingTrials(go, has) }
       : null,
     d.failedPayments && !listed('payments')
       ? { k: 'payments', tag: 'Billing', tone: 'danger', label: 'Failed payments', title: n(d.failedPayments, 'payment failed', 'payments failed'), note: `${n(d.failedPayments, 'payment', 'payments')} this week could not be applied`, open: () => (has('payments') ? go('payments', { status: 'failed-week' }) : go('customers', { status: 'overdue' })) }
@@ -450,7 +477,7 @@ const QUEUE_PART = {
   trials: 'customers', quiet: 'customers', stalled: 'customers', suspended: 'customers',
   pricing: 'money', invoices: 'money', payments: 'money', renewals: 'money', approvals: 'money', overdue: 'money',
   tickets: 'support',
-  alerts: 'platform', emails: 'platform',
+  alerts: 'platform', staffChecks: 'platform', emails: 'platform',
 };
 const partOf = (k) => QUEUE_PART[k] || 'customers';
 const QUEUE_FILTERS = [['all', 'All'], ['mine', 'Mine'], ['customers', 'Customers'], ['money', 'Money'], ['support', 'Support'], ['platform', 'Platform']];
@@ -488,11 +515,12 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
     });
     if (ok) mark(opsMarkQueue, key, 'MINE');
   };
-  const all = d ? workGroups(d, go, has, now) : [];
+  const all = d ? workGroups(d, go, has, now, role) : [];
   const putAway = all.reduce((sum, g) => sum + g.rows.filter((r) => later.has(`${g.k}:${r.id}`)).length, 0);
   const [filter, setFilter] = useState('all');
   const visible = all.map((g) => ({ ...g, rows: showLater ? g.rows : g.rows.filter((r) => !later.has(`${g.k}:${r.id}`)) })).filter((g) => g.rows.length);
-  const allCounts = d ? countRows(d, go, has, role) : [];
+  const attention = useStaffAttention(d?.staffChecks);
+  const allCounts = d ? countRows(d, go, has, role, attention) : [];
   const isMine = (g, r) => Boolean(marks.mine?.[`${g.k}:${r.id}`]?.me);
   /* How many rows each filter holds, so an empty one is not offered. "Mine" counts rows taken; a count row cannot be taken. */
   const size = {
@@ -539,8 +567,10 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
                     <div className={`ops-need${canMark || holder ? ' ops-need--marks' : ''}`}>
                       <span className={`ws-pill ws-pill--${r.pill[1]}`}>{r.pill[0]}</span>
                       <span className="ws-item-text">
-                        <button type="button" className="ws-name-link justify-self-start text-left" onClick={r.open}>{r.title}</button>
+                        <button type="button" className="ws-name-link justify-self-start text-left" aria-label={r.label} onClick={r.open}>{r.title}</button>
                         <span className="ws-item-sub">{r.sub}</span>
+                        {r.advice && <span className="ws-item-sub">{r.advice}</span>}
+                        {r.deadline && <time className="ws-item-sub" dateTime={r.deadline}>Expires {when(r.deadline)} IST</time>}
                       </span>
                       {r.money != null ? (
                         <span className="ops-need-detail ops-ink text-right tabular-nums">{inr(r.money)}{r.end ? <span className="ws-item-end"> {r.end}</span> : null}</span>
@@ -553,14 +583,14 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
                           {canMark ? (
                             <>
                               {holder?.me ? (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`Let go: ${r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'MINE')}>Let go</button>
-                              ) : (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`${holder ? 'Take over' : 'Mine'}: ${r.title}`} onClick={() => (holder ? takeOver(key, r, holder) : mark(opsMarkQueue, key, 'MINE'))}>{pending ? 'Saving…' : holder ? 'Take over' : 'Mine'}</button>
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`Let go: ${r.label || r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'MINE')}>Let go</button>
+                              ) : r.canTake === false ? null : (
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`${holder ? 'Take over' : 'Mine'}: ${r.label || r.title}`} onClick={() => (holder ? takeOver(key, r, holder) : mark(opsMarkQueue, key, 'MINE'))}>{pending ? 'Saving…' : holder ? 'Take over' : 'Mine'}</button>
                               )}
                               {away ? (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`Bring back: ${r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'LATER')}>Bring back</button>
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`Bring back: ${r.label || r.title}`} onClick={() => mark(opsUnmarkQueue, key, 'LATER')}>Bring back</button>
                               ) : (
-                                <button type="button" className="ops-link" disabled={pending} aria-label={`Not today: ${r.title}`} onClick={() => mark(opsMarkQueue, key, 'LATER')}>Not today</button>
+                                <button type="button" className="ops-link" disabled={pending} aria-label={`Not today: ${r.label || r.title}`} onClick={() => mark(opsMarkQueue, key, 'LATER')}>Not today</button>
                               )}
                             </>
                           ) : null}

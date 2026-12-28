@@ -39,4 +39,18 @@ Use an isolated environment. Alert thresholds affect all companies. Release the 
 3. Simulate a lost save response followed by an unavailable alert list. Confirm that saving stays disabled. Select **Check current thresholds**. If the saved values match the draft, the page should explain that no further save is needed. Otherwise compare the values before editing again. Neither outcome should send a second save.
 4. Use the keyboard at 320, 390 and 1440 pixels. Check the recovery button takes focus, fields stay within their columns and the page fits without horizontal scrolling.
 
+5. Repeat while the threshold read is deliberately slow. Move focus to the settings heading before the reply. Focus should stay there. Collapse the section and confirm a late reply never moves focus inside it.
+
 The automated checks are in `packages/ops/alerts.test.jsx` and `server/src/__tests__/opsAlerts.test.ts`.
+
+## A rule failed or stopped reporting
+
+Start on **Ops → Overview → Needs you today**. An empty alert list can coexist with a failed check. **Review staff checks** opens the current rules. The 20-minute warning allows two normal ten-minute intervals. It is independent of the waiting time set for enquiries or queued records.
+
+1. With a disposable company, enable a rule. Check that it can wait for its first result. Leave the screen open, then return after two intervals with no scheduled result. An overdue result should prompt a fresh read. A failed run should appear immediately on the next read, even if no alerts opened.
+2. Choose **Check alert schedule**. Check the alert job and use **Return to staff checks**. An on-time job can still contain a failed rule. If the result remains overdue or the job is unavailable, tell the engineer on duty the rule name and time. Check the original work with the named team. Verify the attendance register before payroll. Check ownership and contact history before calling an enquirer.
+3. Only an Ops owner can retry a failed rule. A missing scheduled result alone must never trigger a retry. Even after a successful manual retry, verify a new scheduled result for the current version. An older version cannot clear this warning. Paused rules should have no late warning.
+4. Interrupt the settings read. Verify that open alerts stay visible and an unsaved rule stays disabled until a good read. A missing settings response must not look like two disabled rules.
+5. As a Console Viewer, search **staff checks**. Choose the reported result and prepare a private note. Confirm no customer data or search words appear in the link or note. Check a reported double charge and a wrong-company report take priority.
+
+Release the platform service before Ops. Console guidance ships separately. No rule, schedule, company preference or database structure changes on release. After deployment, verify with an approved staff account and a real scheduled run. Do not pause production rules for this exercise.

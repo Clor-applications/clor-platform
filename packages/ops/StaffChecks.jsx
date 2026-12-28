@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useStaffAttention } from './useStaffAttention';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { opsPreviewStaffCheck, opsPublishStaffCheck, opsRetryStaffCheck } from './api';
 import { Err, countsChanged, errorWords, when } from './kit';
@@ -26,7 +27,7 @@ function Outcome({ run }) {
   </>;
 }
 
-function StaffRule({ row, canEdit, reload }) {
+function StaffRule({ row, canEdit, reload, problem, go }) {
   const { key, current, versions, runs } = row;
   const { title, help, choices } = checks[key];
   const [draft, setDraft] = useState(null);
@@ -91,9 +92,20 @@ function StaffRule({ row, canEdit, reload }) {
     <h3>{title} · {current.enabled ? 'On' : current.version ? 'Paused' : 'Off'}</h3>
     <p>{help}</p>
     <p><strong>{teams[current.team]}</strong> · {current.minutes} minutes · {choices[current.scope]}</p>
-    {last ? <div>Last check {when(last.at)} · <Outcome run={last} /></div> :
-      current.enabled && <p>Waiting for the first check of this version.</p>}
-    {failed(row) && <p role="alert">Check the work manually. An owner can retry this rule. If it fails again, ask Engineering for help.</p>}
+    {last ? <div>Last {last.retry ? 'manual retry' : 'scheduled check'} {Number.isFinite(Date.parse(last.at)) ? when(last.at) + ' IST' : '· time unavailable'} · <Outcome run={last} /></div> :
+      current.enabled && !problem && <p>Waiting for the first check of this version.</p>}
+    {problem && <div className="ws-notice grid gap-2" role="status">
+      {problem.reason === 'failed'
+        ? <p>Check the work manually. An owner can retry this rule. If it fails again, ask Engineering for help.</p>
+        : <p>{problem.reason === 'late'
+          ? 'The scheduled result is overdue. This list shows no scheduled check in the past 20 minutes.'
+          : 'Could not verify the check time.'} Refresh Alerts. If still unclear, ask the engineer on duty to check the schedule. A manual retry does not confirm the schedule is working.</p>}
+      <p>{teams[current.team]} · {key === 'lead' ? 'Check who owns each new enquiry before calling.' : 'Compare the office queue with the attendance register before payroll. Do not repeat an import.'}</p>
+      {go && <div className="ops-check-actions">
+        {key === 'lead' && <button type="button" className="ws-btn" onClick={() => go('demos', { status: 'NEW' })}>Check new enquiries</button>}
+        <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('health', { from: 'staff-checks' })}>Check alert schedule</button>
+      </div>}
+    </div>}
     {canEdit && !draft && pausing === null && <div className="ops-check-actions">
       <button className="ws-btn" disabled={busy} onClick={() => edit({ ...current })}>{current.enabled ? 'Edit check' : current.version ? 'Review and resume' : 'Set up check'}</button>
       {current.enabled && <button className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => { edit(null); setPausing(current.version); }}>Pause</button>}
@@ -145,15 +157,16 @@ function StaffRule({ row, canEdit, reload }) {
   </section>;
 }
 
-export default function StaffChecks({ rows, canEdit, reload, expanded, fresh }) {
+export default function StaffChecks({ rows, canEdit, reload, expanded, fresh, go }) {
+  const attention = useStaffAttention(rows);
   if (!rows.length) return null;
   return <details className="ops-more" open={Boolean(expanded)}>
-    <summary>Staff automations · {rows.filter(r => r.current.enabled).length} on{rows.some(failed) && ' · Check failed'}</summary>
+    <summary>Staff automations · {rows.filter(r => r.current.enabled).length} on{rows.some(failed) && ' · Check failed'}{attention.some(a => a.reason !== 'failed') && ' · Check schedule'}</summary>
     <p>Every ten minutes, these rules update alerts in Ops only. They never contact a client or resend records. Only owners can change or retry them.</p>
     {!fresh && <p role="status">These are the last known settings. Wait for the latest check or refresh Alerts before making changes.</p>}
     <fieldset className="min-w-0" disabled={!fresh}>
       <legend className="sr-only">Staff automation rules</legend>
-      {rows.map(row => <StaffRule key={row.key} row={row} canEdit={canEdit} reload={reload} />)}
+      {rows.map(row => <StaffRule key={row.key} row={row} go={go} problem={attention.find(a => a.key === row.key)} canEdit={canEdit} reload={reload} />)}
     </fieldset>
   </details>;
 }

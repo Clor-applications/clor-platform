@@ -470,6 +470,7 @@ function ShellScreens() {
      module panel's edge (owner, 28 Oct 2026), and follows it as the panel opens
      and closes or the window changes. */
   const searchRef = useRef(null);
+  const workspaceBackground = useRef(null);
   const [pageSearches] = useState(() => new Map());
   useEffect(() => watchWideTables(document.body), []);
   useLayoutEffect(() => {
@@ -1259,10 +1260,14 @@ function ShellScreens() {
               const action = railAction({ single: m.single, phone, panelShown, opensHome: Boolean(app?.railOpensHome || m.opensHome), current });
               if (action === 'go') goTo(m.home);
               else if (action === 'goOpen') {
-                /* W-R3: the module's landing page and its panel together; the screen follows the rail. */
-                goTo(m.home);
-                if (tablet) setTabletPanel(true);
-                else setPanelClosed(false);
+                // Opening a screen closes the previous overlay. Show this module's
+                // choices only after navigation succeeds, including on tablets.
+                confirmLeave(askLeave).then(ok => {
+                  if (!ok) return;
+                  goToNow(m.home);
+                  if (tablet) setTabletPanel(true);
+                  else setPanelClosed(false);
+                });
               }
               else if (action === 'close') { if (tablet) setTabletPanel(false); else setPanelClosed(true); }
               else {
@@ -1414,6 +1419,7 @@ function ShellScreens() {
   return (
     <ProductIconProvider appId={activeAppId}>
       <div
+        ref={workspaceBackground}
         className="ui-min-h-viewport"
         /* Which app is open, for styling: People, Attendance and Payroll wear the
            HR palette (index.css, [data-app]); Accounting keeps its own. */
@@ -1943,7 +1949,7 @@ function ShellScreens() {
           {/* Apps with a nav (People, Attendance, Payroll) have no root of their
               own to mount this, so toasts and "Are you sure?" dialogs live here.
               Accounting draws itself and mounts its own. */}
-          <Toaster />
+          {!inWorkspace && <Toaster />}
         </div>
         )}
         {paletteOpen && !Root ? (
@@ -1984,6 +1990,8 @@ function ShellScreens() {
           />
         ) : null}
       </div>
+      {/* Keep both confirmation and sign-in prompts outside the inactive Admin Centre page. */}
+      {inWorkspace && !Root && <Toaster backgroundRef={workspaceBackground} />}
     </ProductIconProvider>
   );
 }

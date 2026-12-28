@@ -40,7 +40,7 @@ aiWorkspaceRouter.get('/orgs/:orgId/ai-workspace', requirePermission('SETTINGS',
 aiWorkspaceRouter.put('/orgs/:orgId/ai-workspace', requirePermission('SETTINGS', PermissionAction.EDIT, 'AI Workspace'), companySettings);
 
 const preview = z.object({ reviewedAt: z.string().datetime() }).strict();
-const decision = preview.extend({ decision: z.enum(['USED', 'DISCARDED']), preview: z.string().max(1000) }).strict();
+const decision = preview.extend({ decision: z.enum(['USED', 'DISCARDED', 'CHECK']), preview: z.string().max(1000) }).strict();
 
 export async function draftHandler(req: Request, res: Response) {
   const runId = req.params.runId;

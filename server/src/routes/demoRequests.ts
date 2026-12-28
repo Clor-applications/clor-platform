@@ -1,3 +1,4 @@
+import { trialContacts } from '../services/ops/trialContacts.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
 import { isDisplayCode } from '../services/displayCodes.js';
@@ -259,6 +260,7 @@ const shape = (r: any) => ({
   note: r.note,
   statusChangedAt: r.statusChangedAt,
   accountId: r.accountId,
+  trialContact: r.trialContact,
   assignedToUserId: r.assignedToUserId ?? null,
   assignedToName: r.assignedToName ?? null,
   followUpAt: r.followUpAt ?? null,
@@ -276,6 +278,13 @@ async function withOwners<T extends { assignedToUserId?: string | null }>(rows: 
   const users = ids.length ? await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.fullName || u.email]));
   return rows.map((r) => ({ ...r, assignedToName: r.assignedToUserId ? name.get(r.assignedToUserId) || null : null }));
+}
+
+async function withContactChecks<T extends { accountId: string | null; status: string; assignedToUserId?: string | null }>(rows: T[], db: PlatformDb = platformPrisma) {
+  const [named, checks] = await Promise.all([
+    withOwners(rows, db), trialContacts(rows.filter(r => r.status === 'ACCOUNT_CREATED').map(r => r.accountId), db),
+  ]);
+  return named.map(r => ({ ...r, trialContact: r.accountId && r.status === 'ACCOUNT_CREATED' ? checks.get(r.accountId) : undefined }));
 }
 
 const demoView = z.enum(['all', 'mine', 'due', 'unassigned', 'scheduled', 'mineOverdue', 'minePast']);
@@ -472,19 +481,19 @@ opsDemoRequestsRouter.post('/ops/demo-requests/export', leadWriters, requireOper
       const leads = await tx.demoRequest.findMany({
         where, orderBy: [sort, { id: 'asc' }], take: expected,
         select: {
-          id: true, updatedAt: true, name: true, email: true, phone: true, company: true, city: true,
+          id: true, accountId: true, updatedAt: true, name: true, email: true, phone: true, company: true, city: true,
           source: true, status: true, followUpAt: true, demoAt: true, demoMinutes: true,
           createdAt: !hidden.includes('date'), apps: !hidden.includes('apps'), companySize: !hidden.includes('size'),
           users: !hidden.includes('users'), assignedToUserId: !hidden.includes('owner'),
         },
       });
-      const named = await withOwners(leads, tx);
+      const named = await withContactChecks(leads, tx);
       await tx.operatorAuditEvent.create({ data: {
         operatorUserId, action: 'DEMO_LIST_EXPORTED', detail: {
           ...filters, view, source: Boolean(filters.source), hidden, rows: leads.length,
         },
       } });
-      return named.map(({ email, phone, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
+      return named.map(({ email, phone, accountId, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
         ...lead, contact: email || phone,
         ...(!hidden.includes('owner') && { assignedToName }),
         followUpAt: CALLBACK_STATUSES.includes(lead.status) ? followUpAt : null,
@@ -521,7 +530,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
       checkedAt,
       views: { due, mine, unassigned, scheduled: appointments, mineOverdue, minePast },
       sources: sources.map((x) => ({ source: x.source, count: Number(x._count) || 0 })).sort((a, b) => b.count - a.count),
-      requests: (await withOwners(rows)).map(shape),
+      requests: (await withContactChecks(rows)).map(shape),
     });
   }),
 );
@@ -672,7 +681,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
       expired: expired(saved.validThrough), pending: Boolean(waiting), approvalId: waiting?.id ?? null, decision,
       otherPending: Boolean(waiting && canReviewTrialQuote(res.locals.operatorRole) && waiting.id !== decision?.id) } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
-    const [withName] = await withOwners([r]);
+    const [withName] = await withContactChecks([r]);
     res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
   }),
 );

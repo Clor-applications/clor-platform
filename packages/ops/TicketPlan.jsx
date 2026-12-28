@@ -94,10 +94,12 @@ export default function TicketPlan({ ticket, me, canAct, busy, refreshing, run }
     <p>{ticketDeadline(clear ? followUp.dueAt : due)}</p>
     {clear ? <p>The ticket stays open with {assignedTo?.name || 'the current owner'}. Only the follow-up is removed.</p> : <>
       {task === 'CALL' && <p>Use Send reply to confirm the agreed time with the client. Marking the ticket solved removes the call from My work.</p>}
-      <p>Current owner · {assignedTo?.name || 'Unassigned'}</p>
-      <p>Next owner · <strong>{selected.name}</strong></p>
+      {owner === assignedTo?.id ? <p>Stays with <strong>{selected.name}</strong></p> : <>
+        <p>Current owner · {assignedTo?.name || 'Unassigned'}</p>
+        <p>Next owner · <strong>{selected.name}</strong></p>
+      </>}
       <p>This {followUp ? 'replaces the previous follow-up' : 'adds the deadline'} in My work. No message is sent.
-        {owner !== me.user.id && ' Tell the new owner directly.'}</p>
+        {owner !== me.user.id && owner !== assignedTo?.id && ' Tell the new owner directly.'}</p>
     </>}
     <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => setReview('')}>Keep editing</button>
     <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={save}>

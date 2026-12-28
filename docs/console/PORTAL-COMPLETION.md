@@ -4,13 +4,19 @@ The goal stays open until each workflow works for the intended role and there is
 
 ## Inventory
 
-Source inventory at e625c273 on 27 December 2026 UTC. The 91 entries include secondary screens and tabs. Visibility depends on role. Keep the route lists aligned with console/web/src/App.jsx, packages/ops/opsRoutes.jsx and apps/admin/manifest.jsx. An inventory entry means a route exists.
+Source inventory at bea4460c on 28 December 2026 UTC. The 93 entries (16 Console, 48 Ops and 29 Admin Centre) include secondary screens and tabs. Visibility depends on role. Keep the route lists aligned with console/web/src/App.jsx, packages/ops/opsRoutes.jsx and apps/admin/manifest.jsx. An inventory entry means a route exists.
 
 | Portal | Areas to exercise |
 | --- | --- |
 | Console | Daily overview, Platform control, Notifications, Monitoring & fixes, Explore, Integrations, Agent skills, Knowledge base, Releases, Pull requests, Audit log, Members, Your sign-in, Overview, Change timeline, Release health. Also check sign-in, authenticator setup and code entry. |
-| Ops | Overview, My work, Workflows, Insights, Accounts, Companies, Users, Subscriptions, Renewals, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, App catalogue, Sample company, Forms on clor.in. |
-| Admin Centre | Home, Company activity, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Plan & seats, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Keys & tokens, Account settings, Data & closing, Close company. |
+| Ops | Overview, My work, Workflows, Insights, Accounts, Companies, Users, Subscriptions, Renewals, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, AI Workspace, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, App catalogue, Sample company, Forms on clor.in. |
+| Admin Centre | Home, Company activity, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, AI Workspace, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Plan & seats, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Keys & tokens, Account settings, Data & closing, Close company. |
+
+### AI Workspace checks
+
+- [ ] With a practice company, compare the company permission and daily limits in Admin Centre with the global Support reply assistant in Ops. Check a viewer, a company-wide editor and a branch-only role. Use separate test tickets for off, paused, expired and daily limit states. Verify that selecting a draft leaves the public conversation unchanged until a person sends a reply.
+- [ ] In Console, try “Suggest reply missing” and “Customer success” as a Viewer. Explain who can act, prepare a private note without sending it and confirm the next check. Verify that a reported charge or exposure of another company’s records takes priority.
+- [ ] In Ops, check the Customer success lists as Sales and Support. Verify that a refused trial is absent before pagination and still visible in Accounts. Confirm the next step with the existing owner before recording a follow-up. Repeat with internal assistants disabled.
 
 ## Blueprint and review audit, 27 December 2026 UTC
 
@@ -18,7 +24,7 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 
 | Journey | Review references | Repeatable exercise |
 | --- | --- | --- |
-| Work due today | #658, #690, #691, #697, #700 | [Ownership, queues and overdue work](../qa/ops-workload.md) |
+| Work due today | #658, #690, #691, #697, #700 | [Ownership, queues and overdue work](../qa/ops-workload.md), [competing plans and completed replies](../qa/ops-workload.md#complete-a-reply-without-losing-the-next-promise) |
 | Demo to subscription | #659, #662, #663, #684, #687, #693, #707, #729 | [Free trial and demo](../qa/ops-demo-to-trial.md), [quote handoff](../qa/trial-quote-handoff.md), [expired offers](../qa/ops-quote-recheck.md) |
 | Client onboarding | #661, #679, #681, #694, #699, #703 | Resume setup after a change of owner and confirm a first record in each subscribed app. |
 | Support to resolution | #664, #682, #696, #700, #701, #704 | [Resolution across portals](../qa/support-resolution.md) and [private screenshots](../qa/support-screenshot.md) |
@@ -52,23 +58,45 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 - [x] **Admin Centre.** Added the [account sign-in report checks](../qa/admin-audit-reports.md). On a separate branch, 943 Admin Centre and Ops tests passed, including clearing Usage on a company or viewer change. The 16 security tests covered India midnight, more than 200 events, repeated members and permission denials. A fresh platform migration matched the schema. Both charts exposed accessible tables and keyboard values in the local browser. Moving the clipping boundary outside the table removed 26 pixels of page overflow at 320 pixels. Also checked 390 and 1440 pixels.
 - [ ] **Hosted verification.** Record GitHub results and the release versions separately. Verify the platform service and database before the customer web release. Console requires its own service, membership migration and web publication. No local exercise establishes production behaviour or closes a journey below.
 
+### Ops account review, 28 December 2026 UTC
+
+- [x] Locally reproduced a suspended subscription inflating the Overview count. Verified the account lists, trial preview, completed India dates, trial contact choice and retry with disposable records and simulated screens.
+- [ ] Run the [weekly onboarding and daily trial checks](../qa/ops-overview-accounts.md) with authorised staff after publishing the service and then the platform web app. Observe a new operator explaining who needs help before acting.
+
 ## Acceptance checklist
 
 For every row, verify role restrictions, keyboard and mobile layouts, empty results, loading, unavailable data and recovery. Respect company and branch scope on every read, action and export. Use disposable data for actions with side effects.
 
 - [ ] **Console for a new operator.** A first-time viewer can locate an alert, explain its possible customer impact, identify the owner, prepare a safe handover and check recovery. Every page has plain-language help. Confirm the experience with a non-technical operator.
+- [x] **Local incident handover.** [Recheck before copying](../qa/console-first-shift.md#recheck-an-incident-before-copying) covers a second Engineer-linked ticket, privacy, an interrupted read and keyboard recovery. Repeat with a new operator on the released Console.
+- [x] **Local shift handover.** [Review a changed shift](../qa/console-first-shift.md#hand-over-a-shift) covers a completed owner decision, an extra ticket, a missing source returning and access loss before copying. A new operator still needs to check this on the hosted Console.
 - [ ] **Work due today.** PR #658 covers My work and customer context. Check competing assignments, next action, due time, named handoff and automatic removal on completion.
 - [ ] **Trial or guided demo to subscription.** PR #659 covers the two entry paths, matching an existing trial and tracking sign-ups. Carry an agreed dated quote into approval and conversion. Recheck changes, eligibility, quantity, tax and renewal. Two previews consume nothing, a repeated conversion creates one subscription.
 - [ ] **Client onboarding.** Resume setup for a two-branch client. A Books-only account skips attendance setup. Repeating a step creates no duplicate invitations. Check the first successful app task.
+- [x] **Local client takeover.** Checked the invitation list, stopped and pending delivery, competing starts and replacements, template use and the Accountant role. Checked browser requests and server acceptance separately with a disposable account.
+- [ ] **Hosted client takeover.** [Verify the firm and client roles](../qa/setup-app-tasks.md#a-firm-invites-a-client-to-take-ownership) with a controlled mailbox and an existing sign-in. Complete the first real app task and confirm that a first-time Viewer can guide the client without receiving a link.
 - [ ] **Support to resolution.** Preserve one client-visible reference across portals. A consented request can be escalated and verified. Two clients can share a service incident without seeing each other. Support approves the customer update. A failed retest keeps the case open.
+- [x] **Local Console ticket search.** Verified Viewer lookup beyond the latest 50 records, exact references, separate engineering and customer outcomes, missing links and interrupted checks with test accounts.
+- [ ] **Hosted Console ticket search.** Repeat [the Viewer exercise](../qa/support-resolution.md#find-an-engineering-update-by-ticket-number) after service and web deployment. Confirm first-time staff can identify the right incident, find the next update time and check the customer outcome through Support.
 - [ ] **Sync and recovery.** Show the last success, pending work and correction path. Confirm that replaying a disconnected batch twice adds no duplicates. Keep Tally replay open until tested in a disposable TallyPrime company.
+- [x] **Local attendance review.** With an open company warning and a reader still in contact, check the date in India, open the customer from Broken connections and refresh. Verified the read-only view at 320, 390 and 1440 pixels with sample data. Service tests cover suspended accounts, resolved warnings and company boundaries.
+- [ ] **Hosted attendance review.** Support checks open alerts daily and before payroll. Confirm the original warning date in Admin Centre and Ops. Ask the attendance administrator to check the shift and compare the original reader log with the register. Keep discrepancies with Support. Confirm the next eligible check clears the warning. A reader checking in alone cannot establish attendance. Verify the separate Console guide with a first-time operator.
+- [x] **Local app updates.** Reproduced a waiting update hidden by a later success. Checked the Admin Centre warning, Ops customer list, limited visibility for unavailable accounts and Viewer guidance during an outage with local data.
+- [ ] **Hosted app updates.** Follow the [missing update check](../qa/sync-recovery.md#a-change-is-missing-in-another-app) with test roles and a controlled receiver after the platform and Console releases. Confirm the original change appears once.
 - [ ] **Release verification.** Compare target and live evidence for the API, platform including Ops and Admin Centre, standalone Books, Console, website and connectors. Distinguish deliberate exclusions, partial release and unknown status. Require signed-in workflow proof and owner approval where applicable.
 - [ ] **People and permissions.** Preview gained and lost rights across roles and branches. Protect the last administrator, reassign open work and check old links, exports and expired invitations.
 - [ ] **Imports and exports.** Preview mappings and identify errors by original row. Test 90 valid, 7 invalid and 3 duplicate rows. Fixing 7 yields 97 unique records, replay adds none. Recheck download access and spreadsheet safety.
+- [x] **Local file recovery.** [Two tabs and a lost confirmation](../qa/admin-batch-imports.md#two-tabs-and-a-lost-confirmation) covers a real browser CSV round trip, review after a lost response and duplicate-free replay. The service check uses two different administrators and a captured invitation. Members and Branches recheck the whole filtered list before saving a file.
+- [ ] **Hosted file review.** Confirm the deployed versions and approved operator permissions. Observe correction, review and export on disposable data. Verify delivery separately with an authorised recipient.
 - [ ] **Invoice to payment.** Reconcile receipts and payments. A duplicate event followed by an older failure leaves the invoice settled with one receipt.
 - [ ] **Renewal follow-up.** Explain the next charge and discount expiry. Respect opt-outs and stop reminders after payment, cancellation or refusal.
 - [ ] **Automation rules.** Preview scope, delay, actions and exclusions. Verify pause, safe retries, skipped reasons and history including an invitation accepted before its reminder.
 - [ ] **Reports and saved views.** Match counts, detail and export for one branch and date range. Show reporting time zone and data freshness. Check delivery and revoked access.
+
+### Support handover across the three portals
+
+- [x] **Local engineering handover.** Exercised the Admin Centre and Ops endpoints with disposable PostgreSQL and the Console test service. Two consented tickets shared an incident. A failed client check stayed open while the other client confirmed success. Verified expiry, focus and recovery separately on both interfaces.
+- [ ] **Hosted engineering handover.** [Repeat with authorised roles](../qa/support-resolution.md#check-a-handover-before-it-expires) after both releases. Check private delivery, customer responses, the connection between services and an interrupted confirmation.
 
 ## Evidence and release boundaries
 

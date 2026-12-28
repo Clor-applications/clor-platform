@@ -1,3 +1,4 @@
+import { demoRead } from './demoRead';
 import ClientSetup from './ClientSetup';
 import { accessApps, appList } from './quoteApps';
 import { SavedQuote, LinkTrial } from './SavedQuote';
@@ -5,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { dateChoices, dateFilters, emptyList, hiddenColumns, savedFilters } from './demoView';
+import { trialNotice, callbackAdvice } from './trialContact';
 import { DemoViewControls } from './DemoViewControls';
 import { FilteredExport } from './FilteredExport';
 import { opsDemoViews, opsExportDemos } from './api';
@@ -81,6 +83,7 @@ const demoColumns = hidden => [
   ['Users', 'users', 'users'], ['Looked after by', r => r.assignedToName || 'Nobody yet', 'owner'],
   ['Demo (IST)', r => r.demoAt && istInput(r.demoAt).replace('T', ' ')], ['Minutes', 'demoMinutes'],
   ['Follow up (IST)', r => r.followUpAt && istDay(r.followUpAt)], ['Status', r => DEMO_STATUS[r.status] || r.status],
+  ['Trial follow-up (IST)', r => trialNotice(r.trialContact)],
 ].filter(([, , key]) => !hidden.includes(key));
 
 export function DemoPill({ status }) {
@@ -101,7 +104,7 @@ function PersonalDemoList(props) {
   const reload = () => { setPreferences(null); setFailure(''); setAttempt(n => n + 1); };
   useEffect(() => {
     let live = true;
-    opsDemoViews().then(result => {
+    demoRead(opsDemoViews()).then(result => {
       if (live) setPreferences(result);
     }).catch(e => { if (live) setFailure(errorWords(e, 'load your saved demo views')); });
     return () => { live = false; };
@@ -149,7 +152,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
   useEffect(() => {
     let live = true;
     /* Only the filters in use go on the address. */
-    opsDemoRequests({ ...demoQuery(view), page: view.page })
+    demoRead(opsDemoRequests({ ...demoQuery(view), page: view.page }))
       .then((r) => live && (setData({ ...r, filter: view }), setFailure(null)))
       .catch((e) => live && setFailure({ view, message: errorWords(e, 'load the demo requests') }));
     return () => {
@@ -206,8 +209,9 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
         {ready && <div className="flex flex-wrap gap-3 items-center">
           <button type="button" className="ws-link" onClick={refresh}>Refresh list</button>
           {canAdd && <FilteredExport data={data} visible={data.requests} refresh={refresh}
+            sameRecord={(shown, row) => trialNotice(shown.trialContact) === trialNotice(row.trialContact)}
             fileName="clor-demo-requests" subject={data.total === 1 ? 'demo request' : 'demo requests'} columns={demoColumns(hidden)}
-            description="Each request includes the contact shown on screen. Private notes and hidden columns stay out."
+            description="Includes contact details and current trial follow-ups. Check the latest request before calling. Private notes and hidden columns stay out."
             load={() => opsExportDemos({ ...demoQuery(view), expected: data.total, hidden })} />}
         </div>}
       </div>
@@ -271,8 +275,9 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
                   <td data-label="Next dates">
                     {r.demoAt && <div><b>Demo</b> {appointmentTime(r.demoAt)} · {r.demoMinutes} min</div>}
                     {r.followUpAt && r.status !== 'NOT_A_FIT'
-                      ? <div>{callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
+                      ? <div>{r.trialContact?.declined ? 'Demo callback' : callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
                       : !r.demoAt && '—'}
+                    {trialNotice(r.trialContact) && <div className="ws-item-sub"><strong>{trialNotice(r.trialContact)}</strong></div>}
                   </td>
                   <td data-label="Status"><DemoPill status={r.status} /></td>
                 </tr>
@@ -342,6 +347,7 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
       actions={check ? <button ref={reviewButton} className="ws-btn ws-btn--primary" type="button" onClick={() => refresh()}>Check latest history</button>
         : <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={!valid || busy} type="submit" form="ops-call">Save call result</Button>}>
       <form id="ops-call" className="grid gap-4 ops-schedule" onSubmit={submit}>
+        {trialNotice(request.trialContact) && <p className="ws-notice"><strong>{trialNotice(request.trialContact)}</strong>. {callbackAdvice(request.trialContact)}</p>}
         <p>Scheduled call · {day(request.followUpAt)} (India) · {request.assignedToName || 'Nobody assigned yet'}</p>
         <div className="grid gap-1">
           <label className="text-sm font-semibold" htmlFor="call-result">Call result</label>
@@ -415,9 +421,16 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     const current = Symbol();
     generation.current = current;
     setRefreshing(true);
-    opsDemoRequest(id)
+    demoRead(opsDemoRequest(id))
       .then((r) => {
         if (current !== generation.current) return;
+        if (r?.request?.id !== id || !Array.isArray(r.history)) {
+          setD(null);
+          setReceipt('');
+          setCalling(false);
+          setError('We could not confirm this demo request. Return to your list or try again.');
+          return;
+        }
         setD(r);
         setError('');
         setSlot(istInput(r.request.demoAt));
@@ -450,7 +463,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     let live = true;
     setTeamError('');
     setTeamLoaded(false);
-    opsDemoTeam()
+    demoRead(opsDemoTeam())
       .then((t) => { if (live) { setTeam(t?.team || []); setTeamLoaded(true); } })
       .catch((e) => { if (live) setTeamError(errorWords(e, 'load the team')); });
     return () => { live = false; };
@@ -474,12 +487,18 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || ownerChanged || followUp !== wasFollowUp);
   /* Leaving the page, or closing the tab, with a change not saved asks first. */
   useUnsavedChanges(changed);
-  if (!d) return error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />;
+  const backButton = back && <div>
+    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
+      <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
+    </button>
+  </div>;
+  if (!d) return <>{backButton}{error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />}</>;
   const closed = r.status === 'ACCOUNT_CREATED';
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const mayCreate = may(role, 'SALES', 'BILLING');
 
   const locked = saving || stale || refreshing || Boolean(error);
+  const contactUnavailable = closed && (refreshing || error || stale);
   const lastCall = d.history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
   const save = async (e) => {
     e.preventDefault();
@@ -517,11 +536,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const preview = !declined && quote && (() => quote({ request: r.id }));
   return (
     <>
-      <div>
-        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
-          <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
-        </button>
-      </div>
+      {backButton}
       <PageHead
         crumbs={['Customers and sales', 'Demo requests']}
         title={r.company}
@@ -561,6 +576,18 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
           {d.quote && <SavedQuote key={d.quote.id} preview={changed || locked ? null : preview} data={d} billing={may(role, 'BILLING')} reload={load} />}
           {closed && d.account && mayCreate && <ClientSetup key={r.id + ':' + d.account.id + ':' + (d.quote?.convertedAt || '')}
             requestId={r.id} account={d.account} />}
+          {closed && <div className="ws-notice grid gap-2">
+            <div role="status">{contactUnavailable
+              ? refreshing ? 'Checking contact status…' : 'Contact status unavailable. Refresh this request before calling.'
+              : <>
+                {trialNotice(r.trialContact) && <strong className="block">{trialNotice(r.trialContact)}</strong>}
+                {callbackAdvice(r.trialContact)}
+              </>}</div>
+            {!error && !stale && <div><button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={locked || changed} onClick={load}>
+              Check contact status
+            </button></div>}
+            {changed && <span>Save or undo your edits before refreshing.</span>}
+          </div>}
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}
@@ -569,9 +596,9 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               <dt>Name</dt>
               <dd>{r.name}</dd>
               <dt>Work email</dt>
-              <dd>{r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : '—'}</dd>
+              <dd>{r.email && !contactUnavailable ? <a href={`mailto:${r.email}`}>{r.email}</a> : '—'}</dd>
               <dt>Phone</dt>
-              <dd>{r.phone ? <a className="ui-num" href={`tel:${r.phone}`}>{phone(r.phone)}</a> : '—'}</dd>
+              <dd>{r.phone && !contactUnavailable ? <a className="ui-num" href={`tel:${r.phone}`}>{phone(r.phone)}</a> : '—'}</dd>
               <dt>City</dt>
               <dd>{r.city || '—'}</dd>
               <dt>People who work there</dt>
@@ -598,7 +625,6 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
             {lastCall && <p className="ws-card-blurb">Last result · {callWords[lastCall.detail.outcome]} · {lastCall.operatorName || 'Staff'} · {appointmentTime(lastCall.at)}</p>}
             {r.followUpAt && r.status !== 'NOT_A_FIT' && <div className="grid gap-2 mb-4">
               <p><strong>{callTiming(r.followUpAt)}</strong> · {day(r.followUpAt)} (India)</p>
-              {closed && <p className="ws-card-blurb">This account is already set up. Check the latest history and trial notes before calling. Trial reminders are separate.</p>}
               {mayMove && <button className="ws-btn ws-btn--quiet" type="button" disabled={locked || changed || !r.updatedAt} onClick={() => setCalling(true)}>Record call result</button>}
               {mayMove && changed && <p className="ws-card-blurb">Save your edits before recording a call.</p>}
             </div>}

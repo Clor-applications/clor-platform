@@ -399,12 +399,12 @@ it('resumes only a permitted company setup task on a Books-only account', async 
 
 it('does not treat a failed setup check as an invitation to add members again', async () => {
   http.apiFetch.mockResolvedValue({ company: { pan: 'ABCDX1234A', addressLine: 'Main Road' } });
-  api.listInvitations.mockRejectedValueOnce(Error()).mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] });
+  api.listInvitations.mockRejectedValueOnce(Error()).mockResolvedValue({ invitations: [{ status: 'PENDING', delivery: 'sent', grants: [{ orgId: 'c1' }] }] });
   const view = render(<SetupGuide tenant={tenant} screen="members" navItems={[{ key: 'members' }]} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Retry setup check' }));
   fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
   const drawer = within(await screen.findByRole('dialog'));
-  expect(drawer.getByText(/Invitation sent. Check Invitations/)).toBeVisible();
+  expect(drawer.getByText(/email service.*Check Invitations/)).toBeVisible();
   expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
   api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
   view.rerender(<SetupGuide tenant={{ ...tenant, id: 'c2' }} screen="members" navItems={[]} />);
@@ -673,4 +673,18 @@ it('groups the last seven dates in India even on a device abroad', async () => {
     expect(within(report).getByRole('img', { name: /22 Dec, 1.*28 Dec, 1/ })).toBeVisible();
     expect(within(report).queryByRole('button')).toBeNull();
   } finally { vi.useRealTimers(); }
+});
+
+it('opens the company delivery problems from Home and from the new administrator’s setup task', async () => {
+  const openScreen = vi.fn();
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work')
+    ? { orgId: 'c1', me: 'next', members: [{ id: 'next', name: 'Next' }], issues: {}, steps: [{ step: 'invite', ownerId: 'next' }] } : {});
+  api.listInvitations.mockResolvedValue({ pendingCount: 20, pendingHere: true, pendingDeliveryHere: { sent: 1, stopped: 2, waiting: 1, unknown: 0 } });
+  render(<AdminHome tenant={tenant} navItems={NAV} catalog={CATALOG} openScreen={openScreen} />);
+  const panel = within(await screen.findByRole('region', { name: 'Workspace setup' }));
+  fireEvent.click(await panel.findByRole('button', { name: 'Check invitation emails' }));
+  const queue = within(screen.getByRole('region', { name: 'Needs attention' }));
+  fireEvent.click(await queue.findByRole('button', { name: /2 invitation emails stopped/ }));
+  expect(openScreen.mock.calls).toEqual(Array(2).fill(['invitations', { status: 'DELIVERY' }]));
+  expect(screen.getByText('20 pending')).toBeVisible();
 });

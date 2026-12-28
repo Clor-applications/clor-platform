@@ -1,3 +1,4 @@
+import { AttendanceAlerts } from './AttendanceAlerts';
 import React, { useState } from 'react';
 import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
@@ -46,9 +47,11 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
         <PageHead crumbs={['Platform']} title={readers ? 'Offline readers' : 'Broken connections'}
           description={readers ? 'Active readers last seen more than 30 minutes ago, earliest contact first.' : 'Errors, missing or old queue reports, waiting punches, recent rejections and day-long outages. Open the customer to check progress.'}
           actions={<div className="ops-inline-actions">
+            {go && !readers && <button className="ws-name-link" onClick={() => go('connections', { view: 'webhooks-failed' })}>Failed app updates</button>}
             {go && <button className="ws-name-link" onClick={() => go('connections', readers ? {} : { view: 'readers-offline' })}>{readers ? 'All broken connections' : 'Offline readers'}</button>}
             <button className="ws-btn ws-btn--quiet" onClick={refresh}>Refresh</button>
           </div>} />
+        {!readers && <AttendanceAlerts alerts={d?.attendanceAlerts} openCustomer={openCustomer} />}
         {d?.truncated && <p role="status">Showing the first {d.items.length} connections by last activity. Counts and filters cover this list only.</p>}
         {d?.total > d?.items?.length && <p role="status">Showing the oldest {d.items.length} of {d.total} offline readers.</p>}
         {d?.items?.length ? (
@@ -65,7 +68,7 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
         {!d ? (
           error ? null : <Loading />
         ) : !d.items.length ? (
-          <Empty>{readers ? 'No active readers have been silent for more than 30 minutes.' : 'No errors, overdue queue reports, waiting punches, recent rejections or day-long outages reported.'}</Empty>
+          <Empty>{readers ? 'No active readers have been silent for more than 30 minutes.' : d.attendanceAlerts?.total ? 'No other connection problems reported.' : 'No errors, overdue queue reports, waiting punches, recent rejections or day-long outages reported.'}</Empty>
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack">

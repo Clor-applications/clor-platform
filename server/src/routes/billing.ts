@@ -178,7 +178,7 @@ billingRouter.get('/billing/subscription', async (req, res) => {
   /* `notice`: the trial's last days, or an unpaid renewal, for the people who can do something about it. */
   const { grace, ...standing } = access;
   const notice = mayChange ? standingNotice(sub, grace) : null;
-  res.json({ subscription: plan, ...standing, subscribedApps: access.entitledApps, reason: access.inGoodStanding ? null : lapseReason(sub), notice, mayChangePlan: mayChange, mayStopPlan: owner });
+  res.json({ subscription: plan, ...standing, subscribedApps: access.entitledApps, reason: access.inGoodStanding ? null : lapseReason(sub), notice, mayChangePlan: mayChange, planChangeReceipts: true, mayStopPlan: owner });
 });
 
 /**
@@ -283,6 +283,7 @@ const CHANGE = {
   OTHER: 'Another change to the plan',
 } as const;
 const changeSchema = z.object({
+  submissionId: z.uuid().optional(),
   kind: z.enum(Object.keys(CHANGE) as [keyof typeof CHANGE, ...(keyof typeof CHANGE)[]]),
   app: z.string().trim().max(40).optional().nullable(),
   note: z.string().trim().max(2000).optional().nullable(),
@@ -313,8 +314,11 @@ billingRouter.post('/billing/plan-change', async (req, res) => {
     note ? `\nFrom the customer:\n${note}` : '',
   ].filter(Boolean).join('\n');
   try {
-    const t = await openTicket({ accountId, orgId: req.tenant?.orgId ?? null, userId: req.auth!.userId, subject: `Plan change: ${what}`, body, category: 'BILLING', app, urgent: false, requestId: null });
-    res.status(201).json({ ticket: { id: t.id, code: ticketCode(t.number), subject: t.subject } });
+    const t = await openTicket({ accountId, orgId: req.tenant?.orgId ?? null, userId: req.auth!.userId, subject: `Plan change: ${what}`, body, category: 'BILLING', app, urgent: false, requestId: null, submissionId: parsed.data.submissionId });
+    res.status(t.replayed ? 200 : 201).json({
+      ticket: { id: t.id, code: ticketCode(t.number), subject: t.subject },
+      ...(t.replayed && { replayed: true }),
+    });
   } catch (e) {
     if (e instanceof TicketError) return res.status(e.status).json({ error: e.message });
     throw e;

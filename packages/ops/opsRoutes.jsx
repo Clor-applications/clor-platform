@@ -65,6 +65,7 @@ import { TextMessages } from './TextMessages';
 import { AppCatalogue } from './AppCatalogue';
 import { AuditLog } from './AuditLog';
 import { Health } from './Health';
+import { FailedUpdates } from './FailedUpdates';
 import { BrokenConnections } from './Connections';
 import { NewOpsTicket, TicketPage, Tickets } from './Tickets';
 import { Alerts } from './Alerts';
@@ -248,7 +249,9 @@ export const NAV = [
  */
 function workReturn(route, go, fallback) {
   const { from, account, via } = route.params;
+  if (from === 'home') return { backLabel: 'Overview', back: () => go('home') };
   if (from === 'my-work') return { backLabel: 'My work', back: () => go('my-work') };
+  if (from === 'renewals') return { backLabel: 'Renewals', back: () => go('renewals') };
   if (from === 'account' && account) return { backLabel: 'Customer account', back: () => go('customers', via === 'my-work' ? { from: via } : {}, account) };
   return { back: fallback };
 }
@@ -298,7 +301,7 @@ export const SCREENS = {
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
-  renewals: ({ go, me }) => <RenewalWork role={me.role} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
+  renewals: ({ go, me, views }) => <RenewalWork role={me.role} views={views} openDemo={id => go('demos', { from: 'renewals' }, id)} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
   subscriptions: ({ go, route, views }) => <Subscriptions openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
@@ -346,9 +349,11 @@ export const SCREENS = {
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
   aiWorkspace: ({ me, go }) => <AiWorkspace me={me} go={go} />,
   forms: ({ me }) => <Switches me={me} />,
-  connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
+  connections: ({ go, route }) => route.params.view === 'webhooks-failed'
+    ? <FailedUpdates go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />
+    : <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
-  health: ({ route, go, me }) => <Health role={me.role} key={route.params.request || ''} go={go} request={route.params.request || ''} />,
+  health: ({ route, go, me }) => <Health role={me.role} key={JSON.stringify([route.params.request, route.params.from])} fromChecks={route.params.from === 'staff-checks'} go={go} request={route.params.request || ''} />,
   audit: ({ go, route, views }) => <AuditLog views={views} key={route.params.operator || 'all'} initialOperator={route.params.operator} openCustomer={(id) => go('customers', {}, id)} />,
   access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
 };

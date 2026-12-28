@@ -135,6 +135,14 @@ export async function renameSetup(input: { accountId: string; userId: string; id
 
 export async function deleteSetup(input: { accountId: string; userId: string; id: string }) {
   await assertAccountAdmin(input.accountId, input.userId);
-  await ownSetup(input.accountId, input.id);
-  await scoped(() => platformPrisma.companySetup.delete({ where: { id: input.id } }));
+  await scoped(() => platformPrisma.$transaction(async tx => {
+    // A waiting client will still need the saved areas after they open the link.
+    const [setup] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "CompanySetup" WHERE id=${input.id} AND "accountId"=${input.accountId} FOR UPDATE`;
+    if (!setup) throw new SetupError(404, 'Setup not found.', 'SETUP_NOT_FOUND');
+    const inUse = await tx.companyStart.findFirst({
+      where: { accountId: input.accountId, setupId: input.id, status: { in: ['waiting', 'setting_up', 'failed'] } }, select: { id: true },
+    });
+    if (inUse) throw new SetupError(409, 'A client still needs this setup. Check Client companies before deleting it.', 'SETUP_IN_USE');
+    await tx.companySetup.delete({ where: { id: input.id } });
+  }));
 }

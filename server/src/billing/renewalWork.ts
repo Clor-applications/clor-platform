@@ -42,9 +42,14 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
   `;
   const items = rows.slice(0, size);
   const ids = items.map(r => r.accountId);
-  const [prices, prefs, deliveries] = await Promise.all([
+  const [prices, prefs, callbacks, deliveries] = await Promise.all([
     renewalPrices(items, now),
     db.billingReminderPreference.findMany({ where: { accountId: { in: ids } } }),
+    db.demoRequest.findMany({
+      where: { accountId: { in: items.filter(r => r.status === 'trialing').map(r => r.accountId) },
+        status: 'ACCOUNT_CREATED', followUpAt: { not: null } },
+      select: { id: true, accountId: true, followUpAt: true },
+    }),
     db.$queryRaw<Array<{accountId: string; status: string; sentAt: Date | null; createdAt: Date; attempts: number; nextAttemptAt: Date | null; templateKey: string}>>`
       SELECT r.* FROM unnest(${ids}::text[]) AS a(id)
       CROSS JOIN LATERAL (
@@ -55,6 +60,7 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
   ]);
   return { more: rows.length > size, items: prices.map(({ customer, cycle, name, code, priceChanged, inv }, index) => {
     const r = items[index];
+    const callback = callbacks.find(d => d.accountId === r.accountId);
     const pref = prefs.find(p => p.accountId === r.accountId) ?? defaults;
     return {
       accountId: r.accountId, name, code, cycle, version: r.version ?? 0, status: r.status,
@@ -63,6 +69,9 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
       attention: r.attention, priceChanged, ...customer,
       enabled: !r.refusedAt && !customer.paused && !customer.invoice?.held && customer.invoice?.status !== 'VOID'
         && (customer.trial ? pref.trials : pref.renewals && r.status === 'active' && !inv?.remindersOff), fromHour: pref.fromHour, untilHour: pref.untilHour,
+      ...(callback?.followUpAt && { demoRequestId: callback.id, trialContact: {
+        declined: Boolean(r.refusedAt), next: r.nextAt && !r.refusedAt ? istDate(r.nextAt) : null, demo: istDate(callback.followUpAt),
+      } }),
       delivery: deliveries.filter(d => d.accountId === r.accountId),
     };
   }) };

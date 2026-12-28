@@ -39,3 +39,17 @@ Enter a branch manually with spaces around its code. Check that the saved code k
 A temporary test combined the Admin Centre mapping and review functions with the signed-in branch routes and a disposable PostgreSQL database. The first pass created 90 branches, identified seven missing states on spreadsheet rows 92–98 and skipped three repeats. Correcting those seven rows brought the number of new branches to 97. The original 100 rows all skipped on replay. The saved list, including identifiers and timestamps, was unchanged. The service tests also covered simultaneous submissions, invitation replay and download authorisation.
 
 Repeat with a file in the deployed interface and two approved operators. The local exercise used synthetic data, two parallel requests from one owner and a test mailer. No external invitation delivery was tested.
+
+### Two tabs and a lost confirmation
+
+Run `npm run e2e -- --no-deps admin-branch-import.spec.ts` against the disposable local test database described in [the browser test guide](../../e2e/README.md). The scenario creates its own owner and company at each width. It is disabled on staging. Never run the fault simulation on a customer account.
+
+1. In Branches, check the 100-row file and select **Needs correction** with the keyboard. Confirm only the 90 ready branches. Download the seven corrections. Their original numbers must be 92 through 98. Leave a second tab on the directory with those 90 additions and the existing head office.
+2. Fill the missing states and submit the corrections. The test drops the first response after the service receives it. Expect a warning for row 92. Choose **Recheck unfinished rows**. The first branch already exists. Check that one row is skipped and six are ready. Saving those six requires a new confirmation.
+3. Review the original file again. All 100 rows should be skipped. There should be no create action.
+4. Choose **Export** in the older tab. Expect no download and a refreshed list showing the change from 91 to 98. Review it and export again. The CSV must contain the head office and each of the 97 imported codes once.
+5. For the manual Members check, change a role or add a matching member in another authorised session. Confirm that the old list refreshes before export. Change the search during a slow download check. The earlier file must never appear.
+
+A separate service test in `accountInvitations.test.ts` signs in an owner and a second administrator. Both review and submit the same branch and the same invitation. Check one creation, one duplicate refusal, one captured invitation and a preview restricted to the intended role and branch. Delivery to a real mailbox still needs a separate check.
+
+Repeat the full journey at 320, 768 and 1024 pixels in addition to the standard 390 and 1440 pixel projects. Use the phone profile at 320 and desktop at tablet widths. During setup, check that the full company name wraps and the Open button remains reachable. At tablet widths, choose Settings on the rail and verify that its screen list stays open after navigation. Cancelling a prompt to leave unsaved edits must keep the current screen.

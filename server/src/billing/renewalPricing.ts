@@ -49,7 +49,7 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     db.subscriptionAddOn.findMany({ where: { accountId: { in: ids }, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } }),
     db.billingInvoice.findMany({ where: { accountId: { in: ids }, renewalFor: { in: dates }, source: 'RENEWAL' },
       select: { id: true, accountId: true, renewalFor: true, status: true, number: true, total: true, subtotal: true, taxTotal: true,
-        dueDate: true, issueDate: true, paymentReviewId: true, remindersOff: true, reminderCount: true } }),
+        dueDate: true, issueDate: true, paymentReviewId: true, payLinkId: true, remindersOff: true, reminderCount: true } }),
     taxSetting(),
     db.billingInvoice.groupBy({ by: ['accountId'], where: { accountId: { in: ids }, status: 'PAID', source: 'RENEWAL' },
       _max: { renewalFor: true } }),
@@ -91,7 +91,9 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
       base: comparable ? base ?? null : null,
       afterOffer: later ? { subtotal: later.subtotal, tax: later.taxTotal, total: later.total } : null,
       subtotal: bill?.subtotal ?? null, tax: bill?.taxTotal ?? null, total: bill?.total ?? null,
-      invoice: issued ? { id: issued.id, number: issued.number, status: issued.status, held: !!issued.paymentReviewId, due: issued.dueDate && istDate(issued.dueDate) } : null,
+      invoice: issued ? { id: issued.id, number: issued.number, status: issued.status, held: !!issued.paymentReviewId,
+        paymentStarted: issued.status === 'ISSUED' && Boolean(issued.payLinkId) && !issued.paymentReviewId,
+        due: issued.dueDate && istDate(issued.dueDate) } : null,
     };
     return { sub, cycle, customer, inv, name: org?.name || account?.name || 'Customer', code: account?.code,
       priceChanged: Boolean(estimate && inv && estimate.total !== inv.total) || Boolean(!trial && regular && sub.periodAmount !== sub.listAmount) };
