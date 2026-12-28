@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-f64e840 - 2026-12-28
+
+API revision `aws:f64e840`. Previous release `rel-8a650c6` (roll back there).
+
+- #787 Give AI Workspace its own Ops module and an owner-managed agent builder
+
 ## rel-fa60063 - 2026-12-28
 
 API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
