@@ -367,12 +367,25 @@ export async function resendInvitation(req: Request, id: string, asOperator?: { 
 export async function revokeInvitation(req: Request, id: string) {
   const accountId = String(req.tenant?.accountId || '');
   const actor = String(req.auth?.userId || '');
-  return outsideTenant('account invitation: revoke', async () => {
-    const done = await platformPrisma.accountInvitation.updateMany({ where: { id, accountId, status: { in: ['PENDING', 'EXPIRED'] } }, data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: actor } });
-    if (!done.count) throw new InvitationError(404, 'No such open invitation. It may have been accepted or withdrawn; reload the list.', 'NOT_FOUND');
-    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_REVOKED', targetType: 'AccountInvitation', targetId: id, message: 'Revoked an invitation' });
-    return { revoked: true };
-  });
+  const sendCount: unknown = req.body?.reviewedSendCount;
+  const changed = () => new InvitationError(409, 'The invitation changed. Check the latest request before withdrawing a link.', 'INVITATION_CHANGED');
+  if (typeof sendCount !== 'number' || !Number.isInteger(sendCount) || sendCount < 1 || sendCount > 2147483647) throw changed();
+  return outsideTenant('account invitation: revoke', () => platformPrisma.$transaction(async tx => {
+    // Resend keeps the same invitation id. Only retire the issue the admin saw.
+    const done = await tx.accountInvitation.updateMany({
+      where: { id, accountId, sendCount, status: { in: ['PENDING', 'EXPIRED'] } },
+      data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: actor },
+    });
+    if (!done.count) {
+      const row = await tx.accountInvitation.findFirst({ where: { id, accountId }, select: { status: true } });
+      if (!row) throw new InvitationError(404, 'No such invitation.', 'NOT_FOUND');
+      if (row.status === 'ACCEPTED') throw new InvitationError(409, 'This person already joined. Check their access in Members.', 'ALREADY_ACCEPTED');
+      throw changed();
+    }
+    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_REVOKED', targetType: 'AccountInvitation',
+      targetId: id, message: 'Withdrew invitation request ' + sendCount, metadata: { sendCount } }, tx);
+    return { revoked: true, id, sendCount };
+  }));
 }
 
 async function liveByToken(token: string) {

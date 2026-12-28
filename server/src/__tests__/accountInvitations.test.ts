@@ -131,7 +131,7 @@ describe('invitations', () => {
     expect(event?.targetId).toBe(o.orgId);
     expect(JSON.stringify(event)).not.toContain(email);
     const id = results.find(r => r.status === 201)!.body.invitation.id;
-    await request(app).post(`/api/account/invitations/${id}/revoke`).set(at(o)).expect(200);
+    await request(app).post(`/api/account/invitations/${id}/revoke`).set(at(o)).send({ reviewedSendCount: 1 }).expect(200);
     await invite(o, body).expect(409);
     await outsideTenant('test revoke admin authority', () => platformPrisma.accountMembership.updateMany({ where: { accountId: o.accountId }, data: { role: 'MEMBER' } }));
     await check('results').expect(403);
@@ -287,8 +287,12 @@ describe('invitations', () => {
     await request(app).post(path + '/resend').set(at(o)).send({ reviewedSendCount: sendCount }).expect(200);
     const newLink = tokenFor(email);
     expect((await invite(o, replace).expect(409)).body.code).toBe('INVITATION_CHANGED');
+    const withdraw = (reviewedSendCount?: unknown) => request(app).post(path + '/revoke').set(at(o)).send({ reviewedSendCount });
+    for (const review of [sendCount, undefined, null, '2', { equals: 2 }, 0, 2.5, 2 ** 32]) {
+      expect((await withdraw(review).expect(409)).body.code).toBe('INVITATION_CHANGED');
+    }
     await preview(newLink).expect(200);
-    await request(app).post(path + '/revoke').set(at(o)).expect(200);
+    await withdraw(sendCount + 1).expect(200);
     await invite(o, { ...replace, replace: { id, sendCount: sendCount + 1 } }).expect(409);
     expect(sent.filter(item => item.to === email)).toHaveLength(2);
     await preview(newLink).expect(410);
@@ -312,7 +316,7 @@ describe('invitations', () => {
     const o = await owner('life');
     const e1 = mail('revoked');
     const r1 = await invite(o, { email: e1, grants: [{ orgId: o.orgId }] }).expect(201);
-    await request(app).post(`/api/account/invitations/${r1.body.invitation.id}/revoke`).set(at(o)).expect(200);
+    await request(app).post(`/api/account/invitations/${r1.body.invitation.id}/revoke`).set(at(o)).send({ reviewedSendCount: r1.body.invitation.sendCount }).expect(200);
     expect((await accept(tokenFor(e1)).expect(410)).body.code).toBe('REVOKED');
 
     const e2 = mail('expired');
@@ -328,6 +332,9 @@ describe('invitations', () => {
     expect(fresh).not.toBe(old);
     expect((await preview(old).expect(404)).body.code).toBe('INVALID_TOKEN');
     await accept(fresh).expect(200);
+    const joined = await request(app).post('/api/account/invitations/' + r3.body.invitation.id + '/revoke')
+      .set(at(o)).send({ reviewedSendCount: 2 }).expect(409);
+    expect(joined.body.code).toBe('ALREADY_ACCEPTED');
   });
 
   it('never invites an owner, and only owners and administrators invite', async () => {
@@ -397,7 +404,7 @@ describe('invitations', () => {
     });
     await retry(1);
     await preview(tokenFor(email)).expect(200);
-    await request(app).post(path + '/revoke').set(at(o)).expect(200);
+    await request(app).post(path + '/revoke').set(at(o)).send({ reviewedSendCount: 2 }).expect(200);
     await retry(2);
     await accept(tokenFor(email)).expect(410);
   });
@@ -476,7 +483,10 @@ describe('invitations', () => {
     const review = (await read({ view: 'delivery' }).expect(200)).body;
     expect(review).toMatchObject({ total: 1, invitations: [{ email: oldest, delivery: 'unknown' }] });
     expect((await read({ view: 'delivery' }, other).expect(200)).body.invitations).toEqual([]);
-    await request(app).post('/api/account/invitations/' + exact.invitations[0].id + '/revoke').set(at(o)).expect(200);
+    const withdrawal = '/api/account/invitations/' + exact.invitations[0].id + '/revoke';
+    const reviewIssue = { reviewedSendCount: exact.invitations[0].sendCount };
+    await request(app).post(withdrawal).set(at(other)).send(reviewIssue).expect(404);
+    await request(app).post(withdrawal).set(at(o)).send(reviewIssue).expect(200);
     expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 1 });
     expect((await read({ view: 'summary' }, other).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 0 });
     for (const query of [{ pageSize: 201 }, { page: 0 }, { view: 'unknown' }, { view: 'search', q: 'a' }, { email: oldest, q: 'north' }]) {

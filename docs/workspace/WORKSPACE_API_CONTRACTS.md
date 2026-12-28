@@ -14,7 +14,8 @@ All under `/api`, with `Authorization: Bearer`, `x-org-id` (the account is the o
 | POST `/account/members/:userId/sign-out` | | `{ revoked }` | SELF, ACCOUNT_OWNER_ONLY |
 | GET `/account/invitations` | | `{ invitations[] }` (never the token) | |
 | POST `/account/invitations` | `{ email, accountRole, grants[{ orgId, branchIds?, roleIds? }] }` | `{ invitation, seatWarning }` | BAD_EMAIL, BAD_ROLE, OTHER_ACCOUNT, ALREADY_MEMBER, FOREIGN_COMPANY, FOREIGN_BRANCH, FOREIGN_ROLE, ABOVE_AUTHORITY |
-| POST `/account/invitations/:id/resend` \| `/revoke` | | | NOT_FOUND, NOT_PENDING |
+| POST `/account/invitations/:id/resend` | `{ reviewedSendCount }` | `{ invitation }` | NOT_FOUND, NOT_PENDING, INVITATION_CHANGED, EMAIL_DOMAIN_NOT_ALLOWED |
+| POST `/account/invitations/:id/revoke` | `{ reviewedSendCount }` | `{ revoked: true, id, sendCount }` | NOT_FOUND, INVITATION_CHANGED, ALREADY_ACCEPTED |
 | POST `/invitations/preview` (public) | `{ token }` | `{ email, accountName, companies[], accountRole, invitedBy, expiresAt, hasLogin }` | INVALID_TOKEN, EXPIRED, REVOKED, ALREADY_ACCEPTED |
 | POST `/invitations/accept` (public, rate-limited) | `{ token, fullName, password }` | `{ accepted, email, created }` | SIGN_IN_REQUIRED, USER_LIMIT, QUOTA_BUSY, ALREADY_ACCEPTED |
 | POST `/invitations/accept-signed-in` | `{ token }` | | WRONG_PERSON, OTHER_ACCOUNT |
