@@ -53,6 +53,22 @@ describe('Customers', () => {
     expect(open).toHaveBeenCalledWith('a1');
   });
 
+  it('keeps the onboarding review in scope on retry and shows the India date and contact choice', async () => {
+    api.opsAccounts.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+      total: 1, page: 0, pageSize: 25, accounts: [{ ...row, createdAt: '2026-12-25T18:30:00Z', trialDeclined: true }],
+    }).mockResolvedValueOnce({ total: 0, page: 0, pageSize: 25, accounts: [] });
+    render(<Customers initialStatus="new-week" />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('No accounts match these filters.')).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText('Joined 26 Dec 2026')).toBeVisible();
+    expect(screen.getByText('Follow-ups stopped for this trial')).toBeVisible();
+    expect(api.opsAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'new-week' }));
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'legacy' } });
+    expect(screen.queryByText('Rao Textiles')).toBeNull();
+    expect(await screen.findByText('No accounts match these filters.')).toBeVisible();
+  });
+
   it('keeps the quiet list scoped while searching and returns to every account on clear', async () => {
     api.opsAccounts.mockResolvedValue({ total: 1, page: 0, pageSize: 25, accounts: [row] });
     render(<Customers initialStatus="quiet" />);

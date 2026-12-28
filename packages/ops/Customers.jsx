@@ -74,10 +74,14 @@ const STATUS = {
 };
 const FILTERS = [
   ['all', 'All'],
+  ['new-week', 'Joined in the last 7 full days'],
   ['trialing', 'Trial'],
+  ['ending', 'Trial ends in the next 7 days'],
   ['stalled', 'Stalled trials'],
   ['quiet', 'Quiet accounts'],
   ['active', 'Active'],
+  ['subscribed', 'Active subscriptions'],
+  ['legacy', 'Older accounts with no plan'],
   ['overdue', 'Overdue'],
   ['suspended', 'Suspended'],
   ['cancelled', 'Cancelled'],
@@ -195,6 +199,9 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
         description="Every customer account. Open one to see its companies, subscription, users and support access."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'account' : 'accounts'}` : null}
       />
+      {view.status === 'new-week' && <p className="ws-card-blurb">Accounts created in the seven days through yesterday, India time. Check setup progress and recent contact before offering help.</p>}
+      {view.status === 'subscribed' && <p className="ws-card-blurb">Active subscriptions include manual plans. Check billing before confirming payment.</p>}
+      {view.status === 'legacy' && <p className="ws-card-blurb">These accounts have unrestricted access without a subscription. Confirm which apps the customer needs before changing access.</p>}
       {view.status === 'quiet' && <p className="ws-card-blurb">Active subscriptions with no sign-in in the last 14 days, including accounts nobody has used yet.</p>}
       {view.status === 'stalled' && <p className="ws-card-blurb">Unexpired trials started 7 to 30 days ago with no sign-in after the first 24 hours. Check contact preferences before calling.</p>}
       <div className="ops-list-panel">
@@ -271,6 +278,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                           <ChevronRight size={16} aria-hidden="true" />
                         </button>
                         <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
+                        {view.status === 'new-week' && a.createdAt && <div className="ws-item-sub">Joined {dayText(a.createdAt)}</div>}
                         {a.tags?.length ? (
                           <div className="ops-account-tags">
                             {a.tags.map((tag) => <span key={tag} className="ws-pill">{tag}</span>)}
@@ -280,7 +288,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                       <td role="cell" data-account-col="state">
                         <span className="ops-account-field-name" aria-hidden="true">Status</span>
                         <RowStatus status={status} />
-                        {a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
+                        {trial && a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
                       </td>
                       <td role="cell" data-account-col="health">
                         <span className="ops-account-field-name" aria-hidden="true">Health</span>
