@@ -41,6 +41,24 @@ Under **Change reminder settings**, choose trial and renewal emails separately. 
 
 The earliest date is an estimate. Trial emails use seven, three and one day before expiry and one final step after expiry. Payment reminders follow the Finance schedule and cap. These choices concern reminders. Issued invoices are separate billing documents. No text or WhatsApp messages are sent by this workflow.
 
+## When the regular price is missing
+
+**Billing checks daily and before issue.** Open **Ops → Renewals → Needs review**. A fixed-term offer must still be valid when the next period starts. An offer ending at that instant has expired. If the regular price is missing, leave the draft unissued. Keep the plan, reminder preferences and any refusal unchanged. Verify the agreement and date with the person who authorised the deal. Never substitute the last discount, a zero price or just the paid add-ons.
+
+1. In **Invoice settings → Renewal invoices**, find the row marked **Regular price missing**. Review the subscription from that row. Finish or undo unsaved renewal settings before leaving. Confirm who is responsible for the price correction and check whether a numbered invoice already exists. If it does, check that invoice and any payment in progress with Finance. Do not create another one.
+2. The account owner can open **Admin Centre → Billing → Plan & seats → Ask Billing to check the price**. Check earlier tickets and reply on the same one if possible. After a failed search, retry first. **Prepare price question** opens an editable, unsent request. Only the owner should decide whether to send it. A billing reader should ask the account owner.
+3. In Console, search **renewal price needs confirmation**. Ask which heading appears, distinguish the estimate from an issued invoice, and prepare the Billing note without copying customer information. A possible duplicate payment or another company's records require immediate separate review.
+4. After Billing confirms the terms, choose **Refresh prices**. Check the period, subscriber, add-ons and tax. Automatic invoicing may already have issued the renewal. Check the saved result before taking further action.
+
+### Rehearse before release
+
+Use disposable identities, an isolated billing worker and captured mail. Never remove a real customer's price for testing.
+
+- Set a ₹900.01 offer to finish at renewal. Leave the regular price unset and add ₹200 of paid extras. Neither the ₹1,100.01 estimate nor an add-on-only invoice should appear. Check the same hold for a ₹0 promotion. Run the scheduler twice and try the manual action. Expect no invoice, credit use, email or period advance.
+- Start with a draft and remove the regular price in the test fixture before issue. Confirm the action fails and the draft retains no number. Restore the original agreed price, run the worker and check the same draft was issued exactly once. A changed amount needs another review.
+- With the offer still valid by one millisecond, check the current discount applies. Restore the regular price to ₹1,200.01 at expiry. The expected subtotal with the add-on is ₹1,400.01. Confirm the issued invoice remains visible on later reads even if the plan record changes.
+- Recheck the same account at phone and desktop widths, including a billing reader, the account owner, read-only Ops, Billing and a first-time Console Viewer. Confirm actual provider delivery separately in an approved test inbox. Publish the service before the web clients and verify Console separately. A rollback of the service can reintroduce the incorrect estimate. Keep affected renewals under Billing review until the guard is restored.
+
 ## When a renewal says Check payment
 
 A link means the client could start paying. Only a confirmed payment settles the invoice. A Finance hold is a separate result. A link alone leaves the reminder schedule and the client’s contact choices unchanged.
