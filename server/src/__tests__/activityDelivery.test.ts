@@ -246,3 +246,45 @@ it('distinguishes similar names and the You label only in the administrator dire
   expect(await directory()).toContainEqual({ id: user.id, name: 'Ｙou (' + email + ')' });
   expect(await directory()).toContainEqual({ id: reader.userId, name: 'Branch reader' });
 });
+
+it('keeps older links intact without carrying their result onto replacement filters', async () => {
+  const { reader, save, list, draft, read, inbox, orgId, branchId } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  const now = new Date();
+  const { nextAt } = activitySlot('monthly', now);
+  await runInTenant(orgId, () => db.activityDelivery.update({ where: { id: row.id }, data: { nextAt: now } }));
+  expect(await deliverActivity(orgId, row.id, now)).toBe('delivered');
+  const previous = await read();
+  expect(previous).toMatchObject({ outcome: 'delivered', period: { from: activitySlot('monthly', now).from } });
+  const replacement = { ...draft, filters: { ...draft.filters, entity: 'User', columns: ['action'] },
+    reviewedNextAt: nextAt.toISOString(), replace: { id: row.id, updatedAt: previous.updatedAt } };
+  await save(replacement).expect(200);
+  await save(replacement).expect(409);
+  for (const current of [await read(), (await list(reader)).body.schedules[0]]) {
+    expect(current).toMatchObject({ id: row.id, enabled: true, filters: replacement.filters, lastAt: null, outcome: null, period: null });
+  }
+  const activity = (notice: { linkJson: string | null }) => JSON.parse(JSON.parse(notice.linkJson!).params.activity);
+  const original = await inbox();
+  expect(original).toHaveLength(1);
+  expect(activity(original[0])).toMatchObject({ ...draft.filters, branchId });
+  expect(await deliverActivity(orgId, row.id, nextAt)).toBe('delivered');
+  expect(await deliverActivity(orgId, row.id, nextAt)).toBe('idle');
+  const all = await inbox();
+  expect(all).toHaveLength(2);
+  expect(activity(all.find(n => n.id !== original[0].id)!)).toMatchObject({ ...replacement.filters, branchId, from: activitySlot('monthly', nextAt).from });
+  expect((await list(reader)).body.schedules[0]).toMatchObject({ outcome: 'delivered', period: { from: activitySlot('monthly', nextAt).from } });
+});
+
+it('does not present a link posted before a legacy filter change as a current delivery', async () => {
+  const { reader, save, list, draft, read, inbox, orgId } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  expect(await deliverActivity(orgId, row.id, new Date(row.nextAt))).toBe('delivered');
+  expect((await read()).outcome).toBe('delivered');
+  await runInTenant(orgId, () => db.activityDelivery.update({ where: { id: row.id },
+    data: { filters: { ...draft.filters, columns: ['action', 'by'] } } }));
+  expect(await read()).toMatchObject({ outcome: 'unverified', period: null });
+  expect((await list(reader)).body.schedules[0]).toMatchObject({ outcome: 'unverified', period: null });
+  expect(await inbox()).toHaveLength(1);
+});

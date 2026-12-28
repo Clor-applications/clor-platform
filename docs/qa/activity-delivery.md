@@ -30,3 +30,15 @@ Make one active check 42 minutes late. Keep another paused and one seven minutes
 
 - Service tests use temporary PostgreSQL companies, competing workers, a pause race, calendar boundaries, muted links and revoked roles. Client tests exercise review, replacement, pause, blocked search filters, errors and reload.
 - The local Chrome journey uses signed-in disposable accounts, advances the delivery check to its due date and opens the actual bell link. It does not test the hosted worker clock or send customer messages.
+
+## Verify a changed schedule and a missing confirmation
+
+Use a disposable company with two branches. Sign in as the creator and a second person with permission to view one branch’s company activity. In Admin Centre, open Security → Audit log → This company.
+
+1. Choose the branch and the last completed month in India. Compare the count, loaded entries, oldest entry and exported record IDs. Include entries at both ends of the month, records just outside the month and a different branch. Verify the recipient cannot export with viewing access alone.
+2. Send a scheduled link for one record type using the local delivery job. Replace the schedule with a different record type and different CSV columns. Confirm the recipient, first check date, filters and column names before saving. Older notifications keep their original filters. The replacement starts with no check result.
+3. Drop the response after the save reaches the service. Verify the screen checks the saved settings without repeating the write. It must check every selected recipient. A missing recipient, changed branch, wrong creator, different columns or stale replacement version should require a fresh review.
+4. Run the next check twice. Expect one new private notification. Verify the dates, branch and settings in the new link. Revoke the recipient’s branch access and refresh. The report and controls should disappear. Reopening an old link must check access again.
+5. If the schedule says **Earlier link unconfirmed**, ask the recipient to compare dates and filters. A previous check can also appear beside a delayed check. Never use the previous result as proof the current link arrived. In Ops, check Background jobs for delays. In Console, search for **Earlier link unconfirmed** and follow the missing report guidance. Confirm the next link with the recipient before closing the case.
+
+Release the platform service before the Admin Centre and Ops pages. Publish Console help separately. No data migration is required for this change. An older or unavailable notification can leave a delivery unconfirmed until the next successful check.

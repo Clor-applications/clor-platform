@@ -7,7 +7,7 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { withFreshAccess } from '../utils/accessCache.js';
-import { activityKind, activityRecipientLimit, scheduleStatus, activitySlot, canDeliver, reportMember, reportRecipients, scheduleInput } from '../services/workspace/activityDelivery.js';
+import { activityKind, activityRecipientLimit, verifyActivityLinks, scheduleStatus, activitySlot, canDeliver, reportMember, reportRecipients, scheduleInput } from '../services/workspace/activityDelivery.js';
 
 export const activityDeliveryRouter = Router();
 const path = '/orgs/:orgId/activity-deliveries';
@@ -37,6 +37,7 @@ activityDeliveryRouter.get('/orgs/:orgId/activity-deliveries', async (req, res) 
     orderBy: { updatedAt: 'desc' },
     select: { id: true, creatorId: true, recipientId: true, cadence: true, enabled: true, nextAt: true, lastAt: true, outcome: true, filters: true, updatedAt: true },
   });
+  await verifyActivityLinks(scope, schedules);
   const now = new Date();
   const periods = Object.fromEntries((['daily', 'weekly', 'monthly'] as const).map(interval => {
     const { nextAt } = activitySlot(interval, now);
@@ -65,7 +66,9 @@ activityDeliveryRouter.post('/orgs/:orgId/activity-deliveries', async (req, res)
   // Acquire rows in a consistent order for overlapping selections. Any
   // conflicting replacement must undo all the other changes in this review.
   const people = [...new Set([creatorId, ...ids])];
-  const data = { filters, enabled: true, nextAt };
+  // A replacement (including a restart) starts at the reviewed check.
+  // Existing notifications keep their own dates and filters.
+  const data = { filters, enabled: true, nextAt, lastAt: null, outcome: null };
   try {
     const saved = await db.$transaction(async tx => {
       const current = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "UserBranchMembership"

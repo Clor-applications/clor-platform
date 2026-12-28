@@ -214,6 +214,7 @@ it('explains a delayed activity check even without a recent worker record and re
   expect(screen.getByText(/Tell the engineer on duty/)).toBeVisible();
   fireEvent.click(screen.getByText('Help someone find a missing report'));
   expect(screen.getByText(/Security → Audit log → This company/)).toBeVisible();
+  expect(screen.getByText(/Earlier links keep their original filters/)).toBeVisible();
   fireEvent.click(screen.getByText('Check again'));
   await screen.findByText('No checks are 30 minutes late.');
   fireEvent.change(screen.getByLabelText('Find a background job'), { target: { value: 'report' } });

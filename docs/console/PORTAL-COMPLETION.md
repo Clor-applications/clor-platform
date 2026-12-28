@@ -107,6 +107,8 @@ For every row, verify role restrictions, keyboard and mobile layouts, empty resu
 - [ ] **Renewal follow-up.** Explain the next charge and discount expiry. Respect opt-outs and stop reminders after payment, cancellation or refusal.
 - [ ] **Automation rules.** Preview scope, delay, actions and exclusions. Verify pause, safe retries, skipped reasons and history including an invitation accepted before its reminder.
 - [ ] **Reports and saved views.** Match counts, detail and export for one branch and date range. Show reporting time zone and data freshness. Check delivery and revoked access.
+- [x] **Local report delivery.** [Check a changed schedule](../qa/activity-delivery.md#verify-a-changed-schedule-and-a-missing-confirmation). With an administrator and a reader in a disposable company, the 52 results and all 52 exported record IDs matched across two pages. The old and new report had different fields. One write survived a lost confirmation. Running the job twice posted one new notification. A reader could view the report without exporting it. Revocation removed the report and blocked both links. Tested at 320, 390, 768, 1024 and 1440 pixels. The selected accessibility checks covered the report controls at 390 and 1440. The local run passed 1,784 portal web tests and 32 selected service tests.
+- [ ] **Hosted report delivery.** After release, observe the 9 am India schedule with approved recipients. Verify the first check date, notification, activity count and any delay in Ops. Ask a new Console operator to explain an unconfirmed older link. Confirm changed access is enforced when opening each link.
 
 ### Support handover across the three portals
 
