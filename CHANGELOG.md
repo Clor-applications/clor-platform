@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-8905779 - 2026-12-29
+
+API revision `aws:8905779`. Previous release `rel-f64e840` (roll back there).
+
+- #805 Use worker schedules for Ops alerts and support private AI follow-up reports
+- #794 Shorten the Ops AI label and refine the team, directory and agent builder for small screens
+
 ## rel-fa60063 - 2026-12-28
 
 API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
