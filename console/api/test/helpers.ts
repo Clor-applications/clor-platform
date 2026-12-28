@@ -6,7 +6,7 @@ import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { fakeCloud, fakeGitHub, type FakeGitHub } from '../src/fakes.js';
 import { offGitHub } from '../src/github.js';
-import { memoryStore, type Role } from '../src/store.js';
+import { memoryStore, type Role, type Store } from '../src/store.js';
 import { codeAt, stepNow } from '../src/totp.js';
 
 export const WEB = 'https://console.clor.in';
@@ -14,13 +14,18 @@ export const OWNER_SETUP_CODE = 'OWNER-SETUP-CODE-TEST-1';
 const LOGIN: Record<Role, string> = { OWNER: 'suresh-3333', ENGINEER: 'dev-engineer', VIEWER: 'dev-viewer' };
 
 /** A Console with a memory store, canned GitHub and cloud, and a clock the test moves. */
-export async function world(opts: { noAlarms?: boolean; clor?: boolean; github?: boolean; password?: boolean; ownerClor?: string; publicFetch?: typeof fetch } = {}) {
+type WorldOptions = { noAlarms?: boolean; clor?: boolean; github?: boolean; password?: boolean; ownerClor?: string; publicFetch?: typeof fetch };
+export function world(opts: WorldOptions = {}) {
+  return worldWithStore(memoryStore, opts);
+}
+
+export async function worldWithStore<S extends Store>(makeStore: (now: () => number) => S, opts: WorldOptions = {}) {
   /* Starts at the real time: the test browser keeps cookies by the real clock, so a fixed past date would have it drop the session cookie as expired. */
   const clock = { at: Date.now() };
   const now = () => clock.at;
   const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const config = readConfig({ NODE_ENV: 'test', CONSOLE_WEB_ORIGIN: WEB, CONSOLE_SESSION_SECRET: 'a-test-secret-that-is-long-enough-000', CONSOLE_OWNER_GITHUB_IDS: '1001', ...(opts.ownerClor ? { CONSOLE_OWNER_CLOR_EMAILS: opts.ownerClor } : {}), CONSOLE_CF_ACCOUNT_ID: 'acct', CONSOLE_CF_READ_TOKEN: 'cf-read-token', ...(opts.github === false ? {} : { CONSOLE_GITHUB_APP_ID: '1', CONSOLE_GITHUB_PRIVATE_KEY: 'k', CONSOLE_GITHUB_INSTALLATION_ID: '1', CONSOLE_GITHUB_CLIENT_ID: 'c', CONSOLE_GITHUB_CLIENT_SECRET: 's' }), ...(opts.password === false ? {} : { CONSOLE_OWNER_EMAILS: 'owner@clor.in', CONSOLE_OWNER_SETUP_CODE: OWNER_SETUP_CODE }), CONSOLE_CLOR_GRANT_PUBLIC_KEY: opts.clor === false ? '' : keys.publicKey.export({ type: 'spki', format: 'pem' }).toString() });
-  const store = memoryStore(now);
+  const store = makeStore(now);
   const github = opts.github === false ? offGitHub() : fakeGitHub();
   const cloud = fakeCloud();
   if (opts.noAlarms) delete cloud.alarms;

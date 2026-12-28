@@ -58,10 +58,39 @@ it('removes the previous contact at the shift boundary even while the new check 
   await act(async () => { fail(new Error('offline')); });
   expect(screen.getByRole('alert')).toHaveTextContent('Ask your shift lead');
   expect(screen.queryByText(/No shift covers/)).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent(/Check schedule.*Console owner.*time/);
   api.duty.mockResolvedValue({ ...today, preview: true });
   await click('Check schedule');
   expect(screen.getByText(/Practice only/)).toBeVisible();
   expect(screen.queryByText('Mira')).toBeNull();
+});
+
+it('gives the owner a recovery path without offering a second booking while coverage is unknown', async () => {
+  api.duty.mockRejectedValueOnce(new Error('database connection failed')).mockResolvedValue(empty);
+  await show(true);
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent(/Ask your shift lead.*Check schedule.*service.*Audit log/);
+  expect(alert).not.toHaveTextContent(/database connection failed/);
+  expect(screen.queryByText(/Manage shifts/)).toBeNull();
+  await click('Check schedule');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText(/No shift covers/)).toBeVisible();
+  expect(screen.getByText(/Manage shifts/)).toBeVisible();
+  expect(api.changeDuty).not.toHaveBeenCalled();
+});
+
+it('names the shift lead as fallback when the owner saves without a backup', async () => {
+  api.duty.mockResolvedValue(empty);
+  await show(true);
+  fireEvent.click(screen.getByText(/Manage shifts/));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Engineer on duty' }), { target: { value: 'first' } });
+  await click('Review shift');
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Morning cover' } });
+  const saved = { ...shift, backup: null, hasBackup: false, end: now + 8 * 3600000 };
+  api.changeDuty.mockResolvedValue({ ...saved, action: 'add', id: '123', ok: true });
+  api.duty.mockResolvedValue({ ...empty, current: saved, shifts: [{ ...saved, id: '123' }] });
+  await click('Save shift');
+  expect(screen.getByRole('status')).toHaveTextContent(/Shift saved.*engineer and your shift lead/);
 });
 
 it('reviews the exact staff and India times, then checks the result without repeating a lost save', async () => {

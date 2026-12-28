@@ -199,12 +199,11 @@ instance, under its own user; its settings are in Parameter Store under
 image store, the serving one and the last migration from `/opt/clor/state`
 (written by `clor-server.sh`), backups from RDS.
 
-- Before replacing the Console service, have the database owner verify migration
-  `003_member_review.sql` on `clor_console`. Run the [read-only database check](../../console/api/scripts/check-database.sql)
-  through the approved PostgreSQL connection as `clor_console_app`. Follow the
-  [verification steps](../../docs/console/SETUP.md) and stop on any error. This
-  checks the member revision and required permissions. It does not run migrations,
-  replace a backup or prove that the new service is healthy.
+- Before replacing the Console service, follow the [database upgrade and check](../../docs/console/SETUP.md#upgrade-and-check-an-existing-console).
+  Verify the backup, migrations through `004_duty.sql` and the matching grants on
+  `clor_console`. Run the [read-only check](../../console/api/scripts/check-database.sql)
+  as `clor_console_app`. Keep the existing service running on any failure.
+  Check signed-in coverage separately before publishing the new page.
 - New Console API image: build `console/api` for the live server's processor
   (the stack's `ApiArchitecture` output), push it to
   the `clor/console` repository, then on the server
@@ -221,13 +220,8 @@ The API's operator audit records who started each run.
 
 ### Cloud alerts and incidents
 
-Apply the Console migrations to `clor_console` before starting the new Console
-image. As the database owner, grant the Console's runtime role access to the
-incident table:
-
-```sql
-GRANT SELECT, INSERT, UPDATE ON console_incident TO clor_console_app;
-```
+The [Console database steps](../../docs/console/SETUP.md#upgrade-and-check-an-existing-console)
+include the grants for incidents. Complete them before starting the new image.
 
 Update the CLOR AWS stack to apply the server role's `cloudwatch:DescribeAlarms`
 permission. The Console reads the eight named metric alarms from `clor-alerts`.
