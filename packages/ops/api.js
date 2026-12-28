@@ -134,8 +134,8 @@ export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encod
 /* Home, the audit log and staff (server: routes/ops.ts). */
 export const opsWork = params => apiFetch(`/ops/my-work${q(params)}`, o);
 export const opsHome = () => apiFetch('/ops/home', o);
-export const opsMarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'POST', body: { key, kind } });
-export const opsUnmarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'DELETE', body: { key, kind } });
+export const opsMarkQueue = (key, kind, reviewedMark) => apiFetch('/ops/home/marks', { ...o, method: 'POST', body: { key, kind, reviewedMark } });
+export const opsUnmarkQueue = (key, kind, reviewedMark) => apiFetch('/ops/home/marks', { ...o, method: 'DELETE', body: { key, kind, reviewedMark } });
 /* The handover note for the next shift (round 55). */
 export const opsHandover = () => apiFetch('/ops/handover', o);
 export const opsWriteHandover = (body) => apiFetch('/ops/handover', { ...o, method: 'POST', body: { body } });

@@ -1197,10 +1197,10 @@ html[data-portal='ops'] .ws-stat-value {
 
 /* Home queue: who is on a row, and the two marks ("Mine", "Not today") at its end. */
 .ops-need--marks { grid-template-columns: 112px minmax(0, 1fr) auto auto; }
-.ops-need-marks { display: inline-flex; align-items: center; gap: 12px; white-space: nowrap; font-size: 0.8125rem; }
+.ops-need-marks { display: inline-flex; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; gap: 12px; font-size: 0.8125rem; }
 @media (max-width: 600px) {
   .ops-need--marks { grid-template-columns: minmax(0, 1fr) auto; }
-  .ops-need-marks { grid-column: 1 / -1; }
+  .ops-need-marks { grid-column: 1 / -1; min-width: 0; }
 }
 
 .ops-workflow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 10px; }

@@ -152,11 +152,31 @@ export const clientQuestions = [
     note: 'Please check Demo requests for the latest call result and any booked demo. Resolve any duplicate or unconfirmed result before another call. Confirm who will contact the client and when. Keep the existing trial and booking unchanged unless the client asks.',
   },
   {
+    title: 'Two staff members may call the same client',
+    match: /\b(duplicate calls?|two (?:people|colleagues|staff members?) (?:may |might |already )?(?:calling|called|call|took|claimed)|called (?:me )?twice|overview queue|refresh queue|this row changed|not today|queue marks?|take over (?:a |this |the )?row|who is on it)\b/,
+    id: 'staff-queue', label: 'Duplicate calls and queue marks', team: 'the Ops lead', workspace: 'Overview', destination: 'home',
+    caller: 'I’ll ask the team to check who is handling this. Was a call already agreed, or would you prefer no more follow-ups?',
+    first: 'Pause calls. In Ops → Overview, choose Refresh queue. Mine tells colleagues who is reviewing a row. It does not transfer a ticket, change a callback or approve a request.',
+    contact: 'Ask the Ops lead to check the original record and last contact with the named colleague. Sales checks demo and renewal calls. Support checks tickets. Leave stopped follow-ups off.',
+    advice: {
+      label: 'What does the team see on Overview?',
+      hint: 'A Console Viewer can explain the steps and prepare a note. Only authorised Ops staff can change a mark.',
+      choices: {
+        'Two people chose Mine': 'Refresh queue before acting. Ask both colleagues whether anyone already called. Agree on one person and confirm the next date on the original record.',
+        'This row changed': 'Keep the current reviewer. Do not choose Take over again until the colleague confirms the handover. Only a different eligible reviewer can decide an approval.',
+        'Save interrupted': 'Choose Refresh queue or Try again to read the latest result. If it still fails, leave the work with the team lead. Do not repeat the change or call.',
+        'Not today': 'Only your preview hides the row until midnight in India. Choose Show them, then Bring back. Open the full list to see other work. The actual deadline stays the same.',
+      },
+    },
+    verify: 'Confirm the original owner, one agreed next step and the customer’s contact choice. If nobody can confirm, keep the case open with the Ops lead.',
+    note: 'Please pause outbound contact and check the original assignment, recent calls and contact choice. Confirm one responsible colleague and the next agreed date before any further call.',
+  },
+  {
     title: 'A customer has gone quiet or a trial has stalled',
     match: /\b(quiet (?:account|customer)s?|(?:customer|customers) gone quiet|stalled trials?|trials? (?:has |have )?stalled|trials nobody came back to)\b/,
     id: 'client-inactivity', label: 'Quiet accounts and stalled trials', team: 'Sales', workspace: 'Accounts', destination: 'customers',
     caller: 'Are you having trouble signing in or getting started? We can check the existing account together.',
-    first: 'In Ops, open Accounts and choose Quiet accounts or Stalled trials under Status. Quiet means an active plan with no sign-in in the last 14 days. A stalled trial is still open, started 7 to 30 days ago and had no sign-in after the first day.',
+    first: 'In Ops, open Accounts and choose Quiet accounts or Stalled trials under Status. Quiet means an active plan with no sign-in in the last 14 days. An active plan alone does not prove payment. A stalled trial is still open, started 7 to 30 days ago and had no sign-in after the first day.',
     contact: 'A gap in sign-ins does not explain why someone stopped. Ask Sales to check the owner and the latest contact choice in Renewals. If follow-ups are stopped, leave them off. Only respond to a specific help request.',
     verify: 'A Console Viewer can pass the question to Sales. If sign-in fails, ask Support to help with the existing account. Leave dates, prices and access unchanged.',
     note: 'Please check the last sign-in and the current contact choice before taking any action. No plan change or call is requested.',
@@ -735,6 +755,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'staff-prices' || q.id === 'client-seats')
     || (/\b(quote|quotes|quotation|another plan change|check other change|trial decision pending|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
     || (renewalOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))
+    || matches.find(q => q.id === 'staff-queue')
     || matches.find(q => q.id === 'client-inactivity');
   return priority ? [priority] : matches;
 }

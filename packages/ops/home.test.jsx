@@ -245,7 +245,7 @@ describe('Overview', () => {
     expect(screen.queryByRole('button', { name: 'Open Trials ending in the next 7 days' })).toBeNull();
   });
 
-  it('lists paying customers gone quiet and trials nobody came back to, and says yesterday in numbers', async () => {
+  it('lists quiet accounts and trials nobody came back to, and says yesterday in numbers', async () => {
     api.opsHome.mockResolvedValue({
       ...quiet,
       ticketsOverADay: 2,
@@ -258,14 +258,14 @@ describe('Overview', () => {
     });
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
-    const quietList = within(await screen.findByRole('list', { name: 'Paying customers gone quiet' }));
-    /* What they pay a month sits beside the name: that is what is at stake. */
+    const quietList = within(await screen.findByRole('list', { name: 'Quiet accounts' }));
+    /* The plan amount does not establish payment. */
     expect(quietList.getByText(/18,000/)).toBeInTheDocument();
     expect(quietList.getByText(/Nobody has signed in since/)).toBeInTheDocument();
     expect(quietList.getByText('Nobody has ever signed in')).toBeInTheDocument();
     fireEvent.click(quietList.getByRole('button', { name: 'Neev Textiles' }));
     expect(go).toHaveBeenCalledWith('customers', {}, 'a1');
-    fireEvent.click(screen.getByRole('button', { name: 'See all 7: Paying customers gone quiet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'See all 7: Quiet accounts' }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'quiet' });
     fireEvent.click(screen.getByRole('button', { name: 'See all 6: Trials nobody came back to' }));
     expect(go).toHaveBeenCalledWith('trials', { activity: 'stalled' });
@@ -310,8 +310,8 @@ describe('Overview', () => {
         { id: 'i2', number: 'CLOR/2', accountId: 'a2', customer: 'Nila Traders', total: 118000, dueDate: '2026-11-05T00:00:00Z' },
       ] },
     };
-    api.opsHome.mockResolvedValue({ ...quiet, work, marks: { mine: { 'invoices:i2': { name: 'Asha Rao', me: false } }, later: [] } });
-    api.opsMarkQueue.mockImplementation(async (key, kind) => ({ marks: kind === 'MINE' ? { mine: { [key]: { name: 'Me', me: true }, 'invoices:i2': { name: 'Asha Rao', me: false } }, later: [] } : { mine: {}, later: [key] } }));
+    api.opsHome.mockResolvedValue({ ...quiet, work, marks: { mine: { 'invoices:i2': { name: 'Asha Rao', me: false, markId: 'm2' } }, later: [] } });
+    api.opsMarkQueue.mockImplementation(async (key, kind) => ({ marks: kind === 'MINE' ? { mine: { [key]: { name: 'Me', me: true }, 'invoices:i2': { name: 'Asha Rao', me: false, markId: 'm2' } }, later: [] } : { mine: {}, later: [key] } }));
     render(<Home go={vi.fn()} has={() => true} me={{ role: 'SALES' }} />);
     const second = (await screen.findByRole('button', { name: 'Nila Traders' })).closest('li');
     expect(second).toHaveTextContent('Asha Rao is on it');
@@ -334,8 +334,43 @@ describe('Overview', () => {
     expect(screen.getByRole('button', { name: 'Bring back: Kaveri Foods' })).toBeInTheDocument();
   });
 
+  it('keeps the full list available when every preview row was put away', async () => {
+    const items = Array.from({ length: 5 }, (_, i) => ({ accountId: 'a' + i, customer: 'Client ' + i, monthly: null }));
+    api.opsHome.mockResolvedValue({ ...quiet, work: { quiet: { total: 7, items } },
+      marks: { mine: {}, later: items.map(row => 'quiet:' + row.accountId) } });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} me={{ role: 'SALES' }} />);
+    await screen.findByRole('button', { name: 'Show them' });
+    expect(screen.queryByText(/nothing else needs you/i)).toBeNull();
+    expect(screen.queryByText('Client 0')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'See all 7: Quiet accounts' }));
+    expect(go).toHaveBeenCalledWith('customers', { status: 'quiet' });
+    fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(screen.getByText('Client 0')).toBeVisible();
+  });
+
+  it.each([409, 503])('checks the reviewer after a %s without repeating a handover', async status => {
+    const work = { invoices: { total: 1, items: [{ id: 'i3', number: 'CLOR/3', customer: 'Hill Traders', total: 200, dueDate: '2026-11-01' }] } };
+    const home = (name, markId) => ({ ...quiet, work, marks: { mine: { 'invoices:i3': { name, markId, me: false } }, later: [] } });
+    api.opsHome.mockResolvedValueOnce(home('Emi', 'old')).mockRejectedValueOnce({ status: 503 }).mockResolvedValue(home('Lee', 'new'));
+    api.opsMarkQueue.mockReset().mockRejectedValueOnce({ status });
+    ask.mockResolvedValueOnce(true);
+    render(<Home go={vi.fn()} has={() => true} me={{ role: 'BILLING' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Take over: Hill Traders' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('Emi is on it')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Take over/ })).toBeNull();
+    expect(api.opsMarkQueue).toHaveBeenCalledWith('invoices:i3', 'MINE', 'old');
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('CLOR/3') }));
+    fireEvent.click(retry);
+    expect(await screen.findByText('Lee is on it')).toBeVisible();
+    expect(screen.getByText(/check with the person shown/i)).toHaveTextContent('CLOR/3');
+    expect(screen.getByRole('button', { name: 'Take over: Hill Traders' })).toHaveAccessibleDescription(/CLOR\/3/);
+    expect(api.opsMarkQueue).toHaveBeenCalledOnce();
+  });
+
   it('a read-only colleague sees who is on a row and has no marks to give', async () => {
-    api.opsHome.mockResolvedValue({ ...quiet, work: { invoices: { total: 1, items: [{ id: 'i2', number: 'CLOR/2', accountId: 'a2', customer: 'Nila Traders', total: 118000, dueDate: '2026-11-05T00:00:00Z' }] } }, marks: { mine: { 'invoices:i2': { name: 'Asha Rao', me: false } }, later: [] } });
+    api.opsHome.mockResolvedValue({ ...quiet, work: { invoices: { total: 1, items: [{ id: 'i2', number: 'CLOR/2', accountId: 'a2', customer: 'Nila Traders', total: 118000, dueDate: '2026-11-05T00:00:00Z' }] } }, marks: { mine: { 'invoices:i2': { name: 'Asha Rao', me: false, markId: 'm2' } }, later: [] } });
     render(<Home go={vi.fn()} has={() => true} me={{ role: 'READ_ONLY' }} />);
     expect((await screen.findByRole('button', { name: 'Nila Traders' })).closest('li')).toHaveTextContent('Asha Rao is on it');
     expect(screen.queryByRole('button', { name: /^Mine:|^Take over:|^Not today:/ })).toBeNull();
