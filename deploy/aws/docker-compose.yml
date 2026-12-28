@@ -85,7 +85,7 @@ services:
     image: ${CONSOLE_IMAGE:-none}
     restart: unless-stopped
     # console.env: read from Parameter Store (/clor/console/*) by clor-server.sh.
-    env_file: [console.env]
+    env_file: ["${CONSOLE_ENV_FILE:-console.env}"]
     environment:
       NODE_ENV: production
       PORT: "4010"

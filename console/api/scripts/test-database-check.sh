@@ -36,6 +36,21 @@ reject() {
   fi
   echo "Blocked as expected — $1"
 }
+# Exercise the same check that blocks the candidate before it listens.
+service_check() {
+  if [[ $with_service != yes ]]; then return; fi
+  env -i PATH="$PATH" node --import tsx --input-type=module - "$work" "$1" <<'JS'
+import assert from 'node:assert/strict';
+import { checkReleaseDatabase } from './src/releaseCheck.ts';
+const [, , socket, expected] = process.argv;
+const check = checkReleaseDatabase('postgresql://clor_console_app@localhost:5432/clor_console?host=' + encodeURIComponent(socket));
+if (expected === 'ok') await check;
+else await assert.rejects(check, error => error.message.includes(expected));
+console.log('Candidate database check verified', expected);
+JS
+}
+with_service=no
+if [[ ${1:-} == --with-service ]]; then with_service=yes; fi
 owner -f migrations/001_init.sql -f migrations/002_incidents.sql
 owner -c 'GRANT SELECT, INSERT, UPDATE ON console_member TO clor_console_app'
 reject 'migration 003'
@@ -46,8 +61,10 @@ owner -c 'GRANT SELECT, INSERT, UPDATE ON console_incident TO clor_console_app;
           GRANT SELECT, INSERT ON console_audit_event TO clor_console_app;
           GRANT USAGE ON SEQUENCE console_audit_event_id_seq TO clor_console_app'
 reject 'migration 004'
+service_check 'migration 004'
 owner -f migrations/004_duty.sql
 reject 'needs SELECT on public.console_duty'
+service_check 'needs SELECT on public.console_duty'
 # Exercise exactly the grants supplied by the provisioning script.
 if query postgres postgres -f scripts/grant-runtime.sql >"$work/result" 2>&1 || ! grep -Fq 'only as the Console owner' "$work/result"; then
   cat "$work/result"
@@ -55,7 +72,8 @@ if query postgres postgres -f scripts/grant-runtime.sql >"$work/result" 2>&1 || 
 fi
 owner -f scripts/grant-runtime.sql
 check
-if [[ ${1:-} == --with-service ]]; then
+service_check ok
+if [[ $with_service == yes ]]; then
   # A deliberately refused audit write must leave the matching shift intact.
   owner -c "ALTER TABLE console_audit_event ADD CONSTRAINT test_failure CHECK (reason <> 'Simulate audit failure')"
   if ! env -i PATH="$PATH" node --import tsx test/runtimeDuty.ts "$work" 2>"$work/service-errors" ||

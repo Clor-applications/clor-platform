@@ -10,6 +10,7 @@ import { realCloud } from './cloud.js';
 import { githubOn, missingSettings, readConfig } from './config.js';
 import { fakeCloud, fakeGitHub } from './fakes.js';
 import { offGitHub, realGitHub } from './github.js';
+import { checkReleaseDatabase } from './releaseCheck.js';
 import { memoryStore, pgStore } from './store.js';
 
 const config = readConfig();
@@ -51,6 +52,16 @@ if (config.devFakes) {
   if (missing.length) {
     console.error(`The Console cannot start. Missing or too short: ${missing.join(', ')}`);
     process.exit(1);
+  }
+  // Only the isolated candidate uses this flag. Never serve its health route
+  // until the application login has passed the same read-only check as psql.
+  if (process.env.CONSOLE_RELEASE_CHECK === '1') {
+    try {
+      await checkReleaseDatabase(config.databaseUrl);
+    } catch {
+      console.error('Console database check failed. Verify the connection, migrations and service permissions.');
+      process.exit(1);
+    }
   }
   const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 4 });
   createApp({ config, store: pgStore(pool), github: githubOn(config) ? realGitHub(config) : offGitHub(), cloud: config.cloud === 'aws' ? awsCloud(config) : realCloud(config) }).listen(config.port, () => console.log(`Console API on port ${config.port}`));

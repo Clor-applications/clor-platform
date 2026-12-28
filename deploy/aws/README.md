@@ -207,7 +207,22 @@ image store, the serving one and the last migration from `/opt/clor/state`
 - New Console API image: build `console/api` for the live server's processor
   (the stack's `ApiArchitecture` output), push it to
   the `clor/console` repository, then on the server
-  `./clor-server.sh console <image>`. An API release does not touch it.
+  `./clor-server.sh console <image>`. Use the reviewed server script and
+  Compose file together. Verify the image reference and schedule one release
+  at a time. An API release does not replace the Console service.
+- The script starts a private copy with the proposed settings. Images with
+  `CONSOLE_RELEASE_CHECK` support run the same read-only SQL check before
+  listening. Older images only prove startup. Keep the manual database
+  check above for every release. Failure before the switch leaves the running
+  service in place. If the replacement fails to start, the script tries the
+  previous image and settings, checks its health and returns failure even
+  when recovery succeeds. On first installation there is no prior version.
+- On any failure, hold the web release. Check which version is running, sign
+  in and verify the current schedule. Ask the shift lead to confirm cover
+  privately if it is unclear. If recovery is unconfirmed, contact the
+  responsible engineer immediately. Avoid repeating any pending changes
+  until the schedule and Audit log agree. A health response alone cannot
+  confirm a staff sign-in or an actual handover.
 - New Console page: `npm run console:build`, then `wrangler pages deploy
   --branch main` in `console/web`.
 
