@@ -485,7 +485,7 @@ describe('Invoice settings', () => {
     api.settings.mockResolvedValue({ ...settings, renewals: { on: true, daysBefore: 7 } });
     api.saveSettings.mockResolvedValue({ ok: true });
     render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
-    const box = await screen.findByLabelText('Issue renewal invoices on their own');
+    const box = await screen.findByLabelText('Issue renewal invoices automatically and email the account owner');
     expect(await screen.findByText('No paid subscription renews in the next 30 days.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save renewals' }).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Days before the period ends'), { target: { value: '10' } });

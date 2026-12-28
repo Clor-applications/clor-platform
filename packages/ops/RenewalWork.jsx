@@ -36,6 +36,7 @@ function instruction(item, transfer = false) {
   if (item.paused) return 'Access is paused. Check the account with Support before contacting the customer.';
   if (item.invoice?.status === 'VOID') return 'Invoice cancelled. Ask Finance to check the next period.';
   if (checkPayment(item)) return 'A payment link exists. Ask Finance to check the invoice and payment record before contacting the customer. Do not ask for a second payment.';
+  if (item.priceCheck) return 'The offer ends by renewal and the regular plan price is missing. Ask Billing to verify the agreed price before contacting the customer. Leave any draft unissued.';
   if (item.status === 'past_due') return 'Check the overdue balance with Finance before following up.';
   if (item.total === 0 && !item.invoice) return 'The offer covers this period. Do not request payment. If the renewal date has passed, ask Billing to check access.';
   if (item.priceChanged || item.attention) return 'Compare the previous price with the next bill before contacting the customer.';
@@ -259,7 +260,7 @@ export function RenewalWork({ role, views: savedViews, openCustomer, openInvoice
           <td data-label="Next date">{r.trial ? 'Trial ends' : 'Renewal'} · {date(r.date)}
             {r.trialContact?.demo && <div className="ws-item-sub">{demoNotice(r.trialContact)}</div>}
             {r.offerEnds && <div className="ws-item-sub">Offer ends {date(r.offerEnds)}</div>}</td>
-          <td data-label="Amount">{r.total == null ? r.trial ? 'Free trial' : 'Check plan' : inr(r.total)}
+          <td data-label="Amount">{r.priceCheck ? 'Confirm regular price' : r.total == null ? r.trial ? 'Free trial' : 'Check plan' : inr(r.total)}
             {r.total != null && <div className="ws-item-sub">{r.invoice ? 'Invoiced' : 'Estimate'} incl. GST</div>}</td>
           <td data-label="Owner">{r.owner || 'Unassigned'}<div className="ws-item-sub">{r.contactAt ? 'Last contact ' + date(r.contactAt) : 'No contact yet'}</div></td>
           <td data-label="Next step">
