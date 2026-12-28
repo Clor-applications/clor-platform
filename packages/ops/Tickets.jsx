@@ -267,12 +267,12 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
   const retrying = React.useRef(false);
   useEffect(() => {
     if (working) return;
-    const target = delivery.retry ? retryButton.current : retrying.current ? receipt.current : null;
+    const target = delivery.retry ? retryButton.current : retrying.current || notice ? receipt.current : null;
     retrying.current = Boolean(delivery.retry);
-    // The send and retry buttons replace each other. Restore keyboard focus
+    // Saves can replace the focused control. Restore keyboard focus
     // only if the operator has not moved to another control during the save.
     if (document.activeElement === document.body) target?.focus();
-  }, [delivery.retry, working]);
+  }, [delivery.retry, working, notice]);
   const canAct = may(me?.role, 'SUPPORT');
 
   const loadTicket = useCallback(() => {

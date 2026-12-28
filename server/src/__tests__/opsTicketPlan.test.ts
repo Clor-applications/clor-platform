@@ -207,3 +207,63 @@ it('preserves a plan for an unversioned reply and preserves separate promises th
     });
   }
 }, 60000);
+
+it('hands overdue work to one eligible colleague without changing the promise or contacting the client', async ({ onTestFinished }) => {
+  const c = await company('handoff'), lead = await staff('SUPPORT'), former = await staff('SUPPORT');
+  const next = await staff('SUPPORT'), viewer = await staff('READ_ONLY'), sales = await staff('SALES');
+  const { accountId } = c;
+  const due = new Date(Date.now() - 300_123);
+  const t = await db.supportTicket.create({ data: {
+    accountId, openedByUserId: c.userId, subject: rnd(), assignedOperatorId: former.userId,
+    status: 'WAITING', followUpAction: 'CALL', followUpAt: due,
+  } });
+  onTestFinished(async () => { await db.supportTicket.deleteMany({ where: { accountId } }); });
+  const path = '/api/ops/tickets/' + t.id + '/follow-up';
+  const queue = async (op: typeof lead, view: string) => (await request(app).get('/api/ops/my-work').set(op.h)
+    .query({ q: t.subject, view, report: 'summary' }).expect(200)).body;
+  const input = { action: 'transfer', assignedOperatorId: next.userId, previousOwnerId: former.userId, reviewedAt: t.updatedAt.toISOString() };
+  const save = (patch = {}, headers = lead.h) => request(app).put(path).set(headers).send({ ...input, ...patch });
+  await save({}, viewer.h).expect(403);
+  await save({}, sales.h).expect(403);
+  await save({ dueAt: new Date().toISOString() }).expect(400);
+  await save({ task: 'REPLY' }).expect(400);
+  await save({ previousOwnerId: null }).expect(409);
+  await save({ assignedOperatorId: former.userId }).expect(409);
+  await save({ assignedOperatorId: sales.userId }).expect(409);
+  await db.platformOperator.update({ where: { userId: former.userId }, data: { active: false } });
+  await db.user.update({ where: { id: next.userId }, data: { totpEnabledAt: null } });
+  expect((await queue(lead, 'handover')).items).toMatchObject([{ id: t.id, timing: 'overdue' }]);
+  await save().expect(409);
+  await db.user.update({ where: { id: next.userId }, data: { totpEnabledAt: new Date() } });
+  mail.mockClear();
+  const results = await Promise.all([save(), save({ assignedOperatorId: lead.userId }, next.h)]);
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  const [winner, other] = results[0].status === 200 ? [next, lead] : [lead, next];
+  const fresh = results.find(r => r.status === 200)?.body.ticket;
+  expect(fresh).toMatchObject({ status: 'WAITING', assignedTo: { id: winner.userId }, followUp: { action: 'CALL', dueAt: due.toISOString() } });
+  await save().expect(409);
+  expect((await queue(winner, 'handover')).total).toBe(0);
+  expect((await queue(other, 'mine')).total).toBe(0);
+  const mine = await queue(winner, 'mine');
+  expect(mine.items).toMatchObject([{ id: t.id, timing: 'overdue', ticketAction: 'CALL', waiting: true }]);
+  expect(mine.workload.overdue.support).toBe(1);
+  expect(mine.workload.missing).toBe(1);
+  const changes = await db.operatorAuditEvent.findMany({ where: { targetAccountId: accountId, action: 'TICKET_CHANGED' } });
+  expect(changes).toHaveLength(1);
+  expect(changes[0].detail).toMatchObject({ from: { assigned: former.userId, followUpAt: due.toISOString() },
+    to: { assignedOperatorId: winner.userId }, note: expect.stringMatching(/Call the client.*IST/) });
+  const client = '/api/support/tickets/' + t.id;
+  const visible = (await request(app).get(client).set(at(c)).expect(200)).body.ticket;
+  expect(visible).not.toHaveProperty('assignedTo');
+  expect(visible).not.toHaveProperty('followUp');
+  expect(visible.messages).toHaveLength(0);
+  expect(mail).not.toHaveBeenCalled();
+  await request(app).post(client + '/solved').set(at(c)).send({ reviewedAt: fresh.updatedAt }).expect(200);
+  expect((await queue(winner, 'mine')).total).toBe(0);
+  const solved = await db.supportTicket.findUniqueOrThrow({ where: { id: t.id } });
+  await save({ reviewedAt: solved.updatedAt.toISOString(), previousOwnerId: winner.userId, assignedOperatorId: other.userId }).expect(409);
+  const empty = await db.supportTicket.create({ data: { accountId, openedByUserId: c.userId, subject: rnd() } });
+  const assigned = await request(app).put('/api/ops/tickets/' + empty.id + '/follow-up').set(lead.h)
+    .send({ ...input, reviewedAt: empty.updatedAt.toISOString(), previousOwnerId: null }).expect(200);
+  expect(assigned.body.ticket).toMatchObject({ assignedTo: { id: next.userId }, followUp: null, status: 'OPEN' });
+}, 60000);
