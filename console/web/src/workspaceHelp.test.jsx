@@ -10,6 +10,14 @@ import { guides } from './operatorGuides';
 
 const screens = Object.keys(guides).map(path => ({ path }));
 it.each([
+  ['AI Workspace agent report', 'staff-agent-reports'],
+  ['create agent', 'staff-agent-reports'],
+  ['my AI team', 'staff-agent-reports'],
+  ['not delegated', 'staff-agent-reports'],
+  ['check overdue', 'staff-agent-reports'],
+  ['no current report', 'staff-agent-reports'],
+  ['wrong company in agent report', 'client-privacy'],
+  ['charged twice in agent report', 'client-payment'],
   ['AI Workspace', 'staff-workspace'],
   ['Support draft settings', 'staff-workspace'],
   ['AI Workspace missing in Admin Centre', 'staff-workspace'],
@@ -72,4 +80,22 @@ it('helps a Viewer check the right setting without exposing ticket content or re
   expect(next()).toHaveTextContent(/declined/);
   await user.selectOptions(reason, 'No accounts listed');
   expect(next()).toHaveTextContent(/Refresh accounts/);
+});
+
+it('gives a Viewer a private route to the Ops owner without asking for new access', async () => {
+  const user = userEvent.setup();
+  render(<ClientHelp initialQuestion="staff-agent-reports" />);
+  const status = screen.getByRole('status', { name: 'Suggested next step' });
+  for (const [option, advice] of [
+    ['No current report', /midnight in India/], ['Not delegated', /Leave access unchanged/],
+    ['Check overdue', /Run checks now/], ['Below threshold', /two urgent tickets/],
+    ['Paused or off', /Confirm the intended setting/], ['Create agent', /sample data/],
+  ]) {
+    await user.selectOptions(screen.getByLabelText('What does the agent show?'), option);
+    expect(status).toHaveTextContent(advice);
+  }
+  await user.click(screen.getByText('Prepare a note for the Ops owner'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  expect(await navigator.clipboard.readText()).toMatch(/No permission change or client contact/);
+  expect(screen.getByRole('link', { name: /Open AI Workspace/ })).toHaveAttribute('href', 'https://ops.clor.in/#/aiWorkspace');
 });

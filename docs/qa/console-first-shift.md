@@ -193,3 +193,12 @@ Use a practice account and a Viewer. Keep Billing in a separate Ops session. Ask
 3. For a delay of at least 30 minutes, ask who should check **Background jobs** in Ops. A platform-wide count cannot prove that an individual recipient received their report. Have the operator prepare a note without sending it.
 4. Change the question to **Existing ticket**. The prior advice and note should disappear. Verify the same help in Knowledge. Search for an activity link in the wrong company and check that the privacy instructions take priority.
 5. Observe a first-time staff member without coaching. Record any point where the operator forwards a private link, assumes a previous delivery proves a new one, changes access, or skips confirmation with the recipient.
+
+## An incomplete agent report
+
+> A colleague says the sales report is clear. It also says “Check overdue”. Can we close the follow-up list?
+
+- Ask a Viewer to find **Agent reports** in the guide and Knowledge base. Have them compare **Check overdue**, **Not delegated** and **Below threshold**. A missing check cannot confirm an empty list. Two urgent tickets still need attention when the threshold is three.
+- Ask who can compare the schedule, last check and current list. Only an Ops owner can change the report or delegated work. Have the Viewer prepare a private note. Copy it without sending it. Check that no original search, client name or reference was copied.
+- Ask when to involve Engineering. After two missed scheduled checks, have the owner verify the background service. While waiting, use the current work list and respect contact choices. A charge or another company's records takes priority over report advice.
+- Close the exercise when the owner has compared a fresh report with the work list and agreed who is following up and when. Do not change support consent or send a trial reminder as a test.
