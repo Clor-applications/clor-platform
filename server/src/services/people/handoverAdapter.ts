@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
-import { outsideTenant } from '../../utils/tenantScope.js';
+import { outsideTenant, runInTenant } from '../../utils/tenantScope.js';
+import { TWO_PERSON_TYPES } from './approvals/spec.js';
+import { checkRecipient, HandoverRefused } from './handoverAccess.js';
+export { HandoverRefused } from './handoverAccess.js';
 
 /** Public People handover contract for the platform. The caller supplies the
  * authorised company IDs. No People record or request contents leave here. */
@@ -9,10 +12,6 @@ export type HandoverScope = { accountId: string; orgIds: string[]; userId: strin
 type Successor = { userId: string; orgIds: string[] };
 const deskStates = ['OPEN', 'WAITING_EMPLOYEE', 'REOPENED'];
 const exceptionStates = ['OPEN', 'IN_PROGRESS'];
-
-export class HandoverRefused extends Error {
-  constructor(public code: string, message: string) { super(message); }
-}
 
 // A retry only moves work still assigned to the leaver. Check every company
 // before any write, and roll back all People changes on a conflicting decision.
@@ -25,10 +24,14 @@ export function peopleHandover(scope: HandoverScope, action: 'inspect' | 'transf
       const exceptions = { ...where, assigneeUserId: userId, status: { in: exceptionStates } };
       const waiting = { ...where, status: 'WAITING', OR: [{ approverUserId: userId }, { candidateUserIds: { array_contains: [userId] } }] };
       const [requests, issues, steps] = await Promise.all([
-        tx.deskRequest.findMany({ where: desk, select: { id: true, orgId: true }, orderBy: { id: 'asc' } }),
-        tx.attendanceExceptionState.findMany({ where: exceptions, select: { id: true, orgId: true }, orderBy: { id: 'asc' } }),
+        tx.deskRequest.findMany({ where: desk, select: { id: true, orgId: true, employeeId: true }, orderBy: { id: 'asc' } }),
+        tx.attendanceExceptionState.findMany({ where: exceptions, select: { id: true, orgId: true, key: true }, orderBy: { id: 'asc' } }),
         tx.approvalStep.findMany({
-          where: waiting, orderBy: { id: 'asc' }, select: { id: true, orgId: true, candidateUserIds: true, approverUserId: true, request: { select: { requesterUserId: true } } },
+          where: waiting, orderBy: { id: 'asc' },
+          select: {
+            id: true, orgId: true, requestId: true, order: true, mode: true, candidateUserIds: true, approverUserId: true,
+            request: { select: { requesterUserId: true, subjectEmployeeId: true, sourceKind: true, requestType: true } },
+          },
         }),
       ]);
       const pending: Workload = { approvals: steps.length, deskRequests: requests.length, exceptions: issues.length };
@@ -46,8 +49,39 @@ export function peopleHandover(scope: HandoverScope, action: 'inspect' | 'transf
       if ([...requests, ...issues, ...steps].some(row => !allowed.has(row.orgId)))
         throw new HandoverRefused('HANDOVER_COVERAGE', 'Choose someone who works in every company with pending work, or reassign that work there first.');
       const to = successor.userId;
-      if (steps.some(s => s.request.requesterUserId === to))
-        throw new HandoverRefused('SELF_APPROVAL', 'This person would have to approve their own request. Choose another person.');
+      // The approvals engine refuses a request made by, about or involving
+      // the decision maker. Check both the sign-in and linked employee identities.
+      if (steps.length) {
+        const people = await tx.employee.findMany({ where: { ...where, userId: to }, select: { id: true, orgId: true } });
+        const self = new Set(people.map(p => p.id));
+        const users = [to, ...people.map(p => 'portal:' + p.id)];
+        const involved = steps.some(({ request: r }) => users.includes(r.requesterUserId) || (r.subjectEmployeeId && self.has(r.subjectEmployeeId)));
+        if (involved || (people.length && await tx.approvalRequest.findFirst({
+          where: { accountId, id: { in: steps.map(step => step.requestId) },
+            OR: people.map(p => ({ orgId: p.orgId, payload: { path: ['partyEmployeeIds'], array_contains: [p.id] } })) },
+          select: { id: true },
+        }))) throw new HandoverRefused('SELF_APPROVAL', 'Choose someone who is not involved in the request and can decide it independently.');
+        const all = steps.filter(step => step.mode === 'ALL');
+        if (all.length) {
+          const conflict = await tx.approvalStep.findFirst({
+            where: { ...where, OR: all.map(step => ({ requestId: step.requestId, order: step.order, OR: [
+              { status: 'APPROVED', decidedByUserId: { in: users } },
+              ...(TWO_PERSON_TYPES.has(step.request.requestType) ? [{ status: 'WAITING', id: { not: step.id },
+                OR: users.map(id => ({ candidateUserIds: { array_contains: [id] } })) }] : []),
+            ] })) },
+            select: { id: true },
+          });
+          if (conflict) throw new HandoverRefused('HANDOVER_DECIDED', 'A separate approver is needed. Choose someone who has no other part in this decision.');
+        }
+      }
+      const affected = new Set([...requests, ...issues, ...steps].map(row => row.orgId));
+      for (const orgId of affected) {
+        await runInTenant(orgId, () => checkRecipient(accountId, orgId, to, {
+          desk: requests.filter(row => row.orgId === orgId),
+          issues: issues.filter(row => row.orgId === orgId),
+          approvals: steps.filter(row => row.orgId === orgId),
+        }));
+      }
       const data = { assigneeUserId: to };
       await tx.deskRequest.updateMany({ where: desk, data });
       await tx.attendanceExceptionState.updateMany({ where: exceptions, data });

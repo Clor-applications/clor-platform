@@ -449,6 +449,12 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSa
         setLeave(l => ({ ...l, review: null, pending: null, recheck: true, refreshed: false }));
         setError(unclear ? 'We could not confirm the save. Check the sign-in and open work before trying again.'
           : 'The person, their companies or their work changed. Check the latest status before continuing.');
+      } else if (['HANDOVER_ACCESS', 'HANDOVER_SCOPE', 'HANDOVER_COVERAGE', 'BAD_HANDOVER', 'SELF_APPROVAL', 'HANDOVER_DECIDED'].includes(err.data?.code)) {
+        setLeave(l => ({ ...l, handoverUserId: '', releaseEmail: false }));
+        setError(failWords(err, 'transfer the open work'));
+      } else if (err.data?.code === 'HANDOVER_APP') {
+        setLeave(l => ({ ...l, review: null, pending: null, recheck: true, refreshed: false }));
+        setError(failWords(err, 'transfer the open work'));
       } else setError(failWords(err, 'mark them as left'));
     } finally {
       if (request === panelRequest.current) setBusy(false);
@@ -737,7 +743,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSa
           {p && <div className="ws-notice" role="status">
             {leave.refreshed && <p>This person is not marked as left. Check any work that already moved with the receiving colleague before saving again. If the records disagree, ask Support.</p>}
             <strong>{p.companies === 1 ? '1 company affected' : `${p.companies} companies affected`}</strong>
-            <p>{waiting ? `Open work includes ${work}. Confirm the recipient has the right People permissions in every affected company.` : 'No approvals, HR requests or attendance exceptions are waiting on them.'}</p>
+            <p>{waiting ? `Open work includes ${work}. Choose someone who can act on these items in every affected company. CLOR checks their access before moving the work.` : 'No approvals, HR requests or attendance exceptions are waiting on them.'}</p>
           </div>}
           {leave.checking && <p role="status">Checking sign-in and open work…</p>}
           {leave.workError && <p role="alert">{leave.workError}</p>}
@@ -770,7 +776,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSa
                 <option value="">Choose an active colleague</option>
                 {successors.map((x) => <option key={x.id} value={x.id}>{nameOf(x)}</option>)}
               </SelectField>
-              {p.approvals > 0 && <span className="ui-caption">They cannot approve their own request.</span>}
+              {p.approvals > 0 && <span className="ui-caption">Choose someone who is not involved in the request.</span>}
               {!successors.length && <span role="alert">No active colleague is available here. Reassign the work in People first.</span>}
             </label>}
             {(u.email || !u.username) ? <label className="flex items-start gap-2">

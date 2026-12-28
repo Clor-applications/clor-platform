@@ -124,7 +124,8 @@ export function accessForRequest(
   return req.tenant!.supportGrant ? resolveGrantAccess(accountId, orgId) : resolveAccess(accountId, orgId, req.auth!.userId, branchId, warehouseId);
 }
 
-async function resolveAccessUncached(
+/** For irreversible handovers, re-read assignments even when the short-lived access cache is warm. */
+export async function resolveAccessUncached(
   accountId: string,
   orgId: string,
   userId: string,

@@ -37,6 +37,26 @@ async function staff(o: Ctx, label: string) {
   return { id: u.body.user.id as string, email, token: login.body.token as string };
 }
 
+const attendanceRights = ['ATTENDANCE::Attendance Records::VIEW', 'ATTENDANCE::Attendance Records::EDIT'];
+const requestRights = ['PEOPLE::Requests::VIEW', 'PEOPLE::Requests::APPROVE'];
+const deskRights = ['PEOPLE::HR Cases::VIEW', 'PEOPLE::HR Cases::EDIT'];
+
+async function enableWork(o: Ctx) {
+  await request(app).put(`/api/orgs/${o.orgId}/features`).set(at(o))
+    .send({ features: { people: true, attendance: true, peopleEngage: true } }).expect(200);
+}
+
+async function roleFor(o: Ctx, userId: string, permissions: string[], ownDocumentsOnly = false) {
+  const base = `/api/orgs/${o.orgId}`;
+  const role = await request(app).post(base + '/roles').set(at(o))
+    .send({ name: `Handover ${rnd()}`, roleType: 'CUSTOM', permissions: [], ownDocumentsOnly }).expect(201);
+  const roleId = role.body.role.id;
+  const change = (rights: string[]) => request(app).put(`${base}/roles/${roleId}/permissions`).set(at(o)).send({ permissions: rights }).expect(200);
+  await change(permissions);
+  await request(app).post(`${base}/users/${userId}/roles`).set(at(o)).send({ roleId, branchId: o.branchId }).expect(201);
+  return change;
+}
+
 describe('marking somebody as left', () => {
   it('stops their sign-in at once, keeps the reason, frees the seat and can be undone', async () => {
     const o = await owner();
@@ -97,8 +117,142 @@ describe('marking somebody as left', () => {
     await request(app).get('/api/auth/me').set('Authorization', `Bearer ${leaver.token}`).expect(200);
   }, 60_000);
 
+  it('checks the receiving role again and lets an authorised colleague open and finish the transferred work', async () => {
+    const o = await owner(), leaver = await staff(o, 'Departing'), next = await staff(o, 'Recipient');
+    await enableWork(o);
+    const asNext = at({ ...o, token: next.token, userId: next.id });
+    const base = `/api/orgs/${o.orgId}`;
+    const path = `${base}/users/${leaver.id}`;
+    const change = await roleFor(o, next.id, [...deskRights, ...attendanceRights]);
+    const scope = { accountId: o.accountId, orgId: o.orgId };
+    const { desk, key } = await runInTenant(o.orgId, async () => {
+      const employee = await peoplePrisma.employee.create({ data: { ...scope, name: 'Practice', dateOfJoining: '2026-01-01', createdByUserId: o.userId } });
+      const desk = await peoplePrisma.deskRequest.create({ data: {
+        ...scope, employeeId: employee.id, category: 'OTHER', subject: 'Private question', description: 'Private details',
+        queue: 'HR', replyBy: new Date(), resolveBy: new Date(), assigneeUserId: leaver.id,
+      } });
+      const key = `NO_RECORD:${employee.id}:2026-10-06`;
+      await peoplePrisma.attendanceExceptionState.create({ data: { ...scope, key, kind: 'NO_RECORD', assigneeUserId: leaver.id } });
+      return { desk, key };
+    });
+    const preview = async () => (await request(app).get(path + '/leaving').set(at(o)).expect(200)).body;
+    const original = await preview();
+    expect(original.pending).toMatchObject({ deskRequests: 1, exceptions: 1 });
+    const save = (handoverUserId: string) => request(app).post(path + '/leave').set(at(o))
+      .send({ reason: 'RESIGNED', lastWorkingDay: '2026-10-31', handoverUserId, review: original.review });
+    await change([deskRights[0], ...attendanceRights]);
+    await request(app).post(`${base}/people/desk/${desk.id}/resolve`).set(asNext).send({ resolution: 'Not allowed' }).expect(403);
+    const denied = await save(next.id).expect(409);
+    expect(denied.body.code).toBe('HANDOVER_ACCESS');
+    expect(JSON.stringify(denied.body)).not.toContain(desk.subject);
+    await change([...deskRights, attendanceRights[0]]);
+    expect((await save(next.id).expect(409)).body.code).toBe('HANDOVER_ACCESS');
+    const lead = await staff(o, 'OtherTeam');
+    await roleFor(o, lead.id, [...deskRights, ...attendanceRights], true);
+    expect((await save(lead.id).expect(409)).body.code).toBe('HANDOVER_SCOPE');
+    expect((await preview()).pending).toEqual(original.pending);
+    await request(app).get('/api/auth/me').set('Authorization', `Bearer ${leaver.token}`).expect(200);
+    await change([...deskRights, ...attendanceRights]);
+    await save(next.id).expect(200);
+    const mine = await request(app).get(base + '/people/desk?mine=1').set(asNext).expect(200);
+    expect(mine.body.requests.map((r: { id: string }) => r.id)).toEqual([desk.id]);
+    await request(app).post(`${base}/people/desk/${desk.id}/resolve`).set(asNext).send({ resolution: 'Checked and answered' }).expect(200);
+    await request(app).post(base + '/attendance/exceptions/state').set(asNext).send({ key, status: 'IN_PROGRESS' }).expect(200);
+    await request(app).get('/api/auth/me').set('Authorization', `Bearer ${leaver.token}`).expect(401);
+  }, 60_000);
+
+  it('keeps decisions away from their subject, other involved employees and an existing approver', async () => {
+    const o = await owner(), leaver = await staff(o, 'Manager'), next = await staff(o, 'Decider');
+    await enableWork(o);
+    const change = await roleFor(o, next.id, requestRights);
+    const path = `/api/orgs/${o.orgId}/users/${leaver.id}`;
+    const scope = { accountId: o.accountId, orgId: o.orgId };
+    const apply = async () => {
+      const check = await request(app).get(path + '/leaving').set(at(o)).expect(200);
+      return request(app).post(path + '/leave').set(at(o)).send({
+        reason: 'RESIGNED', lastWorkingDay: '2026-10-31', handoverUserId: next.id, review: check.body.review,
+      });
+    };
+    const { subject, pending } = await runInTenant(o.orgId, async () => {
+      const subject = await peoplePrisma.employee.create({ data: { ...scope, userId: next.id, name: 'Practice', createdByUserId: o.userId } });
+      const pending = await peoplePrisma.approvalRequest.create({ data: { ...scope, subjectEmployeeId: subject.id,
+        requestType: 'EXPENSE_CLAIM', requesterUserId: o.userId, ruleId: 'test', ruleVersion: 1, title: 'Private expense', payload: {} } });
+      await peoplePrisma.approvalStep.create({ data: { ...scope, requestId: pending.id, order: 1, mode: 'ALL',
+        candidateUserIds: [leaver.id], approverUserId: leaver.id, dueAt: new Date() } });
+      return { subject, pending };
+    });
+    const refused = async (code: string) => {
+      const response = await apply();
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe(code);
+      expect(JSON.stringify(response.body)).not.toContain(pending.title);
+    };
+    await refused('SELF_APPROVAL');
+    await runInTenant(o.orgId, () => peoplePrisma.approvalRequest.update({ where: { id: pending.id },
+      data: { subjectEmployeeId: null, payload: { partyEmployeeIds: [subject.id] } } }));
+    await refused('SELF_APPROVAL');
+    const peer = await runInTenant(o.orgId, async () => {
+      await peoplePrisma.approvalRequest.update({ where: { id: pending.id }, data: { payload: {} } });
+      return peoplePrisma.approvalStep.create({ data: { ...scope, requestId: pending.id, order: 1, mode: 'ALL', slot: 1,
+        candidateUserIds: [next.id], approverUserId: next.id, dueAt: new Date() } });
+    });
+    await refused('HANDOVER_DECIDED');
+    await runInTenant(o.orgId, () => peoplePrisma.approvalStep.update({ where: { id: peer.id }, data: { status: 'APPROVED', decidedByUserId: next.id } }));
+    await refused('HANDOVER_DECIDED');
+    await runInTenant(o.orgId, async () => {
+      await peoplePrisma.approvalStep.update({ where: { id: peer.id }, data: { status: 'WITHDRAWN', decidedByUserId: null } });
+      await peoplePrisma.approvalRequest.update({ where: { id: pending.id }, data: { sourceKind: 'LEAVE', requestType: 'LEAVE' } });
+    });
+    await refused('HANDOVER_ACCESS');
+    await request(app).get('/api/auth/me').set('Authorization', `Bearer ${leaver.token}`).expect(200);
+    await change(['ATTENDANCE::Leave Requests::VIEW', 'ATTENDANCE::Leave Requests::APPROVE']);
+    expect((await apply()).status).toBe(200);
+  }, 60_000);
+
+  it('checks the second company before moving anything in the first, including when a branch grant was withdrawn', async () => {
+    const o = await owner(), leaver = await staff(o, 'Both'), next = await staff(o, 'Backup');
+    const setup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${o.token}`)
+      .send({ companyName: `New Co ${rnd()}`, state: 'Kerala' }).expect(200);
+    const second = { ...o, orgId: setup.body.company.orgId, branchId: setup.body.branch.id };
+    for (const person of [leaver, next]) {
+      await request(app).put(`/api/users/${person.id}/companies`).set(at(o)).send({ orgIds: [o.orgId, second.orgId] }).expect(200);
+    }
+    const keys = new Map<string, string>();
+    for (const ctx of [o, second]) {
+      await enableWork(ctx);
+      const { accountId, orgId, branchId } = ctx;
+      await platformPrisma.userBranchMembership.upsert({ where: { accountId_orgId_branchId_userId: { accountId, orgId, branchId, userId: next.id } },
+        create: { accountId, orgId, branchId, userId: next.id }, update: {} });
+      await runInTenant(orgId, async () => {
+        const employee = await peoplePrisma.employee.create({ data: { accountId, orgId, name: 'Practice', createdByUserId: o.userId } });
+        const key = `NO_RECORD:${employee.id}:2026-10-06`;
+        keys.set(orgId, key);
+        await peoplePrisma.attendanceExceptionState.create({ data: { accountId, orgId, key, kind: 'NO_RECORD', assigneeUserId: leaver.id } });
+      });
+    }
+    await roleFor(o, next.id, attendanceRights);
+    const change = await roleFor(second, next.id, attendanceRights);
+    const path = `/api/orgs/${o.orgId}/users/${leaver.id}`;
+    const read = async () => (await request(app).get(path + '/leaving').set(at(o)).expect(200)).body;
+    const before = await read();
+    expect(before.pending).toMatchObject({ companies: 2, exceptions: 2 });
+    await change([attendanceRights[0]]);
+    const save = () => request(app).post(path + '/leave').set(at(o))
+      .send({ review: before.review, reason: 'RESIGNED', lastWorkingDay: '2026-10-31', handoverUserId: next.id });
+    expect((await save().expect(409)).body.code).toBe('HANDOVER_ACCESS');
+    expect((await read()).pending).toEqual(before.pending);
+    await change(attendanceRights);
+    expect((await save().expect(200)).body.handover.exceptions).toBe(2);
+    for (const ctx of [o, second]) {
+      await request(app).post(`/api/orgs/${ctx.orgId}/attendance/exceptions/state`).set(at({ ...ctx, token: next.token, userId: next.id }))
+        .send({ key: keys.get(ctx.orgId), status: 'IN_PROGRESS' }).expect(200);
+    }
+  }, 60_000);
+
   it('keeps the transfer and requires a fresh review if the sign-in transaction rolls back after People commits', async () => {
     const o = await owner(), leaver = await staff(o, 'Outbound'), next = await staff(o, 'Incoming');
+    await enableWork(o);
+    await roleFor(o, next.id, attendanceRights);
     const path = `/api/orgs/${o.orgId}/users/${leaver.id}`;
     const item = await runInTenant(o.orgId, () => peoplePrisma.attendanceExceptionState.create({
       data: { accountId: o.accountId, orgId: o.orgId, key: `MISSING_OUT:${rnd()}`, kind: 'MISSING_OUT', assigneeUserId: leaver.id },
@@ -138,6 +292,8 @@ describe('marking somebody as left', () => {
 
   it('requires another review if one open item replaces another with the same count', async () => {
     const o = await owner(), leaver = await staff(o, 'First'), next = await staff(o, 'Second');
+    await enableWork(o);
+    await roleFor(o, next.id, attendanceRights);
     const path = `/api/orgs/${o.orgId}/users/${leaver.id}`;
     const create = () => runInTenant(o.orgId, () => peoplePrisma.attendanceExceptionState.create({
       data: { accountId: o.accountId, orgId: o.orgId, key: `MISSING_OUT:${rnd()}`, kind: 'MISSING_OUT', assigneeUserId: leaver.id },
@@ -184,6 +340,8 @@ describe('marking somebody as left', () => {
     const o = await owner();
     const leaver = await staff(o, 'Approver');
     const next = await staff(o, 'Successor');
+    await enableWork(o);
+    await roleFor(o, next.id, [...attendanceRights, ...requestRights]);
     const reqId = `req-${rnd()}`;
     await runInTenant(o.orgId, async () => {
       await peoplePrisma.attendanceExceptionState.create({ data: { accountId: o.accountId, orgId: o.orgId, key: `MISSING_OUT:${rnd()}`, kind: 'MISSING_OUT', assigneeUserId: leaver.id } });

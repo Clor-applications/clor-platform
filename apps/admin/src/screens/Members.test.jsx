@@ -368,6 +368,29 @@ describe('Workspace → Members', () => {
     expect(screen.queryByRole('button', { name: 'Mark as left' })).toBeNull();
   });
 
+  it('explains a refused handover, clears the recipient and keeps the reason for another choice', async () => {
+    api.accountPeople.mockResolvedValue({ ...DIR, people: DIR.people.map(person => person.userId === 'u3'
+      ? { ...person, status: 'ACTIVE', companies: DIR.people[1].companies } : person) });
+    companyApi.getLeaving.mockResolvedValue({ departed: false, review: 'v1', pending: { companies: 1, approvals: 0, exceptions: 0, deskRequests: 1 },
+      reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
+    companyApi.markUserLeft.mockRejectedValueOnce({ status: 409, data: { code: 'HANDOVER_ACCESS' },
+      message: 'Choose a colleague who can answer HR requests in every company with that work. Nothing was transferred.' });
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    await panel.findByText(/Open work includes 1 HR request/);
+    fireEvent.change(panel.getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.click(panel.getByText('Choose an active colleague'));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Meera' }));
+    fireEvent.click(panel.getByLabelText(/Free their email/));
+    const submit = panel.getByRole('button', { name: 'Mark as left' });
+    fireEvent.click(submit);
+    expect(await panel.findByRole('alert')).toHaveTextContent(/can answer HR requests/);
+    expect(panel.getByLabelText(/Free their email/)).not.toBeChecked();
+    expect(panel.getByLabelText('Why they left')).toHaveValue('RESIGNED');
+    expect(submit).toBeDisabled();
+    expect(companyApi.markUserLeft).toHaveBeenCalledTimes(1);
+  });
+
   it('drops the shared address choice and rechecks work if the departure no longer matches', async () => {
     const state = { departed: false, review: 'v1', pending: { companies: 1, approvals: 0, exceptions: 0, deskRequests: 0 },
       reasons: [{ key: 'RESIGNED', label: 'Resigned' }] };

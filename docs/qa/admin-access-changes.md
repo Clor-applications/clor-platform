@@ -36,6 +36,21 @@ For release, update the service first and refresh both portals. Older tabs canno
 - After saving, verify the original sign-in stops, the new assignee can act on the work, and the history still names the original person. Review automations they created separately.
 - If saved in error, reactivate only after confirming the identity, available seat and email. Reassign work separately. Reactivation does not move work back.
 
+### If CLOR refuses the receiving colleague
+
+The client administrator chooses a replacement for every permanent departure. The colleague needs an active branch in each company with waiting work. They must be able to open and act on each kind of work there. Their team must cover the people involved.
+
+| Waiting work | Check before saving |
+| --- | --- |
+| HR desk request | Can the colleague read **and answer** HR cases for that team? |
+| Attendance exception or overtime | Can they open and change attendance records for those employees? A reader issue can require access across the company. |
+| Attendance request, leave or field punch | Check the relevant approval or device permission. General People approval access alone may be insufficient. |
+| People approval | Can they read and decide requests? Choose someone independent of the person who asked, the subject and other people involved. For a decision needing two people, keep the approvers separate. |
+
+If any company fails a check, this attempt transfers nothing. Choose another eligible colleague or ask the responsible team to reassign the affected items first. Recheck the shared address choice. Do not widen a role just to finish. If access must end urgently, ask the client administrator to suspend access while the work is reviewed.
+
+A Console Viewer can search for **handover refused**. Ask which work category stopped and whether the company has another eligible colleague. Leave access changes to the client administrator. Keep private details out of the Support handover.
+
 ### If the work changes or the save is interrupted
 
 1. Choose **Check sign-in and work**. This only reads the latest status. If the check fails, leave the form open and try the check again. If the panel closed, reopen **Members** and check the person.
@@ -47,6 +62,7 @@ For release, update the service first and refresh both portals. Older tabs canno
 
 Release the service first. Refresh open Admin Centre tabs before saving. An older form cannot confirm which assignments were reviewed. Verify the Console guide on the separate Console release.
 
+- In two practice companies, remove the replacement’s attendance edit permission in only the second company between review and confirmation. Verify both items remain with the original person. Repeat with a read-only HR colleague and a team lead outside the employee’s reporting line. After a valid transfer, sign in as the recipient to answer the HR request and update attendance in both companies.
 - In a practice company, replace a pending item with another while the form is open. Repeat with a change to company access. The earlier review must leave sign-in and the new work unchanged.
 - In a disposable database only, interrupt the sign-in transaction after People transfers the work. Check the original review is refused. Verify the recipient and confirm a fresh save moves zero more items and records one departure.
 - Interrupt the response after a completed save. Verify the member list refreshes when the read-only check finds the departure, including when the administrator closes the panel with Escape. Check that the previous session no longer works.
