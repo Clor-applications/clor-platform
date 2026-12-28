@@ -912,3 +912,11 @@ it('guides a Viewer through invitation delivery without putting the reported sta
   expect(screen.queryByText(note)).toBeNull();
   expect(screen.queryByLabelText('Which invitation status can the administrator see?')).toBeNull();
 });
+
+it('keeps the original attendance ticket and the private reader report separate from Engineering', () => {
+  const [question] = operatorQuestions('reader sync stopped', [{ path: '/integrations' }]);
+  expect(question.first).toContain('Report missing punches');
+  expect(question.contact).toContain('same ticket');
+  expect(question.contact).toContain('out of Console');
+  expect(question.note).not.toContain('Reader report at opening');
+});

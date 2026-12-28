@@ -22,6 +22,7 @@ vi.mock('../services/mailer.js', async (importOriginal) => {
 });
 
 const { buildApp } = await import('../app.js');
+const { peoplePrisma } = await import('../utils/peoplePrisma.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { outsideTenant } = await import('../utils/tenantScope.js');
 const { at, opsKit, rnd } = await import('./opsTestKit.js');
@@ -47,6 +48,83 @@ const open = (c: any, body: Record<string, unknown> = {}) =>
   request(app).post('/api/support/tickets').set(at(c)).send({ subject: 'Payslips show the wrong month', body: 'Every payslip for October says September at the top.', category: 'PROBLEM', app: 'payroll', ...body });
 
 describe('customer tickets', () => {
+  it('only attaches the reviewed company reader totals, returns the same case on retry and restricts access', async () => {
+    const c = await company('gate'), other = await company('other'), colleague = await member(c);
+    const sup = await staff('SUPPORT'), sales = await staff('SALES'), read = await staff('READ_ONLY');
+    const where = { orgId: c.orgId, accountId: c.accountId };
+    const device = await peoplePrisma.attendanceDevice.create({ data: {
+      ...where, name: 'Chennai gate', serialNumber: 'SECRET-' + rnd(), createdByUserId: c.userId, lastSeenAt: new Date(),
+      lastError: 'Forbidden 403 private:123', lastPayload: 'employee 912',
+    } });
+    const add = (accepted: number) => peoplePrisma.ingestRun.create({ data: {
+      ...where, deviceId: device.id, channel: 'AGENT', traceId: 'internal', received: accepted + 3, accepted, rejected: 1, duplicates: 2,
+      errorsJson: 'employee 912', sourceCount: accepted + 5, setAside: 2,
+    } });
+    await add(6);
+    const preview = async () => {
+      const list = (await request(app).get('/api/orgs/' + c.orgId + '/workspace/integrations').set(at(c)).expect(200)).body;
+      return list.integrations.find((i: any) => i.key === 'readers').parts[0].help;
+    };
+    const first = await preview();
+    expect(first.report).toMatchObject({ name: 'Chennai gate', company: expect.stringMatching(/Ops Co/), branch: expect.any(String),
+      note: 'Access refused', batch: { accepted: 6, received: 9, duplicates: 2, rejected: 1, sourceCount: 11, setAside: 2 } });
+    expect(JSON.stringify(first)).not.toMatch(/SECRET|private|employee|internal/);
+    const input = { orgId: c.orgId, deviceId: device.id, share: true, version: first.version, engineeringConsent: false,
+      body: 'Please check the missing punches.', submissionId: randomUUID() };
+    const send = (fields = {}, who = c) => request(app).post('/api/support/reader-ticket').set(at(who)).send({ ...input, ...fields });
+    await send({ share: false }).expect(400);
+    await send({ report: first.report }).expect(400);
+    await send({}, other).expect(403);
+    await send({ orgId: other.orgId }, other).expect(409);
+    await send({}, colleague).expect(403);
+    await add(9);
+    await send().expect(409);
+    const current = await preview();
+    input.version = current.version;
+    const results = await Promise.all([send(), send()]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 201]);
+    const { ticket } = results[0].body;
+    expect(results[1].body.ticket).toEqual(ticket);
+    await add(12);
+    expect((await send().expect(200)).body).toMatchObject({ replayed: true, ticket });
+    await send({ engineeringConsent: true }).expect(409);
+    expect((await send({ submissionId: randomUUID() }).expect(409)).body).toMatchObject({ code: 'READER_TICKET_EXISTS', ticket });
+    const path = '/api/support/tickets/' + ticket.id;
+    await request(app).get(path).set(at(other)).expect(404);
+    await request(app).get(path).set(at(colleague)).expect(404);
+    const customer = (await request(app).get(path).set(at(c)).expect(200)).body.ticket;
+    expect(customer.messages).toHaveLength(1);
+    expect(customer.readerReport).toEqual(current.report);
+    expect(customer.engineeringConsentAt).toBeNull();
+    const list = (await request(app).post('/api/support/tickets/search').set(at(c)).send({}).expect(200)).body;
+    expect(JSON.stringify(list)).not.toContain('Chennai gate');
+    const staffPath = '/api/ops/tickets/' + ticket.id;
+    const detail = (await request(app).get(staffPath).set(sup.h).expect(200)).body.ticket;
+    expect(detail.readerReport).toEqual(current.report);
+    expect(JSON.stringify(detail)).not.toContain(device.id);
+    expect(JSON.stringify(detail)).not.toContain(current.version);
+    for (const role of [read, sales]) expect((await request(app).get(staffPath).set(role.h).expect(200)).body.ticket).not.toHaveProperty('readerReport');
+    await request(app).post(staffPath + '/engineering').set(sup.h).send({ symptom: 'SYNC', reviewedAt: detail.updatedAt }).expect(403);
+    const status = (value: string) => request(app).patch(staffPath).set(sup.h).send({ status: value });
+    await status('CLOSED').expect(409);
+    await status('SOLVED').expect(409);
+    await request(app).post(staffPath + '/reply').set(sup.h).send({ body: 'Issue resolved.', solve: true }).expect(409);
+    const reply = await request(app).post(path + '/reply').set(at(c)).send({ body: 'The office has checked power.', reviewedAt: customer.updatedAt }).expect(200);
+    expect(reply.body.ticket.readerReport).toEqual(current.report);
+    const ask = (reviewedAt: string) => request(app).post(staffPath + '/reply').set(sup.h)
+      .send({ body: 'Check the original register.', requestCheck: true, reviewedAt });
+    const pending = (await ask(reply.body.ticket.updatedAt).expect(200)).body.ticket;
+    expect(pending.readerReport).toEqual(current.report);
+    const check = (result: string, reviewedAt: string) => request(app).post(path + '/check').set(at(c)).send({ result, reviewedAt });
+    const failed = (await check('FAILED', pending.updatedAt).expect(200)).body.ticket;
+    expect(failed).toMatchObject({ status: 'OPEN', readerReport: current.report });
+    await status('CLOSED').expect(409);
+    const retry = (await ask(failed.updatedAt).expect(200)).body.ticket;
+    const passed = (await check('PASSED', retry.updatedAt).expect(200)).body.ticket;
+    expect(passed).toMatchObject({ id: ticket.id, status: 'SOLVED', readerReport: current.report });
+    await status('CLOSED').expect(200);
+  });
+
   it('saves each customer send once, even after a later reply or a change of access', async () => {
     const owner = await company('receipt'), other = await company('other'), colleague = await member(owner);
     const submissionId = randomUUID();

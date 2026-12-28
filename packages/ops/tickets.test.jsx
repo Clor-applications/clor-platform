@@ -464,3 +464,16 @@ it('keeps typed text when a pending review returns late', async () => {
   expect(input).toHaveValue('My own reply');
   expect(api.opsTicketReply).not.toHaveBeenCalled();
 });
+
+it.each([['SUPPORT', true], ['READ_ONLY', false], ['SALES', false]])('limits shared attendance details for %s', async (role, show) => {
+  api.opsTicket.mockResolvedValue(T({ app: 'attendance', subject: 'Missing punch', readerReport: {
+    company: 'Asha Paper', branch: 'Chennai', name: 'Warehouse gate', note: 'Access refused' } }));
+  render(<TicketPage id="t1" me={{ ...me, role }} back={() => {}} />);
+  await screen.findByText('Missing punch');
+  expect(!!screen.queryByText(/Reporting branch · Chennai/)).toBe(show);
+  expect(screen.queryByText('Send and mark solved')).toBeNull();
+  if (show) {
+    expect(screen.getByRole('button', { name: 'Ask client to check' })).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Closed' })).toBeNull();
+  }
+});
