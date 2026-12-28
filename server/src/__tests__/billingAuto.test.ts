@@ -165,6 +165,13 @@ describe('paying an invoice online', () => {
     expect(history.filter((p: any) => p.applied).map((p: any) => p.result)).toEqual(['Invoice paid']);
     expect(history.filter((p: any) => !p.applied).map((p: any) => p.result)).toEqual(['Attempt only', 'Attempt only']);
     const timeline = (await request(app).get('/api/ops/accounts/' + cust.accountId + '/activity').set(viewer.h).expect(200)).body.lines;
+    expect(timeline.filter((line: any) => line.kind === 'money' && line.tone === 'good')).toEqual([
+      expect.objectContaining({ what: 'Invoice ' + inv.number + ' paid', amount: inv.total }),
+    ]);
+    const reference = timeline.find((line: any) => line.what === 'Payment reference for ' + inv.number);
+    expect(reference).toMatchObject({ detail: paid.payload.payment.entity.id, link: { page: 'invoices', id: inv.id } });
+    expect(reference.amount).toBeUndefined();
+    expect(reference.tone).toBeUndefined();
     const failedLines = timeline.filter((line: any) => line.what === 'Online payment attempt failed');
     expect(failedLines).toHaveLength(2);
     expect(failedLines.every((line: any) => !line.tone && line.link.params.account === cust.accountId)).toBe(true);

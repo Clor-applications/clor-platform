@@ -136,17 +136,28 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
       if ((i.status === 'ISSUED' && !i.paymentReviewId && lateFrom <= now) || paidLate) add({ id: `inv-late-${i.id}`, kind: 'money', at: lateFrom, what: `Invoice ${no} became overdue`, amount: i.total, tone: 'bad', link });
     }
   }
-  const paid = new Map(invoices.filter(i => i.status === 'PAID' && i.paymentEventId).map(i => [i.paymentEventId, i.id]));
+  // Keep the provider confirmation at its own timestamp for reconciliation,
+  // but show the settled amount only on the invoice line.
+  const paid = new Map(invoices.filter(i => i.status === 'PAID' && i.paidAt && i.paymentEventId).map(i => [i.paymentEventId, i]));
   for (const p of payments) {
-    const invoiceId = paid.get(p.id);
-    const entry = paymentHistory(p, Boolean(invoiceId));
+    const invoice = paid.get(p.id);
+    if (invoice) {
+      add({
+        id: `pay-${p.id}`, kind: 'money', at: p.receivedAt,
+        what: invoice.number ? `Payment reference for ${invoice.number}` : 'Invoice payment reference',
+        detail: p.reference || 'Open the invoice to check the receipt.',
+        link: { page: 'invoices', id: invoice.id },
+      });
+      continue;
+    }
+    const entry = paymentHistory(p, false);
     const failed = p.status === 'FAILED' || p.status === 'REJECTED';
     add({
       id: `pay-${p.id}`, kind: 'money', at: p.receivedAt, what: entry.what,
       amount: p.status === 'REVIEW' ? undefined : p.amount ?? undefined,
       detail: [p.reference, failed ? p.detail : entry.result].filter(Boolean).join(' · '),
-      tone: failed ? 'bad' : invoiceId ? 'good' : undefined,
-      link: invoiceId ? { page: 'invoices', id: invoiceId } : { page: 'payments', params: { account: accountId, status: 'log' } },
+      tone: failed ? 'bad' : undefined,
+      link: { page: 'payments', params: { account: accountId, status: 'log' } },
     });
   }
 
