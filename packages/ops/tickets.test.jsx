@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ opsAccount: vi.fn(), opsInvoices: vi.fn(), opsTickets: vi.fn(), opsTicket: vi.fn(), opsTicketReply: vi.fn(), opsReportTicket: vi.fn(), opsTicketChange: vi.fn(), opsSavedReplies: vi.fn() }));
@@ -236,7 +236,7 @@ it('keeps internal text out of the client check and requires review before sendi
 it('requests a handover with only the selected symptom and version', async () => {
   const t = T({ engineeringConsentAt: new Date().toISOString() });
   api.opsTicket.mockResolvedValue(t);
-  api.opsReportTicket.mockResolvedValue({ handover: 'sample', handoverAt: new Date().toISOString() });
+  api.opsReportTicket.mockResolvedValue({ handover: 'sample', expiresAt: new Date(Date.now() + 60000).toISOString(), handoverAt: new Date().toISOString() });
   render(<TicketPage id="t1" me={me} />);
   fireEvent.change(await screen.findByLabelText('Problem type'), { target: { value: 'RESULT' } });
   fireEvent.click(screen.getByText('Prepare handover'));
@@ -387,4 +387,46 @@ it('keeps a lost reply separate from priority, assignment and status changes', a
   expect(await screen.findByText(/No second email/)).toBeVisible();
   expect(screen.getByLabelText('Status')).toBeEnabled();
   expect(api.opsTicketReply.mock.calls[1]).toEqual(api.opsTicketReply.mock.calls[0]);
+});
+
+it('withdraws the displayed handover on expiry and after a newer ticket or failed refresh', async () => {
+  const now = Date.now();
+  const t = T({ engineeringConsentAt: new Date(now).toISOString() });
+  const issued = { handover: 'sample-only', handoverAt: new Date(now + 50).toISOString(), expiresAt: new Date(now + 10000).toISOString() };
+  api.opsTicket.mockResolvedValueOnce(t);
+  api.opsReportTicket.mockResolvedValue(issued);
+  render(<TicketPage id="t1" me={me} />);
+  fireEvent.change(await screen.findByLabelText('Problem type'), { target: { value: 'RESULT' } });
+  vi.useFakeTimers();
+  try {
+    const send = async () => act(async () => fireEvent.click(screen.getByRole('button', { name: /Prepare (fresh code|handover)/ })));
+    await send();
+    expect(screen.getByText('Copy handover code')).toBeVisible();
+    screen.getByText('Copy handover code').focus();
+    act(() => vi.advanceTimersByTime(10001));
+    expect(screen.getByText('Prepare handover')).toHaveFocus();
+    expect(screen.queryByText('Copy handover code')).toBeNull();
+    expect(screen.queryByLabelText('Handover code')).toBeNull();
+    expect(screen.getByText(/code expired/i)).toBeVisible();
+    api.opsReportTicket.mockResolvedValue({ ...issued, expiresAt: new Date(Date.now() + 60000).toISOString() });
+    await send();
+    api.opsTicket.mockRejectedValueOnce(new Error('connection lost'));
+    const refresh = async () => act(async () => fireEvent.click(screen.getByText('Refresh ticket')));
+    await refresh();
+    expect(screen.queryByLabelText('Handover code')).toBeNull();
+    api.opsTicket.mockResolvedValueOnce({ ...t, handoverAt: issued.handoverAt, updatedAt: new Date(now + 1000).toISOString() });
+    await refresh();
+    expect(screen.queryByText('Copy handover code')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('requires a confirmed lifetime before allowing a code to be copied', async () => {
+  api.opsTicket.mockResolvedValue(T({ engineeringConsentAt: new Date().toISOString() }));
+  api.opsReportTicket.mockResolvedValue({ handover: 'example', handoverAt: new Date().toISOString() });
+  render(<TicketPage id="t1" me={me} />);
+  fireEvent.change(await screen.findByLabelText('Problem type'), { target: { value: 'LOAD' } });
+  fireEvent.click(screen.getByText('Prepare handover'));
+  expect(await screen.findByText(/could not confirm the change/)).toBeVisible();
+  expect(screen.queryByLabelText('Handover code')).toBeNull();
+  expect(screen.getByText('Prepare handover')).toBeDisabled();
 });

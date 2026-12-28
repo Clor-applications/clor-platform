@@ -355,10 +355,16 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     if (approved) send(false, true);
   };
   const prepare = (symptom, ready) => run(async () => {
-    const { handover, handoverAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
-    ready(handover);
-    return { ...t, handoverAt, updatedAt: handoverAt };
-  }, 'Handover ready. Copy the code in Engineering handover.');
+    const { handover, handoverAt, expiresAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
+    const deadline = Date.parse(expiresAt);
+    if (!handover || !Number.isFinite(Date.parse(handoverAt)) || !Number.isFinite(deadline)) {
+      throw new Error('Check the ticket before preparing another report.');
+    }
+    return { ticket: { ...t, handoverAt, updatedAt: handoverAt }, handover, deadline };
+  }, result => {
+    ready({ code: result.handover, deadline: result.deadline, version: result.ticket.updatedAt });
+    return '';
+  });
   const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
 
   /* Closing ends the conversation: the customer can no longer reply on it, so it asks first. */

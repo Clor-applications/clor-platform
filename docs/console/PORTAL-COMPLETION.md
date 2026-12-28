@@ -70,6 +70,11 @@ For every row, verify role restrictions, keyboard and mobile layouts, empty resu
 - [ ] **Automation rules.** Preview scope, delay, actions and exclusions. Verify pause, safe retries, skipped reasons and history including an invitation accepted before its reminder.
 - [ ] **Reports and saved views.** Match counts, detail and export for one branch and date range. Show reporting time zone and data freshness. Check delivery and revoked access.
 
+### Support handover across the three portals
+
+- [x] **Local engineering handover.** Exercised the Admin Centre and Ops endpoints with disposable PostgreSQL and the Console test service. Two consented tickets shared an incident. A failed client check stayed open while the other client confirmed success. Verified expiry, focus and recovery separately on both interfaces.
+- [ ] **Hosted engineering handover.** [Repeat with authorised roles](../qa/support-resolution.md#check-a-handover-before-it-expires) after both releases. Check private delivery, customer responses, the connection between services and an interrupted confirmation.
+
 ## Evidence and release boundaries
 
 - Verify the Console service and web build separately from Ops and Admin Centre. Never treat a login page or a public check as an authenticated journey.

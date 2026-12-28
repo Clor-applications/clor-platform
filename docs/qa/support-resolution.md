@@ -17,6 +17,18 @@ Open one incident in two signed-in sessions. Use an Engineer and an Owner. With 
 - Check the second task, update the result and submit after the service recovers. A Viewer should see both checked tickets in the history with no controls for closing the incident.
 - Confirm Console sends no client reply. Support checks each case with its own client in Ops. A successful engineering check alone cannot close the client’s ticket.
 
+## Check a handover before it expires
+
+Ops and Console display the same deadline in India time. The ten minutes start when Support prepares the code. Copying it or opening a preview leaves that deadline unchanged. A prepared code may remain valid until then even if the client stops future sharing. Keep it in the private engineering channel. Never paste it into a ticket, screenshot or review.
+
+1. In a disposable company, first check that **Prepare handover** requires consent. Enable sharing in Admin Centre and refresh the ticket in Ops. Prepare a code, review it in Console and compare both deadlines. Open a second Ops tab. Change the ticket and refresh the first one. The original copy controls should disappear.
+2. Leave a fresh code open on both screens until the deadline. Repeat with the tabs asleep. When a copy or link control has focus, check where focus returns. No copy option or incident selector should remain. Check with the engineer before issuing another code.
+3. Interrupt the link confirmation. Leave the page open until the code expires. Choose **Check incident**. This must read the original record without submitting the link again.
+
+For an automated service exercise, install the web, server and Console API dependencies and generate the platform Prisma clients. From the server directory with a disposable PostgreSQL test server configured through PGADMIN_URL, run `npm test -- --config qa/vitest.config.ts`. The suite uses temporary accounts, a local signing pair, captured mail, a simulated alarm and the Console test store. It verifies the issued deadline, private tickets for two companies, independent customer checks, and a retry after failure. Run this suite separately from the regular server tests because it starts both services.
+
+Deploy the platform service before Ops and the Console service before Console web. Reload existing tabs. An older service cannot supply a confirmed deadline.
+
 ## When the link confirmation is missing
 
 1. In **Monitoring & fixes**, choose **Check incident**. This reads the record without submitting anything. A support ticket must match the ticket number on the selected incident. For a request, both its ID and the time of the matching operation must agree.
