@@ -366,7 +366,7 @@ function workGroups(d, go, has, now, role) {
         id: r.accountId,
         pill: [renewIn(r.renewsAt, now), 'info'],
         title: r.customer || 'A customer',
-        sub: `Renews ${day(r.renewsAt)}${r.interval ? ` · ${r.interval === 'year' ? 'yearly' : 'monthly'}` : ''} · ${r.lastActiveAt ? `last active ${ago(r.lastActiveAt)}` : 'nobody has signed in'}`,
+        sub: `Plan review ${day(r.renewsAt)} · ${r.amount == null ? 'check with Billing' : 'plan only, before GST'}${r.interval ? ` · ${r.interval === 'year' ? 'yearly' : 'monthly'}` : ''} · ${r.lastActiveAt ? `last active ${ago(r.lastActiveAt)}` : 'nobody has signed in'}`,
         money: r.amount != null ? r.amount : undefined,
         open: () => go('customers', {}, r.accountId, 'subscription'),
       })),

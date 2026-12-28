@@ -1,7 +1,8 @@
+import { SubscriptionReview } from './RenewalWork';
 import { FilteredExport } from './FilteredExport';
 import { useQueue, useQueueView } from './useQueue';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { dayText } from '@ui/utils/errorWords';
+import { dayText, dayTimeText } from '@ui/utils/errorWords';
 import { notify } from '@ui/components/ui/notify';
 
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
@@ -383,17 +384,31 @@ const subscriptionTabs = [
   ['cancelled', 'Cancelled'],
   ['all', 'All'],
 ];
+function renewalReview(s) {
+  if (s.status === 'trialing') return 'Trial ends';
+  if (s.status === 'cancelled') return 'Cancelled';
+  if (s.status === 'paused') return 'Paused';
+  if (s.cancelAtPeriodEnd) return 'Plan ends';
+  if (s.status === 'past_due') return 'Check payment';
+  if (s.nextPlanAmount == null || s.amount == null) return 'Check with Billing';
+  if (s.nextPlanAmount > s.amount) return 'Price rises';
+  if (s.nextPlanAmount < s.amount) return 'Price falls';
+  return 'Same price';
+}
+
 const subscriptionColumns = [
   ['Account', 'name'], ['Account ID', 'code'], ['Plan', 'planName'],
   ['Billed', s => s.interval === 'year' ? 'Yearly' : s.interval === 'month' ? 'Monthly' : ''],
   ['Apps', s => s.apps.map(appWord).join('; ')],
-  ['Amount (₹, before GST)', s => s.amount == null ? '' : (s.amount / 100).toFixed(2)],
+  ['Current plan (₹, before GST)', s => s.amount == null ? '' : (s.amount / 100).toFixed(2)],
+  ['Next plan estimate (₹, before GST)', s => s.nextPlanAmount == null ? '' : (s.nextPlanAmount / 100).toFixed(2)],
+  ['Review', renewalReview],
   ['Next date (IST)', s => dayText(s.status === 'trialing' ? s.trialEndsAt : s.renewsAt)],
   ['Status', s => STATUS[s.status]?.[0] || s.status],
   ['Ends at next date', s => s.status === 'trialing' || s.cancelAtPeriodEnd ? 'Yes' : ''],
 ];
 
-export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'active', views }) {
+export function Subscriptions({ openCustomer, openInvoice, openRenewals, initialStatus = 'active', views }) {
   const [view, setView] = useQueueView(views, 'subscriptions', initialStatus, {
     tab: [...Object.keys(STATUS), 'all', 'renewing', 'ending'].includes(initialStatus) ? initialStatus : 'active',
     page: 0, q: '',
@@ -402,15 +417,25 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
   const setTab = tab => setView(v => ({ ...v, tab, page: 0 }));
   const fetchPage = useCallback(() => opsSubscriptions({ status: tab === 'all' ? '' : tab, page, q: q.trim() }), [tab, page, q]);
   const { data: d, error, reload: load } = useQueue(fetchPage, 'load the subscriptions', q.trim() ? 200 : 0);
+  // A cancellation or payment can remove the last result on the current page.
+  useEffect(() => {
+    if (page > 0 && d && page * d.pageSize >= d.total) {
+      setView(v => ({ ...v, page: Math.max(0, Math.ceil(d.total / d.pageSize) - 1) }));
+    }
+  }, [d, page, setView]);
+  const [checking, setChecking] = useState(null);
+  const rises = d?.subscriptions?.filter(s => renewalReview(s) === 'Price rises').length;
   const sum = d?.summary;
+  const review = d?.exportReview;
+  const canExport = review?.page && (d.total > 5000 || review.all);
 
   /* Totals as a count line under the title, never figure tiles on a list page (DESIGN.md; design audit step 2).
      Zero clauses drop out; an exception clause takes the warning or red figure and filters the list. */
   const counts = sum
     ? [
-        { key: 'mrr', label: `MRR from ${sum.activeCount ?? 0} active, before GST`, value: sum.mrr ? inr(sum.mrr) : 0 },
+        { key: 'mrr', label: `MRR from ${sum.activeCount ?? 0} active, before GST · all accounts`, value: sum.mrr ? inr(sum.mrr) : 0 },
         { key: 'overdue', label: sum.pastDue ? `overdue (${inr(sum.pastDueAtRisk)} at risk)` : 'overdue', value: sum.pastDue, tone: 'warn', onClick: () => setTab('past_due'), active: tab === 'past_due' },
-        { key: 'trials', label: 'trials end this week', value: sum.trialsEndingThisWeek, onClick: () => setTab('ending'), active: tab === 'ending' },
+        { key: 'trials', label: 'trials end in 7 days', value: sum.trialsEndingThisWeek, onClick: () => setTab('ending'), active: tab === 'ending' },
         { key: 'legacy', label: 'older accounts with no plan (every app open)', value: sum.legacyFailOpen, tone: 'neg' },
       ]
     : null;
@@ -418,15 +443,17 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
     <>
       <PageHead
         title="Subscriptions"
-        description="Plans, apps and renewals, before GST. Change one from the customer’s Subscription tab; customers see the change the next time they load a page."
+        description="Choose the account name to check its subscription."
         counts={counts}
         actions={<>
           {openRenewals && <button type="button" className="ws-btn ws-btn--primary" onClick={openRenewals}>Renewal follow-ups</button>}
-          {d && <FilteredExport data={d} visible={d.subscriptions} refresh={load} allowPage
+          {d?.subscriptions?.length > 0 && !canExport && <span role="status">Refresh Subscriptions before exporting. If this continues, ask Support to check the update.</span>}
+          {canExport && <FilteredExport data={d} visible={d.subscriptions} refresh={load} allowPage
             fileName={`clor-subscriptions-${tab}`} subject={d.total === 1 ? 'subscription' : 'subscriptions'}
             description={[subscriptionTabs.find(([key]) => key === tab)?.[1], q.trim() && `Search “${q.trim()}”`].filter(Boolean).join(' · ')}
             columns={subscriptionColumns}
-            load={exportScope => opsSubscriptions({ status: tab === 'all' ? '' : tab, q: q.trim(), page, exportScope, exportCount: d.total })} />}
+            scopeNote={scope => <>{scope === 'all' ? 'All matching plans' : `Page ${page + 1}`} · Prices exclude add-ons and GST. A blank estimate means there is no confirmed next price. Check Renewal follow-ups before quoting.</>}
+            load={exportScope => opsSubscriptions({ status: tab === 'all' ? '' : tab, q: q.trim(), page, exportScope, exportCount: d.total, reviewedVersion: review[exportScope] })} />}
         </>}
       />
       <Tabs
@@ -438,7 +465,13 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
       <div className="ops-price-actions">
         <input className="ui-input ops-offer-search" type="search" maxLength={120} aria-label="Search subscriptions" placeholder="Account, company, code or plan" value={q} onChange={e => setView({ tab, page: 0, q: e.target.value })} />
         {d?.total != null && <span role="status">{d.total} {d.total === 1 ? 'subscription' : 'subscriptions'}</span>}
+        {d?.checkedAt && <span className="ws-item-sub">Checked {dayTimeText(d.checkedAt)} IST</span>}
       </div>
+      {d?.subscriptions?.length > 0 && <p className="ws-card-blurb">
+        {tab === 'renewing' && <><strong>{rises} price {rises === 1 ? 'rise' : 'rises'} on this page.</strong>{' '}
+          Billing checks renewals daily before contacting customers. </>}
+        Plan prices exclude add-ons and GST. Check the invoice before quoting a total.
+      </p>}
       <Err onRetry={load}>{error}</Err>
       {!d?.subscriptions ? (
         error ? null : <Loading />
@@ -453,7 +486,7 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
                 <th>Account</th>
                 <th className="">Plan</th>
                 <th className="">Apps</th>
-                <th className="num">Amount</th>
+                <th className="num">Plan price</th>
                 <th className="num">Next date</th>
                 <th>State</th>
               </tr>
@@ -471,12 +504,17 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
                     {s.quantity && s.unit ? <div className="ws-item-sub">{units(s.unit, s.quantity)}</div> : null}
                   </td>
                   <td data-label="Apps" style={{ whiteSpace: 'normal' }}>{s.apps.map(appWord).join(', ') || '—'}</td>
-                  <td data-label="Amount" className="num">
-                    {s.amount != null ? inr(s.amount) : '—'}
-                    {s.offerCode && s.amount !== s.listAmount ? <div className="ws-item-sub">{s.offerCode} until {day(s.offerEndsAt) === '—' ? 'they stop' : day(s.offerEndsAt)}</div> : null}
+                  <td data-label="Plan price" className="num">
+                    <span>Now {inr(s.amount)}</span>
+                    {s.nextPlanAmount != null && <div>Next plan {inr(s.nextPlanAmount)}</div>}
+                    {s.status === 'active' && !s.cancelAtPeriodEnd && (s.nextPlanAmount == null || s.amount !== s.nextPlanAmount) && <div><strong>{renewalReview(s)}</strong></div>}
+                    {s.offerCode && s.amount != null && s.amount !== s.listAmount ? <div className="ws-item-sub">{s.offerCode}{s.offerEndsAt && ` ends ${day(s.offerEndsAt)}`}</div> : null}
                   </td>
                   <td data-label="Next date" className="num">{s.status === 'trialing' ? `Ends ${day(s.trialEndsAt)}` : s.cancelAtPeriodEnd ? `Ends ${day(s.renewsAt)}` : day(s.renewsAt)}</td>
                   <td data-label="State">
+                    {tab === 'renewing' && s.nextPlanAmount != null && openInvoice && <div>
+                      <button type="button" className="ws-link" aria-label={`Check renewal for ${s.name}`} onClick={() => setChecking(s)}>Check renewal</button>
+                    </div>}
                     <span className={STATUS[s.status]?.[1] || 'ws-pill'}>{STATUS[s.status]?.[0] || s.status}</span>
                   </td>
                 </tr>
@@ -485,6 +523,8 @@ export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'act
           </table>
         </div>
       )}
+      {checking && <SubscriptionReview plan={checking} openCustomer={openCustomer} openInvoice={openInvoice}
+        onClose={() => { setChecking(null); load(); }} />}
       {d && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView(v => ({ ...v, page }))} />}
     </>
   );
