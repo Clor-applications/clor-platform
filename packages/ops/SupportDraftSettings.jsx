@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch } from '@platform/http';
-import { orgId } from '@platform/context';
+import { opsDraftSettings } from './api';
 import { errorWords } from '@ui/utils/errorWords';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
-import { Meter, PageHead, Panel, StatusPill } from './wsKit';
+import { Meter, Panel, StatusPill } from '../../apps/admin/src/screens/wsKit';
 
 const outcomes = { USED: 'Chosen for editing', DISCARDED: 'Discarded', EXPIRED: 'Expired', PENDING: 'Awaiting review' };
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
@@ -72,12 +71,13 @@ function SettingsHistory({ changes }) {
   </Panel>;
 }
 
-export default function AiWorkspace() {
-  const company = orgId();
-  return <CompanyWorkspace key={company} company={company} />;
+export function SupportDraftSettings({ accountId, company }) {
+  return <CompanySettings key={accountId + '/' + company.id} accountId={accountId} company={company} />;
 }
 
-function CompanyWorkspace({ company }) {
+function CompanySettings({ accountId, company }) {
+  const [reference, setReference] = useState('');
+  const [verified, setVerified] = useState(false);
   const [data, setData] = useState(null);
   const [enabled, setEnabled] = useState(false);
   const [limit, setLimit] = useState('');
@@ -87,11 +87,12 @@ function CompanyWorkspace({ company }) {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const path = '/orgs/' + encodeURIComponent(company) + '/ai-workspace';
+  const companyId = company.id;
   const ticketDailyLimit = ticket === '' ? null : Number(ticket);
-  const dirty = Boolean(data?.canEdit && (enabled !== data.enabled || Number(limit) !== data.dailyLimit ||
+  const dirty = Boolean(data && (enabled !== data.enabled || Number(limit) !== data.dailyLimit ||
     ticketDailyLimit !== data.ticketDailyLimit));
   const invalid = ticketDailyLimit !== null && ticketDailyLimit > Number(limit);
+  const needsConsent = enabled && (!verified || reference.trim().length < 3);
   useUnsavedChanges(dirty);
 
   function display(result) {
@@ -100,6 +101,8 @@ function CompanyWorkspace({ company }) {
       setData(null);
       return;
     }
+    setReference('');
+    setVerified(false);
     setData(result);
     setEnabled(result.enabled);
     setLimit(String(result.dailyLimit));
@@ -116,24 +119,22 @@ function CompanyWorkspace({ company }) {
 
   useEffect(() => {
     let live = true;
-    apiFetch(path, { skipWarehouseHeader: true })
-      .then(result => { if (live && orgId() === company) display(result); })
+    opsDraftSettings(accountId, companyId)
+      .then(result => { if (live) display(result); })
       .catch(e => { if (live) setError(errorWords(e, 'load AI Workspace')); });
     return () => { live = false; };
-  }, [company, path, refresh]);
+  }, [accountId, companyId, refresh]);
 
   async function save(event) {
     event.preventDefault();
-    if (!dirty || busy || invalid || conflict || company !== orgId()) return;
+    if (!dirty || busy || invalid || conflict || needsConsent) return;
     setBusy(true);
     setError('');
     try {
-      const body = { enabled, dailyLimit: Number(limit), ticketDailyLimit, revision: data.revision };
-      const result = await apiFetch(path, { skipWarehouseHeader: true, method: 'PUT', body });
-      if (company === orgId()) {
-        display(result);
-        setSaved(true);
-      }
+      const body = { enabled, dailyLimit: Number(limit), ticketDailyLimit, revision: data.revision,
+        ...(enabled && { consentReference: reference.trim(), consentVerified: verified }) };
+      display(await opsDraftSettings(accountId, companyId, body));
+      setSaved(true);
     } catch (e) {
       if (e?.status === 409) setConflict(true);
       else {
@@ -145,8 +146,8 @@ function CompanyWorkspace({ company }) {
     }
   }
 
-  return <div className="ws"><div className="ws-inner ws-board">
-    <PageHead crumbs={['Apps']} title="AI Workspace" description="Manage support reply suggestions for this company." />
+  return <div className="grid gap-3">
+    <h3 className="ops-h2">Support drafts for {company.name} · {company.code}</h3>
     {error && <div role="alert">{error} {!data && <button type="button" className={quiet} onClick={reload}>Retry</button>}</div>}
     {!data && !error && <p role="status">Loading settings…</p>}
     {data && <>
@@ -154,33 +155,43 @@ function CompanyWorkspace({ company }) {
         {!data.enabled ? 'Off' : data.available ? 'On' : 'Paused by CLOR'}
       </StatusPill>}>
         <p className="ws-card-blurb">CLOR matches the latest customer message to a template on its own server. It skips attachments and private notes. A support operator reviews each suggestion before sending a reply.</p>
-        {!data.available && <p className="ws-item-sub">CLOR has paused suggestions. Your preference will apply when the service resumes.</p>}
+        {!data.available && <p className="ws-item-sub">CLOR has paused suggestions. These settings will apply when the service resumes.</p>}
         <form className="grid gap-3" onSubmit={save} onChange={() => setSaved(false)}>
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={enabled} disabled={busy || conflict || !data.canEdit} onChange={e => setEnabled(e.target.checked)} />
+            <input type="checkbox" checked={enabled} disabled={busy || conflict} onChange={e => setEnabled(e.target.checked)} />
             Allow suggestions on this company’s support tickets
           </label>
+          {enabled && dirty && <>
+            <label className="grid gap-1">Consent reference
+              <input className="ui-input" required minLength={3} maxLength={120} placeholder="Ticket or agreement ID"
+                value={reference} disabled={busy || conflict} onChange={e => setReference(e.target.value)} />
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" required checked={verified} disabled={busy || conflict} onChange={e => setVerified(e.target.checked)} />
+              I verified this company’s consent to support reply suggestions.
+            </label>
+          </>}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1">Daily draft limit
               <input type="number" className="ui-input" required min={1} max={50} step={1}
-                value={limit} disabled={busy || conflict || !data.canEdit} onChange={e => setLimit(e.target.value)} />
+                value={limit} disabled={busy || conflict} onChange={e => setLimit(e.target.value)} />
             </label>
             <label className="grid gap-1">Daily limit per ticket (optional)
               <input type="number" className="ui-input" min={1} max={Number(limit) || 50} step={1} placeholder="Company limit only"
-                value={ticket} disabled={busy || conflict || !data.canEdit} onChange={e => setTicket(e.target.value)} />
+                value={ticket} disabled={busy || conflict} onChange={e => setTicket(e.target.value)} />
             </label>
           </div>
           <p className="ws-item-sub">Choose 1–50 drafts per day across all tickets. Leave the ticket limit blank to share the full allowance.</p>
           {invalid && <p role="alert" className="ws-notice">The ticket limit cannot exceed the daily draft limit.</p>}
           {conflict ? <div className="ws-notice" role="alert">Settings changed since you opened this page. Your edits were not saved.{' '}
             <button type="button" className={quiet} onClick={reload}>Discard edits and reload</button>
-          </div> : data.canEdit ? <>
+          </div> : <>
             {dirty && <p className="ws-item-sub">Saving will invalidate pending drafts. Today’s usage stays the same.</p>}
             <div className="flex gap-2">
-              <button type="submit" disabled={!dirty || busy || invalid} className="ws-btn ws-btn--primary">{busy ? 'Saving…' : 'Save settings'}</button>
+              <button type="submit" disabled={!dirty || busy || invalid || needsConsent} className="ws-btn ws-btn--primary">{busy ? 'Saving…' : 'Save settings'}</button>
               {dirty && <button type="button" className={quiet} disabled={busy} onClick={() => { display(data); setError(''); }}>Cancel</button>}
             </div>
-          </> : <p className="ws-item-sub">You have view access. A company-wide AI Workspace editor can change these settings.</p>}
+          </>}
           {saved && <p role="status">Settings saved.</p>}
         </form>
       </Panel>
@@ -195,5 +206,5 @@ function CompanyWorkspace({ company }) {
         <SettingsHistory changes={data.changes} />
       </div>
     </>}
-  </div></div>;
+  </div>;
 }

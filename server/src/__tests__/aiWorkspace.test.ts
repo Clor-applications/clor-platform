@@ -10,6 +10,9 @@ const { todayIST } = await import('../services/aiWorkspace/support.js');
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(() => new Promise(done => app.close(done)));
 const { company, staff } = opsKit(app);
+const pathFor = (c: { accountId: string; orgId: string }) =>
+  '/api/ops/accounts/' + c.accountId + '/companies/' + c.orgId + '/support-drafts';
+const consent = { consentVerified: true, consentReference: 'T-1234' };
 
 it('only returns curated text and uses an Indian calendar day', () => {
   for (const [input, key] of Object.entries({
@@ -30,11 +33,11 @@ it('isolates opt-in, serializes quota and lets only the original operator review
   const support = await staff('SUPPORT');
   const owner = await staff('SUPER_ADMIN');
   const sales = await staff('SALES');
-  const config = '/api/orgs/' + c.orgId + '/ai-workspace';
+  const config = pathFor(c);
   const global = '/api/ops/switches/aiWorkspace';
   let revision: string | null = null;
   const enable = (enabled: boolean, dailyLimit = 2, ticketDailyLimit: number | null = null) =>
-    request(app).put(config).set(at(c)).send({ enabled, dailyLimit, ticketDailyLimit, revision })
+    request(app).put(config).set(owner.h).send({ enabled, dailyLimit, ticketDailyLimit, revision, ...(enabled && consent) })
       .expect(res => { if (res.status === 200) revision = res.body.revision; });
   const toggle = (open: boolean) => request(app).put(global).set(owner.h).send({ open }).expect(200);
   const ticket = () => db.supportTicket.create({ data: {
@@ -50,7 +53,7 @@ it('isolates opt-in, serializes quota and lets only the original operator review
   const version = { reviewedAt: a.updatedAt.toISOString() };
   const draft = () => request(app).post(path(a.id)).set(support.h).send(version);
   try {
-    expect((await request(app).get(config).set(at(c)).expect(200)).body).toMatchObject({ enabled: false, available: false, canEdit: true });
+    expect((await request(app).get(config).set(owner.h).expect(200)).body).toMatchObject({ enabled: false, available: false });
     await request(app).get(config).set(at(sales)).expect(403);
     await request(app).put(global).set(support.h).send({ open: true }).expect(403);
     await enable(true, 0).expect(400);
@@ -83,7 +86,7 @@ it('isolates opt-in, serializes quota and lets only the original operator review
     await review().expect(409);
     const tries = await Promise.all([draft(), request(app).post(path(b.id)).set(support.h).send({ reviewedAt: b.updatedAt })]);
     expect(tries.map(r => r.status).sort()).toEqual([200, 429]);
-    const history = await request(app).get(config).set(at(c)).expect(200);
+    const history = await request(app).get(config).set(owner.h).expect(200);
     expect(history.body.used).toBe(2);
     expect(history.body.recent.map((r: any) => r.status)).toContain('USED');
     expect(history.text).not.toContain('SECRET_493');
@@ -129,7 +132,7 @@ it('isolates opt-in, serializes quota and lets only the original operator review
     const stale = await draft().expect(200);
     await db.supportTicket.update({ where: { id: a.id }, data: { updatedAt: new Date() } });
     await request(app).post(path(a.id) + '/' + stale.body.runId).set(support.h).send(use).expect(409);
-    const after = await request(app).get(config).set(at(c)).expect(200);
+    const after = await request(app).get(config).set(owner.h).expect(200);
     expect(after.body.recent[0].status).toBe('EXPIRED');
     expect(after.body.recent.some((r: any) => r.status === 'DISCARDED' && r.decidedAt)).toBe(true);
     expect(after.text).not.toMatch(/subjectId|createdByUserId|private title|SECRET_493|sourceMessageId/i);
@@ -138,51 +141,42 @@ it('isolates opt-in, serializes quota and lets only the original operator review
   }
 }, 60000);
 
-it('separates company-wide AI roles from profile editing and branch assignments', async () => {
+it('keeps settings and history exclusive to the Ops owner and requires verified consent', async () => {
   const c = await company('governance');
-  const base = '/api/orgs/' + c.orgId;
-  const path = base + '/ai-workspace';
+  const owner = await staff('SUPER_ADMIN');
+  const support = await staff('SUPPORT');
+  const path = pathFor(c);
   const policy = { enabled: true, dailyLimit: 7, ticketDailyLimit: 2, revision: null };
-  const view = 'SETTINGS::AI Workspace::VIEW';
-  const edit = 'SETTINGS::AI Workspace::EDIT';
-  async function member(label: string, branchId: string | null) {
-    const role = await request(app).post(base + '/roles').set(at(c))
-      .send({ name: 'AI ' + label, roleType: 'CUSTOM', permissions: [] }).expect(201);
-    const roleId = role.body.role.id;
-    const grant = (permissions: string[]) => request(app).put(base + '/roles/' + roleId + '/permissions')
-      .set(at(c)).send({ permissions }).expect(200);
-    const email = label + '.' + c.email;
-    const user = await request(app).post('/api/users').set(at(c)).send({
-      email, fullName: 'Test member', password: 'Passw0rd!23', orgIds: [c.orgId], branchIdsByOrg: { [c.orgId]: [c.branchId] },
-    }).expect(201);
-    await request(app).post(base + '/users/' + user.body.user.id + '/roles').set(at(c)).send({ roleId, branchId }).expect(201);
-    const login = await request(app).post('/api/auth/login').send({ emailOrUsername: email, password: 'Passw0rd!23' }).expect(200);
-    return { headers: at({ ...c, token: login.body.token }), grant };
+  const legacy = '/api/orgs/' + c.orgId + '/ai-workspace';
+  await request(app).get(legacy).set(at(c)).expect(404);
+  await request(app).put(legacy).set(at(c)).send(policy).expect(404);
+  for (const headers of [at(c), support.h]) {
+    await request(app).get(path).set(headers).expect(403);
+    await request(app).put(path).set(headers).send({ ...policy, ...consent }).expect(403);
   }
-  const user = await member('company', null);
-  await user.grant(['SETTINGS::Company Profile::VIEW', 'SETTINGS::Company Profile::EDIT']);
-  await request(app).get(path).set(user.headers).expect(403);
-  await request(app).put(path).set(user.headers).send(policy).expect(403);
-  await user.grant([view]);
-  expect((await request(app).get(path).set(user.headers).expect(200)).body.canEdit).toBe(false);
-  await request(app).put(path).set(user.headers).send(policy).expect(403);
-  await user.grant([view, edit]);
-  const save = await request(app).put(path).set(user.headers).send(policy).expect(200);
+  await request(app).put(path).set(bearer(owner)).send({ ...policy, ...consent }).expect(403);
+  const wrong = pathFor({ ...c, accountId: owner.accountId });
+  await request(app).get(wrong).set(owner.h).expect(404);
+  await request(app).put(wrong).set(owner.h).send({ ...policy, ...consent }).expect(404);
+  for (const missing of [{}, { consentVerified: true }, { consentReference: 'T-1234' }, { ...consent, consentReference: '   ' }]) {
+    await request(app).put(path).set(owner.h).send({ ...policy, ...missing }).expect(400);
+  }
+  const save = await request(app).put(path).set(owner.h).send({ ...policy, ...consent }).expect(200);
   expect(save.body.changes[0]).toMatchObject({ byMe: true, enabled: true, dailyLimit: 7, ticketDailyLimit: 2 });
-  const read = await request(app).get(path).set(at(c)).expect(200);
-  expect(read.body.changes[0].byMe).toBe(false);
-  expect(read.headers['cache-control']).toContain('no-store');
-  const branch = await member('branch', c.branchId);
-  await branch.grant([view, edit]);
-  await request(app).get(path).set(branch.headers).expect(403);
-  await request(app).put(path).set(branch.headers).send(policy).expect(403);
+  expect(save.headers['cache-control']).toContain('no-store');
+  const event = await db.operatorAuditEvent.findFirstOrThrow({
+    where: { action: 'SUPPORT_DRAFT_POLICY_CHANGED', targetAccountId: c.accountId, operatorUserId: owner.userId },
+  });
+  expect(event.detail).toMatchObject({ ...consent, orgId: c.orgId });
+  expect((await request(app).get(pathFor(owner)).set(owner.h).expect(200)).body.changes).toEqual([]);
 }, 60000);
 
 it('accepts one competing edit, records it once and prevents an old tab from restoring consent', async () => {
   const c = await company('conflict');
-  const path = '/api/orgs/' + c.orgId + '/ai-workspace';
-  const initial = { enabled: true, dailyLimit: 20, ticketDailyLimit: null, revision: null };
-  const save = (values: object) => request(app).put(path).set(at(c)).send(values);
+  const owner = await staff('SUPER_ADMIN');
+  const path = pathFor(c);
+  const initial = { ...consent, enabled: true, dailyLimit: 20, ticketDailyLimit: null, revision: null };
+  const save = (values: object) => request(app).put(path).set(owner.h).send(values);
   await save({ enabled: true, dailyLimit: 20 }).expect(400);
   const created = await Promise.all([save(initial), save(initial)]);
   expect(created.map(r => r.status).sort()).toEqual([200, 409]);
@@ -193,7 +187,7 @@ it('accepts one competing edit, records it once and prevents an old tab from res
   expect(winner.changes).toHaveLength(2);
   await save({ ...initial, enabled: false, revision: winner.revision }).expect(200);
   await save({ ...initial, revision: winner.revision }).expect(409);
-  const current = await request(app).get(path).set(at(c)).expect(200);
+  const current = await request(app).get(path).set(owner.h).expect(200);
   expect(current.body.enabled).toBe(false);
   expect(current.body.changes).toHaveLength(3);
 }, 60000);

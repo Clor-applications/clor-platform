@@ -8,17 +8,20 @@ const limit = z.number().int().min(1).max(50);
 const policy = z.object({ enabled: z.boolean(), dailyLimit: limit, ticketDailyLimit: limit.nullable().default(null) });
 export const settings = policy.extend({
   revision: z.string().datetime().nullable(), ticketDailyLimit: limit.nullable(),
-}).strict().refine(s => s.ticketDailyLimit === null || s.ticketDailyLimit <= s.dailyLimit);
+  consentReference: z.string().trim().min(3).max(120).optional(),
+  consentVerified: z.literal(true).optional(),
+}).strict().refine(s => !s.enabled || (s.consentVerified && s.consentReference))
+  .refine(s => s.ticketDailyLimit === null || s.ticketDailyLimit <= s.dailyLimit);
 
 type Company = { orgId: string; accountId: string };
-type Editor = { userId: string; branchId: string; correlationId?: string };
+const action = 'SUPPORT_DRAFT_POLICY_CHANGED';
 
 // Both first-time opt-in and subsequent edits must match the version the editor saw.
 // Hold the same row lock as draft creation until outstanding previews are invalidated.
-export async function savePolicy(company: Company, editor: Editor, input: z.infer<typeof settings>) {
-  const { revision, ...values } = input;
+export async function savePolicy(company: Company, userId: string, input: z.infer<typeof settings>) {
+  const { revision, consentReference, consentVerified, ...values } = input;
   const key = { ...company, key: agentKey };
-  const data = { ...values, updatedByUserId: editor.userId };
+  const data = { ...values, updatedByUserId: userId };
   return db.$transaction(async tx => {
     const previous = await tx.agentDefinition.findFirst({ where: key });
     if ((previous?.updatedAt.toISOString() ?? null) !== revision) return false;
@@ -34,23 +37,13 @@ export async function savePolicy(company: Company, editor: Editor, input: z.infe
       where: { orgId: company.orgId, run: { ...company, agentId: agent.id }, status: 'PENDING', expiresAt: { gt: updatedAt } },
       data: { expiresAt: updatedAt },
     });
-    await tx.auditLog.create({ data: {
-      ...company, branchId: editor.branchId, createdByUserId: editor.userId, correlationId: editor.correlationId,
-      entity: 'AgentDefinition', entityId: agent.id, action: 'UPDATE', createdAt: updatedAt,
-      message: 'Support drafts ' + (values.enabled ? 'enabled' : 'disabled') + ' · Daily limit ' + values.dailyLimit
-        + ' · Per ticket ' + (values.ticketDailyLimit ?? 'no extra limit'),
-      metadata: JSON.stringify(values),
+    await tx.operatorAuditEvent.create({ data: {
+      at: updatedAt, operatorUserId: userId, action, targetAccountId: company.accountId,
+      detail: { orgId: company.orgId, agentId: agent.id, ...values,
+        ...(values.enabled && { consentReference, consentVerified }) },
     } });
     return true;
   });
-}
-
-function readPolicy(metadata: string | null) {
-  if (!metadata) return null;
-  try {
-    const result = policy.safeParse(JSON.parse(metadata));
-    return result.success ? result.data : null;
-  } catch { return null; }
 }
 
 export async function companyReport(company: Company, userId: string) {
@@ -74,10 +67,10 @@ export async function companyReport(company: Company, userId: string) {
       select: { startedAt: true, subjectId: true, subjectUpdatedAt: true,
         approval: { select: { status: true, expiresAt: true, decidedAt: true } } },
     }),
-    db.auditLog.findMany({
-      where: { ...company, entity: 'AgentDefinition', entityId: config.id, action: 'UPDATE' },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10,
-      select: { createdAt: true, createdByUserId: true, metadata: true },
+    db.operatorAuditEvent.findMany({
+      where: { action, targetAccountId: company.accountId, detail: { path: ['agentId'], equals: config.id } },
+      orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 10,
+      select: { at: true, operatorUserId: true, detail: true },
     }),
   ]);
   const validFrom = Math.max(+config.updatedAt, +(global.updatedAt ?? 0));
@@ -97,8 +90,8 @@ export async function companyReport(company: Company, userId: string) {
         status: status === 'USED' || status === 'DISCARDED' ? status : active ? 'PENDING' : 'EXPIRED' };
     }),
     changes: edits.flatMap(e => {
-      const values = readPolicy(e.metadata);
-      return values ? [{ at: e.createdAt, byMe: e.createdByUserId === userId, ...values }] : [];
+      const values = policy.safeParse(e.detail);
+      return values.success ? [{ at: e.at, byMe: e.operatorUserId === userId, ...values.data }] : [];
     }),
   };
 }

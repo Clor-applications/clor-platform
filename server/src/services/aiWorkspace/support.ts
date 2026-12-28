@@ -45,7 +45,7 @@ async function lockSettings(tx: PlatformDb, company: Company) {
     SELECT id, "dailyLimit", "ticketDailyLimit", "updatedAt" FROM "AgentDefinition"
     WHERE "orgId" = ${company.orgId} AND "accountId" = ${company.accountId}
       AND "key" = ${agentKey} AND enabled FOR UPDATE`;
-  if (!agent) throw new DraftError(403, 'This company has not enabled support drafts.');
+  if (!agent) throw new DraftError(403, 'Support drafts are off for this company.');
   return { ...agent, validFrom: new Date(Math.max(+global.updatedAt, +agent.updatedAt)) };
 }
 

@@ -81,12 +81,12 @@ it('routes due work by staff role, rechecks sources, and uses existing ticket co
   const find = (res: request.Response, id = active.id) => res.body.items.find((r: any) => r.id === id);
   expect(find(tickets)).toMatchObject({ awaitingReply: true, canDraft: false });
   expect(find(tickets, waiting.id)).toMatchObject({ task: 'CHECK_CLIENT', canDraft: false });
-  const consent = '/api/orgs/' + customer.orgId + '/ai-workspace';
-  const enabled = await request(app).put(consent).set(at(customer)).send({ enabled: true, dailyLimit: 5, ticketDailyLimit: 1, revision: null }).expect(200);
+  const consent = '/api/ops/accounts/' + customer.accountId + '/companies/' + customer.orgId + '/support-drafts';
+  const enabled = await request(app).put(consent).set(owner.h).send({ enabled: true, consentVerified: true, consentReference: 'T-1234', dailyLimit: 5, ticketDailyLimit: 1, revision: null }).expect(200);
   expect(find(await get(support, 'support')).canDraft).toBe(true);
   const url = '/api/ops/tickets/' + active.id;
   const draft = () => request(app).post(url + '/ai-draft').set(support.h).send({ reviewedAt: active.updatedAt });
-  await request(app).put(consent).set(at(customer)).send({ enabled: false, dailyLimit: 5, ticketDailyLimit: 1, revision: enabled.body.revision }).expect(200);
+  await request(app).put(consent).set(owner.h).send({ enabled: false, dailyLimit: 5, ticketDailyLimit: 1, revision: enabled.body.revision }).expect(200);
   expect(find(await get(support, 'support')).canDraft).toBe(false);
   await draft().expect(403);
   const plan = () => request(app).put(url + '/follow-up').set(support.h).send({
