@@ -417,8 +417,9 @@ describe('Support handover and recovery', () => {
       vi.stubEnv('CONSOLE_GRANT_PRIVATE_KEY', '');
       await prepare(from).expect(503);
       vi.stubEnv('CONSOLE_GRANT_PRIVATE_KEY', keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
-      const { handover } = (await prepare(from).expect(200)).body;
+      const { handover, expiresAt } = (await prepare(from).expect(200)).body;
       const report = jwt.verify(handover, keys.publicKey, { algorithms: ['ES256'], audience: 'clor-console-support', issuer: 'clor-api' }) as any;
+      expect(Date.parse(expiresAt)).toBe(report.exp * 1000);
       expect(report).toEqual({ code: from.code, app: 'payroll', symptom: 'RESULT', requestId: from.requestId,
         reportedAt: Date.parse(from.createdAt), iat: expect.any(Number), exp: report.iat + 600, iss: 'clor-api', aud: 'clor-console-support' });
       expect(() => jwt.verify(handover, keys.publicKey, { audience: 'clor-console' })).toThrow();

@@ -38,13 +38,13 @@ function signedPayload(token: string, publicKeyPem: string) {
   }
 }
 
-export function supportPayload(token: string, publicKeyPem: string, now: number): unknown {
+export function supportPayload(token: string, publicKeyPem: string, now: number): { report: unknown; expiresAt: string } | null {
   const c = signedPayload(token, publicKeyPem);
   const seconds = Math.floor(now / 1000);
   if (c?.iss !== GRANT_ISSUER || c.aud !== 'clor-console-support'
     || !Number.isSafeInteger(c.iat) || !Number.isSafeInteger(c.exp)
     || c.iat > seconds + 30 || c.exp <= seconds || c.exp <= c.iat || c.exp - c.iat > 600) return null;
-  return c;
+  return { report: c, expiresAt: new Date(c.exp * 1000).toISOString() };
 }
 
 export function verifyGrant(token: string, publicKeyPem: string, state: string, now: number): Grant | null {

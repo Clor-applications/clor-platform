@@ -103,7 +103,9 @@ it('links two signed reports to one incident without client identity and require
   await w.post(agent, endpoint, { handover: w.pass('login', who) }).expect(400);
   await w.post(agent, endpoint, { handover: sign({ exp: Math.floor(w.clock.at / 1000) }) }).expect(400);
   await w.post(agent, endpoint, { handover: sign({ code: 'customer@example.com' }) }).expect(400);
-  expect((await w.post(agent, endpoint, { handover }).expect(200)).body).toEqual({ report });
+  expect((await w.post(agent, endpoint, { handover }).expect(200)).body).toEqual({
+    report, expiresAt: new Date(Math.floor(w.clock.at / 1000) * 1000 + 60000).toISOString(),
+  });
   expect((await w.store.getIncident(incidentId))!.events).toHaveLength(1);
   const notice = async () => (await viewer.agent.get('/api/notifications').expect(200)).body.events
     .find((event: { incidentId?: string }) => event.incidentId === incidentId);

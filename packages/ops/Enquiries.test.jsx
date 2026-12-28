@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.spyOn(api, 'opsEnquiries').mockImplementation(async kind => kind === 'sales' ? sales : support);
   vi.spyOn(api, 'opsSetDemoStatus').mockResolvedValue({});
   vi.spyOn(api, 'opsPlanTicket').mockResolvedValue({});
-  vi.spyOn(api, 'opsSupportDraft').mockResolvedValue({ runId: 'run', text: 'What step failed?', topic: 'login' });
+  vi.spyOn(api, 'opsSupportDraft').mockResolvedValue({ runId: 'run', expiresAt: new Date(Date.now() + 60000).toISOString(), text: 'What step failed?', topic: 'login' });
   vi.spyOn(api, 'opsTicketReply').mockResolvedValue({});
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -87,6 +87,7 @@ it('keeps support previews in the approval flow and hands off to the ticket with
   expect(go).toHaveBeenCalledWith('tickets', {}, 'ticket');
   expect(api.opsSupportDraft).toHaveBeenCalledTimes(1);
   expect(api.opsTicketReply).not.toHaveBeenCalled();
+  api.opsSupportDraft.mockResolvedValueOnce({ decision: 'DISCARDED' });
   click('Discard');
   await waitFor(() => expect(screen.getByText('Plan follow-up')).toBeEnabled());
 });
@@ -149,4 +150,20 @@ it('preserves callback ownership and checks the saved timestamp before claiming 
   click('Save in My work');
   expect(await screen.findByText(/Could not confirm/)).toBeVisible();
   expect(screen.queryByText(/Saved in My work/)).toBeNull();
+});
+
+it('unlocks the queue when a reopened suggestion expires in a sleeping tab', async () => {
+  await openDesk('SUPPORT');
+  click('Suggest reply');
+  const resume = await screen.findByText('Continue in ticket');
+  expect(screen.getByText('Refresh queue')).toBeDisabled();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61000);
+  fireEvent(window, new Event('pageshow'));
+  expect(screen.queryByText('What step failed?')).toBeNull();
+  expect(resume).not.toBeInTheDocument();
+  expect(screen.getByText('Refresh queue')).toBeEnabled();
+  expect(screen.getByText('Plan follow-up')).toBeEnabled();
+  expect(screen.getByText(/preview expired/i)).toBeVisible();
+  expect(api.opsSupportDraft).toHaveBeenCalledTimes(1);
+  expect(go).not.toHaveBeenCalled();
 });

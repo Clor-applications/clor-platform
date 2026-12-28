@@ -76,11 +76,22 @@ it('isolates opt-in, serializes quota and lets only the original operator review
     expect(first.text).not.toContain('SECRET_493');
     const reviewPath = path(a.id) + '/' + first.body.runId;
     const use = { ...version, decision: 'USED', preview: first.body.text };
+    const check = { ...use, decision: 'CHECK' };
+    const read = () => request(app).post(reviewPath).set(support.h).send(check);
+    expect((await read().expect(200)).body).toEqual({ decision: 'PENDING' });
+    await request(app).post(reviewPath).set(owner.h).send(check).expect(409);
+    await request(app).post(reviewPath).set(sales.h).send(check).expect(403);
+    await request(app).post(reviewPath).set(bearer(support)).send(check).expect(403);
+    await request(app).post(reviewPath).set(support.h).send({ ...check, preview: 'different' }).expect(409);
     const review = () => request(app).post(reviewPath).set(support.h).send(use);
     await request(app).post(reviewPath).set(owner.h).send(use).expect(409);
     await request(app).post(reviewPath).set(support.h).send({ ...use, preview: 'modified' }).expect(409);
     expect((await review().expect(200)).body.text).toBe(first.body.text);
     await review().expect(409);
+    for (const result of await Promise.all([read().expect(200), read().expect(200)])) {
+      expect(result.body).toEqual({ decision: 'USED', text: first.body.text });
+    }
+    await request(app).post(reviewPath).set(owner.h).send(check).expect(409);
     const tries = await Promise.all([draft(), request(app).post(path(b.id)).set(support.h).send({ reviewedAt: b.updatedAt })]);
     expect(tries.map(r => r.status).sort()).toEqual([200, 429]);
     const history = await request(app).get(config).set(at(c)).expect(200);
@@ -98,6 +109,7 @@ it('isolates opt-in, serializes quota and lets only the original operator review
     expect(await db.supportMessage.count({ where: { ticketId: a.id } })).toBe(2);
     const limited = await enable(true, 10, 1).expect(200);
     expect(limited.body.used).toBe(2);
+    await read().expect(409);
     expect(limited.body.recent.some((r: any) => r.status === 'PENDING')).toBe(false);
     expect((await draft().expect(429)).body.error).toContain('ticket');
     const separate = await ticket();
@@ -115,10 +127,13 @@ it('isolates opt-in, serializes quota and lets only the original operator review
     const discard = () => request(app).post(path(a.id) + '/' + fresh.body.runId).set(support.h)
       .send({ ...version, decision: 'DISCARDED', preview: fresh.body.text });
     expect((await discard().expect(200)).body).toEqual({ decision: 'DISCARDED' });
+    expect((await request(app).post(path(a.id) + '/' + fresh.body.runId).set(support.h)
+      .send({ ...check, preview: fresh.body.text }).expect(200)).body).toEqual({ decision: 'DISCARDED' });
     const next = await draft().expect(200);
     const accept = () => request(app).post(path(a.id) + '/' + next.body.runId).set(support.h).send(use);
     await toggle(false);
     await accept().expect(403);
+    await request(app).post(path(a.id) + '/' + next.body.runId).set(support.h).send(check).expect(403);
     await toggle(true);
     await accept().expect(409);
     const expired = await draft().expect(200);
@@ -126,9 +141,11 @@ it('isolates opt-in, serializes quota and lets only the original operator review
       where: { orgId: c.orgId, runId: expired.body.runId }, data: { expiresAt: new Date(0) },
     }));
     await request(app).post(path(a.id) + '/' + expired.body.runId).set(support.h).send(use).expect(409);
+    await request(app).post(path(a.id) + '/' + expired.body.runId).set(support.h).send(check).expect(409);
     const stale = await draft().expect(200);
     await db.supportTicket.update({ where: { id: a.id }, data: { updatedAt: new Date() } });
     await request(app).post(path(a.id) + '/' + stale.body.runId).set(support.h).send(use).expect(409);
+    await request(app).post(path(a.id) + '/' + stale.body.runId).set(support.h).send(check).expect(409);
     const after = await request(app).get(config).set(at(c)).expect(200);
     expect(after.body.recent[0].status).toBe('EXPIRED');
     expect(after.body.recent.some((r: any) => r.status === 'DISCARDED' && r.decidedAt)).toBe(true);

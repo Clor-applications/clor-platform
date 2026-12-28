@@ -48,5 +48,8 @@ export function consoleGrantUrl(who: { userId: string; email: string; name: stri
 export function signSupportReport(report: { code: string; app: string | null; symptom: string; reportedAt: number; requestId: string | null }) {
   const key = privateKey();
   if (!key) return null;
-  return jwt.sign(report, key, { algorithm: 'ES256', issuer: 'clor-api', audience: 'clor-console-support', expiresIn: 600 });
+  const iat = Math.floor(Date.now() / 1000);
+  const exp = iat + 600;
+  const handover = jwt.sign({ ...report, iat, exp }, key, { algorithm: 'ES256', issuer: 'clor-api', audience: 'clor-console-support' });
+  return { handover, expiresAt: new Date(exp * 1000).toISOString() };
 }

@@ -160,8 +160,8 @@ opsTicketsRouter.post('/ops/tickets/:id/engineering', requireOperatorRole('SUPPO
     if (!['OPEN', 'WAITING'].includes(t.status) || Date.parse(parsed.data.reviewedAt) !== +t.updatedAt)
       return res.status(409).json({ error: 'Refresh the ticket before preparing a report.' });
     const report = { code: ticketCode(t.number), app: t.app, reportedAt: +t.createdAt, symptom: parsed.data.symptom, requestId: t.requestId };
-    const handover = signSupportReport(report);
-    if (!handover) return res.status(503).json({ error: 'Engineering handovers are not set up. Ask the Console owner to check the CLOR connection.' });
+    const issued = signSupportReport(report);
+    if (!issued) return res.status(503).json({ error: 'Engineering handovers are not set up. Ask the Console owner to check the CLOR connection.' });
     const now = nextTime(t);
     const saved = await platformPrisma.$transaction(async tx => {
       const change = await tx.supportTicket.updateMany({ where: { id: t.id, updatedAt: t.updatedAt }, data: { handoverAt: now, updatedAt: now } });
@@ -171,7 +171,7 @@ opsTicketsRouter.post('/ops/tickets/:id/engineering', requireOperatorRole('SUPPO
       return true;
     });
     if (!saved) return res.status(409).json({ error: 'The ticket changed. Refresh it before continuing.' });
-    res.json({ handover, handoverAt: now });
+    res.json({ ...issued, handoverAt: now });
   }),
 );
 

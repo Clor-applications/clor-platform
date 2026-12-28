@@ -1,5 +1,5 @@
 import { SupportDraft } from './SupportDraft';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { confirmDialog } from '@ui/components/ui/notify';
 
@@ -245,6 +245,7 @@ const accessLost = 'Access to this ticket could not be confirmed. Check your sta
 function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer, openTicket, lookUp, me }) {
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
+  const replyEditor = useRef(null);
   const [reply, setReply] = useState('');
   const [privateNote, setPrivateNote] = useState('');
   const delivery = useTicketSend();
@@ -357,10 +358,16 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     if (approved) send(false, true);
   };
   const prepare = (symptom, ready) => run(async () => {
-    const { handover, handoverAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
-    ready(handover);
-    return { ...t, handoverAt, updatedAt: handoverAt };
-  }, 'Handover ready. Copy the code in Engineering handover.');
+    const { handover, handoverAt, expiresAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
+    const deadline = Date.parse(expiresAt);
+    if (!handover || !Number.isFinite(Date.parse(handoverAt)) || !Number.isFinite(deadline)) {
+      throw new Error('Check the ticket before preparing another report.');
+    }
+    return { ticket: { ...t, handoverAt, updatedAt: handoverAt }, handover, deadline };
+  }, result => {
+    ready({ code: result.handover, deadline: result.deadline, version: result.ticket.updatedAt });
+    return '';
+  });
   const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
 
   /* Closing ends the conversation: the customer can no longer reply on it, so it asks first. */
@@ -441,7 +448,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                 </div>}
                 {t.canDraft && t.id === id && t.status === 'OPEN' && !internal && !busy && !body &&
                   t.messages.filter(m => !m.internal).at(-1)?.fromStaff === false &&
-                  <SupportDraft key={t.updatedAt} ticket={t} onUse={text => { setReply(text); setSavedReplyId(''); }} />}
+                  <SupportDraft key={t.updatedAt} ticket={t} onUse={text => { setReply(text); setSavedReplyId(''); replyEditor.current?.focus(); }} />}
                 {!internal && !busy ? (
                   <SavedReplyPicker
                     ticketId={id}
@@ -453,7 +460,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                 ) : null}
                 <label className="grid">
                   <span>{internal ? 'Internal note (CLOR only)' : `Reply to ${t.openedBy.name}`}</span>
-                  <textarea disabled={working || Boolean(delivery.retry)} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
+                  <textarea ref={replyEditor} disabled={working || Boolean(delivery.retry)} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
                 </label>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={internal} disabled={working || Boolean(delivery.retry)} onChange={(e) => setInternal(e.target.checked)} />

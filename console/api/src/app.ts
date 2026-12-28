@@ -627,10 +627,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (!clorOn) return res.status(503).json({ error: 'Ask the Console owner to set up the CLOR connection.' });
     const input = z.strictObject({ handover: z.string().trim().max(2000), incidentId: z.uuid().optional() }).safeParse(req.body);
     if (!input.success) return res.status(400).json({ error: 'Check the handover and the incident you chose.' });
-    const report = reportFields.safeParse(supportPayload(input.data.handover, config.clor.grantPublicKey, now()));
-    if (!report.success) return res.status(400).json({ error: 'This handover is invalid or expired. Ask Support for a fresh copy.' });
+    const signed = supportPayload(input.data.handover, config.clor.grantPublicKey, now());
+    const report = reportFields.safeParse(signed?.report);
+    if (!signed || !report.success) return res.status(400).json({ error: 'This handover is invalid or expired. Ask Support for a fresh copy.' });
     const id = input.data.incidentId;
-    if (!id) return res.json({ report: report.data });
+    if (!id) return res.json({ report: report.data, expiresAt: signed.expiresAt });
     const saved = await store.attachRequest(id, { kind: 'SUPPORT', at: now(), actor: me(res).name, ...report.data });
     if (!saved) return res.status(409).json({ error: 'This ticket is already linked or the incident is no longer open. Refresh the incident list.' });
     res.status(201).json({ code: report.data.code });
