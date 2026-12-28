@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, onTestFinished as afterCurrentTest, vi } from 'vitest';
 
@@ -320,7 +320,11 @@ it('shows the one-time setup code only to the owner who received the matching re
     member: { ...teammate, email: email.toLowerCase(), setupWaiting: true }, setupCode: 'TEST-CODE',
   });
   await startMember(onTestFinished, email);
-  expect(await screen.findByText('TEST-CODE')).toBeVisible();
+  // The code mounts before the dialog effect calls showModal.
+  const dialog = await screen.findByRole('dialog', { name: 'Setup code' });
+  await waitFor(() => expect(dialog).toHaveAttribute('open'));
+  expect(within(dialog).getByText('TEST-CODE')).toBeVisible();
+  expect(within(dialog).getByText(/Share this once/)).toHaveTextContent(email);
   expect(add).toHaveBeenCalledWith({ email, role: 'VIEWER', reason: 'Daily overview' });
   fireEvent.click(button('Done'));
   expect(screen.queryByText('TEST-CODE')).toBeNull();
