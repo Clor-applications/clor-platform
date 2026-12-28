@@ -69,8 +69,13 @@ export class MemberExistsError extends Error {
   constructor() { super('That sign-in already belongs to a member.'); }
 }
 
+export type Duty = { id: string; start: number; end: number; lead: string; backup: string | null };
+
 /** Everything the Console keeps for itself. Two implementations: Postgres, and memory for tests and local preview. */
 export interface Store {
+  listDuty(at: number): Promise<Duty[]>;
+  addDuty(shift: Duty, leadRevision: number, backupRevision: number | null, event: AuditInput): Promise<boolean>;
+  removeDuty(id: string, at: number, event: AuditInput): Promise<boolean>;
   ping(): Promise<void>;
   getMember(id: string): Promise<Member | null>;
   findByGithub(githubUserId: string): Promise<Member | null>;
@@ -97,6 +102,7 @@ export interface Store {
 const same = (a: string | null, b: string) => (a || '').toLowerCase() === b.toLowerCase();
 
 export function memoryStore(now: () => number = Date.now): Store & { audit: AuditEvent[] } {
+  const duty = new Map<string, Duty>();
   const members = new Map<string, Member>();
   const audit: AuditEvent[] = [];
   const incidents = new Map<string, Incident>();
@@ -107,6 +113,23 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
   return {
     audit,
     async ping() {},
+    async listDuty(at) {
+      return [...duty.values()].filter(s => s.end > at).sort((a, b) => a.start - b.start).map(s => ({ ...s }));
+    },
+    async addDuty(shift, leadRevision, backupRevision, event) {
+      if (members.get(shift.lead)?.revision !== leadRevision || (shift.backup && members.get(shift.backup)?.revision !== backupRevision)) return false;
+      if (duty.has(shift.id) || [...duty.values()].some(s => s.start < shift.end && shift.start < s.end)) return false;
+      duty.set(shift.id, { ...shift });
+      audit.push({ ...event, id: String(audit.length + 1), at: new Date(now()) });
+      return true;
+    },
+    async removeDuty(id, at, event) {
+      const shift = duty.get(id);
+      if (!shift || shift.end <= at) return false;
+      duty.delete(id);
+      audit.push({ ...event, id: String(audit.length + 1), at: new Date(now()) });
+      return true;
+    },
     async getMember(id) {
       return find((m) => m.id === id);
     },
@@ -291,6 +314,34 @@ export function pgStore(pool: Pool): Store {
   return {
     async ping() {
       await q('SELECT 1');
+    },
+    async listDuty(at) {
+      const rows = await q('SELECT * FROM console_duty WHERE ends_at > $1 ORDER BY starts_at', [at]);
+      return rows.rows.map(r => ({ id: r.id, start: Number(r.starts_at), end: Number(r.ends_at), lead: r.lead_id, backup: r.backup_id }));
+    },
+    async addDuty(shift, leadRevision, backupRevision, event) {
+      // Lock the reviewed member revisions through the insert. The exclusion
+      // constraint settles competing schedules, including different owners.
+      const rows = await q(`WITH reviewed AS (
+        SELECT id FROM console_member WHERE (id = $4 AND access_revision = $6)
+          OR (id = $5 AND access_revision = $7) ORDER BY id FOR SHARE
+      ), added AS (
+        INSERT INTO console_duty (id, starts_at, ends_at, lead_id, backup_id)
+        SELECT $1, $2, $3, $4, $5 WHERE (SELECT count(*) FROM reviewed) = CASE WHEN $5::text IS NULL THEN 1 ELSE 2 END
+        ON CONFLICT DO NOTHING RETURNING id
+      ) INSERT INTO console_audit_event (member_id, actor, action, target, reason, detail, ip)
+        SELECT $8, $9, $10, $11, $12, $13, $14 FROM added`,
+      [shift.id, shift.start, shift.end, shift.lead, shift.backup, leadRevision, backupRevision,
+        event.memberId, event.actor, event.action, event.target, event.reason, JSON.stringify(event.detail), event.ip]);
+      return rows.rowCount === 1;
+    },
+    async removeDuty(id, at, event) {
+      const rows = await q(`WITH removed AS (
+        DELETE FROM console_duty WHERE id = $1 AND ends_at > $2 RETURNING id
+      ) INSERT INTO console_audit_event (member_id, actor, action, target, reason, detail, ip)
+        SELECT $3, $4, $5, $6, $7, $8, $9 FROM removed`,
+      [id, at, event.memberId, event.actor, event.action, event.target, event.reason, JSON.stringify(event.detail), event.ip]);
+      return rows.rowCount === 1;
     },
     getMember: (id) => one('SELECT * FROM console_member WHERE id = $1', [id]),
     findByGithub: (id) => one('SELECT * FROM console_member WHERE github_user_id = $1', [id]),
