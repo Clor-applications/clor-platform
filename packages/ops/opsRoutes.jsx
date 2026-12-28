@@ -313,7 +313,7 @@ export const SCREENS = {
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
   renewals: ({ go, me, views }) => <RenewalWork role={me.role} views={views} openDemo={id => go('demos', { from: 'renewals' }, id)} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
-  subscriptions: ({ go, route, views }) => <Subscriptions openInvoice={id => go('invoices', {}, id)} openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  subscriptions: ({ go, route, views }) => <Subscriptions openInsights={() => go('insights')} openInvoice={id => go('invoices', {}, id)} openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,

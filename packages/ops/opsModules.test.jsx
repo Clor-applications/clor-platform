@@ -161,6 +161,8 @@ describe('operator console: insights', () => {
     expect(screen.getByText('Collected · ₹14,000')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Chart measure'), { target: { value: 'signups' } });
     expect(screen.getByText('New accounts · 10')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Chart measure'), { target: { value: 'cancellations' } });
+    expect(screen.getByText('Cancelled · 1')).toBeInTheDocument();
   });
 });
 
@@ -209,6 +211,43 @@ describe('Insights supporting records', () => {
   const page = { version: 'first', amount: 122, count: 1, offset: 0, next: null,
     rows: [{ id: 'inv1', invoice: 'Q-001', customer: { name: 'West office' }, at: summary.asOf, amount: 122 }] };
   const drill = async () => fireEvent.click(await screen.findByRole('button', { name: /Collected · Nov 2026/ }));
+
+  it('explains an empty series and restores the figure when staff switch measures', async () => {
+    api.opsInsights.mockResolvedValueOnce({ ...summary, months: [{ ...summary.months[0], signups: 2, collected: 0 }] });
+    render(<Insights />);
+    expect(await screen.findByText(/No invoice payments recorded/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Chart measure'), { target: { value: 'signups' } });
+    expect(screen.getByText('New accounts · 2')).toBeVisible();
+    expect(screen.queryByText(/No invoice payments recorded/)).toBeNull();
+  });
+
+  it('distinguishes a missing regular price from a confirmed zero and stops stale downloads', async () => {
+    const go = vi.fn();
+    const account = { id: 's1', accountId: 'a', customer: { name: 'Hill Stores' }, plan: 'Growth', amount: null, needsPrice: true, status: 'active' };
+    const current = { ...summary, needsPrice: 1, checks: { prices: 'expired', 'app.people': 'app' },
+      byApp: [{ app: 'people', customers: 2, mrr: 0, needsPrice: 1 }] };
+    api.opsInsights.mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...page, version: 'expired', amount: 0, needsPrice: 1, rows: [{ ...account, at: summary.asOf }] })
+      .mockRejectedValueOnce({ status: 409 })
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...page, version: 'app', amount: 0, count: 2, needsPrice: 1,
+        rows: [account, { id: 's2', accountId: 'b', customer: { name: 'Oak' }, amount: 0 }] });
+    render(<Insights go={go} />);
+    fireEvent.click(await screen.findByText('Review prices'));
+    const list = await screen.findByRole('list', { name: 'Matching records' });
+    expect(list).toHaveTextContent('Confirm regular price');
+    expect(list).not.toHaveTextContent('₹0');
+    expect(list).toHaveTextContent('Growth · Active');
+    fireEvent.click(screen.getByText('Open customer'));
+    expect(go).toHaveBeenCalledWith('customers', {}, 'a', 'subscription');
+    fireEvent.click(screen.getByText('Download all records'));
+    expect(await screen.findByText(/These records changed/)).toBeVisible();
+    fireEvent.click(screen.getByText('Refresh Insights'));
+    fireEvent.click(await screen.findByText('Check prices'));
+    const rows = within(await screen.findByRole('list', { name: 'Matching records' })).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Confirm regular price');
+    expect(rows[1]).toHaveTextContent('₹0');
+  });
 
   it('opens the invoice behind the selected amount and rechecks its version before exporting', async () => {
     const go = vi.fn();

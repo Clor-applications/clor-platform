@@ -14,6 +14,10 @@ import { PageFeedback, APP_NAMES, Empty, when } from './kit';
  * shared evenly across its apps.
  */
 const STATE_WORD = { trialing: 'Trial', active: 'Active', past_due: 'Overdue', paused: 'Paused', cancelled: 'Cancelled' };
+const appRevenue = row => {
+  if (!row.needsPrice) return inr(row.mrr);
+  return row.mrr ? inr(row.mrr) + ' confirmed' : 'Check prices';
+};
 const monthWord = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const Num = ({ children, label }) => <td data-label={label} className="num tabular-nums" style={{ textAlign: 'right' }}>{children}</td>;
 const NumHead = ({ children }) => <th className="num" style={{ textAlign: 'right' }}>{children}</th>;
@@ -44,6 +48,11 @@ export function Insights({ views, go }) {
   const peak = Math.max(1, ...months.map(m => m[metric]));
   const total = months.reduce((sum, m) => sum + m[metric], 0);
   const metrics = { collected: 'Collected', signups: 'New accounts', cancellations: 'Cancelled' };
+  const emptyTrend = {
+    collected: 'No invoice payments recorded in this period. Check the invoice before asking a client to pay.',
+    signups: 'No new accounts in this period. Check the date range before comparing sign-ups.',
+    cancellations: 'No cancellations recorded in Ops for this period.',
+  };
   const refresh = () => { setMessage(''); setGroup(null); reload(); };
   const open = (key, title, count, amount) => d.checks?.[key]
     ? () => setGroup({ key, title, count, amount, checked: d.asOf, version: d.checks[key] }) : undefined;
@@ -73,8 +82,13 @@ export function Insights({ views, go }) {
   return (
     <div className="ws">
       <div className="ws-inner">
-        <PageHead crumbs={['Overview']} title="Insights" description="Revenue and customers, from the subscriptions and invoices CLOR holds." counts={`As of ${when(d.asOf)}`}
+        <PageHead crumbs={['Overview']} title="Insights" description="Revenue and customers, from the subscriptions and invoices CLOR holds." counts={`As of ${when(d.asOf)} IST`}
           actions={<button className="ws-btn ws-btn--quiet" disabled={exporting} onClick={refresh}>Refresh</button>} />
+        {d.needsPrice > 0 && <div className="ws-notice ops-price-check">
+          <div><strong>{d.needsPrice} {d.needsPrice === 1 ? 'account needs' : 'accounts need'} a regular price.</strong>{' '}
+          An offer ended. Monthly revenue excludes unconfirmed prices. Ask Billing to check before quoting.</div>
+          {d.checks?.prices && <button type="button" className="ws-btn" onClick={open('prices', 'Offers missing a regular price', d.needsPrice)}>Review prices</button>}
+        </div>}
         {/* At most four figures, and none at zero (DESIGN.md "Layout"; design audit step 2). */}
         {d.mrr || d.paying || d.byState.trialing || d.byState.past_due ? (
           <div className="ws-stats ops-revenue-stats">
@@ -101,12 +115,12 @@ export function Insights({ views, go }) {
               <strong role="status">{metrics[metric]} · {trend(metric, 'last' + range, total, 'Last ' + range + ' months')}</strong>
               <span>Includes the current month to date · IST</span>
             </div>
-            <div className="ops-trend-bars" aria-hidden="true">
+            {months.some(m => m[metric] !== 0) ? <div className="ops-trend-bars" aria-hidden="true">
               {[...months].reverse().map(m => <div key={m.month} title={monthWord(m.month) + ' · ' + (metric === 'collected' ? inr(m[metric]) : m[metric])}>
                 <span style={{ height: (m[metric] / peak * 100) + '%' }} />
                 <small>{monthWord(m.month).slice(0, 3)}</small>
               </div>)}
-            </div>
+            </div> : <p className="ws-card-blurb mt-2">{emptyTrend[metric]}</p>}
           </div>
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack ops-queue-table">
@@ -153,7 +167,7 @@ export function Insights({ views, go }) {
                     <tr key={r.app}>
                       <td className="ops-primary">{r.app === 'unassigned' ? 'Unassigned' : APP_NAMES[r.app] || r.app}</td>
                       <Num label="Accounts">{number('app.' + r.app, (APP_NAMES[r.app] || r.app) + ' accounts', r.customers, r.customers, r.mrr)}</Num>
-                      <Num label="Revenue">{number('app.' + r.app, (APP_NAMES[r.app] || r.app) + ' monthly revenue', inr(r.mrr), r.customers, r.mrr)}</Num>
+                      <Num label="Revenue">{number('app.' + r.app, (APP_NAMES[r.app] || r.app) + ' monthly revenue', appRevenue(r), r.customers, r.mrr)}</Num>
                     </tr>
                   ))}
                 </tbody>
@@ -164,7 +178,7 @@ export function Insights({ views, go }) {
 
         <Panel title="By plan">
           {!d.byPlan.length ? (
-            <Empty>No priced subscription yet. Set one from a customer’s Subscription tab.</Empty>
+            <Empty>{d.needsPrice ? 'No confirmed paid plans to show. Review prices above.' : 'No priced subscription yet. Set one from a customer’s Subscription tab.'}</Empty>
           ) : (
             <div className="ws-table-wrap">
               <table className="ws-table ops-stack ops-queue-table">

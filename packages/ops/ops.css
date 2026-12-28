@@ -1350,6 +1350,9 @@ html[data-portal='ops'] #ops-main .ws-table-wrap:has(> .ops-billing-table) { con
 }
 .ops-inline-actions, .ops-price-actions, .ops-segment { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .ops-price-actions { justify-content: space-between; }
+.ops-price-check { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.ops-price-check > div { flex: 1 1 22rem; min-width: 0; }
+.ops-price-check .ws-btn { min-height: 44px; }
 .ops-segment { gap: 2px; padding: 4px; border-radius: 10px; background: rgb(var(--surface-sunken)); }
 .ops-segment button { padding: 8px 12px; font-size: 14px; font-weight: 600; border-radius: 7px; color: rgb(var(--fg-subtle)); }
 .ops-segment button[aria-pressed='true'] { background: rgb(var(--fg)); color: rgb(var(--surface)); }

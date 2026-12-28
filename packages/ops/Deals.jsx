@@ -408,7 +408,7 @@ const subscriptionColumns = [
   ['Ends at next date', s => s.status === 'trialing' || s.cancelAtPeriodEnd ? 'Yes' : ''],
 ];
 
-export function Subscriptions({ openCustomer, openInvoice, openRenewals, initialStatus = 'active', views }) {
+export function Subscriptions({ openCustomer, openInvoice, openRenewals, openInsights, initialStatus = 'active', views }) {
   const [view, setView] = useQueueView(views, 'subscriptions', initialStatus, {
     tab: [...Object.keys(STATUS), 'all', 'renewing', 'ending'].includes(initialStatus) ? initialStatus : 'active',
     page: 0, q: '',
@@ -426,6 +426,7 @@ export function Subscriptions({ openCustomer, openInvoice, openRenewals, initial
   const [checking, setChecking] = useState(null);
   const rises = d?.subscriptions?.filter(s => renewalReview(s) === 'Price rises').length;
   const sum = d?.summary;
+  const needsPrice = (sum?.activeNeedsPrice ?? 0) + (sum?.pastDueNeedsPrice ?? 0);
   const review = d?.exportReview;
   const canExport = review?.page && (d.total > 5000 || review.all);
 
@@ -433,8 +434,8 @@ export function Subscriptions({ openCustomer, openInvoice, openRenewals, initial
      Zero clauses drop out; an exception clause takes the warning or red figure and filters the list. */
   const counts = sum
     ? [
-        { key: 'mrr', label: `MRR from ${sum.activeCount ?? 0} active, before GST · all accounts`, value: sum.mrr ? inr(sum.mrr) : 0 },
-        { key: 'overdue', label: sum.pastDue ? `overdue (${inr(sum.pastDueAtRisk)} at risk)` : 'overdue', value: sum.pastDue, tone: 'warn', onClick: () => setTab('past_due'), active: tab === 'past_due' },
+        { key: 'mrr', label: sum.activeNeedsPrice ? 'monthly revenue from confirmed prices, before GST · all accounts' : `MRR from ${sum.activeCount ?? 0} active, before GST · all accounts`, value: sum.mrr ? inr(sum.mrr) : 0 },
+        { key: 'overdue', label: sum.pastDue && !sum.pastDueNeedsPrice ? `overdue (${inr(sum.pastDueAtRisk)} at risk)` : 'overdue', value: sum.pastDue, tone: 'warn', onClick: () => setTab('past_due'), active: tab === 'past_due' },
         { key: 'trials', label: 'trials end in 7 days', value: sum.trialsEndingThisWeek, onClick: () => setTab('ending'), active: tab === 'ending' },
         { key: 'legacy', label: 'older accounts with no plan (every app open)', value: sum.legacyFailOpen, tone: 'neg' },
       ]
@@ -456,6 +457,11 @@ export function Subscriptions({ openCustomer, openInvoice, openRenewals, initial
             load={exportScope => opsSubscriptions({ status: tab === 'all' ? '' : tab, q: q.trim(), page, exportScope, exportCount: d.total, reviewedVersion: review[exportScope] })} />}
         </>}
       />
+      {needsPrice > 0 && <div className="ws-notice ops-price-check">
+        <div>Across all accounts, {needsPrice} {needsPrice === 1 ? 'plan needs' : 'plans need'} a regular price after an offer ended.
+        {' '}Check with Billing before quoting.</div>
+        {openInsights && <button type="button" className="ws-btn" onClick={openInsights}>Review prices in Insights</button>}
+      </div>}
       <Tabs
         label="Which subscriptions"
         value={tab}

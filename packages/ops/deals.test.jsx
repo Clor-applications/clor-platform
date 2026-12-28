@@ -288,6 +288,18 @@ describe('operator console: subscriptions', () => {
     expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', q: 'Rao', page: 0 });
   });
 
+  it('sends staff to review unknown prices instead of presenting zero at risk', async () => {
+    api.opsSubscriptions.mockResolvedValue({ subscriptions: [], summary: {
+      activeCount: 1, activeNeedsPrice: 1, pastDue: 1, pastDueNeedsPrice: 1, pastDueAtRisk: 0, mrr: 0,
+    } });
+    const openInsights = vi.fn();
+    render(<Subscriptions openInsights={openInsights} />);
+    expect(await screen.findByLabelText('Figures')).not.toHaveTextContent('₹0 at risk');
+    expect(screen.getByText(/2 plans need a regular price/)).toBeVisible();
+    fireEvent.click(screen.getByText('Review prices in Insights'));
+    expect(openInsights).toHaveBeenCalledTimes(1);
+  });
+
   it('lists what each customer pays and the monthly total', async () => {
     api.opsSubscriptions.mockResolvedValue({
       monthly: 361000,
