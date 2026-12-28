@@ -69,6 +69,7 @@ function InvitationList({ tenant, companies = [], params }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
+  const invalidateReview = useCallback(() => { request.current++; }, []);
   const pageStart = useRef(null);
   const movingPage = useRef(false);
   useLayoutEffect(() => {
@@ -78,6 +79,16 @@ function InvitationList({ tenant, companies = [], params }) {
       if (document.activeElement === document.body) pageStart.current?.focus();
     }
   }, [data]);
+  const hideInvitations = useCallback(() => {
+    setDenied(true);
+    setImporting(false);
+    setInviting(false);
+    setError('');
+    setData(null);
+    setResult(null);
+    setNotice('');
+    setReview(null);
+  }, []);
   const load = useCallback(async () => {
     const attempt = ++request.current;
     setLoading(true);
@@ -88,28 +99,23 @@ function InvitationList({ tenant, companies = [], params }) {
       if (attempt === request.current) {
         setDenied(false);
         setData(latest);
+        return latest;
       }
     } catch (e) {
       if (attempt === request.current) {
         if ([401, 403].includes(e?.status)) {
-          setDenied(true);
-          setImporting(false);
-          setInviting(false);
-          setError('');
-          setData(null);
-          setResult(null);
-          setNotice('');
-          setReview(null);
+          hideInvitations();
         }
         setLoadError(errorWords(e, 'load the invitations'));
       }
     } finally {
       if (attempt === request.current) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, hideInvitations]);
   useEffect(() => {
     load();
-  }, [load]);
+    return invalidateReview;
+  }, [load, invalidateReview]);
 
   const invitation = useInvitationForm({
     tenant, companies, open: inviting, close: () => setInviting(false),
@@ -119,7 +125,7 @@ function InvitationList({ tenant, companies = [], params }) {
   const disabled = loading || !!loadError || !!rowBusy || !!review || editing;
   const change = (next) => {
     movingPage.current = !!next.page || !!next.pageSize;
-    request.current++;
+    invalidateReview();
     setData(null);
     setLoading(true);
     setLoadError('');
@@ -134,19 +140,60 @@ function InvitationList({ tenant, companies = [], params }) {
     change({ q, email: '' });
   };
   const withdraw = async (r) => {
-    if (disabled || !(await confirmDialog({ title: `Withdraw the invitation to ${r.email}?`, message: 'Their link stops working. You can invite them again.', confirmLabel: 'Withdraw invitation', tone: 'danger' }))) return;
+    if (disabled) return;
+    if (!Number.isSafeInteger(r.sendCount) || r.sendCount < 1) {
+      setError('Request number unavailable. Refresh invitations before withdrawing a link.');
+      return;
+    }
+    const attempt = request.current;
+    const details = [assigned(r).join(', '), ROLE_LABEL[r.accountRole] || r.accountRole, 'Request ' + r.sendCount,
+      r.lastSentAt && dayTimeText(r.lastSentAt) + ' IST'].filter(Boolean).join(' · ');
+    const confirmed = await confirmDialog({
+      title: `Withdraw the invitation to ${r.email}?`,
+      message: details + '. This link stops working. Existing member access stays the same. You can invite them again.',
+      confirmLabel: 'Withdraw invitation', tone: 'danger',
+    });
+    if (!confirmed || request.current !== attempt) return;
     setRowBusy(r.id);
     setResult(null);
     setError('');
     setNotice('');
+    const joined = 'This person already joined. Check their access in Members.';
+    let uncertain = false;
     try {
-      await revokeInvitation(r.id);
+      const receipt = await revokeInvitation(r.id, r.sendCount);
+      if (attempt !== request.current) return;
+      if (receipt?.revoked !== true || receipt.id !== r.id || receipt.sendCount !== r.sendCount) throw new Error();
       setNotice('Withdrew the invitation to ' + r.email + '.');
-    } catch {
-      setError('Could not confirm withdrawal. Check the latest status before trying again.');
+    } catch (e) {
+      if (attempt !== request.current) return;
+      if ([401, 403].includes(e?.status)) {
+        hideInvitations();
+        setLoadError('Access changed. Ask an account administrator to check the invitation.');
+        return;
+      }
+      if (e?.code === 'ALREADY_ACCEPTED') {
+        setError(joined);
+      } else if (e?.status === 409 || e?.status === 404) {
+        setError('The invitation changed. Check the latest request before withdrawing any link.');
+      } else {
+        uncertain = true;
+        const check = pendingOnly ? 'Choose Show all invitations and search by email.'
+          : onlyWaiting ? 'Choose All and search by email.' : 'Check invitation history before trying again.';
+        setError('Could not confirm withdrawal. ' + check);
+      }
     } finally {
       setRowBusy('');
-      load();
+    }
+    const latest = await load();
+    if (uncertain) {
+      const reviewed = latest?.invitations.find(item => item.id === r.id && item.sendCount === r.sendCount);
+      if (reviewed?.status === 'REVOKED') {
+        setError('');
+        setNotice('The reviewed link is withdrawn. Check for a separate invitation before sending another.');
+      } else if (reviewed?.status === 'ACCEPTED') {
+        setError(joined);
+      }
     }
   };
 
