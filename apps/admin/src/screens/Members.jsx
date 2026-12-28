@@ -1,3 +1,4 @@
+import { changedList, reviewedRows, useDirectoryExport } from './useDirectoryExport';
 import { indiaTime } from './outsideAccessModel';
 import { downloadCsv } from '@ui/utils/csv';
 import { isPrivileged, filterMembers, companiesIn } from './memberFilters';
@@ -54,6 +55,17 @@ function memberRoles(person, companyId) {
     }
   }
   return [...roles.values()];
+}
+
+function memberCsvRow(m, accountReach, companyId) {
+  const companies = companiesIn(m, accountReach ? companyId : '');
+  return {
+    Name: m.name, Email: m.email, Username: m.username, 'Employee code': m.code,
+    Access: m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
+    Status: STATUS[m.status]?.label, Companies: companies.map(c => c.name).join('; '),
+    Apps: [...new Set(companies.flatMap(c => c.apps))].map(x => APP_LABEL[x] || x).join('; '),
+    Roles: [...new Set(companies.flatMap(c => c.roles.map(r => r.name)))].join('; '),
+  };
 }
 
 function MemberPhoneRow({ person, roles, status, accountReach, companyId, selected, onOpen }) {
@@ -206,43 +218,29 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
   };
 
   const companyCount = data?.companies?.length || 0;
-  const [exporting, setExporting] = useState(false);
-  const exportCsv = async () => {
-    if (exporting || !rows.length) return;
-    setExporting(true);
-    setError('');
-    try {
-      const fresh = await accountPeople({ download: true });
-      if (fresh?.reach !== data.reach || fresh.download?.orgId !== tenant?.id || !(Date.parse(fresh.download?.expiresAt) > Date.now()))
-        throw new Error('Access changed. Refresh Members before exporting.');
-      const ids = new Set(rows.map(person => person.userId));
-      const current = filterMembers(fresh.people, visibleFilters).filter(person => ids.has(person.userId));
-      if (current.length !== rows.length) {
-        setData(fresh);
-        setError('The members list changed. Check the updated list and export again.');
+  const [exporting, exportCsv] = useDirectoryExport({
+    orgId: tenant?.id, rows, label: 'Members', setError,
+    read: () => accountPeople({ download: true }),
+    save: fresh => {
+      if (fresh.reach !== data.reach) {
+        setError('Access changed. Refresh Members before exporting.');
         return;
       }
-      const columns = ['Name', 'Email', 'Username', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'];
+      const csvRow = person => memberCsvRow(person, accountReach, filters.companyId);
+      const visible = filterMembers(fresh.people, visibleFilters);
+      const current = reviewedRows(rows, visible, 'userId', csvRow);
+      if (!current) {
+        setData(fresh);
+        setError(changedList('members list', rows.length, visible.length));
+        return;
+      }
       downloadCsv({
         fileName: 'members',
-        columns: columns.map(key => ({ key })),
-        rows: current.map(m => {
-          const companies = companiesIn(m, accountReach ? filters.companyId : '');
-          return {
-            Name: m.name, Email: m.email, Username: m.username, 'Employee code': m.code,
-            Access: m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
-            Status: STATUS[m.status]?.label, Companies: companies.map(c => c.name).join('; '),
-            Apps: [...new Set(companies.flatMap(c => c.apps))].map(x => APP_LABEL[x] || x).join('; '),
-            Roles: [...new Set(companies.flatMap(c => c.roles.map(r => r.name)))].join('; '),
-          };
-        }),
+        columns: Object.keys(csvRow(current[0])).map(key => ({ key })),
+        rows: current.map(csvRow),
       });
-    } catch (e) {
-      setError(errorWords(e, 'export members'));
-    } finally {
-      setExporting(false);
-    }
-  };
+    },
+  });
   const person = accountDetail ? detail : selected;
   const shown = person && !person.error
     ? person.companies.find((c) => c.orgId === detailCompany)

@@ -116,7 +116,7 @@ it('keeps the mapping in this company only and stops after a lost response', asy
   await screen.findByText('Import results');
   expect(api.createInvitation).toHaveBeenCalledTimes(1);
   expect(button('Download corrections (2)')).toBeVisible();
-  expect(screen.getByRole('alert')).toHaveTextContent('Import stopped');
+  expect(screen.getByRole('alert')).toHaveTextContent('Import stopped at row 2. This invitation may already have been sent.');
 });
 
 it('blocks a stale preview when a different operator tries to save it', async () => {
@@ -189,9 +189,11 @@ it('reconciles a lost reply before continuing and skips the email that actually 
   api.createInvitation.mockRejectedValueOnce(new Error('offline'));
   await confirmSend(2);
   expect(button('Unprocessed 2')).toBeVisible();
+  expect(screen.getByText(/This check makes no changes/)).toBeVisible();
   api.reviewAdminImport.mockResolvedValueOnce({ ...receipt(), existing: ['first@example.test'] });
   fireEvent.click(button('Recheck unfinished rows'));
   await screen.findByText('Review changes');
+  expect(screen.getByText(/Recheck complete. 1 skipped, 1 ready/)).toBeVisible();
   expect(button('Skipped 1')).toBeVisible();
   expect(button('Send invitations (1)')).toBeDisabled();
   await confirmSend(1);

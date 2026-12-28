@@ -1,7 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PermissionContext } from '@ui/permissions/context';
 
+const exportRows = vi.hoisted(() => vi.fn());
+vi.mock('@ui/components/ListToolbar', () => ({ exportRows }));
 const api = vi.hoisted(() => ({ listBranches: vi.fn(), createBranch: vi.fn(), updateBranch: vi.fn(), deleteBranch: vi.fn(), apiFetch: vi.fn() }));
 vi.mock('@platform/admin/admin', () => ({
   listBranches: (...a) => api.listBranches(...a),
@@ -27,6 +29,36 @@ beforeEach(() => {
 
 /* Redesign W-R5: Branches is a Workspace directory on the server's records. */
 describe('Branches', () => {
+  it.each(['added', 'renamed'])('requires a fresh review when a matching branch is %s', async change => {
+    exportRows.mockClear();
+    render(<SettingsBranches orgId="org1" />);
+    await screen.findByText('Branch B');
+    const branches = change === 'added'
+      ? [HO, B2, { ...B2, id: 'b3', branchCode: 'THREE', branchName: 'Branch C' }]
+      : [HO, { ...B2, branchName: 'Branch C' }];
+    api.listBranches.mockResolvedValue({ branches, download: { orgId: 'org1', expiresAt: new Date(Date.now() + 60000) } });
+    const button = screen.getByRole('button', { name: 'Export' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('branches changed');
+    expect(exportRows).not.toHaveBeenCalled();
+    expect(screen.getByText('Branch C')).toBeVisible();
+    fireEvent.click(button);
+    await waitFor(() => expect(exportRows).toHaveBeenCalledTimes(1));
+    expect(exportRows.mock.calls[0][0].rows).toHaveLength(branches.length);
+  });
+
+  it('cancels a branch export if the screen closes during the access check', async () => {
+    exportRows.mockClear();
+    const { unmount } = render(<SettingsBranches orgId="org1" />);
+    await screen.findByText('Branch B');
+    let finish;
+    api.listBranches.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    unmount();
+    await act(async () => finish({ branches: [HO, B2], download: { orgId: 'org1', expiresAt: new Date(Date.now() + 60000) } }));
+    expect(exportRows).not.toHaveBeenCalled();
+  });
+
   it('stops a stale branch export and refreshes the visible rows', async () => {
     render(<SettingsBranches orgId="org1" company={{ name: 'A' }} />);
     await screen.findByText('Branch B');
