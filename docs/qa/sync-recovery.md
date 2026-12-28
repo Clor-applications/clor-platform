@@ -23,6 +23,18 @@ Use a disposable company, a second company, a test reader and captured mail. Wit
 
 Apply platform migration `20270126090000_support_reader_report` before the service. Existing tickets have no attachment. Publish Ops and Admin Centre after the service and Console guidance separately. For rollback leave the nullable field in place, preserve the ticket reference and ask Support to keep reader tickets open for manual client verification. Never use an older service to bypass the check.
 
+### Confirm in the reporting company
+
+Use two disposable companies in one account. Keep a separate test account outside it. Turn off external delivery.
+
+1. In company A, report a missing punch from Integrations. Note the ticket number. In company B, the account owner can still read the conversation and reply. The reader report and result controls must be absent. An unrelated account cannot open the ticket.
+2. Check **It is solved** and both **It works now** and **Still not working** at the service boundary. All three require access to the reader report in A. With B selected the service returns 403 and the status stays unchanged. A ticket without a reader report follows the existing support rules.
+3. In A, open the original report and ask Support to request a check. Verify a failed check leaves the same ticket open. Reconcile the original log and the register before confirming the later check. Support should only then close the ticket.
+4. In a local exercise, drop the response to a result. Refresh after losing permission to view the report. The retry action must disappear without another submission. Confirm the original result from the ticket history in A before attempting it again.
+5. In Console, ask a first-time Viewer to help with **reader sync stopped** when the customer cannot see the check buttons. Confirm they direct the customer to the reporting company or its administrator. Keep the ticket number and avoid requesting punch logs or employee details.
+
+Publish the platform service first, then Admin Centre. Publish the Console guidance separately. The new service returns `canConfirm: false` on a readable ticket whose reader report is unavailable in the current company or role. Older screens may still show the buttons. Refresh the page after publication. On rollback, leave the column in place and follow the manual confirmation rule above.
+
 ## Staff checks
 
 In **Ops → Broken connections**, select a connection type, expand the row and open the customer. Refresh Connections after the office checks. A rejection stays in the review list for seven days, including after a later successful batch. This history alone cannot say whether it has been corrected. A file import does not need a heartbeat.
