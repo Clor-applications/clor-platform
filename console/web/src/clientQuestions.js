@@ -725,7 +725,7 @@ export const clientQuestions = [
     caller: 'Which branch is affected, and when did the last record arrive? Please leave the device connected while we check for records waiting to come through.',
     first: 'Ask which branch is affected and when records last arrived. In Admin Centre → Integrations → Attendance readers, open Connection details and choose Report missing punches if available. Review the reporting branch and totals with the client. Leave the device connected. Avoid a reset or a second import.',
     contact: 'Use the same ticket. Ask Support to compare Reader report at opening with Ops → Broken connections. A client can allow a separate Engineering report. Keep reader details and employee records out of Console. Report several affected companies to the engineer on duty.',
-    verify: 'Ask the branch to confirm the missing time appears once on the correct day before using it for payroll.',
+    verify: 'If confirmation is missing, switch to the reporting company in Admin Centre and reopen the same ticket. Ask its administrator to check the reader report if needed. Confirm the missing time appears once on the correct day and the full register matches the original log before payroll.',
     note: 'Please check the branch connection, last successful transfer and any waiting punches. Confirm the original time appears once before payroll.',
   },
   {

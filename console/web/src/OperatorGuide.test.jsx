@@ -1039,6 +1039,8 @@ it('keeps the original attendance ticket and the private reader report separate 
   expect(question.first).toContain('Report missing punches');
   expect(question.contact).toContain('same ticket');
   expect(question.contact).toContain('out of Console');
+  expect(question.verify).toContain('switch to the reporting company');
+  expect(question.verify).toContain('full register matches');
   expect(question.note).not.toContain('Reader report at opening');
 });
 
