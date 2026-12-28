@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { api } from './api';
 import { exact, Notice, Pill, ReasonDialog, When } from './kit';
-import { platformSummary, publicationAlerts } from './publicationStatus';
+import { mixedAdvice, platformSummary, publicationAlerts } from './publicationStatus';
 import './release-evidence.css';
 
 const AREAS = {
   api: ['Shared service (API)', 'Sign in to the approved test company. Open the changed task and confirm it loads the expected data.', 'An engineer can request an API rollback below. It affects all customers and leaves database changes in place.'],
-  platform: ['Platform apps', 'Check Ops and Admin Centre with the intended roles. Repeat the changed task in every affected app. Stop before sending, charging or saving live records.', 'Ask the web team to restore the previous approved platform build. Recheck every app address.'],
+  platform: ['Platform apps', 'Check Ops and Admin Centre with the intended roles. Repeat the changed task in every affected app. Stop before sending, charging or saving live records.', 'Ask the web team to restore the previous approved platform build only if a task fails and the owner agrees. Admin Centre uses a separate publication step at app.clor.in. Recheck every app address.'],
   books: ['Standalone Books', 'Sign in to the test company on Books. Open the changed document or report and check its totals without posting anything.', 'Ask the Books team to restore the previous approved Books build. Leave the other apps alone.'],
   console: ['Console', 'Sign in as a Viewer and open the changed page. Ask an engineer to check Console service compatibility and confirm restricted actions stay hidden.', 'Ask Engineering to check the Console page and its service separately. Keep a working owner session open.'],
   website: ['Public website', 'Open the changed public page in a private window. Check its links and pricing without submitting a form.', 'Ask the website team to restore its previous published build. This does not change customer accounts.'],
@@ -38,7 +38,8 @@ function Review({ row }) {
   const waiting = run.status === 'waiting';
   const failed = run.status === 'completed' && run.conclusion !== 'success';
   return <div className="con-proof-review">
-    {waiting ? 'An authorised owner must review the destinations on GitHub. ' : failed ? 'This run did not finish successfully. ' : null}
+    {waiting && row.status !== 'MIXED' && 'An authorised owner must review the destinations on GitHub. '}
+    {failed && 'This run did not finish successfully. '}
     {web && !failed ? 'Web approval covers the files listed in the run. Publishing is a separate step. ' : null}
     <a className="con-link" href={run.url} target="_blank" rel="noreferrer">
       {failed ? 'Inspect unsuccessful run' : web ? 'Open web review' : 'Open release run'} <ExternalLink size={14} aria-hidden="true" />
@@ -54,13 +55,13 @@ function affectedSites(row, target) {
   return <strong>Check {sites.map(site => site.name).join(', ')}. </strong>;
 }
 
-function nextStep(row) {
+function nextStep(row, target) {
   if (row.status === 'UNCHANGED') return 'An owner left this out of the plan. Its installed version may still be unknown.';
   if (row.status === 'FAILED' || row.status === 'FAULT') return 'Keep the issue open. Give the time and affected task to the engineer on duty. Retest after the fix.';
   if (row.status === 'CHECKED') return 'A team member recorded the task result. Check the time and notes below before relying on it.';
   if (row.id === 'connector') return AREAS.connector[1];
   if (row.status === 'CHECK') return AREAS[row.id][1];
-  if (row.status === 'MIXED') return 'Customers may see different versions. Ask the web team to compare the listed addresses before another release.';
+  if (row.status === 'MIXED') return mixedAdvice(row, target);
   if (row.status === 'DIFFERENT') return 'Ask the release owner whether this part should change. Verify the planned version before publishing.';
   return 'Ask Engineering to confirm the version directly. A missing check does not prove an outage.';
 }
@@ -92,7 +93,7 @@ export default function ReleaseEvidence({ evidence, me, act, loading }) {
         'Wait for evidence before telling customers the release is complete.'}
     </p>
     {priority && <div className="con-proof-next">
-      {affectedSites(priority, target) || <strong>{AREAS[priority.id][0]} · </strong>}{nextStep(priority)}
+      {affectedSites(priority, target) || <strong>{AREAS[priority.id][0]} · </strong>}{nextStep(priority, target)}
       <Review row={priority} />
       {waiting && waiting.review.url !== priority.review?.url && <Review row={waiting} />}
     </div>}
@@ -108,7 +109,7 @@ export default function ReleaseEvidence({ evidence, me, act, loading }) {
           <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : row.status === 'UNCHANGED' ? 'Outside this release' : row.id === 'connector' ? 'Office check needed' : 'Check time unknown'}</span>
         </span></summary>
         <div className="con-proof-body">
-          <p>{nextStep(row)}</p>
+          <p>{nextStep(row, target)}</p>
           {row !== priority && row !== waiting && <Review row={row} />}
           {row.hosts.length > 0 && <ul aria-label={name + ' addresses'}>{row.hosts.map(host => <li key={host.id}>
             <a className="con-link" target="_blank" rel="noreferrer" href={host.url}>{host.name} <ExternalLink size={14} aria-hidden="true" /></a>

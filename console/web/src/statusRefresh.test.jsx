@@ -58,6 +58,27 @@ const appCheck = (status, ops) => ({
     ({ id, sha: 'a'.repeat(40), status: 'OK', ...(id === 'ops' && ops) })) }],
 });
 
+it('routes an isolated Admin Centre mismatch to the web owner and keeps publication separate from approval', async () => {
+  const evidence = appCheck('MIXED');
+  const platform = evidence.rows[0];
+  platform.hosts[0].sha = 'b'.repeat(40);
+  platform.review = { status: 'waiting', url: 'https://github.com/review/88' };
+  api.releases.mockResolvedValue({ ...release, evidence });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('4 of 5 platform apps match the target version.')).toBeVisible();
+  expect(screen.getByText(/Check Admin Centre.*release owner/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Web files need owner review' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See web review' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No shared service update waiting')).toBeNull();
+  cleanup();
+  platform.review = { ...platform.review, status: 'completed', conclusion: 'success' };
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText(/Check Admin Centre.*published separately/)).toBeVisible();
+  expect(screen.queryByText('Web files need owner review')).toBeNull();
+  expect(screen.getByRole('link', { name: 'View affected sites' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No shared service update waiting')).toBeNull();
+});
+
 it('flags a broken app even when the HTML has the target version and removes stale counts', async () => {
   api.releases.mockResolvedValue({ ...release, evidence: appCheck('FAULT', { status: 'ASSET' }) });
   await show(<DeveloperHome me={me} go={go} />);

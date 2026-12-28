@@ -55,6 +55,35 @@ it('keeps failed tasks, mixed apps and pending approvals in the same private not
   expect(note).not.toMatch(/People|private-/);
 });
 
+it('rechecks the exact web decision when a different review is waiting for the same version', async () => {
+  const snapshot = url => ({ ...release, evidence: { target: 'a'.repeat(40), status: 'PARTIAL', rows: [
+    { id: 'platform', status: 'MIXED', review: { url, status: 'waiting' }, hosts: [
+      { id: 'admin', status: 'OK', sha: 'b'.repeat(40) },
+      ...['people', 'payroll', 'ops', 'attendance'].map(id => ({ id, status: 'OK', sha: 'a'.repeat(40) })),
+    ] },
+    { id: 'books', status: 'UNCHANGED', review: { url, status: 'waiting' } },
+  ] } });
+  api.releases.mockResolvedValue(snapshot('private-first'));
+  await open();
+  expect(panel().getByText(/Check Admin Centre.*release owner/)).toBeVisible();
+  expect(panel().queryByText(/private-first/)).toBeNull();
+  api.releases.mockResolvedValue(snapshot('private-other'));
+  await click('Copy handover');
+  expect(panel().getByText(/The release changed/)).toBeVisible();
+  expect(copy).not.toHaveBeenCalled();
+});
+
+it('keeps a separate Books review out of the instructions for an Admin Centre mismatch', () => {
+  const evidence = { target: 'a'.repeat(40), status: 'PARTIAL', rows: [
+    { id: 'platform', status: 'MIXED', hosts: [{ id: 'admin', status: 'OK', sha: 'b'.repeat(40) }] },
+    { id: 'books', status: 'DIFFERENT', review: { url: 'private-books', status: 'waiting' } },
+  ] };
+  const note = shiftNote(feed, overview, { ...release, evidence }, now);
+  expect(note).toContain('Check Admin Centre. Ask the web team');
+  expect(note).toContain('Standalone Books files');
+  expect(note).not.toContain('private-books');
+});
+
 it('hands off pending checks without copying version details or requesting a duplicate run', () => {
   const rows = overview.rows.map(row => row.key === 'tests' ? { ...row, tone: 'warn', state: 'Full tests running', fact: 'private-version' } : row);
   const note = shiftNote(feed, { ...overview, rows }, release, now);

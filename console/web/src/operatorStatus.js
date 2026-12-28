@@ -1,4 +1,4 @@
-import { publicationAlerts, publicationFollowUp, publicationPath } from './publicationStatus';
+import { publicationAlerts, publicationFollowUp, publicationPath, webDecision } from './publicationStatus';
 
 // Explain potential impact without assuming that an alert proves a customer outage.
 const effects = {
@@ -281,6 +281,8 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
   if (waiting) return advice('An update is waiting for review', role === 'OWNER'
     ? 'Confirm the version, destination and effect on clients. Leave it waiting if anything is unclear.'
     : 'Notify the designated owner. You can follow the decision here.', `/releases?run=${waiting.id}`, 'See decision');
+  const web = webDecision(release.evidence);
+  if (web) return advice(web.title, web.detail, publicationPath, 'See release checks');
   if (update.needsReview) return advice('Check the change list',
     'Console could not confirm the full list. Ask the owner to compare versions on GitHub before reporting what changed.', '/releases', 'Review changes');
   const pending = rows.find(r => r.tone === 'warn' && ['tests', 'security'].includes(r.key));

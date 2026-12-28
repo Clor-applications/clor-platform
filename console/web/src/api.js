@@ -143,7 +143,7 @@ export const api = {
   trackIncident: (alarmId, detectedAt) => call('POST', '/monitoring/incidents', { alarmId, detectedAt }),
   confirmContact: (id, reviewedEvents, minutes) => call('POST', `/monitoring/incidents/${id}/contact`, { reviewedEvents, minutes }),
   advanceIncident: (id, step, note, reviewedTickets) => call('PATCH', `/monitoring/incidents/${id}`, { step, note, reviewedTickets }),
-  releases: () => call('GET', '/releases'),
+  releases: ({ handover } = {}) => call('GET', handover ? '/releases?handover=1' : '/releases'),
   recordReleaseCheck: (body) => call('POST', '/releases/evidence', body),
   releaseHealth: () => call('GET', '/releases/health'),
   explainRelease: () => call('POST', '/releases/health/explain'),

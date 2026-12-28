@@ -24,6 +24,7 @@ function incidentVersion(feed) {
 
 function releaseVersion(release) {
   return JSON.stringify([release?.head?.sha, release?.evidence?.target, release?.next,
+    release?.evidence?.rows?.map(row => [row.id, row.status, row.observation, row.review?.url, row.review?.status, row.review?.conclusion, row.review?.at]),
     release?.runs?.filter(run => run.status !== 'completed').map(run => [run.id, run.status])]);
 }
 
@@ -72,7 +73,7 @@ function Prepared({ resultStart, results, overview, alarms, releases, notificati
     if (!withinReview(Date.now())) return 'expired';
     const [feed, checks, release, messages] = await Promise.all([
       recheck(read(alarms), api.incidents), recheck(read(overview), api.overview),
-      recheck(read(releases), api.releases), recheck(inbox, api.notifications),
+      recheck(read(releases), () => api.releases({ handover: true })), recheck(inbox, api.notifications),
     ]);
     const now = Date.now();
     if (!withinReview(now)) return 'expired';

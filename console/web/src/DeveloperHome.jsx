@@ -1,5 +1,5 @@
 import { useContactDeadline } from './useContactDeadline';
-import { platformSummary, publicationPath } from './publicationStatus';
+import { platformSummary, publicationPath, webDecision } from './publicationStatus';
 import React, { useState } from 'react';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
 import { ListSkeleton } from '@ui/components/ui/ListFeedback';
@@ -138,6 +138,8 @@ function ReleasePanel({ releases, overview, go, review }) {
   const overviewData = overview.error || overview.loading ? null : overview.data;
   const live = overviewData?.liveApi;
   const { waiting, next } = releaseOverview(release) || {};
+  const web = webDecision(release?.evidence);
+  const mixed = release?.next === 'NOTHING' && release.evidence?.rows?.some(row => row.status === 'MIXED');
   return <section className="con-home-panel con-home-releases" aria-labelledby="home-release">
     <header className="con-home-heading"><h2 id="home-release">Release desk</h2><Rocket size={19} aria-hidden="true" /></header>
     <div className="con-home-live">
@@ -157,6 +159,14 @@ function ReleasePanel({ releases, overview, go, review }) {
       </> : waiting ? <><Pill tone="warn">Waiting for approval</Pill><h3>{waiting.title}</h3>
         <p>Started by {waiting.actor} · Owner approval</p>
         <HomeLink go={go} href={`/releases?run=${waiting.id}`}>Review release<ArrowRight size={14} aria-hidden="true" /></HomeLink>
+      </> : web ? <>
+        <h3>{web.title}</h3>
+        <p>{web.detail}</p>
+        <HomeLink go={go} href={publicationPath}>See web review<ArrowRight size={14} aria-hidden="true" /></HomeLink>
+      </> : mixed ? <>
+        <h3>Check what customers can use</h3>
+        <p>Confirm the affected sites and the last task result with the web team before announcing an update.</p>
+        <HomeLink go={go} href={publicationPath}>View affected sites<ArrowRight size={14} aria-hidden="true" /></HomeLink>
       </> : <>
         <h3>{next?.[0] || (releases.loading ? 'Checking releases…' : 'Release status unavailable')}</h3>
         {next?.[1] ? <p>{next[1]}</p> : null}

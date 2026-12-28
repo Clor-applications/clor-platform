@@ -528,16 +528,16 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   const onGitHub = (need: Role) => [...change(need), requireGitHub];
 
   // --- shared reads -------------------------------------------------------
-  const head = () => checked('head', () => github.mainHead());
-  const tags = () => checked('tags', () => github.releaseTags(), 60_000);
+  const head = (maxAge?: number) => checked('head', () => github.mainHead(), maxAge);
+  const tags = (maxAge = 60_000) => checked('tags', () => github.releaseTags(), maxAge);
   const ciRuns = () => checked('ci', () => github.runs(config.workflows.ci, { branch: 'main', perPage: 30 }));
-  const apiService = () => checked('service', () => cloud.service(config.gcp.service));
+  const apiService = (maxAge?: number) => checked('service', () => cloud.service(config.gcp.service), maxAge);
   const pulls = () => checked('pulls', () => github.openPulls(), 30_000);
-  const releaseRuns = () =>
+  const releaseRuns = (maxAge?: number) =>
     checked('releaseRuns', async () => {
       const [a, b] = await Promise.all([github.runs(config.workflows.release, { perPage: 15 }), github.runs(config.workflows.rollback, { perPage: 10 })]);
       return [...a, ...b].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
-    });
+    }, maxAge);
   const waiting = async (tagRead: ReturnType<typeof tags>, headRead: ReturnType<typeof head>) => {
     const [t, h] = await Promise.all([tagRead, headRead]);
     const last = t.value?.[0]?.name ?? null;
@@ -934,10 +934,10 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   }));
 
   // --- releases -----------------------------------------------------------
-  async function releaseState(userToken?: string) {
-    const headRead = head();
-    const tagRead = tags();
-    const [h, t, ci, svc, runs, wait] = await Promise.all([headRead, tagRead, ciRuns(), apiService(), releaseRuns(), waiting(tagRead, headRead)]);
+  async function releaseState(userToken?: string, maxAge?: number) {
+    const headRead = head(maxAge);
+    const tagRead = tags(maxAge);
+    const [h, t, ci, svc, runs, wait] = await Promise.all([headRead, tagRead, ciRuns(), apiService(maxAge), releaseRuns(maxAge), waiting(tagRead, headRead)]);
     const sha = h.value?.sha;
     const full = fullRunFor(ci.value, sha);
     const testsGreen = Boolean(full && full.status === 'completed' && full.conclusion === 'success');
@@ -976,7 +976,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       return { run, platformBuilt: steps.some(step => step.name === 'Build platform frontend' && step.conclusion !== 'skipped') };
     };
     const [front, checks, ready, history] = await Promise.all([
-      ghOn && target ? checked('web-review:' + target, web) : null,
+      ghOn && target ? checked('web-review:' + target, web, freshRead ? 0 : undefined) : null,
       checked('release-hosts', () => Promise.all(PLATFORM_SURFACES.map(host =>
         config.devFakes ? { ...host, sha: null, status: 'NO_VERSION' as const } : inspectShell(host, publicFetch)
       )), freshRead ? 0 : 15_000),
@@ -1011,11 +1011,14 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     res.status(201).json({ recorded: true });
   }));
 
-  guarded.get('/releases', wrap(async (_req, res) => {
+  guarded.get('/releases', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const s = await releaseState(sess(res).tok);
+    // A replacement decision can keep the same target and wording. Recheck
+    // release identities and destinations on copy, not on every dashboard read.
+    const handover = req.query.handover === '1';
+    const s = await releaseState(sess(res).tok, handover ? 0 : undefined);
     const testsAvailable = ghOn && s.h.ok && s.ci.ok;
-    const evidence = await publication(s).catch(() => null);
+    const evidence = await publication(s, handover).catch(() => null);
     const active = s.svc.ok && s.serving ? s.svc.value.serving[0] : null;
     const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({

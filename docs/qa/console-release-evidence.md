@@ -39,6 +39,15 @@ Use a Viewer with simulated results. Keep alarms clear and mark standalone Books
 3. Remove the decision and omit the publication response while leaving other results healthy. Confirm **Release version unknown**, open the unavailable details and refresh. No outage or successful release should be inferred.
 4. Match the planned versions and leave a task untested. Confirm **The update still needs testing**. Supply the final successful check, refresh and confirm the message clears. Verify the original client task with Support before reporting recovery.
 
+## Admin Centre shows a different version
+
+**Decision for each release and shift change** — Can Support tell clients the new task is available? The Viewer checks the evidence. The release owner reviews the web files. The web team publishes only approved destinations. A tester with the right access checks the task.
+
+1. Set the shared service, Ops, People, Attendance and Payroll to the target. Keep Admin Centre on a different version, with a matching web review waiting. From Daily overview check **4 of 5**, **Check Admin Centre** and **See web review**. Follow the link with Enter. Check the target and the exact GitHub review. A separate Books-only review must never be presented as approval for Admin Centre.
+2. Open **Platform apps**. Confirm the address is app.clor.in. The web team checks the page version and its linked script there. A successful upload to the shared Pages project or a text file alone cannot confirm the separate Admin Centre Worker. A Viewer cannot record a pass or change the plan.
+3. Prepare a private shift handover. Replace the web review with another waiting review of the same version, then try copying immediately. Check that Console stops the copy and offers **Refresh handover**. A fresh note should identify Admin Centre and the responsible team without copying GitHub links, version numbers or staff names.
+4. Simulate approval without changing the page. Confirm Console still points to the web team. Once the page matches, check that the version warning clears. Verify a real sign-in and the changed task on the intended company before reporting success. Keep Books, Console and connectors separate.
+
 ## Local regression checks
 
 Run the Console API suite with an isolated test database, then the Console web suite. From a clean checkout build the platform, standalone Books, Console and the website. Check that the HTML head of each includes the corresponding clor-release marker with the full commit. A modified checkout or archive must not claim a verified commit.

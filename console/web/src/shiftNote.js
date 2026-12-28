@@ -1,5 +1,5 @@
 import { nextCheck, alertImpact, serviceName, incidentReading, releaseOverview, reviewNotifications, updateTime, linkedTickets, supportSummary } from './operatorStatus';
-import { publicationAlerts, publicationFollowUp, publicationPath } from './publicationStatus';
+import { publicationAlerts, publicationFollowUp, publicationPath, webDecision } from './publicationStatus';
 
 const services = {
   api: 'Shared service', tests: 'Software tests', backup: 'Database backup', security: 'Security checks',
@@ -91,6 +91,8 @@ export function shiftNote(feed, overview, release, started, now = Date.now(), in
   const alerts = publicationAlerts(release?.evidence);
   const follow = release && !alerts.length && publicationFollowUp(release.evidence);
   if (follow) alerts.push(follow);
+  const web = webDecision(release?.evidence);
+  if (web && !alerts.some(alert => alert.row === web.row && web.row.status === 'MIXED')) alerts.push(web);
   if (alerts.length) {
     work.push([...alerts.map(alert => alert.title + ' · ' + alert.detail), new URL(publicationPath, window.location.origin).href].join('\n'));
   }

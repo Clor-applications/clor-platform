@@ -53,6 +53,25 @@ describe('release evidence', () => {
     expect(w.github.calls).toEqual([]);
   });
 
+  it('looks again before copying a shift note even if a different web review just replaced the first one', async () => {
+    const { w, versions } = await setup();
+    const { agent } = await w.as('VIEWER');
+    versions['ops.clor.in'] = target;
+    versions['app.clor.in'] = old;
+    const first = row(await read(agent), 'platform');
+    expect(first).toMatchObject({ status: 'MIXED', review: { url: review, status: 'waiting' } });
+    const runs = w.github.runs;
+    const replacement = review + '1';
+    w.github.runs = async (workflow, opts) => workflow === 'release-books-frontend.yml'
+      ? [sampleRun({ id: 2101, workflow, status: 'waiting', conclusion: null, url: replacement })] : runs(workflow, opts);
+    expect(row(await read(agent), 'platform').review.url).toBe(review);
+    const latest = async () => row((await agent.get('/api/releases?handover=1').expect(200)).body.evidence, 'platform');
+    expect((await latest()).review.url).toBe(replacement);
+    versions['app.clor.in'] = target;
+    expect(await latest()).toMatchObject({ matched: true, status: 'CHECK' });
+    expect(w.github.calls).toEqual([]);
+  });
+
   it('does not turn an HTML fallback, a missing version, split traffic or stale status into a pass', async () => {
     const { w, versions, scripts } = await setup();
     scripts['ops.clor.in'] = 'text/html';
