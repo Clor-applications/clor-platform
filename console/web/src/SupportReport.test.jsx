@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { api } from './api';
 import SupportReport from './SupportReport';
@@ -26,7 +26,7 @@ it('explains who can help without exposing controls to a viewer or offering a st
 });
 
 it('asks the engineer to review a report, invalidates edits and links only the chosen incident', async () => {
-  api.supportReport.mockResolvedValueOnce({ report }).mockResolvedValueOnce({ report }).mockResolvedValueOnce({ code: report.code });
+  api.supportReport.mockResolvedValueOnce({ report, expiresAt: new Date(Date.now() + 60000).toISOString() }).mockResolvedValueOnce({ report, expiresAt: new Date(Date.now() + 60000).toISOString() }).mockResolvedValueOnce({ code: report.code });
   const reload = vi.fn();
   render(<SupportReport incidents={incidents} alarms={alarms} canEdit reload={reload} available />);
   fireEvent.click(screen.getByText('Link a support ticket'));
@@ -129,7 +129,7 @@ it('uses the same plain incident name and start time for reports and request evi
   const items = [1, 2].map(hour => ({
     ...incidents[0], id: 'incident-' + hour, alarmId: alarm.id, detectedAt: Date.UTC(2026, 11, 22, hour),
   }));
-  api.supportReport.mockResolvedValueOnce({ report });
+  api.supportReport.mockResolvedValueOnce({ report, expiresAt: new Date(Date.now() + 60000).toISOString() });
   api.findRequest.mockResolvedValueOnce({ requestId: 'request-123', matches: [{ at: Date.now(), operation: 'Load', method: 'GET', status: 500 }] });
   render(<>
     <SupportReport incidents={items} alarms={new Map([[alarm.id, alarm]])} canEdit available />
@@ -204,7 +204,7 @@ it('checks the exact request and time on the chosen incident after a missing rec
 
 it('checks a lost ticket link without repeating it or exposing the handover code', async () => {
   const reload = vi.fn();
-  api.supportReport.mockReset().mockResolvedValueOnce({ report }).mockRejectedValueOnce(new Error('Connection lost'));
+  api.supportReport.mockReset().mockResolvedValueOnce({ report, expiresAt: new Date(Date.now() + 60000).toISOString() }).mockRejectedValueOnce(new Error('Connection lost'));
   const support = code => ({ kind: 'SUPPORT', code });
   api.incidents.mockReset().mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValueOnce({ incidents: [{ id: 'incident', events: [support('T-56')] }] })
@@ -251,4 +251,56 @@ it('keeps confirmed request evidence separate from unconfirmed links and prevent
   expect(screen.queryByText('Check incident')).toBeNull();
   expect(screen.queryByText('Attach to incident')).toBeNull();
   expect(api.attachRequest).toHaveBeenCalledTimes(1);
+});
+
+it('retires an expired preview before an engineer can submit it, including after sleep', async () => {
+  api.supportReport.mockReset().mockResolvedValueOnce({ report, expiresAt: new Date(Date.now() + 30000).toISOString() });
+  render(<SupportReport incidents={incidents} alarms={alarms} canEdit available />);
+  fireEvent.click(screen.getByText('Link a support ticket'));
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(screen.getByLabelText(/Handover code from Ops/), { target: { value: 'short-lived' } });
+    await act(async () => fireEvent.click(screen.getByText('Review ticket')));
+    fireEvent.change(screen.getByLabelText(/Which incident explains/), { target: { value: 'incident' } });
+    screen.getByText('Link ticket to incident').focus();
+    vi.setSystemTime(Date.now() + 31000);
+    fireEvent(window, new Event('pageshow'));
+    expect(screen.queryByText('Link ticket to incident')).toBeNull();
+    expect(screen.getByLabelText(/Handover code from Ops/)).toHaveValue('');
+    expect(screen.getByLabelText(/Handover code from Ops/)).toHaveFocus();
+    expect(screen.getByRole('alert')).toHaveTextContent(/expired/);
+    expect(api.supportReport).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps a lost link receipt check available after the report expires', async () => {
+  let fail;
+  api.supportReport.mockReset().mockResolvedValueOnce({ report, expiresAt: new Date(Date.now() + 30000).toISOString() })
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  api.incidents.mockReset().mockResolvedValueOnce({ incidents: [{ id: 'incident', events: [{ kind: 'SUPPORT', code: report.code }] }] });
+  render(<SupportReport incidents={incidents} alarms={alarms} canEdit reload={vi.fn()} available />);
+  fireEvent.click(screen.getByText('Link a support ticket'));
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(screen.getByLabelText(/Handover code from Ops/), { target: { value: 'short-lived' } });
+    await act(async () => fireEvent.click(screen.getByText('Review ticket')));
+    fireEvent.change(screen.getByLabelText(/Which incident explains/), { target: { value: 'incident' } });
+    fireEvent.click(screen.getByText('Link ticket to incident'));
+    act(() => vi.advanceTimersByTime(31000));
+    await act(async () => fail(new Error('offline')));
+    await act(async () => fireEvent.click(screen.getByText('Check incident')));
+    expect(screen.getByText(/T-55 linked/)).toBeVisible();
+    expect(api.supportReport).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('discards a code when its deadline cannot be confirmed', async () => {
+  api.supportReport.mockReset().mockResolvedValueOnce({ report });
+  render(<SupportReport incidents={incidents} alarms={alarms} canEdit available />);
+  fireEvent.click(screen.getByText('Link a support ticket'));
+  fireEvent.change(screen.getByLabelText(/Handover code from Ops/), { target: { value: 'unknown' } });
+  fireEvent.click(screen.getByText('Review ticket'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/confirm when the code expires/);
+  expect(screen.queryByText('Link ticket to incident')).toBeNull();
+  expect(screen.getByLabelText(/Handover code from Ops/)).toHaveValue('');
 });

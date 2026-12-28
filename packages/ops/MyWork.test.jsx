@@ -9,6 +9,17 @@ const me = { user: { id: 'op' }, role: 'SUPPORT' };
 const ticket = { id: 't1', kind: 'ticket', title: 'T-12 · Attendance', urgent: true, updatedAt: '2026-12-20T19:00:00Z', accountId: 'a1', customer: 'River Mill', unassigned: true };
 const page = (items = [ticket]) => ({ items, counts: { all: items.length, mine: 0, due: 0, waiting: 0, unassigned: items.length }, total: items.length, pageSize: 25 });
 
+it('keeps a requested demo callback separate from a trial refusal', async () => {
+  const demo = { ...ticket, kind: 'demo', id: 'd1', title: 'Asha', urgent: false, unassigned: false,
+    dueAt: '2030-05-08T06:00:00Z', trialContact: { declined: true, demo: '2030-05-08', next: null } };
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([demo]));
+  const go = vi.fn();
+  render(<MyWork me={me} go={go} />);
+  expect(await screen.findByText('Trial follow-ups stopped')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review callback' }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'my-work' }, 'd1');
+});
+
 it('opens the right record and restores the staff view without adding search text to the address', async () => {
   const work = vi.spyOn(api, 'opsWork').mockResolvedValue(page());
   const go = vi.fn(), views = new Map();
@@ -54,6 +65,18 @@ it('shows a failed load separately from zero work and retries the current view',
   expect(screen.queryByText('No matching work.')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await screen.findByText('No matching work.');
+});
+
+it('warns about a payment already started and gives read-only staff the exact invoice to check', async () => {
+  const invoice = { kind: 'invoice', id: 'inv-id', title: 'I-299', timing: 'overdue', dueAt: '2030-04-11T18:45:00Z', paymentStarted: true };
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([invoice]));
+  const go = vi.fn();
+  render(<MyWork me={{ ...me, role: 'READ_ONLY' }} go={go} />);
+  expect(await screen.findByText(/before asking the client to pay again/i)).toBeVisible();
+  expect(screen.getByText(/12:15.*am/i)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'View invoice' }));
+  expect(go).toHaveBeenCalledWith('invoices', { from: 'my-work' }, 'inv-id');
+  expect(screen.queryByRole('button', { name: /send|remind/i })).toBeNull();
 });
 
 it('claims the exact version of an open demo and distinguishes the appointment from a follow-up', async () => {
@@ -286,4 +309,16 @@ it('updates visible work without overlapping requests, pauses in hidden tabs and
   unmount();
   await tick(60000);
   expect(work).toHaveBeenCalledTimes(3);
+});
+
+
+it('flags a shared callback date on both tasks, without treating the demo booking as a third call', async () => {
+  const base = { ...follow, trialContact: { demo: '2030-05-08', next: '2030-05-08', declined: false }, dueAt: '2030-05-07T18:30:00Z' };
+  const demo = { ...base, id: 'd1', title: 'Client', kind: 'demo', followUp: null };
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([base, demo, { ...demo, demoMinutes: 30 }, {
+    ...base, id: 'other', trialContact: { demo: '2030-05-08', next: '2030-05-09' },
+  }]));
+  render(<MyWork me={{ ...me, role: 'SALES' }} go={vi.fn()} />);
+  expect(await screen.findAllByText(/callbacks share this date/)).toHaveLength(2);
+  expect(screen.getByText(/Demo callback scheduled for/)).toBeVisible();
 });

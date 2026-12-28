@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { resolveAccess } from './access.js';
-import { availableAdmins, guardAdminDeparture, LastAdminError } from './roleGuards.js';
+import { availableAdmins, guardAdminDeparture, LastAdminError, userIsAdmin } from './roleGuards.js';
 import { appsForModule } from '../middleware/rbac.js';
 import { accessInWords } from './accessWords.js';
 import { setupStepKeys } from './companySetup/setupTasks.js';
@@ -44,12 +44,65 @@ export function appsOfPermissions(permissions: Iterable<string>, isAdmin = false
   return [...apps].sort();
 }
 
+// A role in one branch and a membership in another must not pass setup.
+// Keep assigned apps intact for seat reports. Read the scope data once for
+// the whole list and use the normal access resolver for mixed grants.
+export async function branchReview(accountId: string, orgIds: string[], userIds: string[]) {
+  const company = { accountId, orgId: { in: orgIds } };
+  const members = { ...company, userId: { in: userIds } };
+  const scoped = { ...members, branchId: { not: null } };
+  const select = { orgId: true, userId: true, branchId: true };
+  const [active, memberships, direct, profiles] = await Promise.all([
+    platformPrisma.branch.findMany({ where: { accountId, orgId: company.orgId, isActive: true }, select: { id: true, orgId: true } }),
+    platformPrisma.userBranchMembership.findMany({ where: members, select }),
+    platformPrisma.userRoleAssignment.findMany({ where: scoped, select }),
+    platformPrisma.userRoleProfile.findMany({ where: scoped, select }),
+  ]);
+  const activeOrg = new Map(active.map(b => [b.id, b.orgId]));
+  const companies = new Set(active.map(b => b.orgId));
+  const key = (org: string, user: string) => JSON.stringify([org, user]);
+  function index(rows: { orgId: string; userId: string; branchId: string | null }[]) {
+    const result = new Map<string, Set<string>>();
+    for (const row of rows) {
+      if (!row.branchId) continue;
+      const id = key(row.orgId, row.userId);
+      const ids = result.get(id) ?? new Set<string>();
+      ids.add(row.branchId);
+      result.set(id, ids);
+    }
+    return result;
+  }
+  const places = index(memberships.filter(m => activeOrg.get(m.branchId) === m.orgId));
+  const limited = index([...direct, ...profiles]);
+  return async (orgId: string, userId: string, isAdmin: boolean, apps: string[]) => {
+    const id = key(orgId, userId);
+    const branches = places.get(id);
+    const grants = limited.get(id);
+    // A company-wide administrator can enter new branches before their
+    // first visit creates an explicit membership. This check writes nothing.
+    if (!branches?.size) {
+      if (companies.has(orgId) && isAdmin && await userIsAdmin(accountId, orgId, userId)) return null;
+      return 'NO_ACTIVE_BRANCH' as const;
+    }
+    if (!apps.length || !grants || [...grants].every(b => branches.has(b))) return null;
+    // Company-wide permissions are identical across unscoped branches.
+    // Resolve one such branch and each distinct reachable assignment.
+    const candidates = new Set<string>([branches.values().next().value!]);
+    for (const b of grants) if (branches.has(b)) candidates.add(b);
+    for (const branchId of candidates) {
+      const access = await resolveAccess(accountId, orgId, userId, branchId);
+      if (appsOfPermissions(access.permissions, access.isAdmin).some(app => apps.includes(app))) return null;
+    }
+    return 'ROLE_ELSEWHERE' as const;
+  };
+}
+
 async function companiesOf(accountId: string) {
   return platformPrisma.org.findMany({ where: { accountId }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } });
 }
 
 /** One person's footprint in each company of the account they belong to: roles and the apps those open. */
-async function footprint(accountId: string, userId: string, orgs: Array<{ id: string; name: string; code: string | null }>, appsByOrg: Map<string, string[]>) {
+async function footprint(accountId: string, userId: string, orgs: Array<{ id: string; name: string; code: string | null }>, appsByOrg: Map<string, string[]>, review: Awaited<ReturnType<typeof branchReview>>) {
   const memberOf = new Set(
     (await platformPrisma.userOrgMembership.findMany({ where: { accountId, userId, orgId: { in: orgs.map((o) => o.id) } }, select: { orgId: true } })).map((m) => m.orgId)
   );
@@ -60,7 +113,9 @@ async function footprint(accountId: string, userId: string, orgs: Array<{ id: st
       const access = await resolveAccess(accountId, o.id, userId);
       const roles = access.roleIds.length ? await platformPrisma.role.findMany({ where: { id: { in: access.roleIds } }, select: { id: true, name: true, roleType: true } }) : [];
       const enabled = appsByOrg.get(o.id) || [];
-      return { orgId: o.id, name: o.name, code: o.code, isAdmin: access.isAdmin, roles: roles.map((r) => r.name), apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app)) };
+      const apps = appsOfPermissions(access.permissions, access.isAdmin).filter(app => enabled.includes(app));
+      return { orgId: o.id, name: o.name, code: o.code, isAdmin: access.isAdmin, roles: roles.map(r => r.name), apps,
+        branchIssue: await review(o.id, userId, access.isAdmin, apps) };
     });
     out.push(row);
   }
@@ -80,6 +135,7 @@ export async function memberDirectory(accountId: string) {
     });
     const byId = new Map(people.map((p) => [p.id, p]));
     const appsByOrg = await enabledAppsByCompany(accountId, orgs.map((org) => org.id));
+    const review = await branchReview(accountId, orgs.map(o => o.id), rows.map(r => r.userId));
     const members = [];
     for (const r of rows) {
       const p = byId.get(r.userId);
@@ -93,7 +149,7 @@ export async function memberDirectory(accountId: string) {
         status: r.status,
         /* W-7.1: whether they sign in with a second step (app or SMS code) — the security centre's first question about privileged people. */
         authenticator: Boolean(p?.totpEnabledAt || p?.smsTwoFactorEnabledAt),
-        companies: await footprint(accountId, r.userId, orgs, appsByOrg),
+        companies: await footprint(accountId, r.userId, orgs, appsByOrg, review),
       });
     }
     return { companies: orgs.map((o) => ({ orgId: o.id, name: o.name })), members };
@@ -125,6 +181,7 @@ export async function memberAccess(accountId: string, userId: string) {
       byCompany.set(row.orgId, steps);
     }
     const appsByOrg = await enabledAppsByCompany(accountId, [...new Set([...memberOf, ...byCompany.keys()])]);
+    const review = await branchReview(accountId, [...memberOf], [userId]);
     const handover = await memberHandover(accountId, userId, orgs.filter(o => memberOf.has(o.id)));
     for (const o of orgs) {
       const steps = byCompany.get(o.id);
@@ -147,11 +204,12 @@ export async function memberAccess(accountId: string, userId: string) {
           const granters = await platformPrisma.user.findMany({ where: { id: { in: direct.map((d) => d.createdByUserId).filter(Boolean) as string[] } }, select: { id: true, fullName: true } });
           const who = new Map(granters.map((g) => [g.id, g.fullName]));
           const enabled = appsByOrg.get(o.id) || [];
+          const apps = appsOfPermissions(access.permissions, access.isAdmin).filter(app => enabled.includes(app));
           return {
             orgId: o.id,
             name: o.name,
             isAdmin: access.isAdmin,
-            apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app)),
+            apps, branchIssue: await review(o.id, userId, access.isAdmin, apps),
             /* The same permissions as sentences, app by app (services/accessWords.ts). */
             words: accessInWords(access.permissions, access.isAdmin).filter(({ app }) => app === 'all' || app === 'company' || enabled.includes(app)),
             branches: branches.map((b) => b.branchName).filter(Boolean),

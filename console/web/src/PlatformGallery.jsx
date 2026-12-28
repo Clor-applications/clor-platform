@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, ChevronRight, ExternalLink } from 'lucide-react'
 import AppLogo from '@ui/components/brand/AppLogo';
 
 import { api } from './api';
+import { serviceCheck } from './operatorStatus';
 import { useStatusCheck } from './useStatusCheck';
 import { Pill } from './kit';
 import { PLATFORM_APPS } from './platformApps';
@@ -20,18 +21,34 @@ function PlatformLink({ href, go, children, ...props }) {
 
 const platformAppHref = (id) => `/explore?view=map&app=${encodeURIComponent(id)}`;
 
-function PlatformStatus({ preview, go }) {
-  const { data, loading, error, expired, reload } = useStatusCheck(api.overview);
-  const signals = loading || error ? [] : data?.rows.filter(({ key }) => ['api', 'web'].includes(key)) ?? [];
+function PlatformStatus({ go }) {
+  const overview = useStatusCheck(api.overview);
+  const alerts = useStatusCheck(api.incidents);
+  const preview = overview.data?.preview || alerts.data?.preview;
+  const loading = overview.loading || alerts.loading;
+  const expired = overview.expired || alerts.expired;
+  const refresh = () => { overview.reload(); alerts.reload(); };
+  const rows = overview.data?.rows?.filter(({ key }) => ['api', 'web'].includes(key));
+  const unavailable = overview.error || !rows?.length;
+  const signals = loading || unavailable ? [] : rows.map(row => serviceCheck(row, alerts));
+  const monitor = signals.find(row => row.monitor)?.monitor || '/monitoring';
+  const missingAlerts = alerts.error || !alerts.data?.reachable;
 
   return (
     <section className="con-platform-status" aria-label={preview ? 'Preview status' : 'Platform status'}>
       {preview ? <span className="con-quiet">Preview status</span> : null}
-      {expired ? <button type="button" className="con-link" disabled={loading} onClick={reload}>Refresh old results</button>
-        : signals.length ? signals.map(({ key, name, tone, state }) => (
-        <div key={key}><span>{name}</span><Pill tone={tone}>{state}</Pill></div>
-      )) : <span className="con-quiet">{loading ? 'Checking platform status…' : 'Platform status unavailable'}</span>}
-      <PlatformLink href="/monitoring" go={go} className="con-link">Monitoring<ChevronRight size={14} aria-hidden="true" /></PlatformLink>
+      {loading ? <span role="status">Checking platform status…</span>
+        : unavailable ? <span role="status">{expired ? 'Results are out of date' : 'Platform status unavailable'}</span>
+        : <>
+          {signals.map(({ key, name, tone, state }) => (
+            <div key={key}><span>{key === 'api' ? 'Shared service' : name}</span><Pill tone={tone}>{state}</Pill></div>
+          ))}
+          {missingAlerts ? <span role="status">Alerts unavailable</span> : null}
+        </>}
+      <button type="button" className="con-link" aria-disabled={loading} onClick={loading ? undefined : refresh}>
+        {expired ? 'Refresh old results' : !loading && (unavailable || missingAlerts) ? 'Try again' : 'Refresh'}
+      </button>
+      <PlatformLink href={monitor} go={go} className="con-link">Monitoring<ChevronRight size={14} aria-hidden="true" /></PlatformLink>
     </section>
   );
 }
@@ -105,7 +122,7 @@ function Portals({ apps, go }) {
   );
 }
 
-export default function PlatformGallery({ preview, go }) {
+export default function PlatformGallery({ go }) {
   const apps = PLATFORM_APPS.filter(({ cover }) => cover);
   const portals = PLATFORM_APPS.filter(({ cover }) => !cover);
 
@@ -116,7 +133,7 @@ export default function PlatformGallery({ preview, go }) {
           <h2>Your CLOR platform</h2>
           <p className="con-lede">Pick an app or portal to see what happens inside it.</p>
         </div>
-        <PlatformStatus preview={preview} go={go} />
+        <PlatformStatus go={go} />
       </header>
       <Apps apps={apps} go={go} />
       <AppChain apps={apps} go={go} />

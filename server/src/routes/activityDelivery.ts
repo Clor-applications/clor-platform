@@ -7,7 +7,8 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { withFreshAccess } from '../utils/accessCache.js';
-import { activityKind, activityRecipientLimit, scheduleStatus, activitySlot, canDeliver, reportMember, reportRecipients, scheduleInput } from '../services/workspace/activityDelivery.js';
+import { activityKind } from '../services/workspace/activityNotice.js';
+import { activityRecipientLimit, verifyActivityLinks, scheduleStatus, activitySlot, canDeliver, reportMember, reportRecipients, scheduleInput } from '../services/workspace/activityDelivery.js';
 
 export const activityDeliveryRouter = Router();
 const path = '/orgs/:orgId/activity-deliveries';
@@ -37,6 +38,7 @@ activityDeliveryRouter.get('/orgs/:orgId/activity-deliveries', async (req, res) 
     orderBy: { updatedAt: 'desc' },
     select: { id: true, creatorId: true, recipientId: true, cadence: true, enabled: true, nextAt: true, lastAt: true, outcome: true, filters: true, updatedAt: true },
   });
+  const reminders = await verifyActivityLinks(scope, schedules, id);
   const now = new Date();
   const periods = Object.fromEntries((['daily', 'weekly', 'monthly'] as const).map(interval => {
     const { nextAt } = activitySlot(interval, now);
@@ -45,7 +47,12 @@ activityDeliveryRouter.get('/orgs/:orgId/activity-deliveries', async (req, res) 
   }));
   const mute = await db.notificationMute.findFirst({ where: { accountId, orgId, userId: id, kind: activityKind }, select: { id: true } });
   res.json({ orgId, branchId, me: id, admin: me.admin, recipients, periods, recipientLimit: me.admin ? activityRecipientLimit : 1, checkedAt: now, muted: Boolean(mute),
-    schedules: schedules.map(row => ({ ...row, ...scheduleStatus(row, now) })) });
+    schedules: schedules.map(row => {
+      const status = scheduleStatus(row, now);
+      const until = reminders.get(row.id);
+      // A later due period must never be labelled with yesterday's reminder.
+      return { ...row, ...status, ...(!status.due && until && until > now ? { reminderAt: until } : {}) };
+    }) });
 });
 
 activityDeliveryRouter.post('/orgs/:orgId/activity-deliveries', async (req, res) => {
@@ -65,7 +72,9 @@ activityDeliveryRouter.post('/orgs/:orgId/activity-deliveries', async (req, res)
   // Acquire rows in a consistent order for overlapping selections. Any
   // conflicting replacement must undo all the other changes in this review.
   const people = [...new Set([creatorId, ...ids])];
-  const data = { filters, enabled: true, nextAt };
+  // A replacement (including a restart) starts at the reviewed check.
+  // Existing notifications keep their own dates and filters.
+  const data = { filters, enabled: true, nextAt, lastAt: null, outcome: null };
   try {
     const saved = await db.$transaction(async tx => {
       const current = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "UserBranchMembership"

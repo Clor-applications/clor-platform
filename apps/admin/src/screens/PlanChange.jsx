@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 
-import { notify } from '@ui/components/ui/notify';
+import { requestOpenScreen } from '@platform/context';
+import { closeTicketPrompt, useTicketSend } from '@ui/components/ui/useTicketSend';
+import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { apiFetch } from '@platform/http';
-import { LoadError, Panel, WsDrawer } from './wsKit';
+import { askDiscard, LoadError, Panel, WsDrawer } from './wsKit';
 import { dayText as day, errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
 
@@ -259,7 +261,7 @@ export default function PlanChange({ asButton = false, onInvoice, onPlanChanged 
           }}
         />
       ) : null}
-      {asking ? <AskDrawer first={asking} owned={owned} onClose={() => setAsking(null)} /> : null}
+      {asking && state.mayChangePlan ? <AskDrawer first={asking} owned={owned} receipts={state.planChangeReceipts === true} onClose={() => setAsking(null)} /> : null}
       {choice && <RenewalDrawer {...choice} endsOn={endsOn} trial={sub.status === 'trialing'}
         onClose={() => setChoice(null)} onDone={refreshPlan} />}
     </>
@@ -529,7 +531,27 @@ function AddAppDrawer({ apps, onClose, onDone }) {
   );
 }
 
-function AskDrawer({ first, owned, onClose }) {
+// A lost response can follow a committed ticket. Only an explicit retry may
+// submit the original receipt again, and only with a server that supports it.
+async function sendPlanRequest(body) {
+  let timer;
+  try {
+    const result = await Promise.race([
+      apiFetch('/billing/plan-change', { method: 'POST', body }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('No confirmation')), 30_000); }),
+    ]);
+    if (!result?.ticket?.id || !/^T-\d+$/.test(result.ticket.code)) throw new Error('Missing ticket reference');
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function AskDrawer({ first, owned, onClose, receipts }) {
+  const delivery = useTicketSend();
+  const [confirmation, setConfirmation] = useState(null);
+  const [conflict, setConflict] = useState(false);
+  const action = React.useRef(null);
   const [kind, setKind] = useState(first);
   const [app, setApp] = useState('');
   const [note, setNote] = useState('');
@@ -540,52 +562,82 @@ function AskDrawer({ first, owned, onClose }) {
   const needsApp = kind === 'ADD_APP' || kind === 'REMOVE_APP';
   const valid = !needsApp || choices.some(([k]) => k === app);
 
+  const checkSupport = conflict || (delivery.retry && !receipts);
+  const locked = busy || Boolean(delivery.retry) || conflict;
+  const dirty = Boolean(delivery.retry || note.trim() || app || kind !== first);
+  React.useLayoutEffect(() => {
+    if (confirmation || checkSupport || delivery.retry) action.current?.focus();
+  }, [confirmation, checkSupport, delivery.retry]);
+
   const send = async (e) => {
     e.preventDefault();
-    if (!valid || busy) return;
+    if (!valid || busy || checkSupport || confirmation) return;
     setBusy(true);
     setError('');
     try {
-      const r = await apiFetch('/billing/plan-change', { method: 'POST', body: { kind, app: needsApp ? app : null, note: note.trim() || null } });
-      notify.success(`Sent to CLOR sales as ticket ${r.ticket.code}. They reply by email.`);
-      onClose();
+      const result = await delivery.send({ kind, app: needsApp ? app : null, note: note.trim() || null }, sendPlanRequest);
+      setConfirmation(result);
+      notify.success(`Sales request saved as ticket ${result.ticket.code}.`);
     } catch (err) {
+      if (delivery.retry && err?.status === 409) setConflict(true);
       setError(errorWords(err, 'send it to CLOR'));
+    } finally {
       setBusy(false);
     }
   };
+
+  const openSupport = () => {
+    onClose();
+    requestOpenScreen('support', confirmation ? { ticket: confirmation.ticket.id } : null);
+  };
+  if (confirmation) return (
+    <WsDrawer open onClose={onClose} title="Plan request saved" actions={<>
+      <button type="button" className="ws-btn ws-btn--quiet" onClick={onClose}>Done</button>
+      <button ref={action} type="button" className="ws-btn ws-btn--primary" onClick={openSupport}>Open ticket {confirmation.ticket.code}</button>
+    </>}>
+      <p role="status">{confirmation.replayed ? 'CLOR already saved this request. No second ticket was created.' : 'Your request is with CLOR sales.'}</p>
+      <p>Check the reply in Support or by email. Reply on this ticket to add details. Your plan and charges are unchanged.</p>
+    </WsDrawer>
+  );
 
   return (
     <WsDrawer
       open
       onClose={onClose}
+      busy={busy}
+      dirty={dirty}
+      discardPrompt={delivery.retry || conflict ? closeTicketPrompt : undefined}
       title={upgrade ? 'Move to People' : 'Change the plan'}
       description="CLOR sales replies by email with the new price. Nothing changes, and nothing is charged, until you agree."
       actions={
         <>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={onClose}>Cancel</button>
-          <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={!valid} type="submit" form="ws-plan-change">
-            Send to CLOR
-          </Button>
+          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy}
+            onClick={async () => { if (await (delivery.retry || conflict ? confirmDialog(closeTicketPrompt) : askDiscard(dirty))) onClose(); }}>Cancel</button>
+          {checkSupport ? <button type="button" ref={action} className="ws-btn ws-btn--primary" onClick={openSupport}>Check Support</button> :
+            <button ref={action} className="ws-btn ws-btn--primary" disabled={!valid || busy} type="submit" form="ws-plan-change">
+              {busy ? 'Sending…' : delivery.retry ? 'Retry same request' : 'Send to CLOR'}
+            </button>}
         </>
       }
     >
       <form id="ws-plan-change" className="grid gap-5" onSubmit={send}>
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
+        {error && <p role="alert" className="ws-notice">{checkSupport
+          ? 'We could not confirm this request. Check Support for an existing ticket before asking again. Your plan has not been changed by this request.'
+          : error}</p>}
         {upgrade ? (
           <p className="ws-card-blurb">People includes everything in Attendance: leave, holidays, regularisation, shifts and the employee record. Your data stays as it is.</p>
         ) : (
           <>
             <div className="grid">
               <label htmlFor="ws-plan-kind" className="text-sm">What to change</label>
-              <select id="ws-plan-kind" className="ui-select" value={kind} onChange={(e) => { setKind(e.target.value); setApp(''); }}>
+              <select disabled={locked} id="ws-plan-kind" className="ui-select" value={kind} onChange={(e) => { setKind(e.target.value); setApp(''); }}>
                 {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </div>
             {needsApp ? (
               <div className="grid">
                 <label htmlFor="ws-plan-app" className="text-sm">Which app</label>
-                <select id="ws-plan-app" className="ui-select" value={app} onChange={(e) => setApp(e.target.value)}>
+                <select disabled={locked} id="ws-plan-app" className="ui-select" value={app} onChange={(e) => setApp(e.target.value)}>
                   <option value="">Choose…</option>
                   {choices.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
@@ -596,7 +648,7 @@ function AskDrawer({ first, owned, onClose }) {
         )}
         <label className="grid">
           <span>Anything sales should know <span className="ui-caption">(optional)</span></span>
-          <textarea className="ui-input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="How many employees, and from when" />
+          <textarea disabled={locked} className="ui-input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="How many employees, and from when" />
         </label>
       </form>
     </WsDrawer>

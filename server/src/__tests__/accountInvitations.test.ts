@@ -71,6 +71,45 @@ describe('invitations', () => {
     expect(me.accounts[0]).toMatchObject({ id: o.accountId, role: 'MEMBER' });
   });
 
+  it('lets two different administrators review the same file but creates each branch and invitation once', async () => {
+    const o = await owner('two-editors');
+    const base = '/api/orgs/' + o.orgId;
+    const { roles } = (await request(app).get(base + '/roles').set(at(o)).expect(200)).body;
+    const adminId = roles.find((role: any) => role.roleType === 'ADMIN').id;
+    const roleId = roles.find((role: any) => role.name === 'HR User').id;
+    const email = mail('second-admin');
+    await invite(o, { email, accountRole: 'ADMIN', grants: [{ orgId: o.orgId, roleIds: [adminId] }] }).expect(201);
+    await accept(tokenFor(email)).expect(200);
+    const { token } = (await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body;
+    const userId = (jwt.decode(token) as { userId: string }).userId;
+    expect(userId).not.toBe(o.userId);
+    const staff = [o, { ...o, email, userId, token }];
+    const recipient = mail('shared-row');
+    for (const person of staff) {
+      for (const route of [base + '/branches', '/api/account/invitations']) {
+        const review = await request(app).post(route + '/import-review').set(at(person))
+          .send({ orgId: o.orgId, purpose: 'preview', count: 1, ...(route.includes('invitations') && { emails: [recipient] }) }).expect(200);
+        expect(review.body.actorUserId).toBe(person.userId);
+      }
+    }
+    const created = await Promise.all(staff.map((person, i) => request(app).post(base + '/branches').set(at(person)).send({
+      createOnly: true, reviewedBy: person.userId, branchCode: i ? 'West' : 'WEST',
+      branchName: 'West', branchType: 'SERVICE', addressLine1: '11 Main Road', state: 'Karnataka',
+    })));
+    expect(created.map(reply => reply.status).sort()).toEqual([201, 409]);
+    expect(created.find(reply => reply.status === 409)?.body.code).toBe('BRANCH_EXISTS');
+    const branchId = created.find(reply => reply.status === 201)!.body.branch.id;
+    const invitations = await Promise.all(staff.map(person => invite(person, {
+      createOnly: true, reviewedBy: person.userId, email: recipient, accountRole: 'MEMBER',
+      grants: [{ orgId: o.orgId, branchIds: [branchId], roleIds: [roleId] }],
+    })));
+    expect(invitations.map(reply => reply.status).sort()).toEqual([201, 409]);
+    expect(invitations.find(reply => reply.status === 409)?.body.code).toBe('INVITATION_EXISTS');
+    expect(sent.filter(m => m.to === recipient)).toHaveLength(1);
+    const info = (await preview(tokenFor(recipient)).expect(200)).body.access;
+    expect(info).toMatchObject([{ branches: ['West'], roles: ['HR User'], branchRoles: true, allBranches: false }]);
+  }, 60000);
+
   it('protects invitation links from spreadsheet replays and rechecks every import download', async () => {
     const o = await owner('import');
     const email = mail('one-file');
@@ -92,7 +131,7 @@ describe('invitations', () => {
     expect(event?.targetId).toBe(o.orgId);
     expect(JSON.stringify(event)).not.toContain(email);
     const id = results.find(r => r.status === 201)!.body.invitation.id;
-    await request(app).post(`/api/account/invitations/${id}/revoke`).set(at(o)).expect(200);
+    await request(app).post(`/api/account/invitations/${id}/revoke`).set(at(o)).send({ reviewedSendCount: 1 }).expect(200);
     await invite(o, body).expect(409);
     await outsideTenant('test revoke admin authority', () => platformPrisma.accountMembership.updateMany({ where: { accountId: o.accountId }, data: { role: 'MEMBER' } }));
     await check('results').expect(403);
@@ -248,8 +287,12 @@ describe('invitations', () => {
     await request(app).post(path + '/resend').set(at(o)).send({ reviewedSendCount: sendCount }).expect(200);
     const newLink = tokenFor(email);
     expect((await invite(o, replace).expect(409)).body.code).toBe('INVITATION_CHANGED');
+    const withdraw = (reviewedSendCount?: unknown) => request(app).post(path + '/revoke').set(at(o)).send({ reviewedSendCount });
+    for (const review of [sendCount, undefined, null, '2', { equals: 2 }, 0, 2.5, 2 ** 32]) {
+      expect((await withdraw(review).expect(409)).body.code).toBe('INVITATION_CHANGED');
+    }
     await preview(newLink).expect(200);
-    await request(app).post(path + '/revoke').set(at(o)).expect(200);
+    await withdraw(sendCount + 1).expect(200);
     await invite(o, { ...replace, replace: { id, sendCount: sendCount + 1 } }).expect(409);
     expect(sent.filter(item => item.to === email)).toHaveLength(2);
     await preview(newLink).expect(410);
@@ -273,7 +316,7 @@ describe('invitations', () => {
     const o = await owner('life');
     const e1 = mail('revoked');
     const r1 = await invite(o, { email: e1, grants: [{ orgId: o.orgId }] }).expect(201);
-    await request(app).post(`/api/account/invitations/${r1.body.invitation.id}/revoke`).set(at(o)).expect(200);
+    await request(app).post(`/api/account/invitations/${r1.body.invitation.id}/revoke`).set(at(o)).send({ reviewedSendCount: r1.body.invitation.sendCount }).expect(200);
     expect((await accept(tokenFor(e1)).expect(410)).body.code).toBe('REVOKED');
 
     const e2 = mail('expired');
@@ -289,6 +332,9 @@ describe('invitations', () => {
     expect(fresh).not.toBe(old);
     expect((await preview(old).expect(404)).body.code).toBe('INVALID_TOKEN');
     await accept(fresh).expect(200);
+    const joined = await request(app).post('/api/account/invitations/' + r3.body.invitation.id + '/revoke')
+      .set(at(o)).send({ reviewedSendCount: 2 }).expect(409);
+    expect(joined.body.code).toBe('ALREADY_ACCEPTED');
   });
 
   it('never invites an owner, and only owners and administrators invite', async () => {
@@ -299,7 +345,7 @@ describe('invitations', () => {
     await accept(tokenFor(email)).expect(200);
     const token = (await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body.token;
     const m = { token, orgId: o.orgId, branchId: o.branchId };
-    for (const view of ['all', 'search', 'summary']) {
+    for (const view of ['all', 'search', 'summary', 'delivery']) {
       await request(app).get('/api/account/invitations').query({ view, ...(view === 'search' ? { q: 'ab' } : {}) }).set(at(m)).expect(403);
     }
     expect((await request(app).post('/api/account/invitations').set(at(m)).send({ email: mail('x'), grants: [{ orgId: o.orgId }] }).expect(403)).body.code).toBe('ACCOUNT_ROLE_REQUIRED');
@@ -358,9 +404,43 @@ describe('invitations', () => {
     });
     await retry(1);
     await preview(tokenFor(email)).expect(200);
-    await request(app).post(path + '/revoke').set(at(o)).expect(200);
+    await request(app).post(path + '/revoke').set(at(o)).send({ reviewedSendCount: 2 }).expect(200);
     await retry(2);
     await accept(tokenFor(email)).expect(410);
+  });
+
+  it('hands over a stopped invitation without sending again and checks only its current email', async () => {
+    const o = await owner('handover');
+    const admin = mail('next');
+    const grants = [{ orgId: o.orgId, branchIds: [o.branchId] }];
+    await invite(o, { email: admin, grants, accountRole: 'ADMIN' }).expect(201);
+    await accept(tokenFor(admin)).expect(200);
+    const { token } = (await request(app).post('/api/auth/login').send({ email: admin, password: PASSWORD }).expect(200)).body;
+    const next = { ...o, token, email: admin, userId: (jwt.decode(token) as { userId: string }).userId };
+    const body = { email: mail('teammate'), grants };
+    const { invitation } = (await invite(o, body).expect(201)).body;
+    const work = '/api/orgs/' + o.orgId + '/setup-work';
+    await request(app).post(work).set(at(o)).send({ step: 'invite', version: 0, action: 'assign', ownerId: next.userId }).expect(200);
+    const assigned = (await request(app).get(work).set(at(next)).expect(200)).body;
+    expect(assigned.steps).toContainEqual(expect.objectContaining({ step: 'invite', ownerId: next.userId }));
+    const read = async (view: string, page = 1) => (await request(app).get('/api/account/invitations').set(at(next))
+      .query({ view, pageSize: 1, page }).expect(200)).body;
+    const update = (id: string, status: string, nextAttemptAt: Date | null = null) => outsideTenant('test invitation delivery', () =>
+      platformPrisma.emailOutbox.updateMany({ where: { accountId: o.accountId, relatedId: id + ':1' }, data: { status, nextAttemptAt } }));
+    await update(invitation.id, 'FAILED');
+    expect(await read('summary')).toEqual({ pendingHere: true, pendingCount: 1, pendingDeliveryHere: { sent: 0, waiting: 0, stopped: 1, unknown: 0 } });
+    expect((await invite(next, body).expect(201)).body).toMatchObject({ alreadyPending: true, invitation: { id: invitation.id, sendCount: 1 } });
+    expect(sent.filter(m => m.to === body.email)).toHaveLength(1);
+    const other = (await invite(o, { email: mail('queued'), grants }).expect(201)).body.invitation;
+    await update(other.id, 'FAILED', new Date(Date.now() + 60000));
+    expect((await read('summary')).pendingDeliveryHere).toEqual({ sent: 0, waiting: 1, stopped: 1, unknown: 0 });
+    expect(await read('delivery')).toMatchObject({ total: 2, invitations: [{ id: invitation.id, delivery: 'stopped' }] });
+    expect(await read('delivery', 2)).toMatchObject({ total: 2, invitations: [{ id: other.id, delivery: 'waiting' }] });
+    await update(invitation.id, 'SENT');
+    expect(await read('delivery')).toMatchObject({ total: 1, invitations: [{ id: other.id }] });
+    await accept(tokenFor(body.email)).expect(200);
+    expect((await read('summary')).pendingDeliveryHere).toEqual({ sent: 0, waiting: 1, stopped: 0, unknown: 0 });
+    expect(sent.filter(m => m.to === body.email)).toHaveLength(1);
   });
 
   it('searches beyond 200 with literal email punctuation, account scope, stable pages and company setup totals', async () => {
@@ -399,8 +479,14 @@ describe('invitations', () => {
     expect((await read({ email: oldest }, other).expect(200)).body.total).toBe(0);
     expect((await read({ view: 'open' }).expect(200)).body.total).toBe(4);
     expect((await read({ view: 'pending' }).expect(200)).body.total).toBe(2);
-    expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: true, pendingCount: 2 });
-    await request(app).post('/api/account/invitations/' + exact.invitations[0].id + '/revoke').set(at(o)).expect(200);
+    expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: true, pendingCount: 2, pendingDeliveryHere: { stopped: 0, waiting: 0, unknown: 1, sent: 0 } });
+    const review = (await read({ view: 'delivery' }).expect(200)).body;
+    expect(review).toMatchObject({ total: 1, invitations: [{ email: oldest, delivery: 'unknown' }] });
+    expect((await read({ view: 'delivery' }, other).expect(200)).body.invitations).toEqual([]);
+    const withdrawal = '/api/account/invitations/' + exact.invitations[0].id + '/revoke';
+    const reviewIssue = { reviewedSendCount: exact.invitations[0].sendCount };
+    await request(app).post(withdrawal).set(at(other)).send(reviewIssue).expect(404);
+    await request(app).post(withdrawal).set(at(o)).send(reviewIssue).expect(200);
     expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 1 });
     expect((await read({ view: 'summary' }, other).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 0 });
     for (const query of [{ pageSize: 201 }, { page: 0 }, { view: 'unknown' }, { view: 'search', q: 'a' }, { email: oldest, q: 'north' }]) {

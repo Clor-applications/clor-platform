@@ -9,6 +9,32 @@
 5. For the displayed batch, new plus repeats plus rejected must equal punch lines. Add records set aside to compare with the reported source total. Resent totals cover queued punch lines only. Do not sum retries. A saved punch may still need a person assigned or a clock correction before payroll.
 6. Ask the attendance administrator to check rejected records in the original log. Confirm a fresh punch appears once in attendance. If anything is missing, keep the case open and give Support the office, time and totals. Keep employee data out of Console.
 
+## Report missing punches from Integrations
+
+Use a disposable company, a second company, a test reader and captured mail. With the same reader name in both companies, check that only the selected company’s figures are visible. No physical disconnection is needed for the simulated exercise.
+
+1. In Admin Centre → Integrations → Attendance readers → Connection details, choose **Report missing punches**. Check the company, reporting branch, reader, contact and batch times in India. The reporting branch is the operator’s selected branch. It does not identify the physical location of the reader. A file import needs a different check.
+2. Compare a source total of 11 with 2 set aside and 9 punch lines. Check 6 new, 2 repeats and 1 rejection. Agree to share the displayed details with Support only after checking them. Keep employee names, device passwords and punch logs out of the message. An Engineering report needs its own permission.
+3. Change the totals or reporting branch before sending. Expect a fresh review, the original note and both sharing choices cleared. Another company, temporary support grant, unauthorised role or a browser-supplied replacement report must not create a case.
+4. Lose the reply after saving. **Retry same request** returns the same ticket even if new punches have arrived. A different submission by the same reporter for this reader should point to their active or solved ticket without attaching another report. Open it and follow the conversation there. A closed ticket permits a new request.
+5. In Ops → Support tickets, open the same ticket as Support. Compare **Reader report at opening** with current Connections and the original office log. Check the first report survives a reply. Sales and read-only staff must not see the report. Without permission, a request to prepare a handover must fail. With permission the usual short-lived Engineering report carries the reference, app, time, problem type and any error code. Keep the branch, reader, totals and customer conversation in the private ticket.
+6. As a Console Viewer, search for **reader sync stopped**. Check the guidance for a delayed queue. A zero count alone cannot prove that punches arrived. Ask Support to verify the whole affected period and one fresh punch exactly once. If multiple companies are affected, check for an incident before linking another ticket.
+7. In Ops, choose **Ask client to check**. Staff cannot mark a reader case solved or closed before confirmation. Report a failed check in Admin Centre. Confirm the same case remains open. Ask for another check and report success. Only after client confirmation should Support close the case. A later reply reopening the issue requires fresh confirmation.
+
+Apply platform migration `20270126090000_support_reader_report` before the service. Existing tickets have no attachment. Publish Ops and Admin Centre after the service and Console guidance separately. For rollback leave the nullable field in place, preserve the ticket reference and ask Support to keep reader tickets open for manual client verification. Never use an older service to bypass the check.
+
+### Confirm in the reporting company
+
+Use two disposable companies in one account. Keep a separate test account outside it. Turn off external delivery.
+
+1. In company A, report a missing punch from Integrations. Note the ticket number. In company B, the account owner can still read the conversation and reply. The reader report and result controls must be absent. An unrelated account cannot open the ticket.
+2. Check **It is solved** and both **It works now** and **Still not working** at the service boundary. All three require access to the reader report in A. With B selected the service returns 403 and the status stays unchanged. A ticket without a reader report follows the existing support rules.
+3. In A, open the original report and ask Support to request a check. Verify a failed check leaves the same ticket open. Reconcile the original log and the register before confirming the later check. Support should only then close the ticket.
+4. In a local exercise, drop the response to a result. Refresh after losing permission to view the report. The retry action must disappear without another submission. Confirm the original result from the ticket history in A before attempting it again.
+5. In Console, ask a first-time Viewer to help with **reader sync stopped** when the customer cannot see the check buttons. Confirm they direct the customer to the reporting company or its administrator. Keep the ticket number and avoid requesting punch logs or employee details.
+
+Publish the platform service first, then Admin Centre. Publish the Console guidance separately. The new service returns `canConfirm: false` on a readable ticket whose reader report is unavailable in the current company or role. Older screens may still show the buttons. Refresh the page after publication. On rollback, leave the column in place and follow the manual confirmation rule above.
+
 ## Staff checks
 
 In **Ops → Broken connections**, select a connection type, expand the row and open the customer. Refresh Connections after the office checks. A rejection stays in the review list for seven days, including after a later successful batch. This history alone cannot say whether it has been corrected. A file import does not need a heartbeat.
@@ -46,3 +72,15 @@ Use an isolated test company with a recently contacted reader. Keep the device o
 3. Check that **Manage Attendance readers** opens the correct app. Compare the register with the reader log before making corrections. Escalate discrepancies to Support. Never mark people absent on the strength of the warning.
 4. Verify the alert is absent from a second company. Resolve the test alert and refresh both views. Verify that the warning clears and any independent device or connector issue stays visible.
 5. For a separate test, keep an open connector alert with a fresh empty queue. Only the matching connector should need attention. Resolve the alert and refresh. Keep diagnostic text and credentials out of the page.
+
+## A change is missing in another app
+
+Use a disposable company with a local receiving service. Leave client systems and real notifications alone.
+
+1. Queue one update, then acknowledge a different update on the same connection. In **Admin Centre → Apps → Integrations**, check that **Webhooks** still shows one waiting. Expand the details. Compare the oldest waiting time with the later confirmation. Refresh and verify the pending count disappears only when the original update leaves the queue. A failed update still needs attention.
+2. In **Ops**, open the failed update alert or select **See which customers** beside the count in Background jobs. The same list is available under **Plugins and integrations → Failed app updates**. Compare failed updates created in the last 24 hours, oldest first. Pending and successful updates are excluded. The customer’s Connections tab covers seven days. A suspended or unavailable account contributes to the total without exposing its name or link. The list covers the oldest 300 accounts. Ask Engineering for additional cases when the list is partial.
+3. Check keyboard navigation, a narrow phone, a failed refresh, an old service returning the general connections list, then a verified empty result. A read-only operator can check the list. A customer cannot read the staff list. No check resends an update.
+4. In **Console → Integrations** as a Viewer, choose **An update is missing in another app** while monitoring is unavailable. Find the same advice by searching for “webhook failed”. Verify that a payment issue still routes to Billing and possible exposure of another company’s data takes priority.
+5. Ask the receiving administrator to confirm the original change appears exactly once. Agree when Support will follow up. An empty list, a later success or an update aging out of the window cannot confirm recovery. Escalate a shared failure to the engineer on duty. Keep the ticket open if the result is uncertain.
+
+Publish the service before Ops and Admin Centre. Verify the Console web release separately.

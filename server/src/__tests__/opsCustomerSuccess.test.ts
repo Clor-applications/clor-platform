@@ -41,7 +41,16 @@ it('checks role and switch, removes declined trials before pagination and preser
     const a = (await list(0, status).set(support.h).expect(200)).body;
     const b = (await list(1, status).set(sales.h).expect(200)).body;
     expect(a.total).toBe(2);
+    for (const row of [...a.accounts, ...b.accounts]) {
+      expect(row).not.toHaveProperty('trialContact');
+      expect(row).not.toHaveProperty('trialDeclined');
+    }
     expect([a.accounts[0].id, b.accounts[0].id].sort()).toEqual(ids.slice(0, 2).sort());
   }
+  const trials = (await request(app).get('/api/ops/accounts').query({ q, status: 'stalled' }).set(sales.h).expect(200)).body;
+  expect(trials.total).toBe(3);
+  expect(trials.accounts).toContainEqual(expect.objectContaining({
+    id: ids[2], trialDeclined: true, trialContact: { declined: true, next: null, demo: null },
+  }));
   expect((await request(app).get('/api/ops/accounts').query({ q }).set(billing.h).expect(200)).body.total).toBe(3);
 }, 60000);

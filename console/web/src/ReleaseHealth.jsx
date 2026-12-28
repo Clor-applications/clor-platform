@@ -2,19 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { Activity, ArrowRight, CircleAlert, CircleCheck, Clock3, RefreshCw, Rocket, Sparkles } from 'lucide-react';
 
 import { api } from './api';
+import { publicationPath } from './publicationStatus';
+import { alertImpact } from './operatorStatus';
 import { useStatusCheck } from './useStatusCheck';
 import { exact, Loading, Notice, PageHead, Pill } from './kit';
 import './release-health.css';
 
 const STATUS = {
-  VERIFIED: { label: 'Verified', tone: 'ok', icon: CircleCheck, detail: 'The shared service is responding, alerts are clear and there was no significant increase in errors or slow requests. Check app publication and signed-in tasks separately.' },
-  MONITORING: { label: 'Monitoring', tone: 'warn', icon: Clock3, detail: 'We need more time to compare activity before and after the update. This page will check again automatically.' },
+  VERIFIED: { label: 'Verified', tone: 'ok', icon: CircleCheck },
+  MONITORING: { label: 'Monitoring', tone: 'warn', icon: Clock3 },
   ATTENTION: { label: 'Needs attention', tone: 'bad', icon: CircleAlert },
-  UNAVAILABLE: { label: 'Verification incomplete', tone: 'none', icon: Activity, detail: 'There is too little information to confirm service health. Refresh and ask engineering about any missing checks.' },
+  UNAVAILABLE: { label: 'Verification incomplete', tone: 'none', icon: Activity },
 };
 
 const ALARM = {
-  OK: ['ok', 'Clear'], ALARM: ['bad', 'Firing'], INSUFFICIENT_DATA: ['warn', 'Waiting for data'],
+  OK: ['ok', 'Clear'], ALARM: ['bad', 'Active'], INSUFFICIENT_DATA: ['warn', 'Waiting for data'],
 };
 
 const number = new Intl.NumberFormat('en-IN');
@@ -30,6 +32,51 @@ function Link({ href, go, children, className = 'con-link' }) {
 
 function Time({ at }) {
   return <time dateTime={new Date(at).toISOString()}>{exact(at)}</time>;
+}
+
+function ReleaseDecision({ data, role, go }) {
+  const alarm = data.alarms.find(item => item.state === 'ALARM');
+  const practice = data.preview && <p><strong>Practice only.</strong> Do not contact anyone or change a release.</p>;
+  if (data.status === 'ATTENTION') {
+    const impact = alarm?.id === 'clor-api-silent' && data.readiness !== false
+      ? 'The service stopped reporting activity. Clients may still be able to work.'
+      : data.readiness === false ? 'The shared service failed a check. Clients may have difficulty signing in or saving.'
+      : alarm ? alertImpact(alarm.id, alarm.state) : 'Some tasks may be slower or fail. The cause is still unknown.';
+    const action = role === 'OWNER' ? 'Pause further releases. Review the affected tasks and recovery options with the engineer on duty.'
+      : role === 'ENGINEER' ? 'Check the failed task with Support. Record the impact and give the owner a time for the next update.'
+      : 'Tell the engineer on duty and the release owner the version, time and any reported problems. Ask Support to check for a saved record before retrying.';
+    return <>
+      {practice}
+      <p>{impact}</p>
+      <p>{data.preview ? 'Check for an incident and find out when the next update is due.' : action}</p>
+      <Link go={go} href={alarm ? '/monitoring?' + new URLSearchParams({ alarm: alarm.id }) : '/monitoring'}>
+        {alarm ? 'Check the warning' : 'Review incidents'}
+      </Link>
+      {data.concerns?.length > 0 && <details><summary>Technical findings</summary>
+        <ul>{data.concerns.map(concern => <li key={concern}>{concern}</li>)}</ul>
+      </details>}
+    </>;
+  }
+  if (data.status === 'VERIFIED') return <>
+    {practice}
+    <p>The shared service passed its checks. {data.preview ? 'Find the published pages that still need a signed-in check.' :
+      'Before announcing the update, check the published pages and ask Support to test the changed task after signing in.'}</p>
+    <Link go={go} href={publicationPath}>Check published pages</Link>
+  </>;
+  if (data.status === 'MONITORING') return <>
+    {practice}
+    <p>The comparison period is still open. This page checks every 30 seconds.</p>
+    <p>If clients are blocked, check for a warning now.</p>
+    <Link go={go} href="/monitoring">Review incidents</Link>
+  </>;
+  return <>
+    {practice}
+    <p>{data.trafficState === 'LOW_TRAFFIC' ? 'There are too few requests to judge the update.' :
+      'Some checks are missing. Service quality is still unknown.'}</p>
+    <p>{data.preview ? 'Find the missing check below.' :
+      'Refresh before reporting recovery. If evidence is still missing, ask the engineer on duty to check directly.'}</p>
+    <Link go={go} href="/control?task=health">Check app availability</Link>
+  </>;
 }
 
 function Metric({ title, before, after, format, note }) {
@@ -52,10 +99,10 @@ function Traffic({ data }) {
   const showMetrics = ['COMPLETE', 'LOW_TRAFFIC'].includes(trafficState) && traffic;
   const notes = {
     COLLECTING: <>First comparison available around <Time at={compareAt} />.</>,
-    EXPIRED: 'The earlier request logs have aged out of CloudWatch.',
-    PARTIAL: 'The Console reached its scan limit. It needs both full windows to report a comparison.',
+    EXPIRED: 'The older records needed for comparison have expired.',
+    PARTIAL: 'Only part of the activity could be checked. A reliable comparison needs both complete periods.',
     LOW_TRAFFIC: `Verification needs at least ${minRequests} requests in each window. Treat these numbers as a small sample.`,
-    UNAVAILABLE: live?.at ? 'Request logs are unavailable. Refresh to try again.' : 'A recorded go-live time is needed to compare traffic.',
+    UNAVAILABLE: live?.at ? 'The activity records are unavailable. Refresh to try again.' : 'A recorded go-live time is needed to compare traffic.',
   };
   const rate = ({ requests, errors }) => requests ? errors / requests : null;
   return <section className="con-release-health-panel" aria-labelledby="release-traffic-title">
@@ -132,9 +179,11 @@ export default function ReleaseHealth({ go, me }) {
         <div className="con-release-health-verdict">
           <span className="con-release-verdict-icon"><Icon size={25} aria-hidden="true" /></span>
           <div>
-            <span className="con-quiet">Shared API</span>
+            <span className="con-quiet">Shared service (API)</span>
             <h2 id="release-verdict">{status.label}</h2>
-            {status.detail ? <p>{status.detail}</p> : <ul>{data.concerns.map((concern) => <li key={concern}>{concern}</li>)}</ul>}
+            <div className="con-release-decision">
+              <ReleaseDecision data={data} role={me?.role} go={go} />
+            </div>
           </div>
         </div>
         <dl className="con-release-versions">
@@ -162,7 +211,7 @@ export default function ReleaseHealth({ go, me }) {
             const [tone, label] = ALARM[state] || ['none', 'Unavailable'];
             return <li key={id}>
               <div><Link go={go} href={`/monitoring?${new URLSearchParams({ alarm: id })}`}>{title}</Link>
-                {state === 'ALARM' && changedAt ? <small className="con-quiet">Firing since <Time at={changedAt} /></small> : null}
+                {state === 'ALARM' && changedAt ? <small className="con-quiet">Active since <Time at={changedAt} /></small> : null}
               </div><Pill tone={tone}>{label}</Pill>
             </li>;
           })}

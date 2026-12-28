@@ -32,9 +32,9 @@ const BASE = {
   ],
 };
 
-const show = (extra) => {
+const show = (extra, openBilling) => {
   http.apiFetch.mockResolvedValue({ ...BASE, ...extra });
-  render(<AccountOverview currentCompany={{ name: 'Anand Traders', profile: {} }} />);
+  render(<AccountOverview openBilling={openBilling} currentCompany={{ name: 'Anand Traders', profile: {} }} />);
 };
 
 beforeEach(() => {
@@ -108,6 +108,47 @@ describe('Account overview panels', () => {
     expect(screen.getByRole('group', { name: 'Account owner' })).toBeInTheDocument();
   });
 
+  it.each([
+    [3, 'Free trial', /trial ends .* IST/i],
+    [0, 'Trial ended', /trial ended .* IST/i],
+  ])('shows trial status instead of treating active app access as a purchase (%s days)', async (daysLeft, label, date) => {
+    show({ renewal: { status: 'trialing', endsAt: '2030-01-01T20:30:00Z', daysLeft },
+      runRate: { monthly: 4500, status: 'trialing', unpriced: [] } });
+    fireEvent.click(await screen.findByText('Account overview'));
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByText(date)).toBeVisible();
+    expect(screen.queryByText('Active', { selector: '.ws-pill' })).toBeNull();
+    expect(screen.getByText('Monthly estimate after trial')).toBeVisible();
+    expect(screen.queryByText('Cost each month')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review plan & seats' })).toBeNull();
+  });
+
+  it('opens Plan & seats only when available and never treats a free trial as a zero renewal', async () => {
+    const openBilling = vi.fn();
+    show({ renewal: { status: 'trialing' }, runRate: { monthly: 0, status: 'trialing' } }, openBilling);
+    fireEvent.click(await screen.findByText('Account overview'));
+    expect(screen.getByText(/Ask Billing for the price/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Review plan & seats' }));
+    expect(openBilling).toHaveBeenCalledOnce();
+  });
+
+  it('links an active account to its next bill and distinguishes annual and monthly prices', async () => {
+    const openBilling = vi.fn();
+    show({ renewal: { status: 'active' }, runRate: { monthly: 4500, interval: 'year', periodAmount: 54000 },
+      security: { withAuthenticator: 0, activeUsers: 1 } }, openBilling);
+    fireEvent.click(await screen.findByText('Account overview'));
+    expect(screen.getByText('Monthly equivalent before GST')).toBeVisible();
+    expect(screen.getByText('The only active person has no authenticator set up.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Check renewal price' }));
+    expect(openBilling).toHaveBeenCalledOnce();
+  });
+
+  it('keeps overdue billing visible when the account can still sign in', async () => {
+    show({ renewal: { status: 'past_due' } });
+    fireEvent.click(await screen.findByText('Account overview'));
+    expect(screen.getByText('Payment overdue')).toBeVisible();
+  });
+
   it('never shows a run rate that looks like an answer when a line has no price', async () => {
     show({ runRate: { monthly: null, currency: 'INR', interval: 'month', status: 'active', unpriced: ['People'] } });
     expect(await screen.findByText(/not priced yet \(People\)/)).toBeInTheDocument();
@@ -147,7 +188,7 @@ describe('Account overview panels', () => {
     expect(await screen.findByText('The one active person on the account.')).toBeInTheDocument();
   });
 
-  it('names how many people still sign in with a password alone', async () => {
+  it('shows how many people have an authenticator set up', async () => {
     show({ security: { withAuthenticator: 1, activeUsers: 4 } });
     expect(await screen.findByText('Security')).toBeInTheDocument();
     expect(screen.getByText('25%')).toBeInTheDocument();

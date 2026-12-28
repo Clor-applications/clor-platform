@@ -31,6 +31,16 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
+it('explains the difference between quick checks and a release decision', () => {
+  const check = { key: 'tests', checkedAt: 1000, tone: 'warn', state: 'Quick checks only' };
+  const rows = overview.data.rows.map(row => row.key === 'tests' ? check : row);
+  const advice = shiftAdvice({ data: { ...overview.data, rows } }, feed, releases);
+  expect(advice.detail).toContain('full tests for this version');
+  expect(nextCheck({ ...check, state: 'Full tests stopped' })).toContain('why the run stopped');
+  expect(nextCheck({ ...check, tone: 'ok' })).toContain('owner');
+  expect(nextCheck({ ...check, key: 'security', state: 'Not confirmed' })).toContain('security result');
+});
+
 it('keeps a general backup check separate from the release copy and explains who can act', () => {
   expect(suggestedGuides('backup overdue')).toEqual(['backup-check']);
   expect(nextCheck({ key: 'backup', checkedAt: 1234, tone: 'ok' })).toContain('exact version');
@@ -59,7 +69,7 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   const paths = Object.keys(guides).filter(path => path !== '/' && (role === 'OWNER' || path !== '/members'));
   const directory = within(guide.getByRole('group', { name: 'Guide pages and definitions' }));
   expect(directory.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
-  const allowedLinks = [...paths, '/releases?focus=publication', ...clientQuestions.map(clientHelpHref)];
+  const allowedLinks = [...paths, '/monitoring?focus=ticket', '/releases?focus=publication', ...clientQuestions.map(clientHelpHref)];
   for (const link of guide.getAllByRole('link')) expect(allowedLinks).toContain(link.getAttribute('href'));
   for (const path of paths) {
     const { access, impact } = guides[path];
@@ -81,6 +91,9 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   expect(guide.getByText('Request ID')).toBeVisible();
   expect(guide.getByRole('link')).toHaveAttribute('href', '/monitoring');
   await user.clear(input);
+  await user.type(input, 'T-9499');
+  expect(guide.getByRole('link', { name: 'Find by ticket' })).toHaveAttribute('href', '/monitoring?focus=ticket');
+  await user.clear(input);
   await user.type(input, 'unmatchedword');
   expect(guide.getByRole('status')).toHaveTextContent('No matches');
   await user.clear(input);
@@ -88,6 +101,15 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   expect(window.location.pathname).toBe('/notifications');
   expect(screen.getByRole('main')).toHaveFocus();
   expect(screen.getByText('How to use this page').closest('details').open).toBe(false);
+});
+
+it('helps with a slow update without displacing an urgent customer report', () => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  for (const query of ['slow after the update', 'app slower after release', 'failures since the latest deployment']) {
+    expect(operatorQuestions(query, screens)).toMatchObject([{ path: '/release-health' }]);
+  }
+  expect(operatorQuestions('charged twice after update', screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company errors since release', screens)[0].id).toBe('client-privacy');
 });
 
 it.each([
@@ -99,6 +121,7 @@ it.each([
   ['did the release request go through?', '/releases'], ['rollback failed', '/releases'],
   ['backup overdue', '/overview'], ['snapshot failed', '/overview'], ['recovery point', '/overview'],
   ['why staging?', '/releases'], ['how to approve it', '/releases'],
+  ['release health', '/release-health'], ['errors since release', '/release-health'],
   ['is it live?', '/releases'], ['can I say it is fixed?', '/monitoring'],
 ])('answers “%s” only with an available screen', (query, path) => {
   const screens = Object.keys(guides).map(path => ({ path }));
@@ -109,6 +132,9 @@ it.each([
 });
 
 it.each([
+  ['client setup link expired', 'client-company-start', 'emailLog'],
+  ['start a client email stopped', 'client-company-start', 'emailLog'],
+  ['wrong company on client setup link', 'client-privacy', 'tickets'],
   ['company setup step blocked', 'client-setup-step', 'tickets'],
   ['missing setup assignment notice', 'client-setup-step', 'tickets'],
   ['onboarding is blocked', 'client-setup-step', 'tickets'],
@@ -117,9 +143,17 @@ it.each([
   ['charged twice during setup step', 'client-payment', 'payments'],
   ['customer login failed', 'client-login', 'tickets'],
   ['invoice won’t save', 'client-save', 'tickets'],
+  ['scheduled result overdue', 'client-automation', 'alerts?section=automations'],
+  ['review staff checks', 'client-automation', 'alerts?section=automations'],
+  ['automation stopped running', 'client-automation', 'alerts?section=automations'],
+  ['charged twice during staff checks', 'client-payment', 'payments'],
+  ['wrong company in staff checks', 'client-privacy', 'tickets'],
   ['first contact due', 'client-automation', 'alerts?section=automations'],
   ['staff automations', 'client-automation', 'alerts?section=automations'],
   ['invitation reminder', 'client-reminder', 'tickets'],
+  ['invitation delivery pending', 'client-invitation', 'customers'],
+  ['invitation email stopped', 'client-invitation', 'customers'],
+  ['wrong company invitation email stopped', 'client-privacy', 'tickets'],
   ['check latest notice', 'client-reminder', 'tickets'],
   ['refresh notices', 'client-reminder', 'tickets'],
   ['notice retry', 'client-reminder', 'tickets'],
@@ -138,12 +172,31 @@ it.each([
   ['accountant sees wrong company', 'client-privacy', 'tickets'],
   ['accountant charged twice', 'client-payment', 'payments'],
   ['reader sync stopped', 'client-attendance', 'tickets'],
+  ['snoozed report', 'client-report', 'health'],
+  ['remind me tomorrow report', 'client-report', 'health'],
+  ['two activity links', 'client-report', 'health'],
+  ['snoozed report from another company', 'client-privacy', 'tickets'],
   ['missing monthly report', 'client-report', 'health'],
+  ['earlier link unconfirmed', 'client-report', 'health'],
+  ['report still shows old filters', 'client-report', 'health'],
+  ['old report link for wrong company', 'client-privacy', 'tickets'],
   ['scheduled activity links', 'client-report', 'health'],
   ['schedule a report', 'client-report', 'health'],
   ['report recipients', 'client-report', 'health'],
   ['activity report for wrong company', 'client-privacy', 'tickets'],
   ['stop invitation reminder emails', 'client-reminder', 'tickets'],
+  ['mark as left', 'client-departure', 'tickets'],
+  ['handover refused', 'client-departure', 'tickets'],
+  ['choose a colleague who can answer HR requests', 'client-departure', 'tickets'],
+  ['receiving colleague cannot open the case', 'client-departure', 'tickets'],
+  ['check sign in and work', 'client-departure', 'tickets'],
+  ['last working day', 'client-departure', 'tickets'],
+  ['wrong company after employee departure', 'client-privacy', 'tickets'],
+  ['charged twice after employee departure', 'client-payment', 'payments'],
+  ['review schedule in invoice settings', 'staff-invoice-schedule', 'invoicing'],
+  ['check saved schedule', 'staff-invoice-schedule', 'invoicing'],
+  ['charged twice after automatic invoice reminder', 'client-payment', 'payments'],
+  ['wrong company in invoice settings', 'client-privacy', 'tickets'],
   ['stop renewal reminders', 'client-followup', 'renewals'],
   ['renewal payment reminders', 'client-followup', 'renewals'],
   ['trial reminders after extension', 'client-followup', 'renewals'],
@@ -151,6 +204,17 @@ it.each([
   ['check saved follow-up', 'client-followup', 'renewals'],
   ['paying customers gone quiet', 'client-inactivity', 'customers'],
   ['stalled trial', 'client-inactivity', 'customers'],
+  ['two people claimed the same client', 'staff-queue', 'home'],
+  ['refresh queue', 'staff-queue', 'home'],
+  ['called me twice', 'staff-queue', 'home'],
+  ['not today', 'staff-queue', 'home'],
+  ['duplicate call for the wrong company', 'client-privacy', 'tickets'],
+  ['charged twice and called twice', 'client-payment', 'payments'],
+  ['withdraw a pending invitation', 'client-invite-withdraw', 'customers'],
+  ['cancel an invite', 'client-invite-withdraw', 'customers'],
+  ['invitation withdrawal failed', 'client-invite-withdraw', 'customers'],
+  ['invite withdrawn wrong company', 'client-privacy', 'tickets'],
+  ['withdraw invitation employee left', 'client-departure', 'tickets'],
   ['replace invitation', 'client-invite-change', 'customers'],
   ['change invitation access', 'client-invite-change', 'customers'],
   ['check latest invitation', 'client-invite-change', 'customers'],
@@ -162,7 +226,35 @@ it.each([
   ['check invoice status', 'client-invoice-email', 'invoices'],
   ['first invoice missing', 'client-first-invoice', 'customers'],
   ['new subscription interrupted', 'client-first-invoice', 'customers'],
+  ['offer changed while reviewing', 'staff-offer', 'offers'],
+  ['discount code missing in demo pricing', 'staff-offer', 'offers'],
+  ['one place left on offer', 'staff-offer', 'offers'],
+  ['offer paused but charged twice', 'client-payment', 'payments'],
+  ['offer changed and shows wrong company', 'client-privacy', 'tickets'],
   ['stalled trial quote', 'client-quote', 'demos'],
+  ['no price book is published', 'staff-prices', 'demoPricing'],
+  ['no published plan is available for demo quotes', 'staff-prices', 'demoPricing'],
+  ['could not check demo prices', 'staff-prices', 'demoPricing'],
+  ['can I quote sample prices?', 'staff-prices', 'demoPricing'],
+  ['practice estimate', 'staff-prices', 'demoPricing'],
+  ['quote from a different company with sample prices', 'client-privacy', 'tickets'],
+  ['charged twice with sample prices', 'client-payment', 'payments'],
+  ['Review access', 'client-seats', 'tickets'],
+  ['unused seat', 'client-seats', 'tickets'],
+  ['member never signed in', 'client-seats', 'tickets'],
+  ['away for 30+ days', 'client-seats', 'tickets'],
+  ['seat counts could not be loaded', 'client-seats', 'tickets'],
+  ['wrong company in unused seats', 'client-privacy', 'tickets'],
+  ['trial needs handover', 'staff-sales-owner', 'my-work'],
+  ['check saved handover', 'staff-sales-owner', 'my-work'],
+  ['change renewal owner', 'staff-sales-owner', 'my-work'],
+  ['demo handover', 'staff-sales-owner', 'my-work'],
+  ['wrong company on demo handover', 'client-privacy', 'tickets'],
+  ['renewal owner double charge', 'client-payment', 'payments'],
+  ['needs handover', 'staff-ticket-owner', 'tickets'],
+  ['hand over ticket with overdue call', 'staff-ticket-owner', 'tickets'],
+  ['assign a support ticket', 'staff-ticket-owner', 'tickets'],
+  ['ticket owner for wrong company', 'client-privacy', 'tickets'],
   ['overdue call alert', 'client-callback', 'tickets'],
   ['missed support callback', 'client-callback', 'tickets'],
   ['Request a billing callback', 'client-callback', 'tickets'],
@@ -192,6 +284,13 @@ it.each([
   ['Check your answer', 'client-check', 'tickets'],
   ['Waiting for you', 'client-ticket', 'tickets'],
   ['Check owner', 'client-ticket', 'tickets'],
+  ['Move to People', 'client-plan-request', 'tickets'],
+  ['Ask for another change', 'client-plan-request', 'tickets'],
+  ['plan change ticket missing', 'client-plan-request', 'tickets'],
+  ['Retry same request', 'client-plan-request', 'tickets'],
+  ['plan request saved', 'client-plan-request', 'tickets'],
+  ['plan change request charged twice', 'client-payment', 'payments'],
+  ['wrong company on plan request', 'client-privacy', 'tickets'],
   ['Work disappeared', 'client-ticket', 'tickets'],
   ['With CLOR', 'client-ticket', 'tickets'],
   ['Retry same reply', 'client-ticket', 'tickets'],
@@ -203,8 +302,31 @@ it.each([
   ['branches CSV duplicate rows', 'client-import', 'tickets'],
   ['recheck unfinished rows', 'client-import', 'tickets'],
   ['subscription export missing rows', 'staff-export', 'subscriptions'],
+  ['next plan estimate', 'staff-export', 'subscriptions'],
+  ['missing regular price', 'client-renewal', 'subscriptions'],
+  ['missing renewal price', 'client-renewal', 'subscriptions'],
+  ['my offer ended', 'client-renewal', 'subscriptions'],
+  ['discount expired', 'client-renewal', 'subscriptions'],
+  ['missing regular price in MRR', 'staff-insight-rates', 'insights'],
+  ['missing regular price charged twice', 'client-payment', 'payments'],
+  ['another company missing regular price', 'client-privacy', 'tickets'],
+  ['regular plan price is missing', 'client-renewal', 'subscriptions'],
+  ['renewal price needs confirmation', 'client-renewal', 'subscriptions'],
+  ['renewal price needs confirmation charged twice', 'client-payment', 'payments'],
+  ['another company on renewal price needs confirmation', 'client-privacy', 'tickets'],
+  ['renewal estimate charged twice', 'client-payment', 'payments'],
   ['download users CSV', 'staff-users-export', 'users'],
+  ['directory sign-in', 'staff-users-export', 'users'],
+  ['user status filter', 'staff-users-export', 'users'],
+  ['directory download for another company', 'client-privacy', 'tickets'],
   ['export demo requests CSV', 'staff-demo-export', 'demos'],
+  ['demo download list changed', 'staff-demo-export', 'demos'],
+  ['trial follow-ups stopped in demo CSV', 'staff-demo-export', 'demos'],
+  ['another company in demo export', 'client-privacy', 'tickets'],
+  ['webhook failed', 'client-webhook', 'tickets'],
+  ['leave update missing in another app', 'client-webhook', 'tickets'],
+  ['payment webhook failed', 'client-payment', 'payments'],
+  ['webhook sent data to the wrong company', 'client-privacy', 'tickets'],
   ['Tally import duplicated vouchers', 'client-tally', 'tickets'],
   ['wrong company in a subscription export', 'client-privacy', 'tickets'],
   ['invoice under review', 'client-payment', 'payments'],
@@ -236,6 +358,8 @@ it('lists each client call once in help and in the shortcut picker', () => {
 
 it('keeps staff recovery and unrelated questions out of customer billing', () => {
   const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions('staff not signing in to Console', screens)).toMatchObject([{ path: '/sign-in' }]);
+  expect(suggestedGuides('staff not signing in to Console')).toEqual(['sign-in']);
   expect(operatorQuestions('console login failed', screens)).toMatchObject([{ path: '/sign-in' }]);
   for (const query of ['lost my phone and authenticator', 'paid leave', 'bank reconciliation', 'Books vendor payment']) {
     expect(operatorQuestions(query, screens).some(q => q.team === 'Billing')).toBe(false);
@@ -391,6 +515,8 @@ it('practises a first shift with feedback, a fresh start and no outgoing message
 
 it.each([
   ['demo quote did not save', 'Price or approval', 'Billing', 'demos'],
+  ['another plan change waiting on trial', 'Price or approval', 'Billing', 'demos'],
+  ['trial quote decision pending', 'Price or approval', 'Billing', 'demos'],
   ['free trial quote', 'Price or approval', 'Billing', 'demos'],
   ['demo pricing', 'Price or approval', 'Billing', 'demos'],
   ['quote shows wrong company', 'Wrong company', 'Support', 'tickets'],
@@ -441,6 +567,20 @@ it('expands the specific setup answer even when a general sign-in answer also ma
   expect(screen.getByText(/Alert the security lead/)).toBeVisible();
 });
 
+it('guides a Viewer through an uncertain plan request without sharing client information', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-plan-request" />);
+  expect(screen.getByText(/Retry same request/)).toHaveTextContent('Check Support');
+  expect(screen.getByText(/No change to the plan or invoice/)).toBeVisible();
+  expect(screen.getByText(/Before you finish/).parentElement).toHaveTextContent('one ticket');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('existing plan request');
+  expect(note).not.toMatch(/T-\d|@|₹/);
+});
+
 it('copies only the fixed staff note and leaves the search private', async () => {
   const user = userEvent.setup();
   const { default: OperatorGuide } = await import('./OperatorGuide');
@@ -484,7 +624,9 @@ it('separates the opener from the last progress update and keeps both out of cop
     { step: 'FIX_IN_PROGRESS', actor: 'Anu', note: 'private engineering note' },
     { kind: 'REQUEST', actor: 'Lee' },
   ] };
-  render(<IncidentBrief incident={incident} available alarm={{ state: 'ALARM' }} />);
+  const alarm = { id: incident.alarmId, state: 'ALARM' };
+  vi.spyOn(api, 'incidents').mockResolvedValue({ preview: false, reachable: true, alarms: [alarm], incidents: [incident] });
+  render(<IncidentBrief incident={incident} preview={false} validUntil={Date.now() + 300000} available alarm={alarm} />);
   expect(screen.getByText('Anu')).toBeVisible();
   expect(screen.queryByText('Lee')).toBeNull();
   await user.click(screen.getByText('Prepare an internal handover'));
@@ -529,7 +671,7 @@ it('keeps a repeated warning accessible without offering a duplicate tracking ac
 
 it('requires an actual later reading before describing a warning as cleared in a handover', () => {
   const show = changedAt => <IncidentBrief incident={{ id: 'earlier', alarmId: 'alert', detectedAt: 2000, events: [] }}
-    available alarm={{ id: 'alert', state: 'OK', changedAt }} />;
+    preview={false} validUntil={Date.now() + 300000} available alarm={{ id: 'alert', state: 'OK', changedAt }} />;
   const { rerender } = render(show(null));
   expect(screen.getByText(/Current status unknown/)).toBeInTheDocument();
   rerender(show(1000));
@@ -541,6 +683,8 @@ it('requires an actual later reading before describing a warning as cleared in a
 it('explains how to find an invitation and who can replace it', () => {
   const [answer] = operatorQuestions('invitation expired', Object.keys(guides).map(path => ({ path })));
   expect(answer.first).toContain('Search by email');
+  expect(answer.first).toContain('Check invitation emails');
+  expect(answer.first).toContain('without sending another email');
   expect(answer.contact).toContain('Support can search waiting and expired links');
   expect(answer.contact).toContain('Console cannot send links');
   expect(answer.verify).toContain('cancels the old one');
@@ -569,12 +713,27 @@ it('moves directly to help search and returns focus without leaving private text
   expect(input).toHaveValue('');
 });
 
+it.each(['call result unconfirmed', 'check latest history', 'saved call checked'])('explains how Sales can verify a lost callback result for %s', query => {
+  const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
+  expect(answer).toMatchObject({ id: 'client-demo', team: 'Sales', destination: 'demos' });
+  expect(answer.advice.hint).toContain('Check latest history');
+  expect(answer.advice.choices['Another person recorded it']).toContain('named colleague');
+  expect(answer.advice.choices['Result unconfirmed']).toContain('Check again');
+  expect(answer.advice.choices['Access lost']).toContain('authorised Sales lead');
+  expect(answer.advice.choices['Saved call checked']).toContain('Do not record it twice');
+  expect(answer.note).toContain('before another call');
+  expect(answer.verify).toContain('pause calls');
+  expect(answer.verify).toContain('owner and next date');
+});
+
 it('helps a first-time operator check a missed callback after trial setup', () => {
   const [answer] = operatorQuestions('waiting for a callback', Object.keys(guides).map(path => ({ path })));
   expect(answer.id).toBe('client-demo');
   expect(answer.first).toContain('India time');
   expect(answer.contact).toContain('latest call result, even if the trial has started');
   expect(answer.contact).toContain('Console cannot book or place calls');
+  expect(answer.contact).toContain('Check contact status');
+  expect(answer.contact).toContain('return only a call the client asked for');
   expect(answer.verify).toContain('What the team did');
 });
 
@@ -680,4 +839,308 @@ it('matches client consequences and role-specific actions only on the available 
   expect(matches.getByRole('link')).toHaveAttribute('href', '/releases');
   rerender(show('VIEWER'));
   expect(matches.queryByRole('link')).toBeNull();
+});
+
+it.each([
+  ['Sample prices', 'staff-prices'],
+  ['no price book yet', 'staff-prices'],
+  ['no suitable plan', 'staff-prices'],
+  ['Seats in use', 'client-seats'],
+  ['Not signing in', 'client-seats'],
+])('keeps the Home and page answers in sync for %s', (text, id) => {
+  expect(suggestedGuides(text)).toEqual([id]);
+  const [answer] = operatorQuestions(text, Object.keys(guides).map(path => ({ path })));
+  expect(answer.id).toBe(id);
+  expect(answer.advice.label).toBeTruthy();
+  expect(clientHelpHref(answer)).toBe('/control?task=operations&question=' + id);
+});
+
+it.each([
+  'showing old plan after upgrading', 'wrong plan after approval', 'approved quote still on trial', 'upgrade not showing',
+  'refresh billing', 'my plan has not changed', 'where is my new plan?',
+  'Books paid subscription still on trial', 'a paid plan still shows free trial',
+  'plan and seats still shows trial', 'subscription approved but still showing trial',
+  'the trial is still showing after upgrade', 'new plan missing after approval',
+])('helps a new operator check the agreed plan for "%s" in both search boxes', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)).toMatchObject([{ id: 'client-plan-check', destination: 'customers', team: 'Billing' }]);
+  expect(suggestedGuides(query)).toEqual(['client-plan-check']);
+});
+
+it.each([
+  ['wrong company after upgrade not showing', 'client-privacy'],
+  ['charged twice for a paid plan still showing trial', 'client-payment'],
+  ['I paid twice but the plan has not changed', 'client-payment'],
+  ['money left my account but still on trial', 'client-payment'],
+  ['still on trial how many days left', 'client-trial'],
+  ['I paid plan fee but still on trial', 'client-payment'],
+  ['paid subscription invoice but still on trial', 'client-payment'],
+  ['already paid but still on trial', 'client-payment'],
+  ['wrong plan after approval and invoice under review', 'client-payment'],
+  ['can I quote a trial price', 'client-quote'],
+  ['trial not opening', 'client-trial'],
+])('keeps the right escalation for "%s"', (query, id) => {
+  expect(suggestedGuides(query)[0]).toBe(id);
+});
+
+it('keeps trial approvals separate from other plan decisions in the Billing handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-quote" />);
+  const status = screen.getByLabelText('What does the trial show in Ops?');
+  for (const [choice, advice] of [
+    ['Quote awaiting approval', /person who asked cannot approve/],
+    ['Another plan change', /Check other change/],
+    ['Deadline passed', /confirm whether it went through/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(advice);
+  }
+  expect(screen.getByRole('link', { name: /Open Demo requests in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('compare the saved quote');
+  expect(note).not.toMatch(/deadline passed|another plan change|quote awaiting approval|https:/i);
+});
+
+it('gives the Viewer a read-only plan check and a private Billing note', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-plan-check" />);
+  expect(screen.getByText(/Refresh billing/)).toBeVisible();
+  const status = screen.getByLabelText('What does Plan & seats show?');
+  const advice = () => screen.getByRole('status', { name: 'Suggested next step' });
+  for (const [choice, text] of [
+    ['Free trial', /approval/i], ['Active with nothing unpaid', /estimate/i],
+    ['Price or seats differ', /before GST/], ['Could not load', /Support/],
+    ['Money left the account', /do not pay again/i],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(advice()).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toMatch(/approved quote/i);
+  expect(note).not.toMatch(/money left|payment confirmed|https:/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Free trial');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('What does Plan & seats show?')).toBeNull();
+});
+
+it('names the Ops Accounts screen for every account handover', () => {
+  const questions = clientQuestions.filter(q => q.destination === 'customers');
+  expect(questions.map(q => q.id)).toContain('client-first-invoice');
+  for (const question of questions) expect(question.workspace).toBe('Accounts');
+});
+
+it('walks a Viewer through each missing activity link outcome without copying a client status', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-report" />);
+  const status = screen.getByLabelText('Which status does the recipient see?');
+  for (const [choice, text] of [
+    ['No checks yet', /original filters/], ['Due or delayed', /30 minutes/],
+    ['Remind me tomorrow', /9 am India time/], ['Two links together', /report dates/],
+    ['Earlier link unconfirmed', /next link/], ['Link posted', /previous result/],
+    ['No new link or muted', /Only the recipient/], ['Paused', /skips missed/],
+    ['Access changed', /creator and the recipient/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Background jobs in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/health');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toMatch(/number of delayed checks/);
+  expect(note).not.toMatch(/access changed|https:|creator and the recipient/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('Which status does the recipient see?')).toBeNull();
+});
+
+it('guides a Viewer through user selections, roles and sign-in evidence without exposing the directory', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-users-export" />);
+  const status = screen.getByLabelText('What needs checking in Users?');
+  for (const [choice, text] of [
+    ['Fewer rows than expected', /ticked names/], ['Active or suspended', /specific company/],
+    ['Sign-in looks different', /most recent successful/], ['List changed', /roles again/],
+    ['Download unavailable', /Never borrow a sign-in/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain('selected people count');
+  expect(copy).not.toMatch(/@|https:|unavailable|suspended|ticked names/i);
+});
+
+it('helps a Viewer check demo download scope and paused trial contact without sharing a file', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-demo-export" />);
+  const status = screen.getByLabelText('What happened with the demo download?');
+  expect(screen.getByText(/This page only is selected first/)).toBeVisible();
+  for (const [choice, text] of [
+    ['Only one page arrived', /All matching rows/], ['More than 5,000 requests', /part of the list/],
+    ['List changed', /total stays the same/], ['Trial follow-ups stopped', /separately requested/],
+    ['Download unavailable', /Read-only staff cannot export/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Sales'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('selected pages');
+  expect(note).not.toMatch(/stopped|unavailable|https:|@|list changed/i);
+});
+
+it('guides a Viewer through invitation withdrawal without putting the reported status into a handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-invite-withdraw" />);
+  const status = screen.getByLabelText('What happened when the administrator tried to withdraw?');
+  for (const [choice, text] of [
+    ['Invitation changed', /newest request/], ['No reply or missing row', /does not prove withdrawal/],
+    ['Withdrawn', /another invitation/], ['Already joined', /cannot remove a member/],
+    ['Access changed', /account owner/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('latest request time');
+  expect(note).not.toMatch(/joined|withdrawn|https:|@|changed|missing row/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('What happened when the administrator tried to withdraw?')).toBeNull();
+});
+
+it('guides a Viewer through invitation delivery without putting the reported status into a handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-invitation" />);
+  const status = screen.getByLabelText('Which invitation status can the administrator see?');
+  for (const [choice, text] of [
+    ['Email stopped', /Support ticket/], ['Delivery unconfirmed', /recipient first/],
+    ['Delivery pending', /Wait for the current attempt/], ['Sent to the email service', /check spam/],
+    ['Already joined', /sign-in and app access/], ['Expired or withdrawn', /confirm why access was removed/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('last email request');
+  expect(note).not.toMatch(/expired|withdrawn|https:|access was removed/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('Which invitation status can the administrator see?')).toBeNull();
+});
+
+it('keeps the original attendance ticket and the private reader report separate from Engineering', () => {
+  const [question] = operatorQuestions('reader sync stopped', [{ path: '/integrations' }]);
+  expect(question.first).toContain('Report missing punches');
+  expect(question.contact).toContain('same ticket');
+  expect(question.contact).toContain('out of Console');
+  expect(question.verify).toContain('switch to the reporting company');
+  expect(question.verify).toContain('full register matches');
+  expect(question.note).not.toContain('Reader report at opening');
+});
+
+it.each(['check branch access', 'no active branch assigned', 'app roles do not match assigned branches', 'branch check'])('explains a blocked member without changing access for %s', query => {
+  const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
+  expect(answer).toMatchObject({ id: 'client-access', team: 'Support', destination: 'tickets' });
+  expect(answer.advice.choices['No active branch']).toContain('Avoid sending another invitation');
+  expect(answer.advice.choices['Role at another branch']).toContain('Roles by branch');
+  expect(answer.advice.choices['No warning']).toContain('exact task');
+  expect(answer.verify).toContain('only the intended company');
+});
+
+it.each(['trial countdown', 'stopped trial email', 'no trial email', 'trial ended email', 'number of days left changed'])('offers safe trial history checks for %s', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  const [question] = operatorQuestions(query, screens);
+  expect(question).toMatchObject({ id: 'staff-trial-mail', destination: 'renewals', team: 'Billing' });
+  expect(question.advice.choices['Countdown changed']).toContain('Leave it stopped');
+  expect(question.advice.choices['After trial ends']).toContain('no advance warning');
+  expect(operatorQuestions('charged twice ' + query, screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
+});
+
+it.each(['review prices in Insights', 'MRR', 'confirm regular price', 'monthly recurring revenue'])('helps staff explain %s and prioritises a reported charge', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)[0]).toMatchObject({ id: 'staff-insight-rates', destination: 'insights', team: 'Billing' });
+  expect(operatorQuestions('charged twice ' + query, screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
+});
+
+it('takes a Viewer to Insights and explains how Billing resolves a missing price', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-insight-rates" />);
+  expect(screen.getByRole('link', { name: 'Open Insights in Ops' })).toHaveAttribute('href', 'https://ops.clor.in/#/insights');
+  const status = screen.getByLabelText('What does Insights show?');
+  for (const [option, advice] of [
+    ['Confirm regular price', /draft on hold/], ['Zero amount', /add-ons and tax/],
+    ['Records changed', /before downloading/], ['Price still missing', /existing case open/],
+  ]) {
+    await user.selectOptions(status, option);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(advice);
+  }
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  expect(await navigator.clipboard.readText()).toContain('Review prices in Ops Insights');
+});
+
+it('guides a Viewer through renewal decisions and prepares a private Billing handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-export" />);
+  const status = screen.getByLabelText('What needs checking in Subscriptions?');
+  for (const [choice, text] of [
+    ['Price rises', /on or before renewal/], ['Blank or zero estimate', /blank is not zero/i],
+    ['Fewer rows than expected', /5,000 subscriptions/], ['List changed', /different page/],
+    ['Download unavailable', /Never borrow a sign-in/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain('price at renewal');
+  expect(copy).not.toMatch(/@|https:|unavailable|₹|5,000/i);
+});
+
+it('helps a Viewer distinguish a missing renewal price from a covered period', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-renewal" />);
+  const status = screen.getByLabelText('What does Plan & seats show?');
+  for (const [choice, text] of [
+    ['Renewal price needs confirmation', /earlier renewal ticket/], ['Estimate only', /issued invoice/],
+    ['Offer covers the plan', /paid add-ons/], ['Invoice already issued', /second payment/],
+    ['No confirmation yet', /Leave any draft unissued/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain('any issued invoice');
+  expect(copy).not.toMatch(/@|https:|unissued|₹/i);
 });

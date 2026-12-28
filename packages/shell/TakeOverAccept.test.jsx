@@ -32,6 +32,7 @@ describe('taking over a company', () => {
   it('says who set up which company, then makes the client’s login and takes it over', async () => {
     render(<TakeOverAccept token="t1" />);
     expect(await screen.findByText(/Meera of Meera & Co set up Bharat Stores for you on CLOR/)).toBeInTheDocument();
+    expect(screen.getByText(/starts a trial.*outside access as an Accountant/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ravi' } });
     fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: 'Sunrise#Ledger42' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create my account' }));
@@ -44,7 +45,8 @@ describe('taking over a company', () => {
     session.user = { email: 'Owner@bharat.in' };
     api.previewClientStart.mockResolvedValue({ ...START, hasLogin: true });
     render(<TakeOverAccept token="t2" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Take over Bharat Stores' }));
+    expect(await screen.findByText(/existing account.*outside access as an Accountant/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Take over Bharat Stores' }));
     await waitFor(() => expect(api.acceptClientStartSignedIn).toHaveBeenCalledWith('t2'));
   });
 

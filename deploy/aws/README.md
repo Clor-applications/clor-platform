@@ -199,16 +199,35 @@ instance, under its own user; its settings are in Parameter Store under
 image store, the serving one and the last migration from `/opt/clor/state`
 (written by `clor-server.sh`), backups from RDS.
 
-- Before replacing the Console service, have the database owner verify migration
-  `003_member_review.sql` on `clor_console`. Run the [read-only database check](../../console/api/scripts/check-database.sql)
-  through the approved PostgreSQL connection as `clor_console_app`. Follow the
-  [verification steps](../../docs/console/SETUP.md) and stop on any error. This
-  checks the member revision and required permissions. It does not run migrations,
-  replace a backup or prove that the new service is healthy.
-- New Console API image: build `console/api` for the live server's processor
+- Before replacing the Console service, follow the [database upgrade and check](../../docs/console/SETUP.md#upgrade-and-check-an-existing-console).
+  Verify the backup, migrations through `004_duty.sql` and the matching grants on
+  `clor_console`. Run the [read-only check](../../console/api/scripts/check-database.sql)
+  as `clor_console_app`. Keep the existing service running on any failure.
+  Check signed-in coverage separately before publishing the new page.
+- Build the Console API from a clean checkout of the approved commit. Check
+  `git status --porcelain` is empty. Pass `--build-arg CONSOLE_REVISION="$(git rev-parse HEAD)"`
+  when building `console/api` with Docker. Compare the full version in
+  `dist/console-revision` inside the image with the approved commit. A build
+  without this value reports an unknown service version. A page match cannot
+  substitute for it. Build for the live server's processor
   (the stack's `ApiArchitecture` output), push it to
   the `clor/console` repository, then on the server
-  `./clor-server.sh console <image>`. An API release does not touch it.
+  `./clor-server.sh console <image>`. Use the reviewed server script and
+  Compose file together. Verify the image reference and schedule one release
+  at a time. An API release does not replace the Console service.
+- The script starts a private copy with the proposed settings. Images with
+  `CONSOLE_RELEASE_CHECK` support run the same read-only SQL check before
+  listening. Older images only prove startup. Keep the manual database
+  check above for every release. Failure before the switch leaves the running
+  service in place. If the replacement fails to start, the script tries the
+  previous image and settings, checks its health and returns failure even
+  when recovery succeeds. On first installation there is no prior version.
+- On any failure, hold the web release. Check which version is running, sign
+  in and verify the current schedule. Ask the shift lead to confirm cover
+  privately if it is unclear. If recovery is unconfirmed, contact the
+  responsible engineer immediately. Avoid repeating any pending changes
+  until the schedule and Audit log agree. A health response alone cannot
+  confirm a staff sign-in or an actual handover.
 - New Console page: `npm run console:build`, then `wrangler pages deploy
   --branch main` in `console/web`.
 
@@ -221,13 +240,8 @@ The API's operator audit records who started each run.
 
 ### Cloud alerts and incidents
 
-Apply the Console migrations to `clor_console` before starting the new Console
-image. As the database owner, grant the Console's runtime role access to the
-incident table:
-
-```sql
-GRANT SELECT, INSERT, UPDATE ON console_incident TO clor_console_app;
-```
+The [Console database steps](../../docs/console/SETUP.md#upgrade-and-check-an-existing-console)
+include the grants for incidents. Complete them before starting the new image.
 
 Update the CLOR AWS stack to apply the server role's `cloudwatch:DescribeAlarms`
 permission. The Console reads the eight named metric alarms from `clor-alerts`.

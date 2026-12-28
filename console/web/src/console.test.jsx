@@ -140,6 +140,30 @@ describe('Releases', () => {
     expect(screen.queryByText('Record a pass')).toBeNull();
     expect(screen.queryByText('Leave unchanged')).toBeNull();
   });
+  it('keeps the Console service separate when the page matches but the older service cannot identify itself', async () => {
+    const user = userEvent.setup();
+    const page = { id: 'console', status: 'CHECKED', live: evidence.target, matched: true, history: [], hosts: [] };
+    const oldResponse = releases({ next: 'NOTHING', evidence: { ...evidence, rows: [page], status: 'CHECKED' } });
+    const real = await vi.importActual('./api');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => oldResponse })));
+    try {
+      const updated = await real.api.releases();
+      expect(updated.evidence.status).toBe('PARTIAL');
+      api.releases.mockResolvedValue(updated);
+      show(<Releases me={{ role: 'VIEWER' }} />);
+      expect(await screen.findByText('Console page', { selector: 'span' })).toBeVisible();
+      await user.click(screen.getByText('Console service', { selector: 'span.con-proof-name' }));
+      expect(screen.getAllByText(/service version is unknown/).length).toBeGreaterThan(0);
+      expect(screen.getByText(/whether recovery succeeded/)).toBeVisible();
+      expect(screen.queryByText('Record a pass')).toBeNull();
+      const service = { id: 'consoleService', status: 'DIFFERENT', live: 'b'.repeat(40), matched: false, history: [], hosts: [] };
+      const current = { ...oldResponse, evidence: { ...oldResponse.evidence, status: 'PARTIAL', consoleService: service } };
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => current });
+      expect((await real.api.releases({ handover: true })).evidence.rows).toEqual([page, service]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('focuses customer checks and shows a mismatched app before a separate waiting review', async () => {
     window.history.replaceState({}, '', '/releases?focus=publication');
     try {
@@ -311,6 +335,21 @@ describe('Releases', () => {
     await user.type(within(dialog).getByLabelText('Why'), 'Errors after release');
     await user.click(within(dialog).getByRole('button', { name: 'Roll back' }));
     await waitFor(() => expect(api.rollback).toHaveBeenCalledWith('clor-api-00127-622', 'Errors after release', 'clor-api-00131-abc'));
+  });
+
+  it.each([
+    [false, 'completed', 'success', 'Could not check'],
+    [true, 'queued', null, 'Queued'],
+    [true, 'in_progress', null, 'Running'],
+    [true, 'completed', 'cancelled', 'Stopped'],
+    [true, 'completed', 'timed_out', 'Failed'],
+    [true, 'completed', 'success', 'Passed'],
+  ])('shows only confirmed full results (%s, %s, %s)', async (testsAvailable, status, conclusion, label) => {
+    api.releases.mockResolvedValue(releases({ next: 'UNKNOWN', reachable: false, testsAvailable, tests: { status, conclusion, url: 'https://github.example/run' } }));
+    show(<Releases me={{ role: 'VIEWER' }} />);
+    const row = (await screen.findByText('Full tests')).closest('div');
+    expect(row).toHaveTextContent(label);
+    expect(Boolean(within(row).queryByRole('link'))).toBe(testsAvailable);
   });
 
   // protects=when the sources cannot be reached the page says so and offers no step; fails_when=a step is offered on unknown state; no_claim=none beyond protects
@@ -504,9 +543,12 @@ describe('signing in', () => {
     api.signInOptions.mockResolvedValue(options);
     render(<App />);
     await screen.findByRole('heading', { name: 'Sign in to the Console' });
-    await waitFor(() => expect(screen.queryAllByRole('link').map((a) => a.textContent)).toEqual(links));
-    expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
-    expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
+    // An empty link list also matches while the sign-in options are loading.
+    await waitFor(() => {
+      expect(screen.queryAllByRole('link').map(a => a.textContent)).toEqual(links);
+      expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
+      expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
+    });
   });
 
   // protects=a password sign-in sends the address and password typed, and a setup sends the code too; fails_when=the wrong call is made or a field is dropped; no_claim=the API checks them

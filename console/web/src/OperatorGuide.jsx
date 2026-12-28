@@ -92,6 +92,11 @@ export default function OperatorGuide({ current, screens, role, go }) {
                 <dt>Before you finish</dt><dd>{verify}</dd>
               </dl>
               {handover.team && <ClientHandover question={handover} />}
+              {['client-ticket', 'client-check'].includes(handover.id) && screens.some(s => s.path === '/monitoring') &&
+                <a href="/monitoring?focus=ticket" onClick={event => {
+                  follow('/monitoring?focus=ticket')(event);
+                  if (event.defaultPrevented) document.getElementById('monitor-ticket')?.focus();
+                }}>Find by ticket<ArrowRight size={16} aria-hidden="true" /></a>}
               {handover.team && screens.some(s => s.path === '/control') &&
                 <a href={clientHelpHref(handover)} onClick={follow(clientHelpHref(handover))}>Find Ops shortcuts<ArrowRight size={16} aria-hidden="true" /></a>}
               {(!handover.team || path !== '/control') && (current.path === path && (href === path || href === window.location.pathname + window.location.search) ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :

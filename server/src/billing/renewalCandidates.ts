@@ -25,8 +25,13 @@ export function renewalCandidates(now: Date, accountId?: string, q = '') {
     ), work AS (
       SELECT c.*, f."updatedAt" AS "lastChange", f."ownerId", f.version, f."nextAt", f."refusedAt", f.note, u."fullName" AS owner,
         (SELECT max(h."contactAt") FROM "RenewalFollowUp" h WHERE h."accountId"=c."accountId") AS "contactAt",
+        CASE WHEN i."paymentReviewId" IS NOT NULL THEN 'Payment under review'
+             WHEN i.status = 'ISSUED' AND nullif(i."payLinkId", '') IS NOT NULL THEN 'Check payment' END AS "paymentCheck",
         (c.status IN ('paused','past_due') OR c."suspendedAt" IS NOT NULL OR i."paymentReviewId" IS NOT NULL
+          OR (i.status = 'ISSUED' AND nullif(i."payLinkId", '') IS NOT NULL)
           OR i.status = 'VOID' OR c."periodAmount" > c."listAmount"
+          OR (c.status = 'active' AND c."offerEndsAt" <= finish AND c."listAmount" IS NULL
+              AND (i.id IS NULL OR i.status = 'DRAFT'))
           OR (c."openOffer" AND c."offerEndsAt" <= finish AND c."periodAmount" <> c."listAmount")
           OR (prev.total IS NOT NULL AND i.total <> prev.total)) IS TRUE AS attention
       FROM candidates c

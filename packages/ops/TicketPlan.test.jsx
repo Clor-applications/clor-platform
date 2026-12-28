@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { TicketPage } from './Tickets';
@@ -138,4 +139,169 @@ it.each([true, false])('keeps the choice of who acts next on a retry (Support %s
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   expect(send.mock.calls[0][1].keepWithSupport === true).toBe(keep);
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+});
+
+it('explains which deadline a reply completes and keeps it during an internal note', async () => {
+  const due = { ...saved, followUp: { ...plan, action: 'REPLY' } };
+  api.opsTicket.mockResolvedValue(due);
+  const send = vi.spyOn(api, 'opsTicketReply').mockResolvedValue({ ticket: { ...due, followUp: null, status: 'WAITING' }, told: false });
+  render(<TicketPage me={me} id="a" />);
+  expect(await screen.findByText(/Sending a reply completes/)).toHaveTextContent(/Dev.*11:00.*IST/);
+  const note = screen.getByRole('checkbox', { name: /Internal note/ });
+  fireEvent.click(note);
+  expect(screen.queryByText(/Sending a reply completes/)).toBeNull();
+  expect(screen.getByText(/A private note keeps/)).toBeVisible();
+  fireEvent.click(note);
+  fireEvent.change(screen.getByLabelText('Reply to Customer'), { target: { value: 'Please check the branch.' } });
+  fireEvent.click(await button('Send reply'));
+  expect(await screen.findByText(/Reply task completed/)).toHaveTextContent(/Email delivery is unconfirmed/);
+  expect(await button('Plan follow-up')).toBeEnabled();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('shows when a client response will complete the reminder and avoids promising to clear unrelated work', async () => {
+  const row = { ...saved, followUp: { ...plan, action: 'CHECK_CLIENT' } };
+  api.opsTicket.mockResolvedValue(row);
+  const send = vi.spyOn(api, 'opsTicketReply').mockResolvedValue({ ticket: row, told: true });
+  render(<TicketPage me={me} id="a" />);
+  expect(await screen.findByText(/A client reply or check result/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Reply to Customer'), { target: { value: 'Please try the existing invoice.' } });
+  fireEvent.click(await button('Send reply'));
+  expect(await screen.findByText(/email service accepted/)).toBeVisible();
+  expect(screen.queryByText(/Reply task completed/)).toBeNull();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+it('does not claim a replacement deadline was cleared after a retry', async () => {
+  const due = { ...saved, followUp: { ...plan, action: 'REPLY' } };
+  api.opsTicket.mockResolvedValue(due);
+  const send = vi.spyOn(api, 'opsTicketReply').mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ticket: saved, replayed: true });
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.change(await screen.findByLabelText('Reply to Customer'), { target: { value: 'Please confirm.' } });
+  fireEvent.click(await button('Send reply'));
+  const retry = await button('Retry same reply');
+  await waitFor(() => expect(retry).toHaveFocus());
+  fireEvent.click(retry);
+  expect(await screen.findByText(/already saved/)).toHaveFocus();
+  expect(screen.getByText('Call the client')).toBeVisible();
+  expect(screen.queryByText(/Reply task completed/)).toBeNull();
+  expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+});
+
+it('shows one name for an unchanged owner and avoids asking staff to hand it over', async () => {
+  api.opsTicket.mockResolvedValue(saved);
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Edit follow-up'));
+  fireEvent.click(await button('Review follow-up'));
+  expect(screen.getByText(/Stays with/)).toHaveTextContent('Dev');
+  expect(screen.queryByText(/Tell the new owner|Next owner/)).toBeNull();
+});
+
+const overdue = { ...ticket, status: 'WAITING', followUp: { action: 'CALL', dueAt: '2026-12-01T03:15:32.123Z' } };
+const moved = { ...overdue, assignedTo: saved.assignedTo, updatedAt: saved.updatedAt };
+
+async function transfer(row = overdue) {
+  api.opsTicket.mockResolvedValueOnce(row);
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button(row.assignedTo ? 'Hand over ticket' : 'Assign ticket'));
+  const owner = await screen.findByLabelText('Who will take this ticket?');
+  expect(owner).toHaveFocus();
+  expect(await button('Review owner')).toBeDisabled();
+  expect(screen.queryByLabelText('Due in India (IST)')).toBeNull();
+  if (row.assignedTo) expect(screen.queryByRole('option', { name: /Meena/ })).toBeNull();
+  fireEvent.change(owner, { target: { value: 's2' } });
+  fireEvent.click(await button('Review owner'));
+  expect(await screen.findByRole('heading', { name: 'Change owner for T-1002?' })).toHaveFocus();
+  expect(screen.getByText(/Next owner/)).toHaveTextContent('Dev');
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+}
+
+it('places focus on the owner as soon as the choices appear', async () => {
+  const frames = [];
+  render(<Profiler id="ticket" onRender={() => {
+    const picker = document.getElementById('tk-owner');
+    if (picker) frames.push(document.activeElement === picker);
+  }}><TicketPage me={me} id="a" /></Profiler>);
+  fireEvent.click(await button('Hand over ticket'));
+  await screen.findByLabelText('Who will take this ticket?');
+  expect(frames[0]).toBe(true);
+});
+
+it('leaves focus in a reply started while the owner list loads', async () => {
+  let finish;
+  api.opsTicketOwners.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Hand over ticket'));
+  const reply = screen.getAllByRole('textbox').find(el => el.tagName === 'TEXTAREA');
+  reply.focus();
+  fireEvent.change(reply, { target: { value: 'Checking the agreed time' } });
+  finish({ owners: [saved.assignedTo] });
+  await screen.findByLabelText('Who will take this ticket?');
+  expect(reply).toHaveFocus();
+  expect(reply).toHaveValue('Checking the agreed time');
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+});
+
+it('reviews an overdue promise without rescheduling and confirms the transfer by keyboard', async () => {
+  api.opsPlanTicket.mockResolvedValue({ ticket: moved });
+  await transfer();
+  expect(screen.getByText(/Overdue/).parentElement).toHaveTextContent(/8:45.*IST/);
+  expect(screen.getByText(/action and deadline stay/)).toHaveTextContent(/with the client/);
+  fireEvent.click(await button('Keep editing'));
+  expect(await button('Review owner')).toHaveFocus();
+  fireEvent.click(await button('Review owner'));
+  fireEvent.click(await button('Confirm owner'));
+  const confirmation = await screen.findByText(/Dev now owns T-1002/);
+  expect(confirmation).toHaveFocus();
+  expect(api.opsPlanTicket).toHaveBeenCalledWith('a', { action: 'transfer', previousOwnerId: 's1', assignedOperatorId: 's2', reviewedAt: ticket.updatedAt });
+  expect(screen.getByText(/Overdue/)).toBeVisible();
+});
+
+it('assigns a ticket without creating a follow-up', async () => {
+  api.opsPlanTicket.mockResolvedValueOnce({ ticket: { ...saved, followUp: null } });
+  await transfer({ ...ticket, assignedTo: null, followUp: null });
+  expect(screen.getByText(/No follow-up will be added/)).toBeVisible();
+  fireEvent.click(await button('Confirm owner'));
+  expect(await screen.findByText(/No deadline was added/)).toBeVisible();
+  expect(api.opsPlanTicket).toHaveBeenCalledWith('a', { action: 'transfer', previousOwnerId: null, assignedOperatorId: 's2', reviewedAt: ticket.updatedAt });
+});
+
+it.each(['lost reply', 'wrong owner', 'changed time', 'changed action', 'changed status', 'unchanged version'])('checks the owner after a transfer with %s', async outcome => {
+  const fresh = { ...moved };
+  if (outcome === 'wrong owner') fresh.assignedTo = ticket.assignedTo;
+  if (outcome === 'changed time') fresh.followUp = plan;
+  if (outcome === 'changed action') fresh.followUp = { ...overdue.followUp, action: 'REPLY' };
+  if (outcome === 'changed status') fresh.status = 'OPEN';
+  if (outcome === 'unchanged version') fresh.updatedAt = ticket.updatedAt;
+  if (outcome === 'lost reply') api.opsPlanTicket.mockRejectedValueOnce(new Error('offline'));
+  else api.opsPlanTicket.mockResolvedValueOnce({ ticket: fresh });
+  await transfer();
+  fireEvent.click(await button('Confirm owner'));
+  const check = await button('Check latest ticket');
+  await waitFor(() => expect(check).toHaveFocus());
+  expect(screen.queryByText(/now owns/)).toBeNull();
+  expect(screen.queryByText('Confirm owner')).toBeNull();
+  api.opsTicket.mockResolvedValueOnce(fresh);
+  fireEvent.click(check);
+  expect(await screen.findByText(outcome === 'lost reply' ? /Dev is the owner/ : /does not match/)).toBeVisible();
+  expect(api.opsPlanTicket).toHaveBeenCalledTimes(1);
+});
+
+it('offers no transfer to a viewer and no silent selection if the current owner is the only option', async () => {
+  api.opsTicket.mockResolvedValue(overdue);
+  const view = render(<TicketPage me={{ ...me, role: 'READ_ONLY' }} id="a" />);
+  await screen.findByText('Call the client');
+  expect(screen.queryByText('Hand over ticket')).toBeNull();
+  expect(api.opsTicketOwners).not.toHaveBeenCalled();
+  view.unmount();
+  api.opsTicketOwners.mockResolvedValueOnce({ owners: [ticket.assignedTo] });
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Hand over ticket'));
+  expect(await screen.findByText(/No eligible staff/)).toBeVisible();
+  fireEvent.click(await button('Retry owner list'));
+  expect(await screen.findByLabelText('Who will take this ticket?')).toHaveValue('');
+  fireEvent.click(await button('Cancel'));
+  expect(await button('Hand over ticket')).toBeVisible();
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
 });

@@ -135,14 +135,28 @@ export const api = {
   explore: () => call('GET', '/explore'),
   exploreRepository: (revision = 'main') => call('GET', `/explore/repository?${new URLSearchParams({ revision })}`),
   exploreFile: (path, revision) => call('GET', `/explore/file?${new URLSearchParams({ path, revision })}`),
+  duty: () => call('GET', '/monitoring/duty'),
+  changeDuty: body => call('POST', '/monitoring/duty', body),
   incidents: () => call('GET', '/monitoring/incidents'),
+  findTicket: code => call('POST', '/monitoring/ticket-lookup', { code }),
   supportReport: (handover, incidentId) => call('POST', '/monitoring/support-report', { handover, incidentId }),
   findRequest: (id, window) => call('POST', '/monitoring/request-lookup', { id, window }),
   attachRequest: (incidentId, evidence) => call('POST', `/monitoring/incidents/${incidentId}/requests`, { evidence }),
   trackIncident: (alarmId, detectedAt) => call('POST', '/monitoring/incidents', { alarmId, detectedAt }),
   confirmContact: (id, reviewedEvents, minutes) => call('POST', `/monitoring/incidents/${id}/contact`, { reviewedEvents, minutes }),
   advanceIncident: (id, step, note, reviewedTickets) => call('PATCH', `/monitoring/incidents/${id}`, { step, note, reviewedTickets }),
-  releases: () => call('GET', '/releases'),
+  releases: async ({ handover } = {}) => {
+    const release = await call('GET', handover ? '/releases?handover=1' : '/releases');
+    const proof = release?.evidence;
+    if (!proof?.rows?.some(row => row.id === 'console')) return release;
+    // The API sends this separately so older tabs can still render their known rows.
+    const service = proof.consoleService?.id === 'consoleService' ? proof.consoleService : null;
+    const rows = proof.rows.flatMap(row => row.id === 'console' ? [row, service || {
+      id: 'consoleService', live: null, matched: false, status: 'UNKNOWN', hosts: [], history: [],
+    }] : [row]);
+    const status = !service && ['CHECK', 'CHECKED'].includes(proof.status) ? 'PARTIAL' : proof.status;
+    return { ...release, evidence: { ...proof, rows, status } };
+  },
   recordReleaseCheck: (body) => call('POST', '/releases/evidence', body),
   releaseHealth: () => call('GET', '/releases/health'),
   explainRelease: () => call('POST', '/releases/health/explain'),

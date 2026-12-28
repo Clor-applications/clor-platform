@@ -1,3 +1,5 @@
+import { lockWorkOwner, workOwners } from '../services/ops/workOwners.js';
+import { trialContacts } from '../services/ops/trialContacts.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
 import { isDisplayCode } from '../services/displayCodes.js';
@@ -8,12 +10,13 @@ import { expired, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { APP_OF, publishedPlans, trialLengths, trialOffer, withImplied } from '../services/trialPlan.js';
 import { pausedRefusal } from '../services/platformSwitches.js';
 import { Router } from 'express';
+import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 import cors from 'cors';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
-import { operatorUserIds, requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { demoRequestLimiter } from '../middleware/rateLimit.js';
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
@@ -259,6 +262,7 @@ const shape = (r: any) => ({
   note: r.note,
   statusChangedAt: r.statusChangedAt,
   accountId: r.accountId,
+  trialContact: r.trialContact,
   assignedToUserId: r.assignedToUserId ?? null,
   assignedToName: r.assignedToName ?? null,
   followUpAt: r.followUpAt ?? null,
@@ -276,6 +280,13 @@ async function withOwners<T extends { assignedToUserId?: string | null }>(rows: 
   const users = ids.length ? await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.fullName || u.email]));
   return rows.map((r) => ({ ...r, assignedToName: r.assignedToUserId ? name.get(r.assignedToUserId) || null : null }));
+}
+
+async function withContactChecks<T extends { accountId: string | null; status: string; assignedToUserId?: string | null }>(rows: T[], db: PlatformDb = platformPrisma) {
+  const [named, checks] = await Promise.all([
+    withOwners(rows, db), trialContacts(rows.filter(r => r.status === 'ACCOUNT_CREATED').map(r => r.accountId), db),
+  ]);
+  return named.map(r => ({ ...r, trialContact: r.accountId && r.status === 'ACCOUNT_CREATED' ? checks.get(r.accountId) : undefined }));
 }
 
 const demoView = z.enum(['all', 'mine', 'due', 'unassigned', 'scheduled', 'mineOverdue', 'minePast']);
@@ -345,7 +356,6 @@ const contactMatches = (db: PlatformDb, { email, phone }: z.infer<typeof findLea
   });
 const leadRoles = ['SALES', 'SUPPORT', 'BILLING'] as const;
 const leadWriters = requireOperatorRole(...leadRoles);
-const hostRoles = ['SUPER_ADMIN', ...leadRoles];
 opsDemoRequestsRouter.post('/ops/demo-requests/find', leadWriters, (req, res) =>
   outsideTenant('ops: check existing leads', async () => {
     const parsed = findLead.safeParse(req.body);
@@ -451,11 +461,36 @@ function demoFilters(filters: z.infer<typeof listQuery>, me: string) {
   return { where, sort, checkedAt, range, byStatus, bySource, subsets, view };
 }
 
+// Compare the same ordered records across requests. A count alone misses a
+// replacement on another page and a trial refusal does not edit the lead.
+// This is a freshness check only. Role and step-up checks still apply.
+type ReviewRow = {
+  id: string; updatedAt: Date; accountId: string | null; status: string;
+  assignedToUserId: string | null; assignedToName: string | null;
+  trialContact?: { declined: boolean; next: string | null; demo: string | null };
+};
+function demoExportReview(operator: string, role: string, filters: z.infer<typeof listQuery>, page: number | null, rows: ReviewRow[]) {
+  const { status = 'all', view = 'all', source, dateBy, from, to } = filters;
+  const digest = createHash('sha256').update(JSON.stringify([operator, role, status, view, source, dateBy, from, to, page]));
+  let stopped = 0;
+  for (const row of rows) {
+    const trial = row.trialContact;
+    if (trial?.declined) stopped++;
+    digest.update(JSON.stringify([row.id, row.updatedAt, row.accountId, row.status, row.assignedToUserId,
+      row.assignedToName, trial?.declined, trial?.next, trial?.demo]));
+  }
+  return { version: digest.digest('hex'), stopped };
+}
+
 const exportQuery = z.strictObject({
   ...listQuery.shape,
-  expected: z.number().int().min(1).max(5000),
+  expected: z.number().int().min(1),
   hidden: hiddenColumns,
-}).omit({ page: true }).refine(validRange);
+  scope: z.enum(['page', 'all']).default('all'),
+  reviewedVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+}).refine(validRange).refine(input => input.scope === 'page'
+  ? input.page !== undefined && input.page * PAGE < input.expected
+  : input.page === undefined && input.expected <= 5000);
 
 // Re-evaluate relative dates and staff scope. Return only the visible contact
 // and list fields. The audit records the scope without copying lead details.
@@ -464,33 +499,39 @@ opsDemoRequestsRouter.post('/ops/demo-requests/export', leadWriters, requireOper
     res.set('Cache-Control', 'private, no-store');
     const parsed = exportQuery.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Check the filters and choose up to 5,000 requests.' });
-    const { expected, hidden, ...filters } = parsed.data;
+    const { expected, hidden, scope, page, reviewedVersion, ...filters } = parsed.data;
+    const changed = () => res.status(409).json({ error: 'Refresh the list and review the selected requests again.' });
+    if (!reviewedVersion) return changed();
+    const offset = (page ?? 0) * PAGE;
+    const size = scope === 'page' ? Math.min(PAGE, expected - offset) : expected;
     const operatorUserId = req.auth!.userId;
     const { where, sort, view } = demoFilters(filters, operatorUserId);
     const rows = await platformPrisma.$transaction(async tx => {
       if (await tx.demoRequest.count({ where }) !== expected) return null;
       const leads = await tx.demoRequest.findMany({
-        where, orderBy: [sort, { id: 'asc' }], take: expected,
+        where, orderBy: [sort, { id: 'asc' }], skip: offset, take: size,
         select: {
-          id: true, updatedAt: true, name: true, email: true, phone: true, company: true, city: true,
+          id: true, accountId: true, updatedAt: true, name: true, email: true, phone: true, company: true, city: true,
           source: true, status: true, followUpAt: true, demoAt: true, demoMinutes: true,
           createdAt: !hidden.includes('date'), apps: !hidden.includes('apps'), companySize: !hidden.includes('size'),
-          users: !hidden.includes('users'), assignedToUserId: !hidden.includes('owner'),
+          users: !hidden.includes('users'), assignedToUserId: true,
         },
       });
-      const named = await withOwners(leads, tx);
+      const named = await withContactChecks(leads, tx);
+      const review = demoExportReview(operatorUserId, res.locals.operatorRole, filters, page ?? null, named);
+      if (named.length !== size || review.version !== reviewedVersion) return null;
       await tx.operatorAuditEvent.create({ data: {
         operatorUserId, action: 'DEMO_LIST_EXPORTED', detail: {
-          ...filters, view, source: Boolean(filters.source), hidden, rows: leads.length,
+          ...filters, view, source: Boolean(filters.source), hidden, scope, ...(page !== undefined && { page }), rows: leads.length,
         },
       } });
-      return named.map(({ email, phone, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
+      return named.map(({ email, phone, accountId, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
         ...lead, contact: email || phone,
         ...(!hidden.includes('owner') && { assignedToName }),
         followUpAt: CALLBACK_STATUSES.includes(lead.status) ? followUpAt : null,
       }));
     }, { isolationLevel: 'RepeatableRead' });
-    if (!rows) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
+    if (!rows) return changed();
     res.json({ rows });
   }),
 );
@@ -502,17 +543,34 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
     const { page = 0 } = parsed.data;
     const { where, sort, checkedAt, range, byStatus, bySource, subsets, view } = demoFilters(parsed.data, req.auth!.userId);
-    const count = (key: keyof typeof subsets) => platformPrisma.demoRequest.count({ where: { AND: [range, byStatus, bySource, subsets[key]] } });
-    const byState = platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true, where: { AND: [range, bySource, subsets[view]] } });
-    const byOrigin = platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null }, AND: [range, byStatus, subsets[view]] } });
-    // Each menu shows counts within the other filters. Read one snapshot for totals and rows.
-    const [total, rows, counts, due, mine, unassigned, appointments, mineOverdue, minePast, sources] = await platformPrisma.$transaction([
-      platformPrisma.demoRequest.count({ where }),
-      platformPrisma.demoRequest.findMany({ where, orderBy: [sort, { id: 'asc' }], skip: page * PAGE, take: PAGE }),
-      byState,
-      count('due'), count('mine'), count('unassigned'), count('scheduled'), count('mineOverdue'), count('minePast'),
-      byOrigin,
-    ], { isolationLevel: 'RepeatableRead' });
+    res.set('Cache-Control', 'private, no-store');
+    const [total, requests, exportReview, counts, due, mine, unassigned, appointments, mineOverdue, minePast, sources] =
+      await platformPrisma.$transaction(async tx => {
+        const count = (key: keyof typeof subsets) => tx.demoRequest.count({ where: { AND: [range, byStatus, bySource, subsets[key]] } });
+        const byState = tx.demoRequest.groupBy({ by: ['status'], _count: true, where: { AND: [range, bySource, subsets[view]] } });
+        const byOrigin = tx.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null }, AND: [range, byStatus, subsets[view]] } });
+        // Each menu shows counts within the other filters. Read one snapshot for totals and rows.
+        const [total, rows, ...facets] = await Promise.all([
+          tx.demoRequest.count({ where }),
+          tx.demoRequest.findMany({ where, orderBy: [sort, { id: 'asc' }], skip: page * PAGE, take: PAGE }),
+          byState,
+          count('due'), count('mine'), count('unassigned'), count('scheduled'), count('mineOverdue'), count('minePast'),
+          byOrigin,
+        ]);
+        const named = await withContactChecks(rows, tx);
+        const requests = named.map(shape);
+        if (!named.length || res.locals.operatorRole === 'READ_ONLY') return [total, requests, undefined, ...facets] as const;
+        const review = (selected: ReviewRow[], index: number | null) =>
+          demoExportReview(req.auth!.userId, res.locals.operatorRole, parsed.data, index, selected);
+        // Only fetch the version and related keys beyond the visible page.
+        // Larger lists are page-only. Never load the rest of those lists.
+        const all = total > 5000 ? undefined : total === named.length ? named
+          : await withContactChecks(await tx.demoRequest.findMany({
+            where, orderBy: [sort, { id: 'asc' }], take: total,
+            select: { id: true, updatedAt: true, accountId: true, status: true, assignedToUserId: true },
+          }), tx);
+        return [total, requests, { page: review(named, page), all: all && review(all, null) }, ...facets] as const;
+      }, { isolationLevel: 'RepeatableRead' });
     res.json({
       total,
       page,
@@ -521,7 +579,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
       checkedAt,
       views: { due, mine, unassigned, scheduled: appointments, mineOverdue, minePast },
       sources: sources.map((x) => ({ source: x.source, count: Number(x._count) || 0 })).sort((a, b) => b.count - a.count),
-      requests: (await withOwners(rows)).map(shape),
+      requests, exportReview,
     });
   }),
 );
@@ -529,34 +587,13 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
 /** Who a lead can be given to: CLOR staff who can act (not read-only). Before /:id so "team" is not read as an id. */
 opsDemoRequestsRouter.get('/ops/demo-requests/team', (req, res) =>
   outsideTenant('ops: demo request team', async () => {
-    const owners = operatorUserIds();
-    const staff = await platformPrisma.user.findMany({
-      where: {
-        isActive: true, totpEnabledAt: { not: null },
-        OR: [{ id: { in: [...owners] } }, { platformOperator: { active: true, role: { in: hostRoles } } }],
-      },
-      select: { id: true, fullName: true, email: true, platformOperator: { select: { role: true } } },
-    });
+    const team = await workOwners('demo');
     res.set('Cache-Control', 'private, no-store');
-    res.json({ me: req.auth!.userId, team: staff.map(s => ({
-      userId: s.id, name: s.fullName || s.email, role: owners.has(s.id) ? 'SUPER_ADMIN' : s.platformOperator?.role,
-    })).sort((a, b) => a.name.localeCompare(b.name)) });
+    res.json({ me: req.auth!.userId, team: team.sort((a, b) => a.name.localeCompare(b.name)) });
   }),
 );
 
 const unavailableHost = { code: 'DEMO_HOST_UNAVAILABLE', error: 'This person cannot take new work. Choose another team member and save the request first.' };
-
-// Serialize bookings even for a host with no slots. Keep access stable until the handover commits.
-async function lockDemoHost(tx: PlatformDb, host: string) {
-  const users = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "User" WHERE id = ${host} AND "isActive" AND "totpEnabledAt" IS NOT NULL FOR NO KEY UPDATE`;
-  if (!users.length) return false;
-  if (operatorUserIds().has(host)) return true;
-  const staff = await tx.$queryRaw<{ userId: string }[]>`
-    SELECT "userId" FROM "PlatformOperator"
-    WHERE "userId" = ${host} AND active AND role = ANY(${hostRoles}::text[]) FOR SHARE`;
-  return staff.length > 0;
-}
 
 async function matchingTrial(email: string) {
   const signup = await platformPrisma.trialSignup.findFirst({
@@ -641,11 +678,18 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id/setup', requireOperatorRole('S
 opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
   outsideTenant('ops: one demo request', async () => {
     const id = String(req.params.id);
-    // Read the quote, its latest decision and any other blocking request from
-    // one snapshot. A client may be checking after losing a confirmation.
-    const { r, waiting, decision } = await platformPrisma.$transaction(async tx => {
-      const r = await tx.demoRequest.findUnique({ where: { id } });
-      if (!r?.quoteId || !r.quote || !r.accountId) return { r, waiting: null, decision: null };
+    // A lost response must be checked against the history for the same
+    // request version, including any change to the linked trial.
+    const { r, waiting, decision, events } = await platformPrisma.$transaction(async tx => {
+      const lead = await tx.demoRequest.findUnique({ where: { id } });
+      if (!lead) return { r: null, events: [], waiting: null, decision: null };
+      const [r] = await withContactChecks([lead], tx);
+      const events = await tx.operatorAuditEvent.findMany({
+        where: { detail: { path: ['demoRequestId'], equals: id } },
+        orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 50,
+        select: { id: true, operatorUserId: true, action: true, at: true, detail: true },
+      });
+      if (!r.quoteId || !r.quote || !r.accountId) return { r, events, waiting: null, decision: null };
       const now = new Date();
       const waiting = r.quoteConvertedAt ? null : await waitingFor(r.accountId, tx, now);
       const last = canReviewTrialQuote(res.locals.operatorRole) ? await tx.opsApproval.findFirst({
@@ -656,11 +700,10 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
       const decision = last && (!r.quoteConvertedAt || last.status === 'APPROVED') ? {
         id: last.id, requestedAt: last.createdAt, expiresAt: last.expiresAt, status: statusOf(last, now), decidedAt: last.decidedAt,
       } : null;
-      return { r, waiting, decision };
+      return { r, events, waiting, decision };
     }, { isolationLevel: 'RepeatableRead' });
     if (!r) return res.status(404).json({ error: 'No such request' });
     res.setHeader('Cache-Control', 'private, no-store');
-    const events = await platformPrisma.operatorAuditEvent.findMany({ where: { detail: { path: ['demoRequestId'], equals: id } }, orderBy: { at: 'desc' }, take: 50 });
     const people = await platformPrisma.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.operatorUserId))] } }, select: { id: true, fullName: true } });
     const who = new Map(people.map((p) => [p.id, p.fullName]));
     const account = r.accountId ? await platformPrisma.account.findUnique({ where: { id: r.accountId }, select: { id: true, name: true, code: true } }) : null;
@@ -672,8 +715,11 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
       expired: expired(saved.validThrough), pending: Boolean(waiting), approvalId: waiting?.id ?? null, decision,
       otherPending: Boolean(waiting && canReviewTrialQuote(res.locals.operatorRole) && waiting.id !== decision?.id) } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
-    const [withName] = await withOwners([r]);
-    res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
+    const history = events.map(e => ({
+      id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail,
+      ...(e.action === 'DEMO_CALLBACK_RECORDED' && { mine: e.operatorUserId === req.auth!.userId }),
+    }));
+    res.json({ request: shape(r), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history });
   }),
 );
 
@@ -700,7 +746,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
     const saved = await platformPrisma.$transaction(async tx => {
       const r = await tx.demoRequest.findUnique({ where: { id } });
       if (!r?.followUpAt || !CALLBACK_STATUSES.includes(r.status) || +r.updatedAt !== Date.parse(reviewedAt)) return null;
-      if (followUpAt && r.assignedToUserId && !await lockDemoHost(tx, r.assignedToUserId)) return 'staff';
+      if (followUpAt && r.assignedToUserId && !await lockWorkOwner(tx, 'demo', r.assignedToUserId)) return 'staff';
       const status = outcome === 'REACHED' && r.status === 'NEW' ? 'CONTACTED' : r.status;
       const updatedAt = new Date(Math.max(Date.now(), +r.updatedAt + 1));
       const changed = await tx.demoRequest.updateMany({
@@ -710,6 +756,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
       if (!changed.count) return null;
       await audit(req, 'DEMO_CALLBACK_RECORDED', {}, {
         demoRequestId: id, outcome, previous: r.followUpAt, at: followUpAt, from: r.status, to: status, note: note || undefined,
+        reviewedAt: r.updatedAt.toISOString(), savedAt: updatedAt.toISOString(),
       }, { tx, customerLog: false });
       return { id, updatedAt, outcome, followUpAt, status };
     });
@@ -772,7 +819,7 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     const result = await platformPrisma.$transaction(async (tx) => {
       const newCall = followUpAt && followUpAt.getTime() !== r.followUpAt?.getTime();
       if (host && (handingOff || booking || newCall)) {
-        if (!await lockDemoHost(tx, host)) return 'staff';
+        if (!await lockWorkOwner(tx, 'demo', host)) return 'staff';
         if ((handingOff || booking) && demoAt && demoMinutes) {
           const others = await tx.demoRequest.findMany({
             where: { id: { not: id }, assignedToUserId: host, demoAt: {

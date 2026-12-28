@@ -1344,6 +1344,17 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+  /* Branch cards have a separate sorting control. Keep the accessible
+     column headers inside the clipped heading, clear of the first card. */
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-br-table thead th {
+    display: block;
+    position: static !important;
+    height: 1px !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+    border: 0 !important;
+  }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-co-table, .ws-br-table) thead button { display: none; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-co-table, .ws-br-table, .ws-co-table tbody, .ws-br-table tbody) { display: block; width: 100%; min-width: 0; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-co-table, .ws-br-table) tbody tr {

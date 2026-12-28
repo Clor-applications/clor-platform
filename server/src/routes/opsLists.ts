@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DIRECTORY_PAGE, directoryEntries, directoryQuery, directoryVersion } from '../services/ops/directory.js';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
@@ -138,66 +139,30 @@ opsListsRouter.get('/ops/organisations', (req, res) =>
 );
 
 /* ------------------------------------------------------------------ users */
-const userQuery = z.object({
-  q: text,
-  account: id,
-  status: z.enum(['all', 'active', 'locked', 'deactivated', 'never']).optional(),
-  sort: z.enum(['recent', 'oldest', 'nameAsc', 'nameDesc']).default('recent'),
-  exportCount: z.coerce.number().int().min(1).max(5000).optional(),
-  signIn: z.enum(['all', 'twofactor', 'password', 'sso']).optional(),
-  page,
-});
 const ROLE_RANK = ['OWNER', 'ADMIN', 'BILLING_ADMIN', 'MEMBER'];
 
 /** Every person who can sign in, across accounts: their accounts and companies, highest role, how they sign in, when last, and their state. */
 opsListsRouter.get('/ops/users', (req, res) =>
   outsideTenant('ops: users', async () => {
-    const parsed = userQuery.safeParse(req.query);
-    if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { q = '', account, status = 'all', signIn = 'all', sort, exportCount, page: p = 0 } = parsed.data;
+    const parsed = directoryQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the filters and selected rows before trying again.' });
+    const { q, account, status, signIn, sort, exportCount, exportScope, page, reviewedVersion, positions } = parsed.data;
+    const operatorUserId = req.auth!.userId;
     res.set('Cache-Control', 'private, no-store');
     const read = async (db: PlatformDb) => {
-      const now = new Date();
-      const and: any[] = [];
-      if (q) and.push({ OR: [{ email: { contains: q, mode: 'insensitive' } }, { fullName: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }, { id: q }] });
-      if (account) {
-        const members = await db.accountMembership.findMany({ where: { accountId: account }, select: { userId: true } });
-        and.push({ OR: [{ accountId: account }, { id: { in: members.map((m) => m.userId) } }] });
-      }
-      if (status === 'active') and.push({ isActive: true, OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }] });
-      if (status === 'locked') and.push({ lockedUntil: { gt: now } });
-      if (status === 'deactivated') and.push({ isActive: false });
-      if (status === 'never') and.push({ lastLoginAt: null });
-      if (signIn === 'twofactor') and.push({ OR: [{ totpEnabledAt: { not: null } }, { smsTwoFactorEnabledAt: { not: null } }] });
-      if (signIn === 'password') and.push({ totpEnabledAt: null, smsTwoFactorEnabledAt: null });
-      if (signIn === 'sso') {
-        const sso = await db.authEvent.groupBy({ by: ['userId'], where: { eventType: 'LOGIN_SUCCESS', detail: { startsWith: 'SSO ' }, userId: { not: null } } });
-        and.push({ id: { in: sso.map((e) => e.userId).filter(Boolean) as string[] } });
-      }
-      const where = and.length ? { AND: and } : {};
-      const [total, users] = await Promise.all([
-        db.user.count({ where }),
-        /* Named fields only: never the password hash, the authenticator secret or recovery codes. */
-        db.user.findMany({
-          where,
-          orderBy: sort === 'nameAsc' || sort === 'nameDesc'
-            ? [{ fullName: sort === 'nameAsc' ? 'asc' : 'desc' }, { id: 'asc' }]
-            : [{ lastLoginAt: { sort: sort === 'oldest' ? 'asc' : 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-          skip: exportCount ? 0 : p * PAGE,
-          take: exportCount ?? PAGE,
-          select: { id: true, fullName: true, email: true, code: true, accountId: true, isActive: true, leftAt: true, lockedUntil: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true, emailVerifiedAt: true, createdAt: true, platformOperator: { select: { role: true } } },
-        }),
-      ]);
-      if (exportCount && total !== exportCount) return null;
-      const ids = users.map((u) => u.id);
-      const [memberships, companies, logins] = await Promise.all([
-        db.accountMembership.findMany({ where: { userId: { in: ids } }, select: { userId: true, accountId: true, role: true, status: true } }),
+      if (exportCount && (!exportScope || !reviewedVersion)) return null;
+      const checkedAt = new Date();
+      const directory = await directoryEntries(db, parsed.data, checkedAt);
+      if (!directory) return null;
+      const { users, total, all } = directory;
+      const ids = users.map(u => u.id);
+      const [memberships, companies] = await Promise.all([
+        db.accountMembership.findMany({ where: { userId: { in: ids } }, select: { userId: true, accountId: true, role: true, status: true },
+          orderBy: [{ createdAt: 'asc' }, { accountId: 'asc' }] }),
         db.userOrgMembership.groupBy({ by: ['userId'], where: { userId: { in: ids } }, _count: true }),
-        db.authEvent.findMany({ where: { userId: { in: ids }, eventType: 'LOGIN_SUCCESS' }, orderBy: { createdAt: 'desc' }, distinct: ['userId'], select: { userId: true, detail: true } }),
       ]);
       const titles = await accountTitles([...memberships.map((m) => m.accountId), ...users.map((u) => u.accountId)], db);
       const companiesBy = new Map(companies.map((c) => [c.userId, Number(c._count) || 0]));
-      const loginBy = new Map(logins.map((l) => [l.userId, l.detail]));
       const byUser = new Map<string, typeof memberships>();
       for (const membership of memberships) {
         const group = byUser.get(membership.userId) ?? [];
@@ -209,21 +174,6 @@ opsListsRouter.get('/ops/users', (req, res) =>
         const live = mine.filter((m) => m.status !== 'SUSPENDED');
         const roles = (live.length ? live : mine).map((m) => m.role);
         const highest = ROLE_RANK.find((r) => roles.includes(r)) || roles[0] || null;
-        const last = loginBy.get(u.id) || '';
-        const method = last.startsWith('SSO ') ? 'sso' : 'password';
-        const state = !u.isActive
-          ? u.leftAt
-            ? 'left'
-            : 'deactivated'
-          : u.lockedUntil && u.lockedUntil > now
-            ? 'locked'
-            : mine.length && !live.length
-              ? 'suspended'
-              : !mine.length
-                ? 'no-membership'
-                : !u.lastLoginAt
-                  ? 'never'
-                  : 'active';
         return {
           id: u.id,
           name: u.fullName,
@@ -232,24 +182,34 @@ opsListsRouter.get('/ops/users', (req, res) =>
           accounts: (mine.length ? mine.map((m) => m.accountId) : [u.accountId]).map((a) => ({ id: a, name: titles.get(a)?.name || 'A customer' })),
           companies: companiesBy.get(u.id) || 0,
           role: highest,
-          signIn: { method, provider: method === 'sso' ? last.slice(4).trim() || null : null, twoFactor: Boolean(u.totpEnabledAt || u.smsTwoFactorEnabledAt) },
+          signIn: { method: u.method, provider: u.provider, twoFactor: u.authenticator || u.sms, authenticator: u.authenticator, sms: u.sms },
           lastLoginAt: u.lastLoginAt,
           createdAt: u.createdAt,
-          staff: u.platformOperator?.role || null,
-          status: state,
+          staff: u.staff,
+          status: u.status,
         };
       });
-      if (!exportCount) return { users: rows, total, page: p, pageSize: PAGE };
+      const start = page * DIRECTORY_PAGE;
+      const visible = all ? rows.slice(start, start + DIRECTORY_PAGE) : rows;
+      const version = (index: number | null, items: typeof rows) =>
+        directoryVersion(operatorUserId, res.locals.operatorRole, parsed.data, index, items);
+      if (!exportCount) return {
+        users: visible, total, checkedAt, page, pageSize: DIRECTORY_PAGE,
+        exportReview: visible.length ? { page: version(page, visible), all: all ? version(null, rows) : undefined } : undefined,
+      };
+      if (version(all ? null : page, rows) !== reviewedVersion) return null;
+      const chosen = positions ? positions.map(i => visible[i]) : rows;
+      if (chosen.some(row => !row)) return null;
       await db.operatorAuditEvent.create({ data: {
-        operatorUserId: req.auth!.userId, action: 'USER_LIST_EXPORTED',
-        detail: { rows: total, status, signIn, sort, account, searched: Boolean(q) },
+        operatorUserId, action: 'USER_LIST_EXPORTED',
+        detail: { rows: chosen.length, status, signIn, sort, account, searched: Boolean(q),
+          scope: exportScope, ...(!all && { page }) },
       } });
-      return { rows: rows.map(({ id, name, email, accounts, companies, role, signIn, lastLoginAt, status }) => ({
+      return { rows: chosen.map(({ id, name, email, accounts, companies, role, signIn, lastLoginAt, status }) => ({
         id, name, email, accounts: accounts.map(a => a.name), companies, role, signIn, lastLoginAt, status,
       })) };
     };
-    // Resolve all memberships and names against the same snapshot for the download.
-    const result = exportCount ? await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' }) : await read(platformPrisma);
+    const result = await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' });
     if (!result) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
     res.json(result);
   }),

@@ -130,7 +130,7 @@ describe('the audit log and home', () => {
     const before = (await request(app).get('/api/ops/home').set(reader.h).expect(200)).body;
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 14 });
     await platformPrisma.subscription.update({ where: { accountId: c.accountId }, data: { trialEndsAt: new Date(Date.now() + 3_600_000) } });
-    const older = await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'ISSUED', number: `T/${Date.now()}/1`, total: 590000, dueDate: new Date('2020-01-05') } });
+    const older = await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'ISSUED', number: `T/${Date.now()}/1`, total: 590000, payLinkId: 'private-checkout', dueDate: new Date('2020-01-05') } });
     await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'ISSUED', number: `T/${Date.now()}/2`, total: 118000, dueDate: new Date('2020-02-05') } });
     /* Not overdue: paid, or not due yet. */
     await platformPrisma.billingInvoice.create({ data: { accountId: c.accountId, status: 'PAID', total: 100, dueDate: new Date('2020-01-01') } });
@@ -156,7 +156,8 @@ describe('the audit log and home', () => {
       expect(h.work.trials.items[0]).toMatchObject({ accountId: c.accountId, customer: expect.stringMatching(/^Ops Co /) });
       expect(h.work.invoices.total).toBe(h.invoicesOverdue);
       expect(h.work.invoices.items.slice(0, 2).map((i: any) => i.id)).toEqual([older.id, expect.any(String)]);
-      expect(h.work.invoices.items[0]).toMatchObject({ number: older.number, total: 590000, accountId: c.accountId, customer: expect.stringMatching(/^Ops Co /) });
+      expect(h.work.invoices.items[0]).toMatchObject({ number: older.number, total: 590000, paymentStarted: true, accountId: c.accountId, customer: expect.stringMatching(/^Ops Co /) });
+      expect(h.work.invoices.items[0]).not.toHaveProperty('payLinkId');
       expect(h.work.tickets.total).toBe(before.work.tickets.total + 2);
       /* Urgent before unassigned, though the unassigned one has waited longer. */
       expect(h.work.tickets.items[0]).toMatchObject({ id: urgent.id, code: `T-${urgent.number}`, subject: 'Payroll will not run', priority: 'URGENT', assigned: true });
@@ -174,6 +175,36 @@ describe('the audit log and home', () => {
     expect((await request(app).get('/api/ops/home').set({ Authorization: `Bearer ${c.token}` }).expect(403)).body.code).toBe('OPERATOR_ONLY');
   }, 120_000);
 
+  it('matches the approval detail permissions on Home for the requester, reviewers and observers', async () => {
+    const requester = await staff('BILLING');
+    const customer = await company('waiting');
+    const asked = await platformPrisma.opsApproval.create({ data: {
+      kind: 'DEAL', accountId: customer.accountId, requestedBy: requester.userId, summary: 'Monthly price',
+      reason: 'Test price', payload: {}, expiresAt: new Date(Date.now() + 30_000),
+    } });
+    for (const [operator, mine, canDecide] of [
+      [requester, true, false], [await staff('BILLING'), false, true], [await staff('SUPER_ADMIN'), false, true],
+      [await staff('SUPPORT'), false, false], [await staff('READ_ONLY'), false, false],
+    ] as const) {
+      const home = (await request(app).get('/api/ops/home').set(operator.h).expect(200)).body;
+      const row = home.work.approvals.items.find((a: any) => a.id === asked.id);
+      const detail = (await request(app).get('/api/ops/approvals').query({ id: asked.id }).set(operator.h).expect(200)).body.approvals[0];
+      expect(detail).toMatchObject({ id: asked.id, mine, canDecide });
+      expect(row).toMatchObject({ id: asked.id, mine, canDecide, expiresAt: detail.expiresAt });
+      expect(row).not.toHaveProperty('requestedBy');
+      expect(row).not.toHaveProperty('payload');
+      const mark = { key: 'approvals:' + asked.id, kind: 'MINE' };
+      const result = await request(app).post('/api/ops/home/marks').set(operator.h).send(mark).expect(canDecide ? 200 : 403);
+      if (canDecide) await request(app).delete('/api/ops/home/marks').set(operator.h)
+        .send({ ...mark, reviewedMark: result.body.marks.mine[mark.key].markId }).expect(200);
+    }
+    await platformPrisma.opsApproval.update({ where: { id: asked.id }, data: { expiresAt: new Date(Date.now() - 1) } });
+    const reviewer = await staff('BILLING');
+    await request(app).post('/api/ops/home/marks').set(reviewer.h)
+      .send({ key: 'approvals:' + asked.id, kind: 'MINE' }).expect(409);
+    expect((await platformPrisma.opsApproval.findUniqueOrThrow({ where: { id: asked.id } })).status).toBe('PENDING');
+  });
+
   it('shows five of each kind and counts the rest', async () => {
     const reader = await staff('READ_ONLY');
     const c = await company('many');
@@ -186,6 +217,31 @@ describe('the audit log and home', () => {
 });
 
 describe('marks on the Home queue', () => {
+  it('keeps one reviewer when two colleagues take a row together and rejects a stale handover', async () => {
+    const a = await staff('SALES');
+    const b = await staff('SUPPORT');
+    const owner = await staff('SUPER_ADMIN');
+    const key = `quiet:joint${Date.now()}`;
+    const url = '/api/ops/home/marks';
+    const take = (who: typeof a, reviewedMark?: string) => request(app).post(url).set(who.h).send({ key, kind: 'MINE', reviewedMark });
+    const [first, second] = await Promise.all([take(a), take(b)]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const [won, other] = first.status === 200 ? [first, b] : [second, a];
+    const initial = won.body.marks.mine[key].markId;
+    expect(initial).toBeTruthy();
+    expect(await platformPrisma.opsQueueMark.count({ where: { key, kind: 'MINE' } })).toBe(1);
+    const next = (await take(other, initial).expect(200)).body.marks.mine[key].markId;
+    expect(next).not.toBe(initial);
+    await take(owner, initial).expect(409);
+    await request(app).delete(url).set(owner.h).send({ key, kind: 'MINE', reviewedMark: initial }).expect(409);
+    const held = await platformPrisma.opsQueueMark.findMany({ where: { key, kind: 'MINE' } });
+    expect(held).toMatchObject([{ id: next, operatorUserId: other.userId }]);
+    await request(app).delete(url).set(owner.h).send({ key, kind: 'MINE', reviewedMark: next }).expect(200);
+    await take(a, next).expect(409);
+    expect(await platformPrisma.opsQueueMark.count({ where: { key } })).toBe(0);
+  });
+
+
   it('"Mine" shows who is on a row to everybody; "Not today" puts it away for that person alone, until tomorrow', async () => {
     const sales = await staff('SALES');
     const support = await staff('SUPPORT');
@@ -195,6 +251,8 @@ describe('marks on the Home queue', () => {
     const marksOf = async (who: { h: Record<string, string> }) => (await request(app).get('/api/ops/home').set(who.h).expect(200)).body.marks;
 
     await request(app).post(url).set(reader.h).send({ key, kind: 'MINE' }).expect(403);
+    await request(app).post(url).set(reader.h).send({ key, kind: 'LATER' }).expect(403);
+    await request(app).delete(url).set(reader.h).send({ key, kind: 'MINE' }).expect(403);
     await request(app).post(url).set(sales.h).send({ key: 'nothing:here', kind: 'MINE' }).expect(400);
     await request(app).post(url).set(sales.h).send({ key, kind: 'SOMETHING' }).expect(400);
 
@@ -204,12 +262,15 @@ describe('marks on the Home queue', () => {
     expect((await marksOf(support)).mine[key].me).toBe(false);
     expect((await marksOf(reader)).mine[key].name).toBeTruthy();
     /* Somebody else cannot let it go for them, but can take it over; then there is one holder, not two. */
-    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE' }).expect(200);
+    const reviewedMark = taken.mine[key].markId;
+    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE', reviewedMark }).expect(403);
     expect((await marksOf(sales)).mine[key].me).toBe(true);
-    await request(app).post(url).set(support.h).send({ key, kind: 'MINE' }).expect(200);
+    await request(app).post(url).set(support.h).send({ key, kind: 'MINE' }).expect(409);
+    const changed = await request(app).post(url).set(support.h).send({ key, kind: 'MINE', reviewedMark }).expect(200);
     expect((await marksOf(sales)).mine[key].me).toBe(false);
     expect(await platformPrisma.opsQueueMark.count({ where: { key, kind: 'MINE' } })).toBe(1);
-    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE' }).expect(200);
+    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE' }).expect(409);
+    await request(app).delete(url).set(support.h).send({ key, kind: 'MINE', reviewedMark: changed.body.marks.mine[key].markId }).expect(200);
     expect((await marksOf(sales)).mine[key]).toBeUndefined();
 
     /* Not today: only the person who said it, and only until the next morning in India. */
@@ -241,5 +302,8 @@ describe('audit words', () => {
     expect(words).toContain('Step manual');
     expect(words).not.toMatch(/invoiceId|auto:|kind:|reason:/);
     expect(auditDetails(null)).toBe('');
+    expect(auditDetails({ scope: 'page', page: 0, rows: 50 }, 'SUBSCRIPTION_LIST_EXPORTED')).toBe('Page 1 only · Rows 50');
+    expect(auditDetails({ scope: 'all', rows: 51 }, 'SUBSCRIPTION_LIST_EXPORTED')).toBe('All matching rows · Rows 51');
+    expect(auditDetails({ page: 1 })).toBe('Page 1');
   });
 });

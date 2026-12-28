@@ -98,21 +98,73 @@ case "${1:-}" in
   console)
     IMAGE=${2:?image}; docker pull --quiet "$IMAGE"
     umask 077
+    previous=$(sed -n 's/^CONSOLE_IMAGE=//p' .env)
+    if [ -n "$previous" ] && [ ! -s console.env ]; then
+      echo "Cannot recover the current Console settings. Check console.env before replacing the service." >&2
+      exit 1
+    fi
+    work=$(mktemp -d .console-XXXXXXXX)
+    candidate=''
+    probe="fetch('http://127.0.0.1:4010/api/health',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    console_ready() {
+      local n=1
+      until "$@" node -e "$probe" 2>/dev/null; do
+        [ "$n" -lt 20 ] || return 1
+        n=$((n + 1)); sleep 3
+      done
+    }
+    start_console() {
+      docker compose --profile console up -d --no-deps console &&
+        console_ready docker compose --profile console exec -T console
+    }
+    cleanup_console() {
+      if [ -n "$candidate" ]; then docker rm -f "$candidate" >/dev/null 2>&1 || true; fi
+      rm -rf "$work"
+    }
+    trap cleanup_console EXIT
     aws ssm get-parameters-by-path --path /clor/console --with-decryption --recursive \
       --query 'Parameters[].[Name,Value]' --output text \
-      | awk -F'\t' '{ n=$1; sub(/^.*\//,"",n); print n "=" $2 }' > console.env.new
+      | awk -F'\t' '{ n=$1; sub(/^.*\//,"",n); print n "=" $2 }' > "$work/console.env"
     for need in CONSOLE_SESSION_SECRET CONSOLE_EDGE_SECRET CONSOLE_DATABASE_URL; do
-      grep -q "^$need=" console.env.new || { echo "Parameter Store has no /clor/console/$need" >&2; rm -f console.env.new; exit 1; }
+      grep -q "^$need=." "$work/console.env" || { echo "Parameter Store has no /clor/console/$need" >&2; exit 1; }
     done
-    mv console.env.new console.env
-    grep -v '^CONSOLE_IMAGE=' .env > .env.new; echo "CONSOLE_IMAGE=$IMAGE" >> .env.new; mv .env.new .env
+    # No shared service alias or published port. New images check the database
+    # before listening. Older images still support the normal startup probe.
     mkdir -p state
-    docker compose --profile console up -d console
-    n=1; until docker compose --profile console exec -T console node -e "fetch('http://127.0.0.1:4010/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; do
-      [ "$n" -lt 20 ] || { docker compose --profile console logs --tail 40 console >&2; echo "the Console did not come up" >&2; exit 1; }
-      n=$((n + 1)); sleep 3
-    done
-    echo "the Console is serving $IMAGE"
+    export CONSOLE_IMAGE="$IMAGE" CONSOLE_ENV_FILE="$work/console.env"
+    candidate=$(docker compose --profile console run --rm --no-deps -d -T -e CONSOLE_RELEASE_CHECK=1 console)
+    if [ -z "$candidate" ] || ! console_ready docker exec "$candidate"; then
+      echo "Console startup or database check failed. The running service was left in place." >&2
+      exit 1
+    fi
+    docker rm -f "$candidate" >/dev/null
+    candidate=''
+    # Keep both previous settings in place until the replacement is healthy.
+    grep -v '^CONSOLE_IMAGE=' .env > "$work/next"
+    echo "CONSOLE_IMAGE=$IMAGE" >> "$work/next"
+    if [ -f console.env ]; then cp -p console.env "$work/previous"; fi
+    if start_console && mv "$work/console.env" console.env && mv "$work/next" .env; then
+      echo "the Console is serving $IMAGE"
+    else
+      # If persisting the image failed after the credentials moved, restore
+      # the matching credentials as well. Do not roll back other services.
+      if [ ! -e "$work/console.env" ]; then
+        if [ -f "$work/previous" ]; then mv "$work/previous" console.env; else rm -f console.env; fi
+      fi
+      if [ -n "$previous" ]; then
+        export CONSOLE_IMAGE="$previous" CONSOLE_ENV_FILE=console.env
+        if start_console; then
+          echo "Console replacement failed. The previous Console is healthy again." >&2
+        else
+          echo "Console replacement failed and could not verify recovery. Contact the shift lead now." >&2
+        fi
+      else
+        if [ -f console.env ]; then export CONSOLE_ENV_FILE=console.env; else touch "$work/console.env"; fi
+        docker compose --profile console rm -s -f console >&2
+        echo "First Console installation failed. There was no previous service." >&2
+      fi
+      exit 1
+    fi
     ;;
   measure)
     # Reads nothing from the database: it only opens connections and closes them.

@@ -106,3 +106,58 @@ it('keeps the discounted bill separate from the later estimated amount including
   expect(screen.getByText(/1,062/)).toBeVisible();
   expect(screen.queryByText(/Open invoice/)).toBeNull();
 });
+
+it('takes the owner to the same invoice to check a payment before another attempt', async () => {
+  const invoice = { id: 'renew-12', status: 'ISSUED', number: 'INV12', paymentStarted: true, due: '2030-01-02' };
+  apiFetch.mockResolvedValue({ ...data, period: { ...period, invoice } });
+  const open = vi.fn();
+  render(<RenewalPanel openInvoice={open} />);
+  expect(await screen.findByText(/A payment link was created/)).toHaveTextContent(/Check payment status/);
+  expect(screen.getByText(/Do not pay again/)).toBeVisible();
+  expect(screen.getByText(/Due 2 Jan 2030/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Open invoice INV12' }));
+  expect(open).toHaveBeenCalledWith('renew-12');
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the end notice distinct from an advance reminder and hides an old date on refresh', async () => {
+  const trial = { ...data, period: { trial: true, date: '2030-01-01' }, preferences: { ...preferences, trials: true } };
+  apiFetch.mockResolvedValueOnce({ ...trial, trialNotice: 'ENDED', dates: ['2030-01-01'] })
+    .mockResolvedValueOnce({ ...trial, trialNotice: 'UNAVAILABLE', dates: [] });
+  const view = render(<RenewalPanel />);
+  expect(await screen.findByText(/This notice comes after/)).toHaveTextContent('1 Jan 2030');
+  view.rerender(<RenewalPanel refresh={1} />);
+  expect(screen.queryByText(/This notice comes after/)).toBeNull();
+  expect(await screen.findByText(/No trial email is expected/)).toBeVisible();
+  expect(screen.queryByText(/Earliest next reminder/)).toBeNull();
+  expect(screen.getByText(/Trial ends on/)).toBeVisible();
+  expect(apiFetch.mock.calls.every(args => args.length === 1)).toBe(true);
+});
+
+it('withholds an unknown price and keeps unsaved settings intact before asking Billing', async () => {
+  apiFetch.mockResolvedValue({ ...data, period: { ...period, priceCheck: true, total: null } });
+  const open = vi.fn();
+  window.addEventListener('clor:open-screen', open);
+  try {
+    render(<RenewalPanel />);
+    expect(await screen.findByText('Renewal price needs confirmation')).toBeVisible();
+    expect(screen.queryByText(/₹|No payment is needed/)).toBeNull();
+    const ask = screen.getByRole('button', { name: 'Ask Billing to check the price' });
+    fireEvent.click(screen.getByText('Change reminder settings'));
+    fireEvent.click(screen.getByLabelText('Trial ending reminders'));
+    expect(ask).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Trial ending reminders'));
+    fireEvent.click(ask);
+    expect(open.mock.calls[0][0].detail).toEqual({ screen: 'support', params: { renewalPrice: true } });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener('clor:open-screen', open);
+  }
+});
+
+it('directs a billing reader to the owner when the renewal price is unavailable', async () => {
+  apiFetch.mockResolvedValue({ ...data, mayEdit: false, period: { ...period, priceCheck: true, total: null } });
+  render(<RenewalPanel />);
+  expect(await screen.findByText(/Ask the account owner to check the price/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Ask Billing/ })).toBeNull();
+});

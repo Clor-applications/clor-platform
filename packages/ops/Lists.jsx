@@ -138,6 +138,7 @@ function usePageReview(rows) {
   );
   return {
     pick,
+    selected,
     selectPage: <label className="ops-page-check"><PageCheckbox rows={rows || []} selection={selection} /></label>,
     actions: selected.length > 0 && (
       <div className="ops-review" role="group" aria-label="Selected records">
@@ -160,8 +161,8 @@ const ORG_STATUS = { active: ['Active', 'ws-pill ws-pill--ok'], archived: ['Arch
 
 const companyStatus = [['all', 'All'], ['active', 'Active'], ['archived', 'Archived'], ['suspended', 'Account suspended']];
 const companyOrder = [['newest', 'Newest first'], ['nameAsc', 'Company A–Z'], ['nameDesc', 'Company Z–A']];
-const userSignIn = [['all', 'All'], ['twofactor', 'With an authenticator'], ['password', 'Without an authenticator'], ['sso', 'Single sign-on']];
-const userStatus = [['all', 'All'], ['active', 'Active'], ['locked', 'Locked'], ['deactivated', 'Deactivated'], ['never', 'Never signed in']];
+const userSignIn = [['all', 'All'], ['twofactor', 'Two-step verification on'], ['password', 'Two-step verification off'], ['sso', 'Last sign-in via SSO']];
+const userStatus = [['all', 'All'], ['active', 'Active'], ['locked', 'Locked'], ['deactivated', 'Deactivated'], ['never', 'Never signed in'], ['left', 'Left'], ['suspended', 'Suspended'], ['no-membership', 'No membership']];
 const userOrder = [['recent', 'Last seen · newest'], ['oldest', 'Last seen · oldest'], ['nameAsc', 'Name A–Z'], ['nameDesc', 'Name Z–A']];
 
 export function Organisations({ account = '', openAccount, clearAccount }) {
@@ -295,12 +296,37 @@ const USER_STATUS = {
   left: ['Left', 'ws-pill ws-pill--off'],
   'no-membership': ['No membership', 'ws-pill ws-pill--off'],
 };
-const signInWords = (s) => [s.method === 'sso' ? `Single sign-on${s.provider ? ` (${s.provider})` : ''}` : 'Password', s.twoFactor ? 'authenticator' : null].filter(Boolean).join(' · ');
+const signInWords = s => {
+  const method = s.method === 'sso' ? 'Single sign-on' + (s.provider ? ' (' + s.provider + ')' : '')
+    : s.method === 'password' ? 'Password' : 'Method not recorded';
+  const factor = s.authenticator && s.sms ? 'authenticator and SMS' : s.sms ? 'SMS'
+    : s.authenticator ? 'authenticator' : s.twoFactor ? 'two-step verification' : null;
+  return [method, factor].filter(Boolean).join(' · ');
+};
 const userColumns = [
-  ['Name', 'name'], ['Email', 'email'], ['Accounts', u => u.accounts.join('; ')], ['Companies', 'companies'],
+  ['Name', 'name'], ['Email', 'email'], ['Accounts', u => u.accounts.map(a => a.name ?? a).join('; ')], ['Companies', 'companies'],
   ['Highest role', u => ROLE_WORD[u.role] || u.role], ['Sign-in', u => signInWords(u.signIn)],
-  ['Last sign-in', u => dayTimeText(u.lastLoginAt)], ['Status', u => USER_STATUS[u.status]?.[0] || u.status],
+  ['Last sign-in (IST)', u => dayTimeText(u.lastLoginAt)], ['Status', u => USER_STATUS[u.status]?.[0] || u.status],
 ];
+
+function DirectoryExport({ data, view, selected, retry }) {
+  if (!data.users.length) return null;
+  const review = data.exportReview;
+  if (!review?.page || (data.total <= 5000 && !review.all)) {
+    return <span role="status">Refresh Users before exporting. If this continues, ask Support to check the update.</span>;
+  }
+  const checked = new Set(selected.map(row => row.id));
+  const positions = data.users.flatMap((row, i) => checked.has(row.id) ? [i] : []).join(',');
+  const selectedOnly = checked.size > 0;
+  const visible = selectedOnly ? data.users.filter(row => checked.has(row.id)) : data.users;
+  const count = selectedOnly ? visible.length : data.total;
+  return <FilteredExport key={positions} data={data} visible={visible} refresh={retry} allowPage selectedOnly={selectedOnly}
+    fileName="clor-users" subject={(selectedOnly ? 'selected ' : '') + (count === 1 ? 'user' : 'users')} columns={userColumns}
+    description={selectedOnly ? 'Only the people you checked will be included. Clear the selection to choose a page or the full list. The file includes email addresses and sign-in details.'
+      : 'The file includes email addresses and sign-in details. To export fewer people, cancel and tick their names.'}
+    load={exportScope => opsUsers({ ...view, page: exportScope === 'all' ? 0 : data.page, exportCount: data.total,
+      exportScope, reviewedVersion: exportScope === 'all' ? review.all : review.page, ...(selectedOnly && { positions }) })} />;
+}
 
 export function Users({ openAccount }) {
   const [view, setView] = useState({ q: '', signIn: 'all', status: 'all', sort: 'recent', page: 0 });
@@ -313,12 +339,12 @@ export function Users({ openAccount }) {
     <>
       <PageHead
         title="Users"
-        description="People who can sign in, across all accounts. One person can belong to many accounts, for example a CA firm."
+        description="Each person appears once across accounts. Check their status and last recorded sign-in before advising them."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'person' : 'people'}` : null}
-        actions={data && <FilteredExport data={data} visible={data.users} refresh={retry}
-          fileName="clor-users" subject={data.total === 1 ? 'user' : 'users'} columns={userColumns}
-          description="It contains email addresses and sign-in details."
-          load={() => opsUsers({ ...view, page: 0, exportCount: data.total })} />}
+        actions={data && <>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={retry}>Refresh users</button>
+          <DirectoryExport data={data} view={view} selected={review.selected} retry={retry} />
+        </>}
       />
       <div className="ops-list-panel" role="region" aria-label={`Users, page ${view.page + 1}`} tabIndex={-1} ref={resultsRef}>
         <div className="ops-filters" role="search">
@@ -338,6 +364,7 @@ export function Users({ openAccount }) {
           <Filter label="Sort by" value={view.sort} onChange={sort => set({ sort })} options={userOrder} />
           <ListViews scope="ops.users" value={view} fields={{ signIn: userSignIn, status: userStatus, sort: userOrder }} onApply={set} />
         </div>
+        {data?.checkedAt && <p className="ws-item-sub">Checked {dayTimeText(data.checkedAt)} IST</p>}
         {review.actions}
         {error ? (
           <ListMessage error title="Couldn’t load this list" onAction={retry}>{error}</ListMessage>

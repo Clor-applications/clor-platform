@@ -267,11 +267,11 @@ export default function CompanySetup({ onLanding } = {}) {
 
             {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button type="button" className="ui-btn ui-btn-ghost" onClick={() => setStep(1)} disabled={busy}>
                 <ArrowLeft size={16} aria-hidden="true" /> Back
               </button>
-              <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy || areas === null}>
+              <button type="button" className="ui-btn ui-btn-primary max-w-full" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto' }} onClick={finish} disabled={busy || areas === null}>
                 {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
@@ -335,7 +335,7 @@ export default function CompanySetup({ onLanding } = {}) {
 
             {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button type="button" className="ui-btn ui-btn-ghost" onClick={() => setStep(0)} disabled={busy}>
                 <ArrowLeft size={16} aria-hidden="true" /> Back
               </button>
@@ -344,7 +344,7 @@ export default function CompanySetup({ onLanding } = {}) {
                   Continue <ArrowRight size={16} aria-hidden="true" />
                 </button>
               ) : (
-                <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy}>
+                <button type="button" className="ui-btn ui-btn-primary max-w-full" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', height: 'auto' }} onClick={finish} disabled={busy}>
                   {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
                   <ArrowRight size={16} aria-hidden="true" />
                 </button>

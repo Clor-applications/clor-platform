@@ -282,7 +282,7 @@ const invitationError = (res: import('express').Response, e: unknown) => {
 };
 
 const invitationQuery = z.object({
-  view: z.enum(['all', 'open', 'pending', 'search', 'summary']).default('all'),
+  view: z.enum(['all', 'open', 'pending', 'delivery', 'search', 'summary']).default('all'),
   q: z.string().trim().max(254).optional(),
   email: z.string().trim().min(1).max(254).optional(),
   page: z.coerce.number().int().positive().max(1_000_000).default(1),

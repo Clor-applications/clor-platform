@@ -6,13 +6,13 @@ import { exclusive, leaseFor } from '../jobLease.js';
 import { registerJob } from '../jobRegistry.js';
 import { sendTemplate } from '../mailer.js';
 import { checks, runStaffCheck, STAFF_PREFIX } from './staffChecks.js';
-import { offlineReaderWhere, workerLines } from './systemHealth.js';
+import { failedUpdateWhere, offlineReaderWhere, workerLines } from './systemHealth.js';
 import { renewalCandidates } from '../../billing/renewalCandidates.js';
 import { ticketCode } from '../support/tickets.js';
 import { customerTitle } from '../../routes/ops.js';
 import { apiErrorsSince } from './apiErrors.js';
 import { countWords as plural } from '../../utils/istDate.js';
-import { FAILED_PAYMENTS } from '../../billing/paymentFailed.js';
+import { failedAttemptCounts } from '../../billing/failedAttempts.js';
 
 /**
  * Alerts for CLOR staff (Ops plan P1). Every ten minutes the job looks at what
@@ -100,7 +100,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: at(7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: at(HOUR) } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: at(HOUR) } } }),
-    peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: at(DAY) } } }),
+    peoplePrisma.webhookDelivery.count({ where: failedUpdateWhere(now) }),
     peoplePrisma.attendanceDevice.groupBy({ by: ['accountId'], where: await offlineReaderWhere(now), _count: { _all: true } }),
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
     platformPrisma.billingInvoice.findMany({ where: { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date(now) } }, select: { id: true, number: true, accountId: true, dueDate: true, total: true }, take: 200 }),
@@ -138,7 +138,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     for (const w of late) out.push({ key: `worker-late:${w.worker}`, kind: 'worker', severity: 'warning', audience: 'SUPPORT', title: `Background job late: ${jobName(w.worker)}`, detail: `Usually runs ${w.usualGapMinutes != null && w.usualGapMinutes >= 60 ? `about every ${Math.round(w.usualGapMinutes / 60)} h` : `about every ${w.usualGapMinutes} min`}.`, link: { page: 'health' } });
   if (emailsFailedHour >= rules.emailsFailingPerHour) out.push({ key: 'emails-failing', kind: 'email', severity: 'critical', audience: 'SUPPORT', title: `${plural(emailsFailedHour, 'email')} failed in the last hour`, detail: 'Check the sending address and the mail provider.', link: { page: 'emailLog', params: { status: 'failed-hour' } } });
   if (emailsStuck) out.push({ key: 'emails-stuck', kind: 'email', severity: 'warning', audience: 'SUPPORT', title: `${plural(emailsStuck, 'email')} waiting more than an hour to send`, detail: 'The mail job may have stopped.', link: { page: 'emailLog', params: { status: 'queued-stuck' } } });
-  if (webhooksFailed >= rules.webhooksFailingPerDay) out.push({ key: 'webhooks-failing', kind: 'webhook', severity: 'warning', audience: 'SUPPORT', title: `${plural(webhooksFailed, 'webhook delivery', 'webhook deliveries')} failed in the last day`, link: { page: 'health' } });
+  if (webhooksFailed >= rules.webhooksFailingPerDay) out.push({ key: 'webhooks-failing', kind: 'webhook', severity: 'warning', audience: 'SUPPORT', title: `${plural(webhooksFailed, 'failed app update', 'failed app updates')} created in the last 24 hours`, link: { page: 'connections', params: { view: 'webhooks-failed' } } });
   if (closures) out.push({ key: 'closures-stuck', kind: 'closure', severity: 'critical', audience: 'SUPPORT', title: `${plural(closures, 'company deletion')} stopped part-way`, detail: 'Tell engineering; the customer asked for this data to go.', link: { page: 'health' } });
 
   const names = await customerNames([...offline.map((o) => o.accountId), ...overdue.map((i) => i.accountId), ...tickets.map((t) => t.accountId), ...trials.map((t) => t.accountId)]);
@@ -178,19 +178,17 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     out.push({ key: 'api-errors', kind: 'errors', severity: 'critical', audience: 'SUPPORT', title: `CLOR failed ${plural(failed.count, 'request')} in the last 15 minutes`, detail: failed.worst ? `Most often: ${failed.worst.route} (${plural(failed.worst.count, 'time')}). Tell engineering; the details are in Error Reporting.` : 'Tell engineering; the details are in Error Reporting.', link: { page: 'health' } });
   }
   /* A refused webhook is a wrong secret or a stranger posting; either way payments may be going unrecorded. */
-  const [refused, failedPayments] = await Promise.all([
+  const [refused, tries] = await Promise.all([
     platformPrisma.paymentEvent.groupBy({ by: ['gateway'], where: { status: 'REJECTED', receivedAt: { gt: at(DAY) } }, _count: { _all: true } }),
-    platformPrisma.paymentEvent.findMany({ where: { type: { in: FAILED_PAYMENTS }, accountId: { not: null }, receivedAt: { gt: at(DAY) } }, select: { accountId: true }, take: 500 }),
+    failedAttemptCounts(at(DAY), new Date(now)),
   ]);
   for (const r of refused)
     out.push({ key: `payment-refused:${r.gateway}`, kind: 'webhook', severity: 'critical', audience: 'BILLING', title: `${plural(r._count._all, 'payment event')} from ${r.gateway === 'razorpay' ? 'Razorpay' : r.gateway === 'cashfree' ? 'Cashfree' : r.gateway} refused in the last day`, detail: 'The signature could not be checked, so nothing was applied. Compare the webhook secret in Payments with the provider’s dashboard.', link: { page: 'payments' } });
-  const tries = new Map<string, number>();
-  for (const p of failedPayments) tries.set(p.accountId!, (tries.get(p.accountId!) || 0) + 1);
   const payers = await customerNames([...tries.keys()]);
   for (const [id, n] of tries) {
     /* The account id in an event is only a label until it matches a customer. */
     if (!payers.has(id)) continue;
-    out.push({ key: `payment-failed:${id}`, kind: 'invoice', severity: 'warning', audience: 'BILLING', accountId: id, title: `${payers.get(id)}: ${plural(n, 'online payment')} failed in the last day`, detail: 'Check whether they paid another way before contacting them.', link: { page: 'customers', id } });
+    out.push({ key: `payment-failed:${id}`, kind: 'invoice', severity: 'warning', audience: 'BILLING', accountId: id, title: `${payers.get(id)}: ${plural(n, 'online payment attempt')} failed in the last day`, detail: 'Check Failed attempts in the Payments log. Verify the invoice and receipt with Billing before contacting the client.', link: { page: 'payments', params: { status: 'failed-attempts', account: id } } });
   }
   return out;
 }

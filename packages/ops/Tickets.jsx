@@ -1,5 +1,5 @@
 import { SupportDraft } from './SupportDraft';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { confirmDialog } from '@ui/components/ui/notify';
 
@@ -11,6 +11,7 @@ import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
 import { useTicketSend } from '@ui/components/ui/useTicketSend';
 import { CallReplay } from './CallReplay';
+import { ReaderReport } from '@ui/components/ui/SyncReceipt';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
@@ -245,6 +246,7 @@ const accessLost = 'Access to this ticket could not be confirmed. Check your sta
 function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer, openTicket, lookUp, me }) {
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
+  const replyEditor = useRef(null);
   const [reply, setReply] = useState('');
   const [privateNote, setPrivateNote] = useState('');
   const delivery = useTicketSend();
@@ -261,6 +263,17 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
   const [reviewDraft, setReviewDraft] = useState(false);
   const busy = working || needsRefresh || reviewDraft || Boolean(delivery.retry);
   const [notice, setNotice] = useState('');
+  const retryButton = React.useRef(null);
+  const receipt = React.useRef(null);
+  const retrying = React.useRef(false);
+  React.useLayoutEffect(() => {
+    if (working) return;
+    const target = delivery.retry ? retryButton.current : retrying.current || notice ? receipt.current : null;
+    retrying.current = Boolean(delivery.retry);
+    // Saves can replace the focused control. Restore keyboard focus
+    // only if the operator has not moved to another control during the save.
+    if (document.activeElement === document.body) target?.focus();
+  }, [delivery.retry, working, notice]);
   const canAct = may(me?.role, 'SUPPORT');
 
   const loadTicket = useCallback(() => {
@@ -320,6 +333,8 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     }
   };
   const refresh = () => run(() => opsTicket(id), 'Showing the latest ticket.', 'refresh');
+  const replyDue = t?.followUp?.action === 'REPLY';
+  const checkingReply = t?.followUp?.action === 'CHECK_CLIENT';
   const send = (solve, requestCheck = false) =>
     run(async () => {
       const r = await delivery.send({
@@ -334,7 +349,8 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     }, r => {
       if (internal) return r.replayed ? 'This private note was already saved. It stays visible only to staff.' : 'Note added. The customer does not see it.';
       if (r.replayed) return 'The reply was already saved. No second email was requested. Check the email log for delivery.';
-      return r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
+      const deliveryNotice = r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
+      return replyDue && !solve && r.ticket?.followUp === null ? 'Reply task completed. ' + deliveryNotice : deliveryNotice;
     }, 'message');
 
   const pending = t?.followUp && ticketActions[t.followUp.action] + ' · ' + ticketDeadline(t.followUp.dueAt);
@@ -342,7 +358,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
   const sendAndSolve = async () => {
     if (pending && !await confirmDialog({
       title: 'Send reply and mark ' + t.code + ' solved?',
-      message: removal + '. To keep the task, choose Send reply instead.',
+      message: removal + (replyDue ? '. To leave the ticket open, choose Send reply instead.' : '. To keep the task, choose Send reply instead.'),
       confirmLabel: 'Send and mark solved', cancelLabel: 'Keep editing',
     })) return;
     send(true);
@@ -351,16 +367,25 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     const approved = await confirmDialog({
       title: 'Send this check to ' + t.openedBy.name + '?',
       message: body.trim() + '\n\nThe customer will see these words and can confirm success or report a failure. Make sure the check cannot repeat a payment or create a duplicate.' +
-        (pending ? '\n\nIf the client confirms success, this task leaves My work. ' + pending : ''),
+        (replyDue ? '\n\nSending this check completes the reply task. ' + pending
+          : checkingReply ? '\n\nA client reply or check result completes the reminder. A failed check keeps the ticket open.'
+            : pending ? '\n\nIf the client confirms success, this task leaves My work. ' + pending : ''),
       confirmLabel: 'Send for checking', cancelLabel: 'Keep editing',
     });
     if (approved) send(false, true);
   };
   const prepare = (symptom, ready) => run(async () => {
-    const { handover, handoverAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
-    ready(handover);
-    return { ...t, handoverAt, updatedAt: handoverAt };
-  }, 'Handover ready. Copy the code in Engineering handover.');
+    const { handover, handoverAt, expiresAt } = await opsReportTicket(id, { symptom, reviewedAt: t.updatedAt });
+    const deadline = Date.parse(expiresAt);
+    if (!handover || !Number.isFinite(Date.parse(handoverAt)) || !Number.isFinite(deadline)) {
+      throw new Error('Check the ticket before preparing another report.');
+    }
+    return { ticket: { ...t, handoverAt, updatedAt: handoverAt }, handover, deadline };
+  }, result => {
+    ready({ code: result.handover, deadline: result.deadline, version: result.ticket.updatedAt });
+    return '';
+  });
+  const readerPending = t?.readerReport && t.checkState !== 'PASSED';
   const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
 
   /* Closing ends the conversation: the customer can no longer reply on it, so it asks first. */
@@ -411,7 +436,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
             </div>
           }
         />
-        {notice ? <p role="status" className="ws-notice">{notice}</p> : null}
+        {notice ? <p ref={receipt} role="status" tabIndex={-1} className="ws-notice">{notice}</p> : null}
         <Err>{error}</Err>
         <div className="ws-layout">
           <div className="ws-main">
@@ -441,7 +466,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                 </div>}
                 {t.canDraft && t.id === id && t.status === 'OPEN' && !internal && !busy && !body &&
                   t.messages.filter(m => !m.internal).at(-1)?.fromStaff === false &&
-                  <SupportDraft key={t.updatedAt} ticket={t} onUse={text => { setReply(text); setSavedReplyId(''); }} />}
+                  <SupportDraft key={t.updatedAt} ticket={t} onUse={text => { setReply(text); setSavedReplyId(''); replyEditor.current?.focus(); }} />}
                 {!internal && !busy ? (
                   <SavedReplyPicker
                     ticketId={id}
@@ -453,12 +478,18 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                 ) : null}
                 <label className="grid">
                   <span>{internal ? 'Internal note (CLOR only)' : `Reply to ${t.openedBy.name}`}</span>
-                  <textarea disabled={working || Boolean(delivery.retry)} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
+                  <textarea ref={replyEditor} disabled={working || Boolean(delivery.retry)} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
                 </label>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={internal} disabled={working || Boolean(delivery.retry)} onChange={(e) => setInternal(e.target.checked)} />
                   <span>Internal note: the customer does not see it</span>
                 </label>
+                {replyDue && !delivery.retry && <p className="ws-card-blurb">{internal
+                  ? 'A private note keeps the reply task scheduled.'
+                  : 'Sending a reply completes the reply task for ' + (t.assignedTo?.name || 'Support') + ' due ' + ticketDeadline(t.followUp.dueAt) + '. The ticket stays open unless you mark it solved.'}</p>}
+                {checkingReply && !internal && !delivery.retry && <p className="ws-card-blurb">
+                  A client reply or check result completes this reminder. A failed check keeps the ticket open for Support.
+                </p>}
                 {staffTask && !internal && !delivery.retry && <div className="grid gap-1">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={keepWithSupport} disabled={busy}
@@ -469,9 +500,9 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                     ? 'After Send reply, the client will see “With CLOR”. The staff task stays in My work.'
                     : 'After Send reply, the client will see “Waiting for you”. Use this when you need an answer. The staff task stays scheduled.'}</p>
                 </div>}
-                {delivery.retry ? <div className="grid gap-2">
-                  <p className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
-                  <button type="button" className="ws-btn ws-btn--primary" disabled={working || needsRefresh}
+                {delivery.retry ? <div key="retry" className="grid gap-2">
+                  <p id="ticket-retry-help" className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
+                  <button ref={retryButton} aria-describedby="ticket-retry-help" type="button" className="ws-btn ws-btn--primary" disabled={working || needsRefresh}
                     onClick={() => send(delivery.retry.solve, delivery.retry.requestCheck)}>
                     {internal ? 'Retry private note' : delivery.retry.solve ? 'Retry reply and mark solved' : delivery.retry.requestCheck ? 'Retry request to check' : 'Retry same reply'}
                   </button>
@@ -483,7 +514,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                     {!internal && isOpen(t) && t.checkState !== 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy} onClick={askForCheck}>
                       Ask client to check
                     </button>}
-                    {!internal && !checking ? (
+                    {!internal && !checking && !readerPending ? (
                       <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={sendAndSolve}>
                         Send and mark solved
                       </button>
@@ -518,7 +549,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                   <div className="grid">
                     <label htmlFor="tk-status" className="text-sm">Status</label>
                     <select id="tk-status" className="ui-select" value={t.status} disabled={busy} onChange={(e) => changeStatus(e.target.value)}>
-                      {Object.entries(STATUS).filter(([k]) => !checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING')).map(([k, [l]]) => <option key={k} value={k}>{k === 'OPEN' ? 'With CLOR' : l}</option>)}
+                      {Object.entries(STATUS).filter(([k]) => (!readerPending || k === 'OPEN' || k === 'WAITING') && (!checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING'))).map(([k, [l]]) => <option key={k} value={k}>{k === 'OPEN' ? 'With CLOR' : l}</option>)}
                     </select>
                   </div>
                   {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || Boolean(mineNow && t.followUp)} onClick={changeOwner}>
@@ -528,6 +559,11 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
               ) : null}
               {isOpen(t) && <TicketPlan key={t.id + t.updatedAt} ticket={t} me={me} canAct={canAct} busy={busy} refreshing={working} run={run} />}
             </Panel>
+            {canAct && t.readerReport && <Panel title="Reader report at opening">
+              <ReaderReport report={t.readerReport} />
+              {readerPending && <p className="ws-card-blurb">Only the client can confirm recovery. {checking ? 'Keep this ticket open until they confirm.' : 'Use Ask client to check when the records are ready.'}</p>}
+              <p className="ws-card-blurb">Check this company in Connections. Ask the attendance administrator to match the reader log to the register before closing. Keep reader details out of Engineering reports.</p>
+            </Panel>}
             {canAct && isOpen(t) && <EngineeringReport ticket={t} app={appName(t.app)} busy={busy} prepare={prepare} />}
             {/\b(accountants?|auditors?|outside access|ca firm|ca access)\b/i.test(t.subject) && (
               <Panel title="Accountant access">

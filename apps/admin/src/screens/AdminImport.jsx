@@ -175,7 +175,14 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
       const checked = replacements.get(editing);
       setMessage('Row ' + checked.number + ' · ' + labels[checked.state] + '. ' + (checked.reason || 'Review the change before saving.'));
       setEditing(null);
-    } else setMessage('Checked the directory again. Review the remaining rows before saving.');
+    } else {
+      const skipped = count(fresh, 'skipped');
+      const remaining = count(fresh, 'ready');
+      const issues = count(fresh, 'issue');
+      setMessage('Recheck complete. ' + skipped + ' skipped, ' + remaining + ' ready' +
+        (issues ? ', ' + issues + ' need correction' : '') + '. ' +
+        (remaining ? 'Review the ready rows and confirm again.' : 'No rows are ready to save.'));
+    }
   });
 
   const save = () => run('Starting import…', async () => {
@@ -214,7 +221,9 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
         next[i] = { ...row, state: duplicate ? 'skipped' : pause ? 'pending' : 'issue', reason: pause ? 'Check the directory before retrying.' : errorWords(e, 'save this row') };
         if (pause) {
           stopped.current = true;
-          setError('Import stopped. ' + errorWords(e, 'continue importing') + ' Review the remaining rows before retrying.');
+          const reason = e.status && e.status < 500 ? errorWords(e, 'continue importing')
+            : invites ? 'This invitation may already have been sent.' : 'This branch may already exist.';
+          setError('Import stopped at row ' + row.number + '. ' + reason);
         }
       }
       if (!rememberProgress(progressKey.current, next) && live.current) setStored(false);
@@ -239,6 +248,7 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
   });
 
   const ignored = sheet?.headers.filter(h => !Object.values(mapping).includes(h) && !['Original row', 'Result', 'Details'].includes(h)) || [];
+  const unfinished = rows?.some(row => row.state === 'pending');
   const canRemap = !finished && !started && !rows?.some(row => row.edited);
   const action = invites ? 'Send invitations' : 'Create branches';
   return <WsDrawer open dirty={dirty} discardPrompt={editing ? undefined : discardCorrections} busy={!!busy} title={invites ? 'Import invitations' : 'Import branches'} description={companyName}
@@ -286,15 +296,15 @@ export default function AdminImport({ kind, orgId, companyName, onChange, onClos
           }}>Review entire file</button>
         </div>}
         {!stored && <p role="alert">This browser could not remember progress. Download the remaining rows before closing.</p>}
-        {finished ? <p>{corrections.length ? 'Correct individual rows here or download the remaining rows before closing.' :
+        {unfinished ? <p>Choose Recheck unfinished rows to see what was saved. This check makes no changes.</p>
+          : finished ? <p>{corrections.length ? 'Correct individual rows here or download the remaining rows before closing.' :
           'No rows left to process. Check skipped rows in the directory.'}</p> :
           <p>Saving includes every ready row, even with a filter. Existing records stay unchanged. Check corrections before saving.</p>}
-        {rows.some(row => row.state === 'pending') && <p>A row may already have been saved. Check the directory again before continuing.</p>}
         {ready.some(row => row.edited) && <p>Download corrections to keep your edits before leaving. This includes corrected rows still waiting to be saved.</p>}
         {ready.length > 0 && !finished && <label><input type="checkbox" checked={confirmed} disabled={!!busy} onChange={e => setConfirmed(e.target.checked)} />
           {invites ? 'I checked the branches and roles. Send an email to each ready person.' : 'I checked the branches. Create them and give me access.'}</label>}
         <div className="ws-import-actions">
-          {rows.some(row => row.state === 'pending') && <button className="ws-btn ws-btn--quiet" disabled={!!busy}
+          {unfinished && <button className="ws-btn ws-btn--quiet" disabled={!!busy}
             onClick={() => recheck()}>Recheck unfinished rows</button>}
           <button disabled={!!busy} className="ws-btn ws-btn--quiet" onClick={() => leaveReview(() => {
             setRows(null); setFinished(false); setSheet(canRemap ? sheet : null); setError(''); setMessage(''); setRecovery(null);

@@ -32,6 +32,38 @@ beforeEach(() => {
 
 /* Ops plan P1: customers ask CLOR from the Workspace and follow the answer there. */
 describe('Help and support', () => {
+  it.each([null, 'PENDING', 'FAILED'])('keeps replies available without confirming a result outside its reporting company (%s)', async checkState => {
+    const hidden = T({ messages: [], checkState, canConfirm: false });
+    api.getTicket.mockResolvedValueOnce(hidden).mockResolvedValueOnce({ ...hidden, canConfirm: true });
+    render(<Support params={{ ticket: hidden.id }} />);
+    expect(await screen.findByText(/switch to the company that reported/i)).toBeVisible();
+    expect(screen.queryByText('It is solved')).toBeNull();
+    expect(screen.queryByText('It works now')).toBeNull();
+    expect(screen.queryByText('Still not working')).toBeNull();
+    const reply = screen.getByLabelText('Reply');
+    fireEvent.change(reply, { target: { value: 'Please check the register.' } });
+    expect(screen.getByText('Send reply')).toBeEnabled();
+    fireEvent.click(screen.getByText('Refresh ticket'));
+    expect(await screen.findByText(checkState ? 'It works now' : 'It is solved')).toBeEnabled();
+    expect(reply).toHaveValue('Please check the register.');
+    expect(api.ticketSolved).not.toHaveBeenCalled();
+    expect(api.ticketCheck).not.toHaveBeenCalled();
+  });
+
+  it('withdraws the result retry when a refresh shows the user can no longer confirm', async () => {
+    const t = T({ messages: [], checkState: 'PENDING' });
+    api.getTicket.mockResolvedValueOnce(t).mockResolvedValueOnce({ ...t, canConfirm: false });
+    api.ticketCheck.mockRejectedValueOnce(new Error('offline'));
+    render(<Support params={{ ticket: t.id }} />);
+    fireEvent.click(await screen.findByText('It works now'));
+    await screen.findByText('Retry same result');
+    fireEvent.click(screen.getByText('Refresh ticket'));
+    expect(await screen.findByText(/switch to the company that reported/i)).toBeVisible();
+    expect(screen.queryByText('Retry same result')).toBeNull();
+    expect(screen.getByLabelText('Reply')).toBeEnabled();
+    expect(api.ticketCheck).toHaveBeenCalledTimes(1);
+  });
+
   it('prepares a billing request only after checking access, without submitting it', async () => {
     api.listTickets.mockResolvedValue({ tickets: [] });
     last.fetch.mockResolvedValue({ id: 'my-id', number: 'INV-22', paymentReference: 'private123' });
@@ -475,4 +507,17 @@ it('hides a different ticket returned when opening a conversation', async () => 
   expect(await screen.findByText(/This ticket is not yours to see/)).toBeVisible();
   expect(screen.queryByText('Another account')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument();
+});
+
+it('checks previous renewal tickets before preparing an unsent price question', async () => {
+  api.listTickets.mockResolvedValue({ tickets: [T({ subject: 'Earlier renewal' })] });
+  render(<Support params={{ renewalPrice: true }} />);
+  const prepare = screen.getByRole('button', { name: 'Prepare price question' });
+  expect(prepare).toBeDisabled();
+  await screen.findByText('Earlier renewal');
+  expect(screen.getByRole('searchbox')).toHaveValue('renewal');
+  fireEvent.click(prepare);
+  expect(screen.getByLabelText('Subject')).toHaveValue('Confirm my renewal price');
+  expect(screen.getByLabelText('What happened').value).toContain('contact choices unchanged');
+  expect(api.openTicket).not.toHaveBeenCalled();
 });

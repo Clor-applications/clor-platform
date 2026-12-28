@@ -6,6 +6,8 @@ const actions = {
   GITHUB_LINKED: 'Connected a GitHub account',
   CLOR_LOGIN_LINKED: 'Connected a CLOR sign-in',
   PASSWORD_SET: 'Set a password',
+  DUTY_ADDED: 'Scheduled an on-call shift',
+  DUTY_REMOVED: 'Removed an on-call shift',
   MEMBER_ADDED: 'Added a member',
   MEMBER_CHANGED: 'Changed a member',
   FULL_TESTS_STARTED: 'Run all checks',
@@ -18,7 +20,7 @@ const actions = {
   PR_MERGED: 'Accept a proposed change',
   PR_CLOSED: 'Close a proposed change',
 };
-const destinations = { api: 'Shared service', platform: 'Platform apps', website: 'Website', books: 'Books', console: 'Console', connector: 'On-site connectors' };
+const destinations = { api: 'Shared service', platform: 'Platform apps', website: 'Website', books: 'Books', console: 'Console page', consoleService: 'Console service', connector: 'On-site connectors' };
 const results = { FAILED: 'Task failed', PASSED: 'Task passed', UNCHANGED: 'Left unchanged', INCLUDE: 'Included again' };
 const base = e => e.action.replace(/_FAILED$/, '');
 const request = key => key !== 'RELEASE_CHECK' && /^(RELEASE_|PR_|FULL_TESTS_|ROLLED_BACK)/.test(key);
@@ -38,6 +40,13 @@ export function words(e) {
 
 export function nextCheck(e, role) {
   const key = base(e);
+  if (key === 'DUTY_ADDED' || key === 'DUTY_REMOVED') {
+    const d = e.detail;
+    const shift = Number.isSafeInteger(d?.start) && Number.isSafeInteger(d?.end)
+      ? auditTime(d.start) + ' to ' + auditTime(d.end) + '. Backup contact ' + (d.hasBackup ? d.backup || 'unavailable' : 'shift lead') + '. ' : '';
+    return [(d?.preview ? 'Practice only. ' : '') + shift + 'This changes who staff should call. Existing incident contacts stay in place.',
+      'Check Engineer on duty in Monitoring & fixes. Confirm coverage with the shift lead. Console sends no messages.'];
+  }
   if (key === 'RELEASE_CHECK') {
     if (e.detail?.preview) return ['This was a practice check. It says nothing about live customers.', 'Use Releases to check the live version before updating a client.'];
     if (failed(e)) return ['Someone could not finish the selected task. Other tasks may still work.', 'Tell the release owner which task failed. Check the same task again after a fix before confirming recovery.'];

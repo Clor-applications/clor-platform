@@ -5,6 +5,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { z } from 'zod';
+import { dutyChange, dutyDirectory } from './duty.js';
 
 import type { Cloud, ReleaseAdviceEvidence } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
@@ -17,6 +18,7 @@ import { savedPlatformChecks } from './platformChecks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
+import { fullRunFor, securitySummary, testSummary } from './overviewChecks.js';
 import { decision, inspectShell, releaseEvidence } from './releaseEvidence.js';
 import { assessReleaseHealth, RELEASE_ALARMS, RELEASE_LOG_RETENTION_MS, RELEASE_MIN_REQUESTS, RELEASE_SETTLE_MS, RELEASE_WINDOW_MINUTES, RELEASE_WINDOW_MS, type ReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
@@ -47,7 +49,6 @@ interface Session {
 const COOKIE = 'console_session';
 const STATE_COOKIE = 'console_state';
 export const STEP_UP_MS = 5 * 60_000;
-const FULL_EVENTS = new Set(['schedule', 'workflow_dispatch']);
 
 const reason = z.string().trim().min(3, 'Say why, in a few words.').max(500);
 const code = z.string().trim().regex(/^\d{6}$/, 'Six digits.');
@@ -528,16 +529,16 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   const onGitHub = (need: Role) => [...change(need), requireGitHub];
 
   // --- shared reads -------------------------------------------------------
-  const head = () => checked('head', () => github.mainHead());
-  const tags = () => checked('tags', () => github.releaseTags(), 60_000);
+  const head = (maxAge?: number) => checked('head', () => github.mainHead(), maxAge);
+  const tags = (maxAge = 60_000) => checked('tags', () => github.releaseTags(), maxAge);
   const ciRuns = () => checked('ci', () => github.runs(config.workflows.ci, { branch: 'main', perPage: 30 }));
-  const apiService = () => checked('service', () => cloud.service(config.gcp.service));
+  const apiService = (maxAge?: number) => checked('service', () => cloud.service(config.gcp.service), maxAge);
   const pulls = () => checked('pulls', () => github.openPulls(), 30_000);
-  const releaseRuns = () =>
+  const releaseRuns = (maxAge?: number) =>
     checked('releaseRuns', async () => {
       const [a, b] = await Promise.all([github.runs(config.workflows.release, { perPage: 15 }), github.runs(config.workflows.rollback, { perPage: 10 })]);
       return [...a, ...b].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
-    });
+    }, maxAge);
   const waiting = async (tagRead: ReturnType<typeof tags>, headRead: ReturnType<typeof head>) => {
     const [t, h] = await Promise.all([tagRead, headRead]);
     const last = t.value?.[0]?.name ?? null;
@@ -551,7 +552,6 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     return { since, empty, pulls: empty ? [] : w.pulls, commits: w.commits, marks: marksFor(w.files), complete: !w.filesTruncated };
   }
   const sha7 = (sha: string) => sha.slice(0, 7);
-  const fullRunFor = (runs: Run[] | null, sha: string | undefined) => (runs || []).find((x) => FULL_EVENTS.has(x.event) && x.headSha === sha) || null;
 
   // The frontend is publicly served, so the CLOR guide and repository index come from this guarded API.
   guarded.get('/explore', (_req, res) => {
@@ -616,8 +616,9 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   // Verify on both preview and attachment. Only these fields can reach the
   // incident. Neither the signed report nor customer text is kept here.
+  const ticketNumber = z.string().regex(/^T-[1-9][0-9]{0,9}$/);
   const reportFields = z.object({
-    code: z.string().regex(/^T-[1-9][0-9]{0,9}$/), reportedAt: z.number().int().positive(),
+    code: ticketNumber, reportedAt: z.number().int().positive(),
     app: z.enum(['accounting', 'people', 'attendance', 'payroll', 'workspace']).nullable(),
     symptom: z.enum(['SIGN_IN', 'LOAD', 'SAVE', 'RESULT', 'SYNC', 'OTHER']),
     requestId: z.string().regex(REQUEST_ID).nullable(),
@@ -627,10 +628,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (!clorOn) return res.status(503).json({ error: 'Ask the Console owner to set up the CLOR connection.' });
     const input = z.strictObject({ handover: z.string().trim().max(2000), incidentId: z.uuid().optional() }).safeParse(req.body);
     if (!input.success) return res.status(400).json({ error: 'Check the handover and the incident you chose.' });
-    const report = reportFields.safeParse(supportPayload(input.data.handover, config.clor.grantPublicKey, now()));
-    if (!report.success) return res.status(400).json({ error: 'This handover is invalid or expired. Ask Support for a fresh copy.' });
+    const signed = supportPayload(input.data.handover, config.clor.grantPublicKey, now());
+    const report = reportFields.safeParse(signed?.report);
+    if (!signed || !report.success) return res.status(400).json({ error: 'This handover is invalid or expired. Ask Support for a fresh copy.' });
     const id = input.data.incidentId;
-    if (!id) return res.json({ report: report.data });
+    if (!id) return res.json({ report: report.data, expiresAt: signed.expiresAt });
     const saved = await store.attachRequest(id, { kind: 'SUPPORT', at: now(), actor: me(res).name, ...report.data });
     if (!saved) return res.status(409).json({ error: 'This ticket is already linked or the incident is no longer open. Refresh the incident list.' });
     res.status(201).json({ code: report.data.code });
@@ -688,6 +690,62 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       ? { kind: event.kind, actor: event.actor, at: event.at, nextAt: event.nextAt } : event);
     return { ...incident, events, contact };
   }
+
+  // Same read access as the incident list. Keep ticket numbers out of URLs,
+  // and never include a different ticket, request evidence or notes in a match.
+  guarded.post('/monitoring/ticket-lookup', wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const input = z.strictObject({ code: ticketNumber }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Enter the ticket number only, for example T-123.' });
+    const { code } = input.data;
+    const rows = await store.listIncidents(code).catch(() => null);
+    if (!rows) return res.status(503).json({ error: 'Could not check linked incidents. Try again or ask the engineer on duty.' });
+    const matches = await Promise.all(rows.map(async row => {
+      const { id, alarmId, detectedAt, step, contact } = await incidentView(row, me(res));
+      const tested = step === 'VERIFIED' && row.events.some(event =>
+        'step' in event && event.step === 'VERIFIED' && event.reviewedTickets?.includes(code));
+      return { id, alarmId, detectedAt, step, contact: contact?.available ? contact : null, tested };
+    }));
+    res.json({ code, preview: config.devFakes, matches, ...(matches.length === 50 && { limited: true }) });
+  }));
+
+  // Duty supplies a fallback. It never assigns, closes or acknowledges an incident.
+  guarded.get('/monitoring/duty', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const at = now();
+    const [members, shifts] = await Promise.all([store.listMembers(), store.listDuty(at)]);
+    const { people, ambiguous, describe } = dutyDirectory(members.map(effective));
+    const owner = me(res).role === 'OWNER';
+    const current = shifts.find(s => s.start <= at && at < s.end);
+    const next = shifts.find(s => s.start > at);
+    res.json({ checkedAt: at, preview: config.devFakes, current: current ? describe(current) : null,
+      nextAt: next?.start ?? null,
+      ...(owner && { people, ambiguous, shifts: shifts.map(s => ({ ...describe(s), id: s.id })) }) });
+  }));
+
+  guarded.post('/monitoring/duty', ...change('OWNER'), wrap(async (req, res) => {
+    const at = now();
+    const parsed = dutyChange(reason, at).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Review the people, reason and times. Use different contacts and a shift of 15 minutes to 24 hours starting now or within 90 days.' });
+    const c = parsed.data;
+    const owner = me(res);
+    const directory = dutyDirectory((await store.listMembers()).map(effective));
+    const conflict = () => res.status(409).json({ error: 'The shift overlaps another shift, or the schedule or access changed. Check the latest schedule before trying again.' });
+    const shift = c.action === 'add'
+      ? { id: randomUUID(), start: c.start, end: c.end, lead: c.lead.id, backup: c.backup?.id ?? null }
+      : (await store.listDuty(at)).find(s => s.id === c.id);
+    if (!shift) return conflict();
+    const detail = directory.describe(shift);
+    const event = { memberId: owner.id, actor: owner.name, reason: c.reason, ip: req.ip || null,
+      action: c.action === 'add' ? 'DUTY_ADDED' : 'DUTY_REMOVED', target: detail.lead ?? 'Unavailable contact',
+      detail: { ...detail, preview: config.devFakes } };
+    if (c.action === 'add') {
+      if (directory.byId.get(c.lead.id)?.revision !== c.lead.revision ||
+        (c.backup && directory.byId.get(c.backup.id)?.revision !== c.backup.revision)) return conflict();
+      if (!await store.addDuty(shift, c.lead.revision, c.backup?.revision ?? null, event)) return conflict();
+    } else if (!await store.removeDuty(shift.id, at, event)) return conflict();
+    res.json({ ok: true, action: c.action, id: shift.id, ...detail });
+  }));
 
   guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -844,7 +902,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       name,
       tone: c.ok ? tone : 'none',
       state: c.ok ? state : 'Could not check',
-      fact: c.ok || key === 'waiting' ? fact : c.value == null ? 'No answer yet from the source.' : `Last good answer: ${fact}`,
+      fact: !c.ok && (key === 'tests' || key === 'security') ? 'Could not confirm the result for the current version.'
+        : c.ok || key === 'waiting' ? fact : c.value == null ? 'No answer yet from the source.' : `Last good answer: ${fact}`,
       checkedAt: c.checkedAt,
       link: link || null,
     });
@@ -855,9 +914,14 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const serving = svc.value?.serving[0];
     const servingRev = svc.value?.revisions.find((x) => x.name === serving?.revision);
     const relTag = servingRev?.tags.find((x) => x.startsWith('rel-')) || (servingRev?.image.split(':').pop() ? `rel-${servingRev.image.split(':').pop()}` : '');
-    const headRun = (ci.value || []).find((x) => x.headSha === h.value?.sha) || null;
-    const nightly = (ci.value || []).find((x) => x.event === 'schedule' && x.status === 'completed') || null;
-    const sec = (security.value || []).find((x) => x.status === 'completed') || null;
+    const tests = testSummary(ci.ok && h.ok ? ci.value : null, h.value?.sha);
+    const sec = securitySummary(security.ok && h.ok ? security.value : null, h.value?.sha);
+    // Both the proposed version and the run list must still be available.
+    const sourceFor = (runs: Checked<Run[]>) => {
+      if (!h.ok) return h;
+      if (!runs.ok) return runs;
+      return h.checkedAt < runs.checkedAt ? h : runs;
+    };
     const failing = (open.value || []).filter((p) => p.checks === 'RED');
     const red = failing.length;
     const changes = changeList(wait, t.value?.[0]?.name);
@@ -899,8 +963,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         notConnected({ ...row('site', 'Website', site, site.value ? 'ok' : 'none', site.value ? 'Published' : 'Unknown', site.value?.commit ? `Commit ${sha7(site.value.commit)}` : site.value ? 'Version unknown' : 'No confirmed publication'), since: ago(site.value?.createdAt) }, cfOn, 'Cloudflare'),
         { ...row('backup', 'Database backup', backup, !knownBackup ? 'none' : currentBackup ? 'ok' : 'bad', backupState, backupFact), since: knownBackup ? ago(point) : null },
         { ...row('migration', 'Database changes', migration, !migration.value ? 'none' : migration.value.ok ? 'ok' : 'bad', !migration.value ? 'Unknown' : migration.value.ok ? 'Applied' : 'Last run failed', migration.value ? 'Latest migration run' : 'No run yet'), since: ago(migration.value?.endedAt) },
-        notConnected({ ...row('tests', 'Tests', ci.ok ? h : ci, !headRun ? 'warn' : headRun.status !== 'completed' ? 'warn' : headRun.conclusion === 'success' ? 'ok' : 'bad', !headRun ? 'Not run' : headRun.status !== 'completed' ? 'Running' : headRun.conclusion === 'success' ? 'Passing' : 'Failing', `main at ${h.value ? sha7(h.value.sha) : 'unknown'}${nightly ? `; last nightly run ${nightly.conclusion === 'success' ? 'passed' : 'failed'}` : ''}`, headRun?.url || actions), since: ago(headRun?.updatedAt) }, ghOn, 'GitHub'),
-        notConnected({ ...row('security', 'Security checks', security, !sec ? 'warn' : sec.conclusion === 'success' ? 'ok' : 'bad', !sec ? 'Not run' : sec.conclusion === 'success' ? 'Passing' : 'Failing', 'Dependency audit and secret scan', sec?.url || actions), since: ago(sec?.updatedAt) }, ghOn, 'GitHub'),
+        notConnected({ ...row('tests', 'Tests', sourceFor(ci), tests.tone, tests.state, tests.fact, tests.run?.url || actions), since: ago(tests.run?.updatedAt) }, ghOn, 'GitHub'),
+        notConnected({ ...row('security', 'Security checks', sourceFor(security), sec.tone, sec.state, sec.fact, sec.run?.url || actions), since: ago(sec.run?.updatedAt) }, ghOn, 'GitHub'),
         notConnected(row('waiting', 'Waiting to release', wait, changes?.empty ? 'ok' : 'warn', waitingState, waitingDetail), ghOn, 'GitHub'),
         notConnected(row('pulls', 'Open pull requests', open, red ? 'bad' : 'ok', `${open.value?.length ?? 0} open`, red ? `${red} with failing checks` : 'None failing'), ghOn, 'GitHub'),
         ...(staging ? [{ ...row('staging', 'Staging', staging, staging.value?.serving[0] ? 'ok' : 'none', staging.value?.serving[0] ? 'Running' : 'Unknown', staging.value?.serving[0] ? staging.value.serving[0].revision : 'No revision is serving'), since: ago(stagingRev?.createdAt) }] : []),
@@ -909,10 +973,10 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   }));
 
   // --- releases -----------------------------------------------------------
-  async function releaseState(userToken?: string) {
-    const headRead = head();
-    const tagRead = tags();
-    const [h, t, ci, svc, runs, wait] = await Promise.all([headRead, tagRead, ciRuns(), apiService(), releaseRuns(), waiting(tagRead, headRead)]);
+  async function releaseState(userToken?: string, maxAge?: number) {
+    const headRead = head(maxAge);
+    const tagRead = tags(maxAge);
+    const [h, t, ci, svc, runs, wait] = await Promise.all([headRead, tagRead, ciRuns(), apiService(maxAge), releaseRuns(maxAge), waiting(tagRead, headRead)]);
     const sha = h.value?.sha;
     const full = fullRunFor(ci.value, sha);
     const testsGreen = Boolean(full && full.status === 'completed' && full.conclusion === 'success');
@@ -951,7 +1015,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       return { run, platformBuilt: steps.some(step => step.name === 'Build platform frontend' && step.conclusion !== 'skipped') };
     };
     const [front, checks, ready, history] = await Promise.all([
-      ghOn && target ? checked('web-review:' + target, web) : null,
+      ghOn && target ? checked('web-review:' + target, web, freshRead ? 0 : undefined) : null,
       checked('release-hosts', () => Promise.all(PLATFORM_SURFACES.map(host =>
         config.devFakes ? { ...host, sha: null, status: 'NO_VERSION' as const } : inspectShell(host, publicFetch)
       )), freshRead ? 0 : 15_000),
@@ -961,7 +1025,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const review = front?.ok ? front.value : null;
     const releaseRun = s.runs.ok ? s.runs.value.find(r => r.workflow === config.workflows.release && r.headSha === target) : null;
     return releaseEvidence({
-      target, service: s.svc.ok ? s.svc.value : null, tags: s.t.ok ? s.t.value : [], ready: ready.ok ? ready.value : null,
+      consoleRevision: config.consoleRevision, target, service: s.svc.ok ? s.svc.value : null, tags: s.t.ok ? s.t.value : [], ready: ready.ok ? ready.value : null,
       checkedAt: Math.min(checks.checkedAt ?? now(), ready.checkedAt ?? now(), s.svc.checkedAt ?? now()),
       hosts: checks.ok ? checks.value : PLATFORM_SURFACES.map(host => ({ ...host, sha: null, status: 'UNAVAILABLE' as const })),
       webRun: review?.run ?? null, platformBuilt: Boolean(review?.platformBuilt), releaseRun: releaseRun ?? null, history, preview: config.devFakes,
@@ -986,10 +1050,20 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     res.status(201).json({ recorded: true });
   }));
 
-  guarded.get('/releases', wrap(async (_req, res) => {
+  guarded.get('/releases', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const s = await releaseState(sess(res).tok);
-    const evidence = await publication(s).catch(() => null);
+    // A replacement decision can keep the same target and wording. Recheck
+    // release identities and destinations on copy, not on every dashboard read.
+    const handover = req.query.handover === '1';
+    const s = await releaseState(sess(res).tok, handover ? 0 : undefined);
+    const testsAvailable = ghOn && s.h.ok && s.ci.ok;
+    const observed = await publication(s, handover).catch(() => null);
+    // Previously published pages have a fixed row directory. Report the new
+    // service separately while including it in the overall status above.
+    const evidence = observed && { ...observed,
+      rows: observed.rows.filter(row => row.id !== 'consoleService'),
+      consoleService: observed.rows.find(row => row.id === 'consoleService'),
+    };
     const active = s.svc.ok && s.serving ? s.svc.value.serving[0] : null;
     const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({
@@ -997,7 +1071,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       reachable: s.next !== 'UNKNOWN',
       next: s.next,
       head: s.h.value ? { sha: s.h.value.sha, short: sha7(s.h.value.sha), message: s.h.value.message, date: s.h.value.date } : null,
-      tests: s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
+      testsAvailable,
+      tests: testsAvailable && s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
       staged: s.stagedRev ? { revision: s.stagedRev.name, tag: s.tag, createdAt: s.stagedRev.createdAt } : null,
       serving: s.svc.ok ? s.serving : null,
       activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,
@@ -1140,15 +1215,18 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         // the same millisecond, without putting ticket references in the inbox.
         const reports = history.filter(event => 'kind' in event && event.kind === 'SUPPORT');
         const supportCount = reports.length;
-        const at = Math.max(updates.at(-1)?.at ?? detectedAt, reports.at(-1)?.at ?? 0, late ? contact.nextAt : 0);
         const revision = contact ? `:${updates.length}:${!contact.available ? 'check' : late ? 'late' : 'assigned'}` : '';
         // A new warning for the same service can arrive while an earlier incident is still open.
         const current = alarmSource?.ok ? alarmSource.value.find(alarm => alarm.id === alarmId) : null;
-        const recovered = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt;
-        const alarmState = recovered ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
+        const clearedAt = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt ? current.changedAt : undefined;
+        const alarmState = clearedAt !== undefined ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
+        // Clearing a warning starts a client retest. Distinguish it even when
+        // a later ticket or contact update determines the displayed time.
+        const reading = clearedAt !== undefined ? `:cleared:${clearedAt}` : alarmState === null ? ':unknown' : '';
+        const at = Math.max(updates.at(-1)?.at ?? detectedAt, reports.at(-1)?.at ?? 0, late ? contact.nextAt : 0, clearedAt ?? 0);
         const linked = supportCount ? ':tickets:' + supportCount : '';
-        return { id: `incident:${id}:${step}:${at}${revision}${linked}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, supportCount, ...(contact && { contact }), label: ALARMS[alarmId].title,
-          alarmId, alarmState, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
+        return { id: `incident:${id}:${step}:${at}${revision}${linked}${reading}`, kind: 'INCIDENT', incidentId: id, detectedAt, step, supportCount, ...(contact && { contact }), label: ALARMS[alarmId].title,
+          alarmId, alarmState, clearedAt, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
       }),
       ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({
         id: `approval:${id}`, kind: 'APPROVAL', runId: id, label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,

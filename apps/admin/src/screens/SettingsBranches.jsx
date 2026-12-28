@@ -1,3 +1,4 @@
+import { changedList, reviewedRows, useDirectoryExport } from './useDirectoryExport';
 import AdminImport from './AdminImport';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { emoji } from '@ui/components/ui/emoji';
@@ -195,19 +196,17 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
     }
   };
 
-  const [exporting, setExporting] = useState(false);
-  const exportAll = async () => {
-    if (exporting || !rows.length) return;
-    setExporting(true);
-    setError('');
-    try {
-      const fresh = await listBranches(orgId, { download: true });
-      if (fresh?.download?.orgId !== orgId || !(Date.parse(fresh.download.expiresAt) > Date.now()))
-        throw new Error('Access changed. Refresh Branches before exporting.');
-      const visible = new Map(branchRows(fresh.branches, view).filter(b => !stateFilter || b.state === stateFilter).map(b => [b.id, b]));
-      if (rows.some(row => !visible.has(row.id))) {
+  const [exporting, exportAll] = useDirectoryExport({
+    orgId, rows, label: 'Branches', setError,
+    read: () => listBranches(orgId, { download: true }),
+    save: fresh => {
+      const visible = branchRows(fresh.branches, view).filter(b => !stateFilter || b.state === stateFilter);
+      const current = reviewedRows(rows, visible, 'id', b => [
+        b.branchCode, b.branchName, b.branchType, b.city, b.state, b.gstin, b.isActive,
+      ]);
+      if (!current) {
         setBranches(fresh.branches);
-        setError('The branches changed. Check the updated list and export again.');
+        setError(changedList('branches', rows.length, visible.length));
         return;
       }
       exportRows({
@@ -221,14 +220,10 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           { key: 'state', label: 'State' },
           { key: 'gstin', label: 'GSTIN' },
         ],
-        rows: rows.map(row => visible.get(row.id)),
+        rows: current,
       });
-    } catch (e) {
-      setError(errorWords(e, 'export branches'));
-    } finally {
-      setExporting(false);
-    }
-  };
+    },
+  });
 
   const byState = useMemo(() => {
     const m = new Map();

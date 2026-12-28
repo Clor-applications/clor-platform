@@ -5,7 +5,8 @@ type Entry = {
   id: string;
   accountId: string | null;
   at?: Date;
-  amount?: number;
+  amount?: number | null;
+  needsPrice?: boolean;
   invoice?: string | null;
   status?: string;
   plan?: string;
@@ -49,7 +50,7 @@ export function insightRecords() {
     const accounts = await platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true } });
     const names = new Map(accounts.map(a => [a.id, a]));
     const rows = batch.map(row => ({ ...row, customer: row.accountId ? names.get(row.accountId) ?? null : null }));
-    return { version, count: all.length, amount: all.reduce((sum, row) => sum + (row.amount ?? 0), 0),
+    return { version, count: all.length, needsPrice: all.filter(row => row.needsPrice).length, amount: all.reduce((sum, row) => sum + (row.amount ?? 0), 0),
       offset, next: offset + rows.length < all.length ? offset + rows.length : null, rows };
   }
   return { add, versions, page };

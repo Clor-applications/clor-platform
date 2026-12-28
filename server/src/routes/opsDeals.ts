@@ -1,6 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { nextPlanAmount, estimateFields } from '../services/ops/planEstimate.js';
+import type { Offer, Prisma } from '../generated/platform/index.js';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changedPrice, checkQuote, expired, priceTerms, type SavedQuote } from '../services/ops/demoQuotes.js';
+import { changedPrice, checkQuote, expired, priceTerms, quoteExpiry, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -20,7 +22,7 @@ import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type Price
 import { DealError, fromBookPlan, fromCustom, offerProblem, offerWords, periodEnd, priceDeal, unitWord, type DealOffer, type DealPlan } from '../services/pricing/deals.js';
 import { ALREADY_WAITING, approvalSettings, askApproval, lockApprovalAccount, saveApprovalDecision, type ApprovalDecision, waitingFor } from '../services/ops/approvals.js';
 import { expectPlanUnchanged } from '../services/ops/grants.js';
-import { buyerFor, createDraft } from '../billing/invoices.js';
+import { buyerFor, createDraft, missingRegularPrice } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
 import { isPlugin, pluginHostIn } from '../constants/pluginCatalog.js';
 import { audit, customerTitle } from './ops.js';
@@ -65,7 +67,7 @@ const fail = (res: any, e: unknown) => {
 
 /* ------------------------------------------------------------------ offers */
 
-export function offerStatus(o: DealOffer, now = new Date()) {
+export function offerStatus(o: Pick<Offer, 'archivedAt' | 'pausedAt' | 'endsAt' | 'maxRedemptions' | 'redemptions' | 'startsAt'>, now = new Date()) {
   if (o.archivedAt) return 'archived';
   if (o.pausedAt) return 'paused';
   if (o.endsAt && o.endsAt <= now) return 'ended';
@@ -99,7 +101,7 @@ const newOffer = offerFields.extend({
   maxRedemptions: offerFields.shape.maxRedemptions.default(null),
 });
 
-const offerShape = (o: any, now = new Date()) => ({
+const offerShape = (o: Offer, now = new Date()) => ({
   id: o.id,
   code: o.code,
   name: o.name,
@@ -113,6 +115,7 @@ const offerShape = (o: any, now = new Date()) => ({
   endsAt: o.endsAt,
   maxRedemptions: o.maxRedemptions,
   redemptions: o.redemptions,
+  updatedAt: o.updatedAt,
   status: offerStatus(o, now),
   words: offerWords(o),
   createdAt: o.createdAt,
@@ -128,16 +131,73 @@ function offerChecks(v: { kind: string; value: number; startsAt: Date; endsAt: D
   return null;
 }
 
+const offerQuery = z.object({
+  tab: z.enum(['active', 'scheduled', 'paused', 'over']).optional(),
+  q: z.string().trim().max(100).default(''),
+  page: z.coerce.number().int().min(0).max(1000000).default(0),
+}).strict();
+
+async function offerPage(db: PlatformDb, { tab, q, page }: z.infer<typeof offerQuery>) {
+  const now = new Date();
+  // Match offerStatus precedence even for a paused offer past its end or limit.
+  const open = { archivedAt: null, pausedAt: null };
+  const current = { ...open, OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
+  const limit = db.offer.fields.maxRedemptions;
+  const available = { ...current, AND: [{ OR: [{ maxRedemptions: null }, { redemptions: { lt: limit } }] }] };
+  const states = {
+    archived: { archivedAt: { not: null } },
+    paused: { archivedAt: null, pausedAt: { not: null } },
+    ended: { ...open, endsAt: { lte: now } },
+    'used-up': { ...current, maxRedemptions: { not: null }, redemptions: { gte: limit } },
+    scheduled: { ...available, startsAt: { gt: now } },
+    active: { ...available, startsAt: { lte: now } },
+  } satisfies Record<ReturnType<typeof offerStatus>, Prisma.OfferWhereInput>;
+  const match = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+  const search = q ? { OR: [{ code: match }, { name: match }] } : {};
+  const counts = Object.fromEntries(await Promise.all(Object.entries(states).map(async ([status, where]) =>
+    [status, await db.offer.count({ where: { AND: [search, where] } })] as const)));
+  const filter = tab === 'over' ? { OR: [states.ended, states['used-up'], states.archived] } : tab ? states[tab] : {};
+  // Older clients request one mixed list. The tabbed client pages within a state.
+  const pageSize = tab ? 25 : 300;
+  const total = tab === 'over' ? counts.ended + counts['used-up'] + counts.archived
+    : tab ? counts[tab] : Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const index = Math.min(page, Math.max(0, Math.ceil(total / pageSize) - 1));
+  const rows = await db.offer.findMany({
+    where: { AND: [search, filter] }, skip: index * pageSize, take: pageSize,
+    orderBy: tab === 'active' ? [{ endsAt: { sort: 'asc', nulls: 'last' } }, { code: 'asc' }]
+      : tab === 'scheduled' ? [{ startsAt: 'asc' }, { code: 'asc' }] : [{ createdAt: 'desc' }, { id: 'asc' }],
+  });
+  return { offers: rows.map(o => offerShape(o, now)), counts, total, page: index, pageSize, checkedAt: now };
+}
+
 opsDealsRouter.get('/ops/offers', (req, res) =>
   outsideTenant('ops: offers', async () => {
-    const [rows, book] = await Promise.all([platformPrisma.offer.findMany({ orderBy: { createdAt: 'desc' }, take: 300 }), publishedBook()]);
-    const now = new Date();
-    const offers = rows.map((o) => offerShape(o, now));
-    const counts: Record<string, number> = { active: 0, scheduled: 0, paused: 0, ended: 0, 'used-up': 0, archived: 0 };
-    for (const o of offers) counts[o.status] += 1;
-    res.json({ offers, counts, plans: (book?.plans || []).map((p) => ({ code: p.code, name: p.name })) });
+    const query = offerQuery.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Check the offer search and page.' });
+    const [result, book] = await Promise.all([
+      platformPrisma.$transaction(db => offerPage(db, query.data), { isolationLevel: 'RepeatableRead' }),
+      publishedBook(),
+    ]);
+    res.json({ ...result, plans: (book?.plans || []).map((p) => ({ code: p.code, name: p.name })) });
   }),
 );
+
+const offerReview = z.string().datetime().optional();
+const changedOffer = 'This offer changed while you were reviewing it. Close this panel, refresh offers and check the current terms before trying again.';
+
+// Older clients omit reviewedAt. Always protect the interval between validation
+// and writing, including a concurrent redemption that locks the price.
+async function updateOffer(was: Offer, data: Prisma.OfferUpdateInput) {
+  try {
+    return await platformPrisma.offer.update({
+      where: { id: was.id, updatedAt: was.updatedAt, redemptions: was.redemptions, archivedAt: null },
+      data: { ...data, updatedAt: new Date(Math.max(Date.now(), was.updatedAt.getTime() + 1)) },
+    });
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'P2025') return null;
+    throw error;
+  }
+}
 
 opsDealsRouter.post('/ops/offers', ...BILLING, (req, res) =>
   outsideTenant('ops: make an offer', async () => {
@@ -176,9 +236,10 @@ opsDealsRouter.patch('/ops/offers/:id', ...BILLING, (req, res) =>
     const was = await platformPrisma.offer.findUnique({ where: { id: String(req.params.id) } });
     if (!was) return res.status(404).json({ error: 'No such offer.' });
     if (was.archivedAt) return res.status(409).json({ error: 'It is archived. Make a new one instead.' });
-    const p = offerFields.partial().extend({ reason: optionalReason }).safeParse(req.body);
+    const p = offerFields.partial().extend({ reason: optionalReason, reviewedAt: offerReview }).safeParse(req.body);
     if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Check the offer.' });
     const v = p.data;
+    if (v.reviewedAt !== undefined && v.reviewedAt !== was.updatedAt.toISOString()) return res.status(409).json({ error: changedOffer });
     const taken = was.redemptions > 0;
     const locked = (['code', 'kind', 'value', 'planCodes', 'periods', 'durationPeriods', 'startsOn'] as const).filter((k) => v[k] !== undefined && taken);
     if (locked.length) return res.status(409).json({ error: `${was.redemptions} ${was.redemptions === 1 ? 'customer has' : 'customers have'} taken it, so its price and rules stay. Change the name, last day or limit, or make a new offer.` });
@@ -192,23 +253,21 @@ opsDealsRouter.patch('/ops/offers/:id', ...BILLING, (req, res) =>
     if (problem) return res.status(400).json({ error: problem });
     if (v.maxRedemptions != null && v.maxRedemptions < was.redemptions) return res.status(400).json({ error: `${was.redemptions} have taken it already; the limit cannot be lower.` });
     if (v.code && v.code !== was.code && (await platformPrisma.offer.findUnique({ where: { code: v.code } }))) return res.status(409).json({ error: `${v.code} is taken. Choose another code.` });
-    const o = await platformPrisma.offer.update({
-      where: { id: was.id },
-      data: {
-        ...(v.code !== undefined ? { code: v.code } : {}),
-        ...(v.name !== undefined ? { name: v.name } : {}),
-        ...(v.description !== undefined ? { description: v.description || null } : {}),
-        ...(v.planCodes !== undefined ? { planCodes: [...new Set(v.planCodes)] } : {}),
-        ...(v.periods !== undefined ? { periods: [...new Set(v.periods)] } : {}),
-        ...(v.durationPeriods !== undefined ? { durationPeriods: v.durationPeriods } : {}),
-        ...(v.maxRedemptions !== undefined ? { maxRedemptions: v.maxRedemptions } : {}),
-        kind: next.kind,
-        value: next.value,
-        startsAt: next.startsAt,
-        endsAt: next.endsAt,
-        updatedByUserId: req.auth!.userId,
-      },
+    const o = await updateOffer(was, {
+      ...(v.code !== undefined ? { code: v.code } : {}),
+      ...(v.name !== undefined ? { name: v.name } : {}),
+      ...(v.description !== undefined ? { description: v.description || null } : {}),
+      ...(v.planCodes !== undefined ? { planCodes: [...new Set(v.planCodes)] } : {}),
+      ...(v.periods !== undefined ? { periods: [...new Set(v.periods)] } : {}),
+      ...(v.durationPeriods !== undefined ? { durationPeriods: v.durationPeriods } : {}),
+      ...(v.maxRedemptions !== undefined ? { maxRedemptions: v.maxRedemptions } : {}),
+      kind: next.kind,
+      value: next.value,
+      startsAt: next.startsAt,
+      endsAt: next.endsAt,
+      updatedByUserId: req.auth!.userId,
     });
+    if (!o) return res.status(409).json({ error: changedOffer });
     await audit(req, 'OFFER_CHANGED', {}, { code: o.code, offer: offerWords(o), ...(v.reason ? { reason: v.reason } : {}) }, { customerLog: false });
     res.json({ offer: offerShape(o) });
   }),
@@ -219,12 +278,16 @@ const offerStep = (action: 'pause' | 'resume' | 'archive') =>
     outsideTenant(`ops: ${action} an offer`, async () => {
       const was = await platformPrisma.offer.findUnique({ where: { id: String(req.params.id) } });
       if (!was) return res.status(404).json({ error: 'No such offer.' });
+      const review = offerReview.safeParse(req.body?.reviewedAt);
+      if (!review.success) return res.status(400).json({ error: 'Refresh offers and check the current terms.' });
+      if (review.data !== undefined && review.data !== was.updatedAt.toISOString()) return res.status(409).json({ error: changedOffer });
       if (was.archivedAt) return res.status(409).json({ error: 'It is archived already.' });
       if (action === 'pause' && was.pausedAt) return res.status(409).json({ error: 'It is paused already.' });
       if (action === 'resume' && !was.pausedAt) return res.status(409).json({ error: 'It is not paused.' });
       const now = new Date();
       const data = action === 'pause' ? { pausedAt: now } : action === 'resume' ? { pausedAt: null } : { archivedAt: now };
-      const o = await platformPrisma.offer.update({ where: { id: was.id }, data: { ...data, updatedByUserId: req.auth!.userId } });
+      const o = await updateOffer(was, { ...data, updatedByUserId: req.auth!.userId });
+      if (!o) return res.status(409).json({ error: changedOffer });
       const why = typeof req.body?.reason === 'string' && req.body.reason.trim() ? { reason: req.body.reason.trim().slice(0, 300) } : {};
       await audit(req, { pause: 'OFFER_PAUSED', resume: 'OFFER_RESUMED', archive: 'OFFER_ARCHIVED' }[action], {}, { code: o.code, ...why }, { customerLog: false });
       res.json({ offer: offerShape(o) });
@@ -711,11 +774,20 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
 
       /* Count the customer on the offer first, conditionally, so the last place cannot be taken twice. */
       if (offer && !sameOffer) {
+        // Pricing happened before the transaction. Check the actual terms
+        // at redemption without rejecting another eligible customer's use.
+        const at = new Date();
         const taken = await tx.offer.updateMany({
-          where: { id: offer.id, archivedAt: null, pausedAt: null, ...(offer.maxRedemptions != null ? { redemptions: { lt: offer.maxRedemptions } } : {}) },
+          where: {
+            id: offer.id, code: offer.code, kind: offer.kind, value: offer.value, durationPeriods: offer.durationPeriods,
+            planCodes: { equals: offer.planCodes }, periods: { equals: offer.periods },
+            archivedAt: null, pausedAt: null, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+            maxRedemptions: offer.maxRedemptions,
+            ...(offer.maxRedemptions != null ? { redemptions: { lt: offer.maxRedemptions } } : {}),
+          },
           data: { redemptions: { increment: 1 } },
         });
-        if (!taken.count) throw new DealError(`${offer.code} has just been used up or paused. Choose another offer.`, 409);
+        if (!taken.count) throw new DealError(`${offer.code} changed or is no longer available. Check the current offer before trying again.`, 409);
       }
 
       const keep = new Map((before?.items || []).map((i) => [i.appCode, i]));
@@ -840,9 +912,24 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
           kind: 'DEAL', accountId: id, customerName, payload, summary, discountPercent: Math.round(discountShare(q.deal)), reason: v.reason,
         }, async tx => {
           await expectPlanUnchanged(tx, id, basedOn ?? null);
-          if (!quoteId) return;
-          const latest = await availableQuote(tx, id, quoteId);
-          if (!checkQuote(latest?.quote, q.deal, q.renewal)) throw changedPrice();
+          // An existing customer keeps this offer when it closes to new customers.
+          // For a new redemption, recheck eligibility after the account lock.
+          let offerEnd: Date | null = null;
+          if (q.offer && !q.held) {
+            const fresh = await tx.offer.findUnique({ where: { id: q.offer.id } });
+            if (!fresh) throw changedPrice();
+            const problem = offerProblem(fresh as DealOffer, q.plan, q.deal.period);
+            if (problem) throw new DealError(problem, 409);
+            offerEnd = fresh.endsAt;
+          }
+          if (quoteId) {
+            const latest = await availableQuote(tx, id, quoteId);
+            const saved = latest?.quote as SavedQuote | null;
+            if (!checkQuote(saved, q.deal, q.renewal)) throw changedPrice();
+            const end = quoteExpiry(saved!.validThrough);
+            if (!offerEnd || end <= offerEnd) return { at: end, source: 'quote' };
+          }
+          return offerEnd ? { at: offerEnd, source: 'offer' } : null;
         });
         /* The check above is a quick answer; askApproval makes it again under a lock, for two asking at once. */
         if (!approval) return res.status(409).json({ error: ALREADY_WAITING });
@@ -868,10 +955,11 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
       q: z.string().trim().max(120).optional(),
       exportCount: z.coerce.number().int().positive().safe().optional(),
       exportScope: z.enum(['page', 'all']).optional(),
+      reviewedVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     }).strict().safeParse(req.query);
     if (!filter.success) return res.status(400).json({ error: 'Check the subscription filters.' });
-    const { status, q, page, exportCount, exportScope } = filter.data;
-    if (Boolean(exportCount) !== Boolean(exportScope) || (exportScope && page == null) ||
+    const { status, q, page, exportCount, exportScope, reviewedVersion } = filter.data;
+    if ((!exportScope && reviewedVersion) || Boolean(exportCount) !== Boolean(exportScope) || (exportScope && page == null) ||
         (exportScope === 'all' && exportCount! > 5000)) {
       return res.status(400).json({ error: 'Check the download scope and number of subscriptions.' });
     }
@@ -888,20 +976,24 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
       };
       const pageSize = page == null ? 500 : 50;
-      const [rows, total] = await Promise.all([
-        db.subscription.findMany({
-          where, skip: exportScope === 'all' ? 0 : (page ?? 0) * pageSize,
-          take: exportScope === 'all' ? exportCount : pageSize,
-          orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
-          include: { items: { select: { appCode: true }, orderBy: { appCode: 'asc' } } },
-        }),
-        db.subscription.count({ where }),
-      ]);
-      if (exportScope && (total !== exportCount || !rows.length)) return null;
-      const [codes, titles] = await Promise.all([db.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId), db)]);
-      const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
+      const total = await db.subscription.count({ where });
+      if (exportScope && (!reviewedVersion || total !== exportCount)) return null;
+      const start = (page ?? 0) * pageSize;
+      // Only a paged review within the export limit needs the off-screen rows.
+      const all = exportScope === 'all' || (!exportScope && page != null && total <= 5000);
+      const rows = await db.subscription.findMany({
+        where, skip: all ? 0 : start, take: all ? total : pageSize,
+        orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
+        select: {
+          ...estimateFields, updatedAt: true, trialEndsAt: true, planSource: true, gatewayName: true,
+          items: { select: { appCode: true }, orderBy: { appCode: 'asc' } },
+        },
+      });
+      if (exportScope && (!rows.length || start >= total)) return null;
+      const [codes, titles] = await Promise.all([db.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true, suspendedAt: true } }), accountNames(rows.map((r) => r.accountId), db)]);
+      const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id), suspended: !!n.suspendedAt }]));
       const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
-      const subscriptions = rows.map((r) => ({
+      const matched = rows.map((r) => ({
         id: r.accountId,
         updatedAt: r.updatedAt,
         accountId: r.accountId,
@@ -914,7 +1006,8 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         unit: r.planUnit,
         quantity: r.quantity,
         interval: r.billingInterval,
-        amount: charged(r),
+        amount: r.currency === 'INR' ? charged(r) : null,
+        nextPlanAmount: byId.get(r.accountId)?.suspended === false ? nextPlanAmount(r, now) : null,
         listAmount: r.listAmount,
         offerCode: r.offerCode,
         offerEndsAt: r.offerEndsAt,
@@ -923,24 +1016,29 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         cancelAtPeriodEnd: r.cancelAtPeriodEnd,
         byHand: !r.gatewayName,
       }));
+      const version = (index: number | null, items: typeof matched) => createHash('sha256')
+        .update(JSON.stringify([req.auth!.userId, res.locals.operatorRole, status || '', q || '', index, items])).digest('hex');
       if (exportScope) {
+        if (version(all ? null : page!, matched) !== reviewedVersion) return null;
         await db.operatorAuditEvent.create({ data: {
           operatorUserId: req.auth!.userId, action: 'SUBSCRIPTION_LIST_EXPORTED',
           detail: { status: status || 'all', scope: exportScope, rows: rows.length, searched: Boolean(q), ...(exportScope === 'page' && { page }) },
         } });
-        return { rows: subscriptions.map(({ id, updatedAt, name, code, planName, interval, apps, amount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd }) =>
-          ({ id, updatedAt, name, code, planName, interval, apps, amount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd })) };
+        return { rows: matched.map(({ id, updatedAt, name, code, planName, interval, apps, amount, nextPlanAmount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd }) =>
+          ({ id, updatedAt, name, code, planName, interval, apps, amount, nextPlanAmount, status, trialEndsAt, renewsAt, cancelAtPeriodEnd })) };
       }
-      let monthly = 0;
-      for (const r of rows) {
-        const c = charged(r);
-        if (r.status !== 'active' || c == null) continue;
-        monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
-      }
-      return { total, page: page ?? 0, pageSize, subscriptions, monthly, summary: await subscriptionSummary(now) };
+      const subscriptions = all ? matched.slice(start, start + pageSize) : matched;
+      const monthly = subscriptions.reduce((sum, sub) => sub.status === 'active'
+        ? sum + monthlyPaise({ periodAmount: sub.amount, billingInterval: sub.interval }) : sum, 0);
+      return {
+        total, page: page ?? 0, pageSize, subscriptions, monthly, summary: await subscriptionSummary(now, db),
+        checkedAt: now, exportReview: page != null && subscriptions.length ? {
+          page: version(page, subscriptions), all: all ? version(null, matched) : undefined,
+        } : undefined,
+      };
     };
     // Keep the matched accounts, prices, displayed names and audit count in one snapshot.
-    const result = exportScope ? await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' }) : await read(platformPrisma);
+    const result = await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' });
     if (!result) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
     res.json(result);
   }),
@@ -952,21 +1050,23 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
  * payments late and what they are worth, trials ending in the next seven
  * days, and older accounts still on the fail-open rule (every app, no plan).
  */
-async function subscriptionSummary(now: Date) {
+async function subscriptionSummary(now: Date, db: PlatformDb) {
   const week = new Date(now.getTime() + 7 * 86_400_000);
   const [active, late, trialsEnding, legacy] = await Promise.all([
-    platformPrisma.subscription.findMany({ where: { status: 'active' }, select: { periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true } }),
-    platformPrisma.subscription.findMany({ where: { status: 'past_due' }, select: { periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true } }),
-    platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: now, lte: week } } }),
-    platformPrisma.account.findMany({ where: { legacyUnrestrictedAt: { not: null }, suspendedAt: null }, select: { id: true } }),
+    db.subscription.findMany({ where: { status: 'active' }, select: { periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true } }),
+    db.subscription.findMany({ where: { status: 'past_due' }, select: { periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true } }),
+    db.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: now, lte: week } } }),
+    db.account.findMany({ where: { legacyUnrestrictedAt: { not: null }, suspendedAt: null }, select: { id: true } }),
   ]);
   const charged = (r: (typeof active)[number]) => currentPrice(r, now);
   const perMonth = (r: (typeof active)[number]) => monthlyPaise({ periodAmount: charged(r), billingInterval: r.billingInterval });
-  const legacyWithPlan = legacy.length ? await platformPrisma.subscription.count({ where: { accountId: { in: legacy.map((a) => a.id) } } }) : 0;
+  const legacyWithPlan = legacy.length ? await db.subscription.count({ where: { accountId: { in: legacy.map((a) => a.id) } } }) : 0;
   return {
     mrr: active.reduce((n, r) => n + perMonth(r), 0),
     activeCount: active.length,
+    activeNeedsPrice: active.filter(r => missingRegularPrice(r, now)).length,
     pastDue: late.length,
+    pastDueNeedsPrice: late.filter(r => missingRegularPrice(r, now)).length,
     pastDueAtRisk: late.reduce((n, r) => n + (charged(r) ?? 0), 0),
     trialsEndingThisWeek: trialsEnding,
     legacyFailOpen: legacy.length - legacyWithPlan,

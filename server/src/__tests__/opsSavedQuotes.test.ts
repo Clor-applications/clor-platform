@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 const { currentPrice } = await import('../services/ops/recurringRevenue.js');
@@ -236,6 +236,89 @@ it('can compare an expired quote but never confirms it, even at an identical pri
   expect((await q.offer()).redemptions).toBe(0);
 });
 
+it('keeps a self-service trial on the same account through the quote decision and owner refresh', async () => {
+  const email = 'trial.' + rnd() + '@example.com';
+  const companyName = 'Trial ' + rnd();
+  const start = await request(app).post('/api/public/signup/start').send({ email, app: 'books' }).expect(201);
+  const { body } = await request(app).post('/api/public/signup/confirm').send({
+    token: start.body.devStartToken, ownerName: 'Asha Rao', companyName, apps: ['books'], state: 'Karnataka',
+  }).expect(201);
+  const branch = await db.branch.findFirstOrThrow({ where: { orgId: body.activeOrgId } });
+  const owner = { Authorization: 'Bearer ' + body.token, 'x-org-id': body.activeOrgId, 'x-branch-id': branch.id };
+  const overview = async () => (await request(app).get('/api/account/overview').set(owner).expect(200)).body;
+  const trial = await overview();
+  expect(trial.renewal.status).toBe('trialing');
+  await request(app).post('/api/public/demo-requests').send({ name: 'Asha Rao', company: companyName, apps: ['books'], email }).expect(201);
+  const { id } = await db.demoRequest.findFirstOrThrow({ where: { email } });
+  const lead = '/api/ops/demo-requests/' + id;
+  const { params, code, reviewed } = await saveOfferQuote(id, 40);
+  const list = async (filter: string, actor = sales) => (await request(app).get('/api/ops/accounts').set(actor.h)
+    .query({ q: email, status: 'trialing', trialQuote: filter }).expect(200)).body;
+  expect((await list('none')).total).toBe(1);
+  const accountId = (await request(app).get(lead).set(sales.h).expect(200)).body.trialAccount.id;
+  await request(app).post(lead + '/link-trial').set(sales.h).send({ accountId, reason: 'Verified with the account owner' }).expect(200);
+  expect((await list('saved')).accounts[0].trialQuote.requestId).toBe(id);
+  const deal = '/api/ops/accounts/' + accountId + '/deal';
+  const preview = async () => (await request(app).post(deal + '/quote').set(billing.h).send(params).expect(200)).body;
+  const offer = () => db.offer.findUniqueOrThrow({ where: { code } });
+  const endsAt = new Date(Date.now() + 3600000);
+  await db.offer.update({ where: { code }, data: { endsAt } });
+  const first = await preview();
+  expect(await preview()).toMatchObject({ matches: true, needsApproval: true, deal: reviewed, renewal: 90000 });
+  expect((await offer()).redemptions).toBe(0);
+  const ask = await request(app).post(deal).set(billing.h).send({
+    ...params, reviewedSubscription: first.current.updatedAt, reviewedApproval: true, reason: 'Owner confirmed the offer',
+  }).expect(202);
+  const approve = '/api/ops/approvals/' + ask.body.approval.id + '/approve';
+  await request(app).post(approve).set(billing.h).send({}).expect(403);
+  for (const actor of [sales, billing, reviewer]) {
+    const { trialQuote } = (await list('pending', actor)).accounts[0];
+    expect(trialQuote).toEqual({ requestId: id, validThrough: '2099-01-01', state: 'pending',
+      decision: { expiresAt: endsAt.toISOString(), mine: actor === billing, canDecide: actor === reviewer } });
+  }
+  expect(await overview()).toMatchObject({ account: { id: accountId }, renewal: { status: 'trialing' }, plan: trial.plan });
+  await request(app).post(approve).set(reviewer.h).send({}).expect(200);
+  await request(app).post(approve).set(reviewer.h).send({}).expect(409);
+  expect((await list('all')).total).toBe(0);
+  expect(await overview()).toMatchObject({ account: { id: accountId }, renewal: { status: 'active' },
+    plan: { name: reviewed.plan.name }, runRate: { periodAmount: 54000 } });
+  expect(await db.subscription.findMany({ where: { accountId } })).toMatchObject([
+    { quantity: 3, status: 'active', periodAmount: 54000, listAmount: 90000, offerCode: code },
+  ]);
+  expect((await offer()).redemptions).toBe(1);
+  expect(await db.billingInvoice.count({ where: { accountId } })).toBe(0);
+}, 60000);
+
+it('separates other plan decisions from the quote and sorts by decision deadline before paging', async () => {
+  const key = 'Other-' + rnd();
+  const [a, b, c] = [await fixture(40), await fixture(40), await fixture(40)];
+  const list = async (trialQuote: string, page = 0) => (await request(app).get('/api/ops/accounts').set(sales.h)
+    .query({ q: key, status: 'trialing', sort: 'decisionEnd', trialQuote, limit: 1, page }).expect(200)).body;
+  for (const [index, q] of [a, b, c].entries()) {
+    await db.account.update({ where: { id: q.accountId }, data: { name: key + index } });
+  }
+  await a.submit().expect(202);
+  const other = async (accountId: string, kind: string, minutes: number) => db.opsApproval.create({ data: {
+    accountId, kind, requestedBy: billing.userId, summary: 'Private change', payload: { quoteId: 'different' },
+    reason: 'Private reason', expiresAt: new Date(Date.now() + minutes * 60000),
+  } });
+  const later = await other(b.accountId, 'GRANT', 30);
+  const earlier = await other(c.accountId, 'DEAL', 10);
+  expect(await list('pending')).toMatchObject({ total: 1, accounts: [{ id: a.accountId }] });
+  expect(await list('blocked')).toMatchObject({ total: 2, accounts: [{ id: c.accountId }] });
+  const second = await list('blocked', 1);
+  expect(second.accounts[0].id).toBe(b.accountId);
+  const quote = { state: 'blocked', validThrough: '2099-01-01', requestId: (await b.lead()).id,
+    decision: { expiresAt: later.expiresAt.toISOString(), mine: false, canDecide: false } };
+  expect(second.accounts[0].trialQuote).toEqual(quote);
+  expect((await request(app).get('/api/ops/accounts/' + b.accountId).set(sales.h).expect(200)).body.trialQuote).toEqual(quote);
+  expect(JSON.stringify(second)).not.toContain('Private');
+  await db.opsApproval.update({ where: { id: earlier.id }, data: { expiresAt: new Date(0) } });
+  expect(await list('blocked')).toMatchObject({ total: 1, accounts: [{ id: b.accountId }] });
+  expect((await c.plan()).status).toBe('trialing');
+  expect((await c.offer()).redemptions).toBe(0);
+}, 60000);
+
 it('finds linked trial quotes before paging and keeps prices and notes off the account list', async () => {
   const q = await fixture(40);
   const key = 'Trial-' + rnd();
@@ -381,6 +464,69 @@ it('recovers the latest decision for this exact quote independently of other pen
   expect((await read()).decision).toBeNull();
   expect((await q.plan()).status).toBe('trialing');
   expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('ends the decision with the quote in India and releases the trial for a replacement', async () => {
+  const q = await fixture(40);
+  const validThrough = new Date(Date.now() + (24 * 60 + 330) * 60000).toISOString().slice(0, 10);
+  const end = validThrough + 'T18:29:59.999Z';
+  const { quoteId } = (await q.save({ previousId: q.quoteId, validThrough }).expect(201)).body;
+  const { approval } = (await q.submit({ quoteId }).expect(202)).body;
+  expect(approval.expiresAt).toBe(end);
+  const row = await q.lead();
+  const read = async () => (await request(app).get('/api/ops/demo-requests/' + row.id).set(sales.h).expect(200)).body.quote;
+  expect(await read()).toMatchObject({ pending: true, decision: { expiresAt: end } });
+  const detail = async () => (await request(app).get('/api/ops/approvals?id=' + approval.id).set(reviewer.h).expect(200)).body.approvals[0];
+  expect(await detail()).toMatchObject({ canDecide: true, expiresAt: end, terms: { deadlineSource: 'quote' } });
+  // Move the stored deadline into the past without advancing staff sessions.
+  await db.opsApproval.update({ where: { id: approval.id }, data: { expiresAt: new Date(Date.now() - 1) } });
+  expect(await detail()).toMatchObject({ canDecide: false, status: 'EXPIRED' });
+  expect(await read()).toMatchObject({ pending: false, decision: { status: 'EXPIRED' } });
+  const result = await request(app).post('/api/ops/approvals/' + approval.id + '/approve').set(reviewer.h).send({}).expect(409);
+  expect(result.body.error).toMatch(/expired/i);
+  expect(result.body.error).not.toMatch(/72/);
+  await q.save({ previousId: quoteId }).expect(201);
+  expect((await q.plan()).status).toBe('trialing');
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('uses an earlier offer deadline and never shortens a deal for a customer already holding it', async () => {
+  const q = await fixture(40);
+  const endsAt = new Date(Date.now() + 3600000);
+  const offer = await db.offer.update({ where: { code: q.code }, data: { endsAt } });
+  const { approval } = (await q.submit().expect(202)).body;
+  expect(approval.expiresAt).toBe(endsAt.toISOString());
+  const read = (who: typeof billing) => request(app).get('/api/ops/approvals?id=' + approval.id).set(who.h).expect(200);
+  expect((await read(reviewer)).body.approvals[0].terms.deadlineSource).toBe('offer');
+  expect((await read(sales)).body.approvals[0].terms).toBeNull();
+  await request(app).post('/api/ops/approvals/' + approval.id + '/withdraw').set(billing.h).send({}).expect(200);
+  await db.subscription.update({ where: { accountId: q.accountId }, data: { offerId: offer.id } });
+  const seen = await q.review();
+  const start = Date.now();
+  const next = (await q.submit({ reviewedSubscription: seen.current.updatedAt }).expect(202)).body.approval;
+  expect(Date.parse(next.expiresAt)).toBeGreaterThanOrEqual(start + 72 * 3600000);
+  expect(Date.parse(next.expiresAt)).toBeLessThanOrEqual(Date.now() + 72 * 3600000);
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it.each([
+  ['ended', { endsAt: new Date(0) }],
+  ['discount changed', { value: 5 }],
+  ['duration changed', { durationPeriods: 1 }],
+  ['places filled', { maxRedemptions: 1, redemptions: 1 }],
+] as const)('does not claim an offer that changed between pricing and redemption (%s)', async (_, change) => {
+  const q = await fixture(10);
+  const before = await q.offer();
+  // The pricing reads saw the earlier offer. The conditional write sees
+  // the real, concurrently edited row in the disposable database.
+  const edited = await db.offer.update({ where: { id: before.id }, data: change });
+  const read = vi.spyOn(db.offer, 'findUnique').mockResolvedValue(before);
+  try {
+    await q.submit().expect(409);
+  } finally { read.mockRestore(); }
+  expect((await q.offer()).redemptions).toBe(edited.redemptions);
+  expect((await q.lead()).quoteConvertedAt).toBeNull();
+  expect((await q.plan()).status).toBe('trialing');
 });
 
 it('never leaves a pending request for a quote replaced during submission', async () => {

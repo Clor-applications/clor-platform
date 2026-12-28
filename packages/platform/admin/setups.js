@@ -13,10 +13,10 @@ export const deleteSetup = (id) => apiFetch(`/accounts/setups/${encodeURICompone
 
 export const startClient = (setupId, body) => apiFetch(`/accounts/setups/${encodeURIComponent(setupId)}/start`, { method: 'POST', body, ...opts });
 export const listClientStarts = () => apiFetch('/accounts/client-starts', opts);
-export const resendClientStart = (id) => apiFetch(`/accounts/client-starts/${encodeURIComponent(id)}/resend`, { method: 'POST', body: {}, ...opts });
-export const cancelClientStart = (id) => apiFetch(`/accounts/client-starts/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {}, ...opts });
+export const resendClientStart = (id, sendCount) => apiFetch(`/accounts/client-starts/${encodeURIComponent(id)}/resend`, { method: 'POST', body: { sendCount }, ...opts });
+export const cancelClientStart = (id, sendCount) => apiFetch(`/accounts/client-starts/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: { sendCount }, ...opts });
 
 /* The client's side, from the emailed link: public, the token is the key. */
 export const previewClientStart = (token) => apiFetch('/company-starts/preview', { method: 'POST', body: { token }, skipAuth: true });
 export const acceptClientStartNew = (token, fullName, password) => apiFetch('/company-starts/accept', { method: 'POST', body: { token, fullName, password }, skipAuth: true });
-export const acceptClientStartSignedIn = (token) => apiFetch('/company-starts/accept-signed-in', { method: 'POST', body: { token }, skipAuth: true });
+export const acceptClientStartSignedIn = (token) => apiFetch('/company-starts/accept-signed-in', { method: 'POST', body: { token }, skipCompanyHeaders: true });

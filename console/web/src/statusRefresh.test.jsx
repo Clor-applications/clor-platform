@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from './api';
@@ -7,6 +7,7 @@ import { GuardProvider } from './kit';
 import DeveloperHome from './DeveloperHome';
 import Integrations from './Integrations';
 import Overview from './Overview';
+import Explore from './Explore';
 import Monitoring from './Monitoring';
 import Releases from './Releases';
 import ReleaseHealth from './ReleaseHealth';
@@ -56,6 +57,27 @@ const appCheck = (status, ops) => ({
   target: 'a'.repeat(40),
   rows: [{ id: 'platform', status, hosts: ['admin', 'attendance', 'payroll', 'people', 'ops'].map(id =>
     ({ id, sha: 'a'.repeat(40), status: 'OK', ...(id === 'ops' && ops) })) }],
+});
+
+it('routes an isolated Admin Centre mismatch to the web owner and keeps publication separate from approval', async () => {
+  const evidence = appCheck('MIXED');
+  const platform = evidence.rows[0];
+  platform.hosts[0].sha = 'b'.repeat(40);
+  platform.review = { status: 'waiting', url: 'https://github.com/review/88' };
+  api.releases.mockResolvedValue({ ...release, evidence });
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText('4 of 5 platform apps match the target version.')).toBeVisible();
+  expect(screen.getByText(/Check Admin Centre.*release owner/)).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Web files need owner review' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See web review' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No shared service update waiting')).toBeNull();
+  cleanup();
+  platform.review = { ...platform.review, status: 'completed', conclusion: 'success' };
+  await show(<DeveloperHome me={me} go={go} />);
+  expect(screen.getByText(/Check Admin Centre.*published separately/)).toBeVisible();
+  expect(screen.queryByText('Web files need owner review')).toBeNull();
+  expect(screen.getByRole('link', { name: 'View affected sites' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.queryByText('No shared service update waiting')).toBeNull();
 });
 
 it('flags a broken app even when the HTML has the target version and removes stale counts', async () => {
@@ -163,6 +185,31 @@ it('keeps the symptom choice while an old issue brief is unavailable for copying
   expect(screen.getByRole('button', { name: 'Copy issue brief' })).toBeEnabled();
 });
 
+it('expires the Explore status and warning link together and rechecks both in place', async () => {
+  api.incidents.mockResolvedValueOnce(warning);
+  await show(<Explore go={go} />);
+  const panel = within(screen.getByRole('region', { name: 'Platform status' }));
+  expect(panel.getByText('Warning active')).toBeVisible();
+  await advance(300000);
+  expect(panel.queryByText('Warning active')).toBeNull();
+  expect(panel.getByRole('link', { name: 'Monitoring' })).toHaveAttribute('href', '/monitoring');
+  await click('Refresh old results');
+  expect(panel.getByText('Responding')).toBeVisible();
+  expect(api.incidents).toHaveBeenCalledTimes(2);
+  expect(api.overview).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks warnings together with the service response in Monitoring', async () => {
+  api.incidents.mockResolvedValueOnce(warning).mockResolvedValueOnce(feed);
+  await show(<Monitoring me={me} go={go} />);
+  const panel = within(screen.getByRole('region', { name: 'Platform status' }));
+  expect(panel.getByText('Warning active')).toBeVisible();
+  await click('Check status');
+  expect(panel.queryByText('Warning active')).toBeNull();
+  expect(panel.getByText('Responding')).toBeVisible();
+  expect(api.incidents).toHaveBeenCalledTimes(2);
+});
+
 it('keeps incident history but removes live claims and write actions until alerts are refreshed', async () => {
   api.incidents.mockResolvedValue(warning);
   await show(<Monitoring me={{ role: 'ENGINEER' }} go={go} />);
@@ -230,6 +277,62 @@ it('stops a delayed code from restarting a release step after the review expires
   await act(async () => answer({ ok: true }));
   expect(stage).toHaveBeenCalledOnce();
   expect(screen.getByText(/review the latest version/)).toBeVisible();
+});
+
+const health = {
+  at: now, status: 'ATTENTION', windowMinutes: 15, readiness: true,
+  live: { revision: 'rel-example', at: now - 3600000 },
+  concerns: ['An API alarm is firing now.'],
+  alarms: [{ id: 'clor-api-errors', title: 'Failed actions', state: 'ALARM', changedAt: now }],
+};
+
+it.each([
+  ['VIEWER', /Tell the engineer on duty and the release owner/],
+  ['ENGINEER', /Check the failed task with Support/],
+  ['OWNER', /Pause further releases/],
+])('gives a %s the safe next step before the release charts', async (role, action) => {
+  vi.spyOn(api, 'releaseHealth').mockResolvedValue(health);
+  await show(<ReleaseHealth me={{ role }} go={go} />);
+  const verdict = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(verdict.getByText(/clients may be unable to load or save/i)).toBeVisible();
+  expect(verdict.getByText(action)).toBeVisible();
+  expect(verdict.getByRole('link', { name: 'Check the warning' })).toHaveAttribute('href', '/monitoring?alarm=clor-api-errors');
+  expect(screen.getByText('An API alarm is firing now.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
+  await advance(300000);
+  expect(screen.queryByText(action)).toBeNull();
+});
+
+it('keeps practice instructions separate from real escalation and removes them on failure', async () => {
+  vi.spyOn(api, 'releaseHealth').mockResolvedValueOnce({ ...health, preview: true })
+    .mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ ...health, alarms: [], concerns: ['Slow requests took longer after the release.'] });
+  await show(<ReleaseHealth me={me} go={go} />);
+  expect(screen.getByText(/Do not contact anyone/)).toBeVisible();
+  expect(screen.queryByText(/Tell the engineer on duty/)).toBeNull();
+  await click('Refresh');
+  expect(screen.queryByText('Check the warning')).toBeNull();
+  expect(screen.getByText(/Release health could not be refreshed/)).toBeVisible();
+  await click('Refresh');
+  expect(screen.getByRole('link', { name: 'Review incidents' })).toHaveAttribute('href', '/monitoring');
+  expect(screen.queryByText('Check the warning')).toBeNull();
+});
+
+it('distinguishes waiting for measurements, missing evidence and the signed-in check', async () => {
+  const result = { ...health, alarms: [], concerns: [] };
+  vi.spyOn(api, 'releaseHealth')
+    .mockResolvedValueOnce({ ...result, status: 'MONITORING', trafficState: 'COLLECTING', compareAt: now + 30000 })
+    .mockResolvedValueOnce({ ...result, status: 'UNAVAILABLE', trafficState: 'LOW_TRAFFIC', minRequests: 30 })
+    .mockResolvedValue({ ...result, status: 'VERIFIED' });
+  await show(<ReleaseHealth me={me} go={go} />);
+  expect(screen.getByText(/every 30 seconds/)).toBeVisible();
+  await advance(30000);
+  expect(screen.getByText(/too few requests/i)).toBeVisible();
+  expect(screen.queryByText('Verified')).toBeNull();
+  await click('Refresh');
+  expect(screen.getByRole('link', { name: 'Check published pages' })).toHaveAttribute('href', '/releases?focus=publication');
+  expect(screen.getByText(/ask Support to test the changed task after signing in/i)).toBeVisible();
+  await advance(300000);
+  expect(screen.queryByText('Check published pages')).toBeNull();
 });
 
 it('does not leave a verified release verdict on a screen that needs a new check', async () => {

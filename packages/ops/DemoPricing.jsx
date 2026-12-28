@@ -1,5 +1,6 @@
-import { quotePricingAdvice } from './quotePricingAdvice';
-import React, { useEffect, useState } from 'react';
+import { demoRead } from './demoRead';
+import { matchesEstimate, quotePricingAdvice } from './quotePricingAdvice';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
 import { needsQuoteCheck, opsDemoPricing, opsDemoQuote, opsDemoRequest, opsSaveDemoQuote } from './api';
@@ -16,11 +17,15 @@ export function DemoPricing({ go, role, initial = {} }) {
   const [revision, refresh] = useState(0);
   useEffect(() => {
     let live = true;
-    Promise.all([opsDemoPricing(), initial.request ? opsDemoRequest(initial.request) : null])
+    demoRead(Promise.all([opsDemoPricing(), initial.request ? opsDemoRequest(initial.request) : null]))
       .then(([r, lead]) => {
         if (!live) return;
         if (initial.request && lead?.request?.id !== initial.request) {
           setError('We could not confirm this demo request. Reopen the request or try again.');
+          return;
+        }
+        if (!Array.isArray(r?.plans) || !Array.isArray(r.samples) || !Array.isArray(r.offers) || (r.plans.length && !Number.isInteger(r.version))) {
+          setError('The price list is incomplete. Refresh before quoting.');
           return;
         }
         setData({ ...r, lead });
@@ -29,7 +34,10 @@ export function DemoPricing({ go, role, initial = {} }) {
     return () => { live = false; };
   }, [revision, initial.request]);
   const reload = () => { setError(''); setData(null); refresh(x => x + 1); };
-  if (!data) return <PageFeedback title="Demo pricing" error={error} onRetry={reload} />;
+  if (!data) return <>
+    {initial.request && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('demos', quoteOrigin(initial), initial.request)}>Back to demo request</button>}
+    <PageFeedback title="Demo pricing" error={error} onRetry={reload} />
+  </>;
   return <Calculator data={data} initial={initial} go={go} role={role} reload={reload} />;
 }
 
@@ -60,6 +68,11 @@ function startingChoice(data, initial, sample) {
 }
 
 function Calculator({ data, initial, go, role, reload }) {
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const previous = data.lead?.quote;
   const saved = previous?.deal;
   const [validThrough, setValidThrough] = useState('');
@@ -77,14 +90,26 @@ function Calculator({ data, initial, go, role, reload }) {
   }));
   const source = sample ? 'practice' : 'live';
   const { ref, period, quantities, code } = choices[source];
-  const update = patch => setChoices(prev => ({ ...prev, [source]: { ...prev[source], ...patch } }));
+  const [answer, setAnswer] = useState(null);
+  function resetEstimate() {
+    setAnswer(null);
+    setSaveError(null);
+  }
+  function update(patch) {
+    resetEstimate();
+    setChoices(prev => ({ ...prev, [source]: { ...prev[source], ...patch } }));
+  }
+  function switchSource(next) {
+    if (sample === next) return;
+    resetEstimate();
+    setSample(next);
+  }
   const plan = plans.find(p => p.ref === ref);
   const quantity = plan ? quantities[plan.unit] : '';
   const wanted = saved?.offer?.code || initial.offer;
   const replacing = Boolean(saved && !sample);
   const offers = sample ? [] : data.offers.filter(o => applies(o, plan, period));
   const offerCode = offers.find(o => o.code === code)?.code || null;
-  const [answer, setAnswer] = useState(null);
   const [retry, setRetry] = useState(0);
   const selection = Boolean(plan && period);
   const valid = Boolean(selection && /^[1-9]\d*$/.test(quantity) && Number(quantity) <= 100000);
@@ -95,8 +120,16 @@ function Calculator({ data, initial, go, role, reload }) {
     if (!valid) return;
     let live = true;
     const timer = setTimeout(() => {
-      opsDemoQuote({ ...(initial.request && !sample ? { requestId: initial.request } : {}), sample, version, ref, period, quantity: Number(quantity), offerCode })
-        .then(r => { if (live) setAnswer({ key, ...r }); })
+      const input = { ...(initial.request && !sample ? { requestId: initial.request } : {}), sample, version, ref, period, quantity: Number(quantity), offerCode };
+      demoRead(opsDemoQuote(input))
+        .then(r => {
+          if (!live) return;
+          if (!matchesEstimate(r, input)) {
+            setAnswer({ key, error: 'We could not confirm this estimate. Refresh prices before quoting.' });
+            return;
+          }
+          setAnswer({ ...r, key });
+        })
         .catch(e => { if (live) setAnswer({ key, error: errorWords(e, 'calculate this price') }); });
     }, 250);
     return () => { live = false; clearTimeout(timer); };
@@ -112,6 +145,7 @@ function Calculator({ data, initial, go, role, reload }) {
     try {
       const result = await opsSaveDemoQuote(initial.request, { version, sample, ref, period, quantity: Number(quantity), offerCode,
         previousId: previous?.id || null, validThrough, reviewed: deal, reviewedRenewal: current.renewal });
+      if (!active.current) return;
       if (!result?.quoteId || result.quoteId === previous?.id) throw new Error();
       go('demos', quoteOrigin(initial), initial.request);
     } catch (e) {
@@ -128,8 +162,8 @@ function Calculator({ data, initial, go, role, reload }) {
     {data.lead && <button className="ws-name-link" disabled={pending} onClick={() => go('demos', quoteOrigin(initial), initial.request)}>Return to {data.lead.request.company}</button>}
     <div className="ops-price-actions">
       <div className="ops-segment" role="group" aria-label="Price source">
-        <button disabled={locked || !data.plans.length} aria-pressed={!sample && !missing} onClick={() => setSample(false)}>Published prices</button>
-        <button disabled={locked || !data.samples.length} aria-pressed={sample} onClick={() => setSample(true)}>Sample prices</button>
+        <button disabled={locked || !data.plans.length} aria-pressed={!sample && !missing} onClick={() => switchSource(false)}>Published prices</button>
+        <button disabled={locked || !data.samples.length} aria-pressed={sample} onClick={() => switchSource(true)}>Sample prices</button>
       </div>
       <button className="ws-name-link" disabled={locked} onClick={() => go('pricing')}>Open price books</button>
     </div>

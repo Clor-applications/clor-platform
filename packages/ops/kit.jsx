@@ -127,7 +127,7 @@ export function Tabs({ label, tabs, value, onChange }) {
  * `what` says the consequence in full: the amount, the customer, how many, live or test.
  * `dirty`: fields of its own hold edits, so closing asks first.
  */
-export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'Cancel', tone = 'primary', onClose, onConfirm, children, ready = true, reasonOptional = false, hideReason = false, dirty = false, modal = !children, wide = false }) {
+export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'Cancel', tone = 'primary', onClose, onConfirm, children, ready = true, expired = false, reasonOptional = false, hideReason = false, dirty = false, modal = !children, wide = false }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -184,6 +184,7 @@ export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'C
             className="ui-input"
             rows={3}
             value={reason}
+            readOnly={expired}
             onChange={(e) => setReason(e.target.value)}
             onBlur={() => reason && setTried(true)}
             placeholder="One sentence, for the Staff audit log"
@@ -194,7 +195,7 @@ export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'C
             {reasonOptional ? 'Optional' : 'Reason required (3+ characters)'}
           </span>
         </div>}
-        <p className="ws-card-blurb">You will be asked for a code from your authenticator app. The change goes in the Staff audit log{reasonOptional ? '' : ' with your reason'}.</p>
+        {!expired && <p className="ws-card-blurb">You will be asked for a code from your authenticator app. The change goes in the Staff audit log{reasonOptional ? '' : ' with your reason'}.</p>}
         <Err>{error}</Err>
       </form>
   );

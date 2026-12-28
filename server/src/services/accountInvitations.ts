@@ -241,7 +241,7 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
 }
 
 type InvitationQuery = {
-  view: 'all' | 'open' | 'pending' | 'search' | 'summary';
+  view: 'all' | 'open' | 'pending' | 'delivery' | 'search' | 'summary';
   page: number; pageSize: number; email?: string; q?: string;
 };
 
@@ -264,19 +264,33 @@ export async function listInvitations(accountId: string, orgId: string, query: I
       })) };
     }
 
-    if (query.view === 'summary') {
-      // The account count and the current company's setup step have different scopes.
-      const [pendingCount, candidates] = await platformPrisma.$transaction([
-        platformPrisma.accountInvitation.count({ where: { accountId, ...pending } }),
-        platformPrisma.accountInvitation.findMany({
-          where: { accountId, ...pending, grants: { contains: JSON.stringify(orgId) } }, select: { grants: true },
-        }),
-      ], { isolationLevel: 'RepeatableRead' });
-      return { pendingCount, pendingHere: candidates.some(r => parseGrants(r.grants).some(g => g.orgId === orgId)) };
-    }
-
     const { view, pageSize } = query;
-    const { rows, counts, total, page } = await platformPrisma.$transaction(async tx => {
+    const result = await platformPrisma.$transaction(async tx => {
+      if (view === 'summary' || view === 'delivery') {
+        // Home needs only counts. Match the actual company grant, not a branch
+        // or role containing the same identifier. Read the current issue once.
+        const candidates = await tx.accountInvitation.findMany({
+          where: { ...scope, ...pending, grants: { contains: JSON.stringify(orgId) } },
+          select: { id: true, sendCount: true, grants: true }, orderBy,
+        });
+        const here = await withInvitationDelivery(accountId,
+          candidates.filter(r => parseGrants(r.grants).some(g => g.orgId === orgId)), tx);
+        if (view === 'summary') {
+          const pendingCount = await tx.accountInvitation.count({ where: { accountId, ...pending } });
+          const pendingDeliveryHere = { stopped: 0, waiting: 0, unknown: 0, sent: 0 };
+          for (const row of here) pendingDeliveryHere[row.delivery]++;
+          return { pendingCount, pendingHere: here.length > 0, ...(here.length && { pendingDeliveryHere }) };
+        }
+        // Prioritise stopped mail, then unknown and queued messages, before paging.
+        const unresolved = (['stopped', 'unknown', 'waiting'] as const).flatMap(state => here.filter(r => r.delivery === state));
+        const total = unresolved.length;
+        const page = Math.min(query.page, Math.max(1, Math.ceil(total / pageSize)));
+        const selected = unresolved.slice((page - 1) * pageSize, page * pageSize);
+        const records = await tx.accountInvitation.findMany({ where: { accountId, id: { in: selected.map(r => r.id) } } });
+        const byId = new Map(records.map(r => [r.id, r]));
+        const rows = selected.map(r => ({ ...shapeInvitation(byId.get(r.id)!, now), delivery: r.delivery }));
+        return { rows, total, page, counts: { PENDING: total, ACCEPTED: 0, EXPIRED: 0, REVOKED: 0 } };
+      }
       const statuses = await tx.accountInvitation.groupBy({ by: ['status'], where: scope, _count: true });
       const count = (status: string) => statuses.find(s => s.status === status)?._count ?? 0;
       const waiting = await tx.accountInvitation.count({ where: { ...scope, ...pending } });
@@ -288,14 +302,16 @@ export async function listInvitations(accountId: string, orgId: string, query: I
       const rows = await tx.accountInvitation.findMany({
         where: { ...scope, ...state }, orderBy, skip: (page - 1) * pageSize, take: pageSize,
       });
-      return { rows: rows.map(row => shapeInvitation(row, now)), counts, total, page };
+      return { rows: await withInvitationDelivery(accountId, rows.map(row => shapeInvitation(row, now)), tx), counts, total, page };
     }, { isolationLevel: 'RepeatableRead' });
+    if ('pendingCount' in result) return result;
+    const { rows, counts, total, page } = result;
     const ids = [...new Set(rows.flatMap(r => r.grants.map(g => g.orgId)))];
     const orgs = ids.length ? await platformPrisma.org.findMany({ where: { accountId, id: { in: ids } }, select: { id: true, name: true } }) : [];
     const names = new Map(orgs.map(org => [org.id, org.name]));
-    const invitations = await withInvitationDelivery(accountId, rows.map(row => ({
+    const invitations = rows.map(row => ({
       ...row, companies: row.grants.map(({ orgId }) => ({ orgId, name: names.get(orgId) || null })),
-    })));
+    }));
     return { invitations, counts, total, page, pageSize };
   });
 }
@@ -351,12 +367,25 @@ export async function resendInvitation(req: Request, id: string, asOperator?: { 
 export async function revokeInvitation(req: Request, id: string) {
   const accountId = String(req.tenant?.accountId || '');
   const actor = String(req.auth?.userId || '');
-  return outsideTenant('account invitation: revoke', async () => {
-    const done = await platformPrisma.accountInvitation.updateMany({ where: { id, accountId, status: { in: ['PENDING', 'EXPIRED'] } }, data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: actor } });
-    if (!done.count) throw new InvitationError(404, 'No such open invitation. It may have been accepted or withdrawn; reload the list.', 'NOT_FOUND');
-    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_REVOKED', targetType: 'AccountInvitation', targetId: id, message: 'Revoked an invitation' });
-    return { revoked: true };
-  });
+  const sendCount: unknown = req.body?.reviewedSendCount;
+  const changed = () => new InvitationError(409, 'The invitation changed. Check the latest request before withdrawing a link.', 'INVITATION_CHANGED');
+  if (typeof sendCount !== 'number' || !Number.isInteger(sendCount) || sendCount < 1 || sendCount > 2147483647) throw changed();
+  return outsideTenant('account invitation: revoke', () => platformPrisma.$transaction(async tx => {
+    // Resend keeps the same invitation id. Only retire the issue the admin saw.
+    const done = await tx.accountInvitation.updateMany({
+      where: { id, accountId, sendCount, status: { in: ['PENDING', 'EXPIRED'] } },
+      data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: actor },
+    });
+    if (!done.count) {
+      const row = await tx.accountInvitation.findFirst({ where: { id, accountId }, select: { status: true } });
+      if (!row) throw new InvitationError(404, 'No such invitation.', 'NOT_FOUND');
+      if (row.status === 'ACCEPTED') throw new InvitationError(409, 'This person already joined. Check their access in Members.', 'ALREADY_ACCEPTED');
+      throw changed();
+    }
+    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_REVOKED', targetType: 'AccountInvitation',
+      targetId: id, message: 'Withdrew invitation request ' + sendCount, metadata: { sendCount } }, tx);
+    return { revoked: true, id, sendCount };
+  }));
 }
 
 async function liveByToken(token: string) {

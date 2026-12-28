@@ -28,12 +28,33 @@ describe.skipIf(!server)('the Postgres store', () => {
     await pool.query(readFileSync(new URL('../migrations/001_init.sql', import.meta.url), 'utf8'));
     await pool.query(readFileSync(new URL('../migrations/002_incidents.sql', import.meta.url), 'utf8'));
     await pool.query(readFileSync(new URL('../migrations/003_member_review.sql', import.meta.url), 'utf8'));
+    await pool.query(readFileSync(new URL('../migrations/004_duty.sql', import.meta.url), 'utf8'));
     store = pgStore(pool);
   });
   afterEach(async () => {
     await pool?.end();
     await admin?.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin?.end();
+  });
+
+  it('keeps a single shift and audit entry across competing owners, allowing the next shift at the boundary', async () => {
+    const member = { name: 'Team', role: 'ENGINEER' as const, githubLogin: null, clorUserId: null, clorEmail: null, addedBy: 'owner' };
+    const a = await store.createMember({ ...member, githubUserId: '101' });
+    const b = await store.createMember({ ...member, githubUserId: '102' });
+    const event = { action: 'DUTY_ADDED', memberId: 'owner', actor: 'Team lead', target: 'Team', detail: {}, reason: 'Night shift', ip: null };
+    const shift = { id: 'one', start: 100, end: 200, lead: a.id, backup: b.id };
+    const result = await Promise.all(['one','two'].map(id => store.addDuty({ ...shift, id }, 1, 1, event)));
+    expect(result.sort()).toEqual([false, true]);
+    expect(await store.addDuty({ ...shift, id: 'three', start: 199, end: 300 }, 1, 1, event)).toBe(false);
+    const next = { ...shift, id: 'next', start: 200, end: 300, backup: null };
+    expect(await store.addDuty(next, 1, null, event)).toBe(true);
+    expect(await store.listDuty(200)).toEqual([next]);
+    await store.updateMember(b.id, { active: false });
+    expect(await store.addDuty({ ...shift, id: 'stale', start: 300, end: 400 }, 1, 1, event)).toBe(false);
+    const remove = () => store.removeDuty(next.id, 201, { ...event, action: 'DUTY_REMOVED' });
+    expect((await Promise.all([remove(), remove()])).sort()).toEqual([false, true]);
+    expect(await store.listDuty(200)).toEqual([]);
+    expect(await store.listAudit({ limit: 10 })).toHaveLength(3);
   });
 
   it('commits each new member and its history together, including simultaneous invitations', async () => {
@@ -156,6 +177,18 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...verified, reviewedTickets })).toBe(false);
     expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...previous, reviewedTickets })).toBe(true);
     expect((await store.getIncident('incident-one'))?.events.at(-1)).toMatchObject({ reviewedTickets });
+  });
+
+  it('looks up the full ticket number before limiting verified incident history', async () => {
+    const at = Date.now();
+    const report = { kind: 'SUPPORT' as const, code: 'T-721', app: 'people', reportedAt: at, at, actor: 'operator', symptom: 'LOAD', requestId: null };
+    for (let i = 0; i < 53; ++i) {
+      await store.openIncident({ id: 'closed-' + i, alarmId: 'clor-api-errors', detectedAt: at + i, owner: 'first',
+        step: 'VERIFIED', events: [{ ...report, code: i === 0 ? 'T-72' : 'T-721' }] });
+    }
+    expect(await store.listIncidents()).toHaveLength(50);
+    expect(await store.listIncidents('T-72')).toMatchObject([{ id: 'closed-0' }]);
+    expect(await store.listIncidents('T-7')).toEqual([]);
   });
 
   it('commits either the last report or closure, never an unchecked report on a closed incident', async () => {

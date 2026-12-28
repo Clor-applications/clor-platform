@@ -4,7 +4,7 @@ import ColumnGrip from '@ui/components/list/ColumnGrip';
 import ListViews from '@ui/components/list/ListViews';
 import { RecordPreview } from '@ui/components/list/RecordPreview';
 import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
-import { checkMeaning, nextCheck } from './operatorStatus';
+import { checkMeaning, nextCheck, serviceCheck } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { exact, PageHead, Pill, When } from './kit';
@@ -25,7 +25,7 @@ export default function Overview() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
   // Never present a successful check from a previous response after a failed refresh.
-  const rows = error ? [] : data?.rows || [];
+  const rows = error ? [] : (data?.rows || []).map(row => serviceCheck(row));
   const needle = query.trim().toLowerCase();
   const visible = rows.filter(row => (view.status === 'all' || row.tone === view.status)
     && [row.name, row.fact, row.state].some(text => text?.toLowerCase().includes(needle)))

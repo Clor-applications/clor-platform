@@ -1,3 +1,4 @@
+import { demoRead } from './demoRead';
 import ClientSetup from './ClientSetup';
 import { accessApps, appList } from './quoteApps';
 import { SavedQuote, LinkTrial } from './SavedQuote';
@@ -5,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { dateChoices, dateFilters, emptyList, hiddenColumns, savedFilters } from './demoView';
+import { trialNotice, callbackAdvice } from './trialContact';
 import { DemoViewControls } from './DemoViewControls';
 import { FilteredExport } from './FilteredExport';
 import { opsDemoViews, opsExportDemos } from './api';
@@ -76,12 +78,32 @@ const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', m
 const demoQuery = view => ({ status: view.status, ...dateFilters(view), ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) });
 const demoColumns = hidden => [
   ['Received (IST)', r => istDay(r.createdAt), 'date'],
-  ['Name', 'name'], ['Email or phone', 'contact'], ['Company', 'company'], ['City', 'city'], ['Source', 'source'],
+  ['Name', 'name'], ['Email or phone', r => r.contact ?? (r.email || r.phone)], ['Company', 'company'], ['City', 'city'], ['Source', 'source'],
   ['Apps', r => appsText(r.apps), 'apps'], ['Size', r => SIZE[r.companySize] || r.companySize, 'size'],
   ['Users', 'users', 'users'], ['Looked after by', r => r.assignedToName || 'Nobody yet', 'owner'],
   ['Demo (IST)', r => r.demoAt && istInput(r.demoAt).replace('T', ' ')], ['Minutes', 'demoMinutes'],
   ['Follow up (IST)', r => r.followUpAt && istDay(r.followUpAt)], ['Status', r => DEMO_STATUS[r.status] || r.status],
+  ['Trial follow-up (IST)', r => trialNotice(r.trialContact)],
 ].filter(([, , key]) => !hidden.includes(key));
+
+function DemoExport({ data, view, hidden, refresh }) {
+  if (!data.requests.length) return null;
+  const review = data.exportReview;
+  const valid = (item, count) => !!item?.version && Number.isInteger(item.stopped) && item.stopped >= 0 && item.stopped <= count;
+  if (!valid(review?.page, data.requests.length) || (data.total <= 5000 && !valid(review?.all, data.total))) {
+    return <span role="status">Refresh the list before exporting. If this persists, ask Support to check the update.</span>;
+  }
+  return <FilteredExport data={data} visible={data.requests} refresh={refresh} allowPage
+    fileName="clor-demo-requests" subject={data.total === 1 ? 'demo request' : 'demo requests'} columns={demoColumns(hidden)}
+    description="Includes contact details. Private notes and hidden columns stay out."
+    scopeNote={scope => {
+      const count = review[scope].stopped;
+      return count ? <><strong>{count} {count === 1 ? 'client declined' : 'clients declined'} trial follow-ups.</strong> Skip trial calls for those clients. Only return a call they specifically requested.</>
+        : 'Check the latest request and trial contact choice before calling.';
+    }}
+    load={scope => opsExportDemos({ ...demoQuery(view), expected: data.total, hidden, scope,
+      ...(scope === 'page' && { page: data.page }), reviewedVersion: review[scope].version })} />;
+}
 
 export function DemoPill({ status }) {
   const tone = status === 'ACCOUNT_CREATED' ? 'ws-pill ws-pill--ok' : status === 'NEW' ? 'ws-pill ws-pill--warn' : status === 'NOT_A_FIT' ? 'ws-pill ws-pill--off' : 'ws-pill';
@@ -101,7 +123,7 @@ function PersonalDemoList(props) {
   const reload = () => { setPreferences(null); setFailure(''); setAttempt(n => n + 1); };
   useEffect(() => {
     let live = true;
-    opsDemoViews().then(result => {
+    demoRead(opsDemoViews()).then(result => {
       if (live) setPreferences(result);
     }).catch(e => { if (live) setFailure(errorWords(e, 'load your saved demo views')); });
     return () => { live = false; };
@@ -149,7 +171,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
   useEffect(() => {
     let live = true;
     /* Only the filters in use go on the address. */
-    opsDemoRequests({ ...demoQuery(view), page: view.page })
+    demoRead(opsDemoRequests({ ...demoQuery(view), page: view.page }))
       .then((r) => live && (setData({ ...r, filter: view }), setFailure(null)))
       .catch((e) => live && setFailure({ view, message: errorWords(e, 'load the demo requests') }));
     return () => {
@@ -205,10 +227,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
         </div>
         {ready && <div className="flex flex-wrap gap-3 items-center">
           <button type="button" className="ws-link" onClick={refresh}>Refresh list</button>
-          {canAdd && <FilteredExport data={data} visible={data.requests} refresh={refresh}
-            fileName="clor-demo-requests" subject={data.total === 1 ? 'demo request' : 'demo requests'} columns={demoColumns(hidden)}
-            description="Each request includes the contact shown on screen. Private notes and hidden columns stay out."
-            load={() => opsExportDemos({ ...demoQuery(view), expected: data.total, hidden })} />}
+          {canAdd && <DemoExport data={data} view={view} hidden={hidden} refresh={refresh} />}
         </div>}
       </div>
       <Err onRetry={() => { setFailure(null); setTick((n) => n + 1); }}>{error}</Err>
@@ -271,8 +290,9 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
                   <td data-label="Next dates">
                     {r.demoAt && <div><b>Demo</b> {appointmentTime(r.demoAt)} · {r.demoMinutes} min</div>}
                     {r.followUpAt && r.status !== 'NOT_A_FIT'
-                      ? <div>{callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
+                      ? <div>{r.trialContact?.declined ? 'Demo callback' : callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
                       : !r.demoAt && '—'}
+                    {trialNotice(r.trialContact) && <div className="ws-item-sub"><strong>{trialNotice(r.trialContact)}</strong></div>}
                   </td>
                   <td data-label="Status"><DemoPill status={r.status} /></td>
                 </tr>
@@ -304,6 +324,8 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
   const [error, setError] = useState('');
   const [check, setCheck] = useState(false);
   const reviewButton = useRef(null);
+  const reviewSave = confirmedAt => refresh({ request, outcome, next, note: note.trim(), confirmedAt });
+  const checkLatest = () => reviewSave();
   useEffect(() => { if (check) reviewButton.current?.focus(); }, [check]);
   const today = todayInIndia();
   const needsHandover = unavailable && (next || outcome === 'NO_ANSWER');
@@ -319,7 +341,7 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
       });
       if (callback?.id !== request.id || callback.outcome !== outcome || !(Date.parse(callback.updatedAt) > Date.parse(request.updatedAt))
         || (next ? istDay(callback.followUpAt) !== next : callback.followUpAt !== null)) throw new Error();
-      refresh(callWords[outcome] + ' saved. ' + (next ? 'Next call on ' + day(callback.followUpAt) + ' (India).' : 'No further call scheduled.'));
+      reviewSave(callback.updatedAt);
     } catch (err) {
       if (hostRejected(err)) {
         reloadTeam();
@@ -337,11 +359,12 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
     }
   };
   return (
-    <WsDrawer open busy={busy} dirty={!check && Boolean(outcome || note)} onClose={check ? () => refresh() : close}
+    <WsDrawer open busy={busy} dirty={!check && Boolean(outcome || note)} onClose={check ? checkLatest : close}
       title="Record call result" description={request.company + ' · ' + request.name}
-      actions={check ? <button ref={reviewButton} className="ws-btn ws-btn--primary" type="button" onClick={() => refresh()}>Check latest history</button>
+      actions={check ? <button ref={reviewButton} className="ws-btn ws-btn--primary" type="button" onClick={checkLatest}>Check latest history</button>
         : <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={!valid || busy} type="submit" form="ops-call">Save call result</Button>}>
       <form id="ops-call" className="grid gap-4 ops-schedule" onSubmit={submit}>
+        {trialNotice(request.trialContact) && <p className="ws-notice"><strong>{trialNotice(request.trialContact)}</strong>. {callbackAdvice(request.trialContact)}</p>}
         <p>Scheduled call · {day(request.followUpAt)} (India) · {request.assignedToName || 'Nobody assigned yet'}</p>
         <div className="grid gap-1">
           <label className="text-sm font-semibold" htmlFor="call-result">Call result</label>
@@ -377,6 +400,37 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
 }
 
 /* ------------------------------------------------------------ one request */
+// Reread the saved booking and callback together. A new timestamp alone
+// could be another colleague's edit to the same request.
+function sameHandover(expected, saved) {
+  const instant = value => value ? new Date(value).getTime() : null;
+  return expected.id === saved.id && (expected.accountId ?? null) === (saved.accountId ?? null)
+    && Date.parse(saved.updatedAt) > Date.parse(expected.updatedAt)
+    && saved.status === expected.status && (saved.note || '') === (expected.note || '')
+    && saved.assignedToUserId === expected.assignedToUserId
+    && instant(saved.followUpAt) === instant(expected.followUpAt)
+    && instant(saved.demoAt) === instant(expected.demoAt)
+    && (saved.demoMinutes ?? null) === (expected.demoMinutes ?? null);
+}
+
+// The same date or staff name is insufficient. Correlate the old version,
+// the committed event and the current booking without resending the write.
+function matchesCall({ request, outcome, next, note, confirmedAt }, { request: saved, history }) {
+  const status = request.status === 'NEW' && outcome === 'REACHED' ? 'CONTACTED' : request.status;
+  const followUpAt = next ? next + 'T00:00:00+05:30' : null;
+  if (!sameHandover({ ...request, status, followUpAt }, saved)) return false;
+  // A direct acknowledgement already identifies the write. Still make sure
+  // a newer edit has not replaced the date before showing it to staff.
+  if (confirmedAt) return confirmedAt === saved.updatedAt;
+  const event = history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
+  const detail = event?.detail;
+  return event?.mine === true && detail?.demoRequestId === request.id
+    && detail.reviewedAt === request.updatedAt && detail.savedAt === saved.updatedAt
+    && detail.previous === request.followUpAt && detail.at === saved.followUpAt
+    && detail.from === request.status && detail.to === status
+    && detail.outcome === outcome && (detail.note || '') === note;
+}
+
 export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests', openAccount, quote }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
@@ -388,6 +442,9 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const [minutes, setMinutes] = useState(30);
   const [action, setAction] = useState('');
   const [stale, setStale] = useState(false);
+  const handover = useRef(null);
+  const [checkOwner, setCheckOwner] = useState(false);
+  const checkButton = useRef(null);
   const [team, setTeam] = useState([]);
   const [teamError, setTeamError] = useState('');
   const [teamRevision, retryTeam] = useState(0);
@@ -396,8 +453,13 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const [saveError, setSaveError] = useState('');
   const [creating, setCreating] = useState(false);
   const [calling, setCalling] = useState(false);
+  const pendingCall = useRef(null);
+  const [callDraft, setCallDraft] = useState(null);
   const [receipt, setReceipt] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => {
+    if (checkOwner && !refreshing && document.activeElement === document.body) checkButton.current?.focus();
+  }, [checkOwner, refreshing]);
   const generation = useRef(null);
   const history = useRef(null);
   const confirmation = useRef(null);
@@ -415,9 +477,49 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     const current = Symbol();
     generation.current = current;
     setRefreshing(true);
-    opsDemoRequest(id)
+    demoRead(opsDemoRequest(id))
       .then((r) => {
         if (current !== generation.current) return;
+        if (r?.request?.id !== id || !Array.isArray(r.history)) {
+          setD(null);
+          pendingCall.current = null;
+          setCallDraft(null);
+          setReceipt('');
+          setCalling(false);
+          setError('We could not confirm this demo request. Return to your list or try again.');
+          return;
+        }
+        if (!handover.current) setReceipt('');
+        if (pendingCall.current) {
+          const draft = pendingCall.current;
+          if (matchesCall(draft, r)) {
+            pendingCall.current = null;
+            setCallDraft(null);
+            setReceipt((draft.confirmedAt ? callWords[draft.outcome] + ' saved. ' : 'Saved call checked. ' + callWords[draft.outcome] + '. ') +
+              (draft.next ? 'Next call on ' + day(draft.next) + ' (India).' : 'No further call scheduled.') +
+              (r.request.trialContact?.declined ? ' Trial follow-ups stopped. Only return a requested call.' : ''));
+            returnTo.current = confirmation;
+          } else {
+            setReceipt('');
+            setCallDraft(draft);
+            returnTo.current = history;
+          }
+        }
+        if (handover.current) {
+          const expected = handover.current;
+          handover.current = null;
+          setCheckOwner(false);
+          setError('');
+          if (!sameHandover(expected, r.request)) {
+            setStale(true);
+            setSaveError('The saved owner or request differs from your edits. Keep calls on hold. Review your draft before reloading the latest request.');
+            return;
+          }
+          const name = r.request.assignedToName || (r.request.assignedToUserId ? 'a team member' : 'nobody');
+          setReceipt('Saved owner checked. This request is assigned to ' + name + '. The demo and callback match your edits. No message was sent.');
+          returnTo.current = confirmation;
+          countsChanged();
+        }
         setD(r);
         setError('');
         setSlot(istInput(r.request.demoAt));
@@ -434,6 +536,8 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         if (current !== generation.current) return;
         if ([401, 403, 404].includes(e.status)) {
           setD(null);
+          pendingCall.current = null;
+          setCallDraft(null);
           setCalling(false);
           setReceipt('');
         }
@@ -450,7 +554,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     let live = true;
     setTeamError('');
     setTeamLoaded(false);
-    opsDemoTeam()
+    demoRead(opsDemoTeam())
       .then((t) => { if (live) { setTeam(t?.team || []); setTeamLoaded(true); } })
       .catch((e) => { if (live) setTeamError(errorWords(e, 'load the team')); });
     return () => { live = false; };
@@ -473,20 +577,36 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const invalidSlot = scheduled && (!owner || !slot || (slotChanged && !(slotTime > Date.now())));
   const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || ownerChanged || followUp !== wasFollowUp);
   /* Leaving the page, or closing the tab, with a change not saved asks first. */
-  useUnsavedChanges(changed);
-  if (!d) return error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />;
+  useUnsavedChanges(changed || Boolean(callDraft));
+  const backButton = back && <div>
+    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
+      <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
+    </button>
+  </div>;
+  if (!d) return <>{backButton}{error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />}</>;
   const closed = r.status === 'ACCOUNT_CREATED';
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const mayCreate = may(role, 'SALES', 'BILLING');
 
-  const locked = saving || stale || refreshing || Boolean(error);
+  const locked = saving || stale || refreshing || Boolean(error || callDraft);
+  const contactUnavailable = locked;
   const lastCall = d.history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
+  const otherCall = callDraft && !refreshing && !error && lastCall?.mine === false &&
+    lastCall.detail?.reviewedAt === callDraft.request.updatedAt && lastCall.detail?.demoRequestId === r.id;
   const save = async (e) => {
     e.preventDefault();
     if (invalidSlot || blockedHost || locked || !changed) return;
     setReceipt('');
     setSaving(true);
     setSaveError('');
+    const expected = ownerChanged ? {
+      id: r.id, accountId: r.accountId, updatedAt: r.updatedAt, assignedToUserId: owner || null,
+      status: done && !closed ? 'DEMO_DONE' : status, note: closed ? r.note : note.trim(),
+      demoAt: scheduled ? slotChanged ? slotTime : r.demoAt : null,
+      demoMinutes: scheduled ? slotChanged ? minutes : r.demoMinutes : null,
+      followUpAt: status === 'NOT_A_FIT' ? null : followUp === wasFollowUp ? r.followUpAt
+        : followUp ? followUp + 'T00:00:00+05:30' : null,
+    } : null;
     try {
       await opsSetDemoStatus(r.id, {
         ...(r.updatedAt ? { reviewedAt: r.updatedAt } : {}),
@@ -497,13 +617,27 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         /* A date is a day in India: midnight IST, due all that day. */
         ...(followUp !== wasFollowUp ? { followUpAt: followUp ? `${followUp}T00:00:00+05:30` : null } : {}),
       });
-      notify.success('Saved. It is on the record.');
-      countsChanged();
+      if (expected) {
+        handover.current = expected;
+        setStale(true);
+        setCheckOwner(true);
+      } else {
+        notify.success('Saved. It is on the record.');
+        countsChanged();
+      }
       load();
     } catch (err) {
       if (hostRejected(err)) {
         reloadTeam();
         setSaveError('Nothing was saved. Check the team and choose who will take over.');
+        return;
+      }
+      if (expected && ![err.code, err.data?.code].includes('REQUEST_CHANGED') &&
+          (!err.status || err.status === 408 || err.status >= 500)) {
+        handover.current = expected;
+        setCheckOwner(true);
+        setStale(true);
+        setSaveError('Owner change unconfirmed. Check the saved request before calling. This check sends nothing.');
         return;
       }
       setStale(err.code === 'REQUEST_CHANGED' || err.data?.code === 'REQUEST_CHANGED');
@@ -517,11 +651,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const preview = !declined && quote && (() => quote({ request: r.id }));
   return (
     <>
-      <div>
-        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
-          <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
-        </button>
-      </div>
+      {backButton}
       <PageHead
         crumbs={['Customers and sales', 'Demo requests']}
         title={r.company}
@@ -561,6 +691,18 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
           {d.quote && <SavedQuote key={d.quote.id} preview={changed || locked ? null : preview} data={d} billing={may(role, 'BILLING')} reload={load} />}
           {closed && d.account && mayCreate && <ClientSetup key={r.id + ':' + d.account.id + ':' + (d.quote?.convertedAt || '')}
             requestId={r.id} account={d.account} />}
+          {closed && <div className="ws-notice grid gap-2">
+            <div role="status">{contactUnavailable
+              ? refreshing ? 'Checking contact status…' : callDraft && !error ? 'Hold calls. Review the call result in What the team did.' : 'Contact status unavailable. Refresh this request before calling.'
+              : <>
+                {trialNotice(r.trialContact) && <strong className="block">{trialNotice(r.trialContact)}</strong>}
+                {callbackAdvice(r.trialContact)}
+              </>}</div>
+            {!error && !stale && !callDraft && <div><button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={locked || changed} onClick={load}>
+              Check contact status
+            </button></div>}
+            {changed && <span>Save or undo your edits before refreshing.</span>}
+          </div>}
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}
@@ -569,9 +711,9 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               <dt>Name</dt>
               <dd>{r.name}</dd>
               <dt>Work email</dt>
-              <dd>{r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : '—'}</dd>
+              <dd>{r.email && !contactUnavailable ? <a href={`mailto:${r.email}`}>{r.email}</a> : '—'}</dd>
               <dt>Phone</dt>
-              <dd>{r.phone ? <a className="ui-num" href={`tel:${r.phone}`}>{phone(r.phone)}</a> : '—'}</dd>
+              <dd>{r.phone && !contactUnavailable ? <a className="ui-num" href={`tel:${r.phone}`}>{phone(r.phone)}</a> : '—'}</dd>
               <dt>City</dt>
               <dd>{r.city || '—'}</dd>
               <dt>People who work there</dt>
@@ -593,12 +735,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         </div>
         <aside className="ws-side">
           <Panel title="Demo and follow-up">
-            {receipt && <p ref={confirmation} tabIndex={-1} role="status" className="ws-notice">{receipt}</p>}
+            {receipt && !error && !refreshing && <p ref={confirmation} tabIndex={-1} role="status" className="ws-notice">{receipt}</p>}
             {refreshing && <p role="status">Checking the latest history…</p>}
-            {lastCall && <p className="ws-card-blurb">Last result · {callWords[lastCall.detail.outcome]} · {lastCall.operatorName || 'Staff'} · {appointmentTime(lastCall.at)}</p>}
+            {!error && !refreshing && lastCall && <p className="ws-card-blurb">Last result · {callWords[lastCall.detail.outcome]} · {lastCall.operatorName || 'Staff'} · {appointmentTime(lastCall.at)}</p>}
             {r.followUpAt && r.status !== 'NOT_A_FIT' && <div className="grid gap-2 mb-4">
               <p><strong>{callTiming(r.followUpAt)}</strong> · {day(r.followUpAt)} (India)</p>
-              {closed && <p className="ws-card-blurb">This account is already set up. Check the latest history and trial notes before calling. Trial reminders are separate.</p>}
               {mayMove && <button className="ws-btn ws-btn--quiet" type="button" disabled={locked || changed || !r.updatedAt} onClick={() => setCalling(true)}>Record call result</button>}
               {mayMove && changed && <p className="ws-card-blurb">Save your edits before recording a call.</p>}
             </div>}
@@ -611,6 +752,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               </div>
             ) : (
               <form className="grid gap-4 ops-schedule" onSubmit={save}>
+                <fieldset disabled={locked} className="grid gap-4 min-w-0 border-0 p-0 m-0">
                 {closed ? <div><DemoPill status={r.status} /></div> : <label className="grid gap-1">
                   <span className="text-sm font-semibold">Status</span>
                   <select className="ui-select" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -665,13 +807,12 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                     setAction(''); setSlot(istInput(r.demoAt)); setMinutes(r.demoMinutes || 30);
                   }}>Undo demo changes</button>}
                   {invalidSlot && <p role="status" className="ws-card-blurb">{!owner ? 'Choose who will run the demo above.' : 'Choose a future time in India.'}</p>}
-                  {scheduled && teamLoaded && selectedHost && ownerChanged && <p className="ws-card-blurb">The demo will appear in My work for {selectedHost.name}.</p>}
                 </div>
                 <label className="grid gap-1">
                   <span className="text-sm font-semibold">Follow up on</span>
                   <input type="date" className="ui-input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={status === 'NOT_A_FIT'} />
                 </label>
-                {!blockedHost && followUp !== wasFollowUp && status !== 'NOT_A_FIT' && <span role="status" className="ws-card-blurb">
+                {!ownerChanged && !blockedHost && followUp !== wasFollowUp && status !== 'NOT_A_FIT' && <span role="status" className="ws-card-blurb">
                   {followUp ? 'The callback will appear in My work for ' + (owner ? selectedHost?.name || 'the assigned person' : 'the unassigned team queue') + ' on ' + day(followUp) + ' (India).' : 'Saving clears the date without recording a call result.'}
                 </span>}
                 {!closed ? <>
@@ -680,8 +821,14 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                     <textarea className="ui-input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="What did the client ask for?" />
                   </label>
                 </> : r.note && <p className="ws-card-blurb">{r.note}</p>}
+                {ownerChanged && !blockedHost && !stale && <p className="ws-notice">
+                  {r.assignedToName || 'Unassigned'} → {selectedHost?.name || 'Unassigned'}. {scheduled ? 'Demo ' + appointmentTime(slotChanged ? slotTime : r.demoAt) + ' · ' + minutes + ' min.' : 'No booking.'}
+                  {followUp && status !== 'NOT_A_FIT' ? ' Callback ' + day(followUp) + ' (India).' : ' No callback.'}
+                  {' '}No message will be sent. {closed && 'The trial or renewal owner stays the same.'}
+                </p>}
+                </fieldset>
                 <Err>{saveError}</Err>
-                {stale && <button type="button" className="ws-name-link" onClick={load}>Discard my edits and reload</button>}
+                {checkOwner ? <button type="button" ref={checkButton} className="ws-btn ws-btn--quiet" disabled={refreshing} onClick={load}>Check saved handover</button> : stale && <button type="button" className="ws-name-link" onClick={load}>Discard my edits and reload</button>}
                 <div>
                   <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed || invalidSlot || blockedHost || locked} type="submit">
                     {action === 'cancel' ? 'Confirm cancellation' : done ? 'Save outcome' : editing || closed ? 'Save demo' : 'Save status and note'}
@@ -690,10 +837,28 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               </form>
             )}
           </Panel>
-          <ExplorePanel id={r.id} pass={d.explore} allowSend={!declined && status !== 'NOT_A_FIT'} mayAct={mayMove && Boolean(r.email)} onChange={load} />
+          <ExplorePanel id={r.id} pass={d.explore} allowSend={!locked && !declined && status !== 'NOT_A_FIT'} mayAct={mayMove && Boolean(r.email)} onChange={load} />
           <Panel title="What the team did" labelledBy="demo-history-title">
             <div ref={history} tabIndex={-1} role="group" aria-labelledby="demo-history-title">
-              {d.history.length ? (
+              {callDraft && <div className="ws-notice grid gap-2 mb-3" style={{ overflowWrap: 'anywhere' }}>
+                <strong role="alert">{callDraft.confirmedAt ? 'The request changed after your save.' : 'Your call result is unconfirmed.'} Hold the call.</strong>
+                {refreshing ? <p>Checking the request. Nothing will be sent.</p>
+                  : error ? <p>History is unavailable. Keep your draft and check again.</p>
+                  : otherCall ? <p>{lastCall.operatorName || 'Another team member'} recorded a result for this call. Confirm who will call next before discarding your draft.</p>
+                  : <p>Compare your draft with the latest activity below. Check with the person responsible before recording anything again.</p>}
+                <p><strong>{callDraft.confirmedAt ? 'Your earlier result' : 'Your draft'}</strong> · {callWords[callDraft.outcome]} · {callDraft.next ? 'Next call on ' + day(callDraft.next) + ' (India)' : 'No further call scheduled'}</p>
+                {callDraft.note && <p style={{ whiteSpace: 'pre-wrap' }}>{callDraft.note}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="ws-btn ws-btn--quiet" disabled={refreshing} onClick={load}>Check again</button>
+                  <button type="button" className="ws-btn ws-btn--quiet" disabled={refreshing} onClick={() => {
+                    pendingCall.current = null;
+                    setCallDraft(null);
+                    returnTo.current = history;
+                    load();
+                  }}>{callDraft.confirmedAt ? 'Use latest request' : 'Discard draft and reload'}</button>
+                </div>
+              </div>}
+              {callDraft && (error || refreshing) ? null : d.history.length ? (
                 <ul className="ws-list">
                   {d.history.map((e) => (
                     <li key={e.id}>
@@ -727,10 +892,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         </aside>
       </div>
 
-      {calling && mayMove && <CallResult request={r} unavailable={unavailable} reloadTeam={reloadTeam} close={() => setCalling(false)} refresh={message => {
+      {calling && mayMove && <CallResult request={r} unavailable={unavailable} reloadTeam={reloadTeam} close={() => setCalling(false)} refresh={draft => {
+        pendingCall.current = draft;
+        setCallDraft(draft.confirmedAt ? null : draft);
         setCalling(false);
-        returnTo.current = message ? confirmation : history;
-        setReceipt(message || '');
+        setReceipt('');
         countsChanged();
         load();
       }} />}

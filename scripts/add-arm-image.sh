@@ -46,8 +46,10 @@ if [ "$WHAT" = api ]; then
 else
   FILE=$WORK/console/api/Dockerfile CONTEXT=$WORK/console/api
 fi
+revision=()
+if [ "$WHAT" = console ]; then revision=(--build-arg "CONSOLE_REVISION=$COMMIT"); fi
 docker buildx create --name clor-arm --driver docker-container >/dev/null
-docker buildx build --builder clor-arm --platform linux/arm64 --provenance=false -f "$FILE" \
+docker buildx build --builder clor-arm --platform linux/arm64 --provenance=false "${revision[@]}" -f "$FILE" \
   --metadata-file "$WORK/built.json" \
   --output "type=image,name=$REPO,push-by-digest=true,name-canonical=true,push=true" "$CONTEXT"
 DIGEST=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["containerimage.digest"]' "$WORK/built.json")

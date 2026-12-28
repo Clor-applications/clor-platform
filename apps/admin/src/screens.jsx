@@ -47,6 +47,9 @@ export { default as CompanyProfile } from './screens/CompanyProfile';
 export const CloseCompany = ({ tenant }) => <CloseCompanyPage companyName={tenant?.name || ''} />;
 export const BillingPreview = ({ tenant }) => <BillingPreviewScreen currentCompany={companyOf(tenant)} />;
 export const DataBackup = ({ tenant }) => <DataBackupScreen currentCompany={companyOf(tenant)} />;
-export const AccountOverview = ({ tenant }) => <AccountOverviewScreen currentCompany={companyOf(tenant)} />;
+export const AccountOverview = ({ tenant, navItems = [], openScreen }) => (
+  <AccountOverviewScreen currentCompany={companyOf(tenant)}
+    openBilling={openScreen && navItems.some(item => item.key === 'billing') ? () => openScreen('billing') : undefined} />
+);
 export const SettingsRoles = () => <SettingsRolesScreen orgId={platformOrgId()} />;
 export const SettingsBranches = ({ tenant }) => <SettingsBranchesScreen orgId={platformOrgId()} company={companyOf(tenant)} />;

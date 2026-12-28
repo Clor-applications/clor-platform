@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
 import { runInTenant, outsideTenant } from '../../utils/tenantScope.js';
@@ -7,6 +8,7 @@ import { resolveAccess } from '../access.js';
 import { ACCOUNT_ADMINS } from '../accountMembership.js';
 import { companyEntryRefusal, entryRefusal } from '../signInRules.js';
 import { closing } from '../principalAllowed.js';
+import { activityKind, activityNotice } from './activityNotice.js';
 import { sendNotice } from '../notifications.js';
 import { isSampleOrg } from '../sampleIdentity.js';
 import { registerJob } from '../jobRegistry.js';
@@ -15,7 +17,6 @@ import { exclusive, leaseFor } from '../jobLease.js';
 const interval = 15 * 60000;
 // Allow two scheduled runs before flagging a delayed check in both portals.
 export const activityDelayMs = 2 * interval;
-export const activityKind = 'workspace.activity_report';
 
 const key = z.string().max(40).regex(/^[\w.-]*$/);
 const filters = z.object({
@@ -61,6 +62,50 @@ export function scheduleStatus(row: { cadence: string; enabled: boolean; lastAt:
   if (!at) return { due, delayed, period: null };
   const { from, to } = activitySlot(cadence.parse(row.cadence), at);
   return { due, delayed, period: { from, to } };
+}
+
+type DeliveryResult = {
+  id: string; recipientId: string; cadence: string; filters: unknown; lastAt: Date | null; outcome: string | null;
+};
+
+const deliveryKey = (id: string, to: string) => 'activity:' + id + ':' + to;
+const reportView = ({ orgId, branchId }: Scope, saved: unknown, from: string, to: string) =>
+  ({ ...filters.parse(saved), org: orgId, branchId, span: 'custom', from, to });
+
+// Older replacements kept the preceding result. Verify the actual link in
+// one scoped read before presenting a delivery as proof for today's filters.
+// Neither the notification nor anyone's inbox preferences leave the service.
+export async function verifyActivityLinks(scope: Scope, schedules: DeliveryResult[], viewerId: string) {
+  const reminders = new Map<string, Date>();
+  const { accountId, orgId } = scope;
+  const posted = schedules.flatMap(row => {
+    if (row.outcome !== 'delivered' || !row.lastAt) return [];
+    const { from, to } = activitySlot(cadence.parse(row.cadence), row.lastAt);
+    return [{ row, from, to, key: deliveryKey(row.id, to) }];
+  });
+  if (!posted.length) return reminders;
+  const notices = await db.notification.findMany({
+    where: { accountId, orgId, kind: activityKind, dedupeKey: { in: posted.map(item => item.key) },
+      userId: { in: [...new Set(posted.map(item => item.row.recipientId))] } },
+    select: { userId: true, dedupeKey: true, linkJson: true, snoozedUntil: true },
+  });
+  const links = new Map(notices.map(n => [n.dedupeKey, n]));
+  for (const { row, key, from, to } of posted) {
+    const notice = links.get(key);
+    if (notice?.userId === row.recipientId && notice.linkJson) {
+      try {
+        const link = JSON.parse(notice.linkJson);
+        const expected = reportView(scope, row.filters, from, to);
+        if (link.app === 'admin' && link.screen === 'audit' && isDeepStrictEqual(JSON.parse(link.params.activity), expected)) {
+          // A schedule creator must not learn a colleague's private inbox choices.
+          if (viewerId === row.recipientId && notice.snoozedUntil) reminders.set(row.id, notice.snoozedUntil);
+          continue;
+        }
+      } catch { /* An unreadable link cannot confirm delivery. */ }
+    }
+    row.outcome = 'unverified';
+  }
+  return reminders;
 }
 
 export async function reportMember(scope: Scope, id: string, client: PlatformDb = db) {
@@ -145,12 +190,11 @@ export async function deliverActivity(orgId: string, id: string, now: Date) {
       return 'access_changed';
     }
     const { from, to, nextAt } = activitySlot(cadence.parse(row.cadence), now);
-    const activity = JSON.stringify({ ...filters.parse(row.filters), org: orgId, branchId, span: 'custom', from, to });
+    const activity = JSON.stringify(reportView(scope, row.filters, from, to));
     const sent = await sendNotice(accountId, orgId, [recipientId], {
-      kind: activityKind, title: 'Review company activity',
-      body: 'Open the report for the previous ' + ({ daily: 'day', weekly: 'week', monthly: 'month' }[row.cadence]) + '. Access is checked when you open it.',
+      kind: activityKind, ...activityNotice(from, to),
       link: { app: 'admin', screen: 'audit', params: { activity } },
-    }, { dedupeKey: 'activity:' + id + ':' + to, db: tx });
+    }, { dedupeKey: deliveryKey(id, to), db: tx });
     const outcome = sent ? 'delivered' : 'skipped';
     await tx.activityDelivery.update({ where: { id }, data: { lastAt: now, nextAt, outcome } });
     return outcome;

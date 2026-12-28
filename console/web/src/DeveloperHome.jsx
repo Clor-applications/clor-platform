@@ -1,5 +1,5 @@
 import { useContactDeadline } from './useContactDeadline';
-import { platformSummary, publicationPath } from './publicationStatus';
+import { platformSummary, publicationPath, webDecision } from './publicationStatus';
 import React, { useState } from 'react';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
 import { ListSkeleton } from '@ui/components/ui/ListFeedback';
@@ -8,7 +8,7 @@ import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Searc
 
 import FirstShift from './FirstShift';
 import ShiftHandover from './ShiftHandover';
-import { checkTitle, contactSummary, incidentReading, linkedTickets, supportSummary, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning } from './operatorStatus';
+import { checkTitle, contactSummary, incidentReading, linkedTickets, supportSummary, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning, serviceCheck } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
@@ -33,13 +33,16 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
   const activeById = new Map(feed?.alarms?.map((alarm) => [alarm.id, alarm]));
   const tracked = open.filter(item => !review.changed.has(item.id)).map((incident) => {
     const alarm = activeById.get(incident.alarmId);
-    const firing = available && incidentReading(incident, alarm) === 'ALARM';
+    const reading = available && incidentReading(incident, alarm);
+    const firing = reading === 'ALARM';
+    const cleared = reading === 'OK' && !feed.preview;
     const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
     const latest = evidence.at(-1)?.request;
     return {
       key: incident.id, priority: firing ? 0 : 1, title: checkTitle(alarm, incident.alarmId),
       detail: [latest?.operation, available && !feed.preview && supportSummary(linkedTickets(incident)), openedBy(incident), available && !feed.preview && contactSummary(incident.contact), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
-      time: incident.detectedAt, label: firing ? 'Action needed now' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
+      time: cleared ? alarm.changedAt : incident.detectedAt,
+      label: firing ? 'Action needed now' : cleared ? 'Check recovery' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
       guide: incidentGuide(incident.alarmId, evidence),
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
     };
@@ -73,7 +76,7 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
     label: 'Review needed', tone: 'warn', href: '/notifications', action: 'Find saved check', icon: Activity,
   });
   for (const check of rows.filter(({ key, tone }) => ['tests', 'security', 'backup', 'migration'].includes(key) && tone === 'bad')) {
-    const title = { tests: 'Main branch checks are failing', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
+    const title = { tests: 'Software checks need attention', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
     checks.unshift({ key: check.key, priority: 2, title, detail: check.fact, time: check.since || check.checkedAt,
       label: check.state, tone: 'bad', href: '/overview', action: 'Review check status', icon: Activity });
   }
@@ -135,6 +138,8 @@ function ReleasePanel({ releases, overview, go, review }) {
   const overviewData = overview.error || overview.loading ? null : overview.data;
   const live = overviewData?.liveApi;
   const { waiting, next } = releaseOverview(release) || {};
+  const web = webDecision(release?.evidence);
+  const mixed = release?.next === 'NOTHING' && release.evidence?.rows?.some(row => row.status === 'MIXED');
   return <section className="con-home-panel con-home-releases" aria-labelledby="home-release">
     <header className="con-home-heading"><h2 id="home-release">Release desk</h2><Rocket size={19} aria-hidden="true" /></header>
     <div className="con-home-live">
@@ -154,6 +159,14 @@ function ReleasePanel({ releases, overview, go, review }) {
       </> : waiting ? <><Pill tone="warn">Waiting for approval</Pill><h3>{waiting.title}</h3>
         <p>Started by {waiting.actor} · Owner approval</p>
         <HomeLink go={go} href={`/releases?run=${waiting.id}`}>Review release<ArrowRight size={14} aria-hidden="true" /></HomeLink>
+      </> : web ? <>
+        <h3>{web.title}</h3>
+        <p>{web.detail}</p>
+        <HomeLink go={go} href={publicationPath}>See web review<ArrowRight size={14} aria-hidden="true" /></HomeLink>
+      </> : mixed ? <>
+        <h3>Check what customers can use</h3>
+        <p>Confirm the affected sites and the last task result with the web team before announcing an update.</p>
+        <HomeLink go={go} href={publicationPath}>View affected sites<ArrowRight size={14} aria-hidden="true" /></HomeLink>
       </> : <>
         <h3>{next?.[0] || (releases.loading ? 'Checking releases…' : 'Release status unavailable')}</h3>
         {next?.[1] ? <p>{next[1]}</p> : null}
@@ -164,16 +177,16 @@ function ReleasePanel({ releases, overview, go, review }) {
   </section>;
 }
 
-function CheckSummary({ overview, go }) {
+function CheckSummary({ overview, alarms, review, go }) {
   const checks = overview.error ? [] : (overview.data?.rows || []).filter(
     (row) => ['api', 'tests', 'security', 'backup'].includes(row.key) && row.name && row.state,
-  );
+  ).map(row => serviceCheck(row, alarms, review));
   if (overview.loading) return <ListSkeleton label="Checking platform status…" rows={1} />;
   if (!checks.length) return null;
   return <ul className="con-home-health" aria-label="Recent health checks">
-    {checks.map(({ key, name, state, tone, checkedAt }) => (
+    {checks.map(({ key, name, state, tone, checkedAt, monitor }) => (
       <li key={key}>
-        <HomeLink go={go} href="/overview" className="con-home-check">
+        <HomeLink go={go} href={monitor?.startsWith('/monitoring') ? monitor : '/overview'} className="con-home-check">
           <strong>{name}</strong>{' '}<Pill tone={tone}>{state}</Pill>{' '}
           <span className="con-home-meaning">{checkMeaning(key)}</span>
           <small>{checkedAt ? <>Checked <When at={checkedAt} /></> : 'Not checked yet'}</small>
@@ -219,9 +232,12 @@ export default function DeveloperHome({ me, go, notifications }) {
       <FirstShift />
       <ShiftHandover notifications={notifications} overview={overview} alarms={alarms} releases={releases} refresh={refresh} />
     </div>
-    <CheckSummary overview={overview} go={go} />
+    <CheckSummary overview={overview} alarms={alarms} review={review} go={go} />
     <div className="con-home-quick">
-      {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
+      <div className="con-home-lookups">
+        <HomeLink go={go} href="/monitoring?focus=ticket" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find by ticket <ArrowRight size={16} aria-hidden="true" /></HomeLink>
+        {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
+      </div>
       <form role="search" aria-label="Search the Knowledge base" onSubmit={(event) => {
         event.preventDefault();
         const query = event.currentTarget.elements.namedItem('developer-knowledge-search').value.trim();

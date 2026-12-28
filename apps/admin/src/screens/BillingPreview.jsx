@@ -1,5 +1,5 @@
 import { dayText } from '@ui/utils/errorWords';
-import { trialEndLabel } from './adminHomeData';
+import { accountPlanStatus, trialTiming } from './adminHomeData';
 import { RenewalPanel } from './RenewalPanel';
 import React, { useEffect, useState } from 'react';
 
@@ -46,43 +46,60 @@ const RECENT = 3;
 const EMPTY_ICON = emoji('page-facing-up');
 
 export default function BillingPreview() {
-  const [plan, setPlan] = useState(null);
-  const [usage, setUsage] = useState(null);
-  const [overview, setOverview] = useState(null);
-  const [directory, setDirectory] = useState(null);
-  const [planState, setPlanState] = useState('loading');
+  const [summary, setSummary] = useState(null);
+  const [members, setMembers] = useState(null);
   const [tries, setTries] = useState(0);
+  const [manualRefresh, setManualRefresh] = useState(0);
+  const [editingReminders, setEditingReminders] = useState(false);
   const viewer = useInvoices();
+  const revision = tries + viewer.paymentRevision;
+  // Responses from the previous check must disappear as soon as a new check starts.
+  const { plan, usage, overview } = summary?.revision === revision ? summary : {};
+  const planState = summary?.revision !== revision ? 'loading' : overview ? 'ready' : 'failed';
+  const directory = members?.revision === revision ? members.directory : null;
   const { invoices, failed: invoicesFailed, restricted, reload: reloadInvoices, payOnline, openInvoice } = viewer;
+
+  function refreshBilling() {
+    if (editingReminders || planState === 'loading') return;
+    setManualRefresh(n => n + 1);
+    setTries(n => n + 1);
+    reloadInvoices();
+  }
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([getEntitlement().catch(() => null), getAccountOverview().catch(() => null)]).then(([ent, acct]) => {
       if (cancelled) return;
       const loadedPlan = ent?.plan || acct?.plan;
-      setPlan(loadedPlan ? { ...loadedPlan, limits: ent?.limits ?? acct?.plan?.limits ?? loadedPlan.limits } : null);
-      setUsage(acct?.usage || ent?.usage || null);
-      setOverview(acct || null);
-      setPlanState(ent || acct ? 'ready' : 'failed');
+      // A feature tier alone cannot confirm the sold subscription.
+      setSummary({
+        revision,
+        plan: loadedPlan ? { ...loadedPlan, limits: ent?.limits ?? acct?.plan?.limits ?? loadedPlan.limits } : null,
+        usage: acct?.usage || ent?.usage || null,
+        overview: acct,
+      });
     });
     /* The directory counts seats in use; only owners and administrators may read it, so anyone else sees no seats. */
     memberDirectory()
-      .then((d) => !cancelled && setDirectory(Array.isArray(d?.members) ? d.members : null))
-      .catch(() => {});
+      .then((d) => !cancelled && setMembers({ revision, directory: Array.isArray(d?.members) ? d.members : 'unavailable' }))
+      .catch(error => {
+        if (!cancelled && error?.status !== 403) setMembers({ revision, directory: 'unavailable' });
+      });
     return () => {
       cancelled = true;
     };
-  }, [tries]);
+  }, [revision]);
 
   const unpaid = (invoices || []).filter((i) => i.status === 'ISSUED' && !i.checkingPayment);
   const pending = unpaid.some(i => i.paymentStarted);
   const seatApps = (overview?.seats || []).map((s) => s.app).filter((a) => appInfo(a));
-  const seats = directory && seatApps.length ? seatsByApp(directory, overview?.seats, seatApps) : null;
+  const seats = Array.isArray(directory) && seatApps.length ? seatsByApp(directory, overview?.seats, seatApps) : null;
   const runRate = overview?.runRate || null;
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
-  const planStatus = renewal?.status || plan?.status;
-  const planWhen = renewal?.renewsAt ? `renews ${dayText(renewal.renewsAt)}` : renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dayText(renewal.endsAt)) : null;
+  const trial = renewal?.status === 'trialing';
+  const planStatus = accountPlanStatus(plan, renewal);
+  const planWhen = renewal?.renewsAt ? `renews ${dayText(renewal.renewsAt)}` : renewal?.endsAt ? (trial ? trialTiming(renewal) : 'ends ' + dayText(renewal.endsAt)) : null;
 
   return (
     <div className="ws ws-billing-plan">
@@ -92,36 +109,44 @@ export default function BillingPreview() {
           title="Plan & seats"
           description="What you pay for, what you use, and what counts as a seat in each app."
           actions={
-            <PlanChange
-              asButton
-              onPlanChanged={() => {
-                setPlanState('loading');
-                setOverview(null);
-                setTries(n => n + 1);
-                reloadInvoices();
-              }}
-              onInvoice={(id) => {
-                reloadInvoices();
-                openInvoice(id);
-              }}
-            />
+            <>
+              <button type="button" className="ws-btn ws-btn--quiet"
+                aria-disabled={editingReminders || planState === 'loading'}
+                aria-describedby={editingReminders ? 'ws-refresh-help' : undefined}
+                onClick={refreshBilling}>Refresh billing</button>
+              <PlanChange
+                key={manualRefresh}
+                asButton
+                onPlanChanged={() => {
+                  setTries(n => n + 1);
+                  reloadInvoices();
+                }}
+                onInvoice={(id) => {
+                  reloadInvoices();
+                  openInvoice(id);
+                }}
+              />
+            </>
           }
         />
 
+        {editingReminders && <p id="ws-refresh-help" className="ws-billing-note" role="status">
+          Finish reviewing your reminder settings before refreshing billing.
+        </p>}
         <section className="ws-billing-summary" aria-label="Plan and billing summary">
           <div>
             <h2 className="ws-h2">Current plan</h2>
             {planState === 'loading' ? (
               <p role="status" className="ws-billing-note">Loading the plan…</p>
             ) : planState === 'failed' ? (
-              <LoadError onRetry={() => { setPlanState('loading'); setTries((n) => n + 1); }}>The plan could not be loaded.</LoadError>
+              <LoadError onRetry={editingReminders ? null : refreshBilling}>The plan could not be loaded.</LoadError>
             ) : (
               <>
                 <p className="ws-billing-plan-name">{overview?.plan?.name || plan?.name || 'Plan unavailable'}</p>
                 {plan ? (
                   <p className="ws-billing-note">
-                    {planStatus ? planWord(planStatus) : plan.inGoodStanding === false ? 'Needs attention' : 'Active'}
-                    {planWhen ? ` · ${planWhen}` : ''}
+                    {trial && planStatus === 'expired' && planWhen ? `Your trial ${planWhen}` :
+                      (planStatus ? planWord(planStatus) : 'Needs attention') + (planWhen ? ` · ${planWhen}` : '')}
                   </p>
                 ) : null}
                 {usage ? (
@@ -137,14 +162,16 @@ export default function BillingPreview() {
             <h2 className="ws-h2">Billing summary</h2>
             {billedTo ? <p className="ws-billing-note">Billed to {billedTo}</p> : null}
             <dl className="ws-billing-amounts">
-              {runRate?.periodAmount != null ? (
+              {trial && !runRate?.monthly && !runRate?.periodAmount ? (
+                <div><dt>After the trial</dt><dd>Ask Billing for a price</dd></div>
+              ) : runRate?.periodAmount != null ? (
                 <div>
-                  <dt>{runRate.interval === 'year' ? 'Per year' : 'Per month'}<span className="ws-billing-note">Plan and add-ons before GST</span></dt>
+                  <dt>{runRate.interval === 'year' ? 'Per year' : 'Per month'}{trial && ' after trial'}<span className="ws-billing-note">Plan and add-ons before GST</span></dt>
                   <dd>{inr(runRate.periodAmount)}</dd>
                 </div>
               ) : runRate ? (
                 <div>
-                  <dt>Per month<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
+                  <dt>{trial ? 'Monthly estimate after trial' : 'Per month'}<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
                   <dd>{runRate.monthly != null ? inr(runRate.monthly) : 'Not priced yet'}</dd>
                 </div>
               ) : null}
@@ -156,8 +183,11 @@ export default function BillingPreview() {
           </div>
         </section>
 
-        {!restricted && <RenewalPanel refresh={tries} openInvoice={openInvoice} />}
+        {!restricted && <RenewalPanel refresh={revision} onEditing={setEditingReminders} openInvoice={openInvoice} />}
 
+        {directory === 'unavailable' && seatApps.length > 0 && (
+          <LoadError onRetry={editingReminders ? null : refreshBilling}>Seat usage could not be loaded.</LoadError>
+        )}
         {seats ? (
           <section className="ws-section" aria-labelledby="ws-seats-title">
             <h2 id="ws-seats-title" className="ws-h2">Seats by app</h2>

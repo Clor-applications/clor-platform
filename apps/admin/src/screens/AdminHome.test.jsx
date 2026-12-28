@@ -132,15 +132,19 @@ describe('Home', () => {
     expect(openScreen).toHaveBeenCalledWith('members', { risk: 'no2fa' });
     expect(top.getByText('Neev Steels has no GSTIN')).toBeInTheDocument();
     expect(top.getByText('Gate is offline')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: '2 urgent items' })).toBeInTheDocument();
     const titles = top.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    const allLabel = `${titles.length} items to review`;
+    expect(top.getByRole('list', { name: allLabel })).toBeVisible();
+    expect(top.getAllByText('Needs action')).toHaveLength(2);
     const invitationIndex = titles.findIndex((title) => title.includes('pending invitation'));
     expect(invitationIndex).toBeGreaterThan(titles.findIndex((title) => title.includes('sync problem')));
     expect(invitationIndex).toBeGreaterThan(titles.findIndex((title) => title.includes('without an authenticator')));
     /* The chips show one subject at a time. */
     fireEvent.click(top.getByRole('button', { name: /^Companies/ }));
     expect(top.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Neev Steels has no GSTIN']);
+    expect(top.getByRole('list', { name: 'Companies, 1 item to review' })).toBeVisible();
     fireEvent.click(top.getByRole('button', { name: /^All/ }));
+    expect(top.getByRole('list', { name: allLabel })).toBeVisible();
     expect(top.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(1);
 
     /* One company: no Companies table repeating it. */
@@ -220,6 +224,15 @@ describe('Home', () => {
     expect(openScreen).toHaveBeenCalledWith('billing');
   });
 
+  it('does not quote a free trial as a zero price after the trial', async () => {
+    api.getAccountOverview.mockResolvedValue({ plan: { name: 'Trial', inGoodStanding: true, limits: {} },
+      usage: {}, companies: [], runRate: { monthly: 0, unpriced: [] }, renewal: { status: 'trialing' } });
+    render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={vi.fn()} openApp={() => {}} />);
+    const sub = within(await screen.findByRole('region', { name: 'Plan' }));
+    expect(sub.getByText('Not priced yet')).toBeInTheDocument();
+    expect(sub.queryByText(/₹0/)).toBeNull();
+  });
+
   it('puts a trial about to end and an overdue CLOR invoice at the top', async () => {
     api.getAccountOverview.mockResolvedValue({ plan: { name: 'Growth', inGoodStanding: true, limits: {} }, usage: {}, companies: [], dataHealth: { status: 'none', issues: 0, sources: [], alerts: [] },
       runRate: { monthly: null, unpriced: ['payroll'] },
@@ -254,7 +267,12 @@ describe('Home', () => {
     const openApp = vi.fn();
     render(<AdminHome tenant={{ ...tenant, subscriptions: ['people', 'accounting', 'payroll'] }} catalog={CATALOG} navItems={[{ key: 'home' }]} openApp={openApp} />);
     const waitingList = within(await screen.findByRole('region', { name: 'Needs attention' }));
-    const people = await waitingList.findByRole('button', { name: /3 requests to approve/ });
+    expect(await waitingList.findByRole('list', { name: '3 items to review' })).toBeVisible();
+    expect(waitingList.getByText('You can’t open Payroll yet')).toBeVisible();
+    expect(screen.queryByText(/payrolls to approve/)).toBeNull();
+    fireEvent.click(waitingList.getByRole('button', { name: /^Apps 2/ }));
+    expect(waitingList.getByRole('list', { name: 'Apps, 2 items to review' })).toBeVisible();
+    const people = waitingList.getByRole('button', { name: /3 requests to approve/ });
     expect(people.closest('li')).toHaveTextContent('In People.');
     expect(http.apiFetch.mock.calls[0][0]).toMatch(/\/workspace\/waiting$/);
     expect(waitingList.getByRole('button', { name: /2 documents to approve/ }).closest('li')).toHaveTextContent('In Books.');
@@ -399,12 +417,12 @@ it('resumes only a permitted company setup task on a Books-only account', async 
 
 it('does not treat a failed setup check as an invitation to add members again', async () => {
   http.apiFetch.mockResolvedValue({ company: { pan: 'ABCDX1234A', addressLine: 'Main Road' } });
-  api.listInvitations.mockRejectedValueOnce(Error()).mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] });
+  api.listInvitations.mockRejectedValueOnce(Error()).mockResolvedValue({ invitations: [{ status: 'PENDING', delivery: 'sent', grants: [{ orgId: 'c1' }] }] });
   const view = render(<SetupGuide tenant={tenant} screen="members" navItems={[{ key: 'members' }]} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Retry setup check' }));
   fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
   const drawer = within(await screen.findByRole('dialog'));
-  expect(drawer.getByText(/Invitation sent. Check Invitations/)).toBeVisible();
+  expect(drawer.getByText(/email service.*Check Invitations/)).toBeVisible();
   expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
   api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
   view.rerender(<SetupGuide tenant={{ ...tenant, id: 'c2' }} screen="members" navItems={[]} />);
@@ -673,4 +691,102 @@ it('groups the last seven dates in India even on a device abroad', async () => {
     expect(within(report).getByRole('img', { name: /22 Dec, 1.*28 Dec, 1/ })).toBeVisible();
     expect(within(report).queryByRole('button')).toBeNull();
   } finally { vi.useRealTimers(); }
+});
+
+it('opens the company delivery problems from Home and from the new administrator’s setup task', async () => {
+  const openScreen = vi.fn();
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work')
+    ? { orgId: 'c1', me: 'next', members: [{ id: 'next', name: 'Next' }], issues: {}, steps: [{ step: 'invite', ownerId: 'next' }] } : {});
+  api.listInvitations.mockResolvedValue({ pendingCount: 20, pendingHere: true, pendingDeliveryHere: { sent: 1, stopped: 2, waiting: 1, unknown: 0 } });
+  render(<AdminHome tenant={tenant} navItems={NAV} catalog={CATALOG} openScreen={openScreen} />);
+  const panel = within(await screen.findByRole('region', { name: 'Workspace setup' }));
+  fireEvent.click(await panel.findByRole('button', { name: 'Check invitation emails' }));
+  const queue = within(screen.getByRole('region', { name: 'Needs attention' }));
+  fireEvent.click(await queue.findByRole('button', { name: /2 invitation emails stopped/ }));
+  expect(openScreen.mock.calls).toEqual(Array(2).fill(['invitations', { status: 'DELIVERY' }]));
+  expect(screen.getByText('20 pending')).toBeVisible();
+});
+
+describe('finished setup with a problem or support reply', () => {
+  const ready = { ...tenant, subscriptions: ['accounting'] };
+  const linked = { id: 's9', code: 'T-9', status: 'WAITING' };
+  const work = (step = {}) => ({
+    orgId: 'c1', me: 'o', members: [{ id: 'o', name: 'Neha' }], issues: { result: 'Check this result' },
+    steps: ['invite', 'company', 'access', 'accounting', 'secure'].map(key => ({
+      step: key, ownerId: 'o', version: 0, ...(key === 'accounting' && step),
+    })),
+  });
+  let read;
+  beforeEach(() => {
+    api.getAccountOverview.mockResolvedValue({ companies: [{ orgId: 'c1' }] });
+    api.memberDirectory.mockResolvedValue({ members: ['OWNER', 'MEMBER'].map(accountRole => ({
+      accountRole, authenticator: true, status: 'ACTIVE', companies: [{ orgId: 'c1', apps: ['accounting'] }],
+    })) });
+    api.listInvitations.mockResolvedValue({ invitations: [] });
+    read = vi.fn().mockResolvedValue(work());
+    http.apiFetch.mockImplementation(async (path, opts) => {
+      if (path.endsWith('/company-profile')) return { company: { pan: 'present', addressLine: 'Main Road' } };
+      if (path.endsWith('/customers/setup-check')) return { hasCustomer: true };
+      if (path.endsWith('/setup-work')) return read(opts);
+      throw Error('Unexpected request');
+    });
+  });
+
+  it('opens the exact reply even after all five checks pass without repeating an app action', async () => {
+    read.mockResolvedValue(work({ ticket: linked }));
+    const goTo = vi.fn(), openApp = vi.fn();
+    render(<SetupGuide tenant={ready} goTo={goTo} screen="members" openApp={openApp} />);
+    const shortcut = await screen.findByRole('button', { name: /Follow-up.*5 of 5 done/ });
+    fireEvent.click(shortcut);
+    expect(await screen.findByRole('button', { name: /Follow-up \(1\)/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Invite your team')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'CLOR replied · T-9' }));
+    expect(goTo).toHaveBeenCalledWith('support', { ticket: 's9' });
+    expect(openApp).not.toHaveBeenCalled();
+    expect(read.mock.calls.every(([opts]) => !opts.method)).toBe(true);
+  });
+
+  it('keeps the final confirmation and keyboard focus when a completed step leaves follow-up', async () => {
+    let cleared = false;
+    read.mockImplementation(({ method, body }) => {
+      if (method === 'POST') {
+        expect(body).toEqual({ action: 'clear', step: 'accounting', version: 0 });
+        cleared = true;
+        return { saved: true };
+      }
+      return work(cleared ? { version: 1 } : { issue: 'result' });
+    });
+    render(<SetupGuide tenant={ready} screen="members" />);
+    const shortcut = await screen.findByRole('button', { name: /Follow-up.*5 of 5 done/ });
+    shortcut.focus();
+    fireEvent.click(shortcut);
+    fireEvent.click(await screen.findByText(/Responsible · Neha/));
+    fireEvent.click(screen.getByText('Clear problem'));
+    expect(await screen.findByText('Problem cleared.')).toHaveFocus();
+    expect(screen.getByText(/No setup steps need follow-up/)).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: /Follow-up/ })).toBeNull();
+    await waitFor(() => expect(shortcut).toHaveFocus());
+    expect(read.mock.calls.filter(([opts]) => opts.method === 'POST')).toHaveLength(1);
+  });
+
+  it('offers recovery on a failed assignment read and removes company details on a switch', async () => {
+    read.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(work({ ticket: linked }));
+    const ui = render(<SetupGuide tenant={ready} navItems={[]} screen="members" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Check setup/ }));
+    expect(await screen.findByText(/Ask an administrator to check T-9/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /CLOR replied/ })).toBeNull();
+    api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
+    ui.rerender(<SetupGuide tenant={{ ...ready, id: 'c2' }} screen="members" />);
+    expect(screen.queryByText(/Neha|T-9/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('hides the shortcut when a fresh check confirms no follow-up remains', async () => {
+    read.mockResolvedValue(work({ ticket: { ...linked, status: 'SOLVED' } }));
+    render(<SetupGuide tenant={ready} screen="members" />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });

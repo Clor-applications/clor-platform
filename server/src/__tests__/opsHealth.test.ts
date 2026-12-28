@@ -154,6 +154,34 @@ describe('system health', () => {
     await request(app).get('/api/ops/accounts/nope/connections').set(ro.h).expect(404);
   }, 60_000);
 
+  it('opens the exact day of failed app updates, grouped by customer without exposing messages or paused accounts', async ({ onTestFinished }) => {
+    const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+    const ro = await staff('READ_ONLY');
+    const c = await company('hooks');
+    const paused = await company('paused');
+    const path = '/api/ops/connections/broken?view=webhooks-failed';
+    await request(app).get(path).set(at(c)).expect(403);
+    await db(() => platformPrisma.account.update({ where: { id: paused.accountId }, data: { suspendedAt: new Date() } }));
+    const before = (await request(app).get('/api/ops/health').set(ro.h)).body.signals.find((s: any) => s.key === 'webhooks-failed').count;
+    onTestFinished(async () => { await db(() => peoplePrisma.webhookDelivery.deleteMany({ where: { accountId: { in: [c.accountId, paused.accountId] } } })); });
+    const atTime = (hours: number) => new Date(Date.now() - hours * 3600000);
+    const oldest = atTime(22);
+    const data = { orgId: c.orgId, accountId: c.accountId, webhookId: 'private-hook', event: 'private-event', body: 'private-body', lastError: 'private-error', status: 'FAILED' };
+    await db(() => peoplePrisma.webhookDelivery.createMany({ data: [
+      { ...data, createdAt: oldest }, { ...data, status: 'DEAD' }, { ...data, status: 'OK' },
+      { ...data, status: 'PENDING' }, { ...data, createdAt: atTime(25) }, { ...data, createdAt: atTime(-1) },
+      { ...data, orgId: paused.orgId, accountId: paused.accountId },
+    ] }));
+    const signal = (await request(app).get('/api/ops/health').set(ro.h).expect(200)).body.signals.find((s: any) => s.key === 'webhooks-failed');
+    expect(signal).toMatchObject({ count: before + 3, screen: 'connections' });
+    const body = (await request(app).get(path).set(ro.h).expect(200)).body;
+    expect(body).toMatchObject({ view: 'webhooks-failed', total: signal.count, truncated: false });
+    expect(body.items.find((r: any) => r.accountId === c.accountId)).toMatchObject({ failed: 2, oldestAt: oldest.toISOString() });
+    expect(body.unavailable).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(body)).not.toContain(paused.accountId);
+    expect(JSON.stringify(body)).not.toContain('private-');
+  }, 60_000);
+
   it('treats a stale zero as unknown even when a connector keeps calling in', async () => {
     const { peoplePrisma } = await import('../utils/peoplePrisma.js');
     const ro = await staff('READ_ONLY');
@@ -181,6 +209,47 @@ describe('system health', () => {
     await db(() => peoplePrisma.siteAgent.updateMany({ where: { accountId: c.accountId, isActive: true }, data: { pendingLines: 0, queueReportedAt: new Date() } }));
     expect(await broken()).toEqual([]);
   }, 60_000);
+
+  it('keeps open attendance warnings visible independently of reader contact, without disclosing raw alerts', async () => {
+    const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+    const ro = await staff('READ_ONLY');
+    const c = await company('collection');
+    const other = await company('closedsite');
+    const openedAt = new Date('2026-12-24T19:00:00Z');
+    const warning = { accountId: c.accountId, orgId: c.orgId, openedAt, key: 'no-punches', kind: 'no-punches',
+      severity: 'critical', title: 'private-marker today', details: 'private-marker employee', lastError: 'private-marker token' };
+    await db(async () => {
+      await platformPrisma.account.update({ where: { id: other.accountId }, data: { suspendedAt: new Date() } });
+      const gate = await peoplePrisma.attendanceDevice.create({ data: { accountId: c.accountId, orgId: c.orgId, createdByUserId: c.userId,
+        serialNumber: randomUUID(), name: 'Gate', lastSeenAt: new Date() } });
+      await peoplePrisma.readerAlert.createMany({ data: [
+        warning, { ...warning, key: 'old', resolvedAt: new Date() },
+        { ...warning, accountId: other.accountId, orgId: other.orgId },
+        { ...warning, key: 'unknown', kind: 'private-marker', orgId: other.orgId, deviceId: gate.id },
+        { ...warning, key: 'clock', kind: 'clock', deviceId: gate.id },
+      ] });
+    });
+    const broken = async () => (await request(app).get('/api/ops/connections/broken').set(ro.h).expect(200)).body;
+    const list = await broken();
+    expect(list.items.some((i: any) => i.accountId === c.accountId)).toBe(false);
+    const alerts = list.attendanceAlerts;
+    const mine = alerts.items.filter((i: any) => i.accountId === c.accountId);
+    expect(mine).toHaveLength(3);
+    expect(mine).toContainEqual(expect.objectContaining({ kind: 'clock', reader: 'Gate' }));
+    expect(mine).toContainEqual(expect.objectContaining({ company: expect.any(String), customer: expect.any(String), kind: 'no-punches', openedAt: openedAt.toISOString() }));
+    expect(mine).toContainEqual(expect.objectContaining({ company: null, customer: null, kind: 'reader', reader: null }));
+    expect(alerts.items.some((i: any) => i.accountId === other.accountId)).toBe(false);
+    expect(JSON.stringify(alerts)).not.toContain('private-marker');
+    const health = (await request(app).get('/api/ops/health').set(ro.h).expect(200)).body;
+    expect(health.signals.find((s: any) => s.key === 'reader-alerts')).toMatchObject({ count: alerts.total, screen: 'connections' });
+    const account = (await request(app).get('/api/ops/accounts/' + c.accountId + '/connections').set(ro.h).expect(200)).body;
+    expect(account.items[0].state).toBe('ok');
+    expect(account.openReaderAlerts).toBe(3);
+    expect(account.attendanceAlerts.items).toEqual(mine);
+    await request(app).get('/api/ops/accounts/' + c.accountId + '/connections').set(at(c)).expect(403);
+    await db(() => peoplePrisma.readerAlert.updateMany({ where: { accountId: c.accountId }, data: { resolvedAt: new Date() } }));
+    expect((await broken()).attendanceAlerts.items.some((i: any) => i.accountId === c.accountId)).toBe(false);
+  }, 90_000);
 
   it('lists every customer’s connection that is not working, longest broken first, and leaves out what is switched off', async () => {
     const { peoplePrisma } = await import('../utils/peoplePrisma.js');

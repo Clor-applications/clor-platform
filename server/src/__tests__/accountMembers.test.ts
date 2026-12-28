@@ -1,6 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { clearAccessCache } from '../utils/accessCache.js';
 
 /*
  * Workspace W-4: the account's people. A directory with each person's
@@ -68,6 +69,53 @@ describe('the account’s people', () => {
     expect(a.companies[0].roles[0]).toMatchObject({ via: 'direct', grantedBy: 'detail owner' });
     expect(a.companies[0].apps).toContain('payroll');
     expect(a.companies[0].sensitive.some((k: string) => k.startsWith('PAYROLL::'))).toBe(true);
+  });
+
+  it.each(['direct', 'profile'])('checks a %s role against the branches a member can actually enter', async kind => {
+    const o = await owner('branches');
+    const p = await person(o, 'clerk');
+    const { accountId, orgId } = o;
+    const scope = { accountId, orgId, userId: p.userId };
+    const db = platformPrisma;
+    const roles = (await request(app).get('/api/orgs/' + orgId + '/roles').set(at(o)).expect(200)).body.roles;
+    const role = roles.find(r => r.name === 'Accountant');
+    const other = await outsideTenant('test: role at the other branch', async () => {
+      const branch = await db.branch.create({ data: { accountId, orgId, branchCode: 'EAST', branchName: 'East office',
+        addressLine1: '1 Main Road', state: 'Karnataka', country: 'India', createdByUserId: o.userId } });
+      const grant = { ...scope, branchId: branch.id, createdByUserId: o.userId };
+      if (kind === 'direct') await db.userRoleAssignment.create({ data: { ...grant, roleId: role.id } });
+      else {
+        const profile = await db.roleProfile.create({ data: { accountId, orgId, name: 'East team', createdByUserId: o.userId } });
+        await db.roleProfileRole.create({ data: { accountId, orgId, profileId: profile.id, roleId: role.id } });
+        await db.userRoleProfile.create({ data: { ...grant, profileId: profile.id } });
+      }
+      return branch.id;
+    });
+    const coverage = async () => {
+      clearAccessCache();
+      const list = (await request(app).get('/api/account/members/directory').set(at(o)).expect(200)).body;
+      const detail = (await request(app).get('/api/account/members/' + p.userId + '/access').set(at(o)).expect(200)).body;
+      const row = list.members.find(m => m.userId === p.userId).companies[0];
+      expect(row.apps).toContain('accounting');
+      expect(detail.companies[0].branchIssue).toEqual(row.branchIssue);
+      const people = (await request(app).get('/api/account/people').set(at(o)).expect(200)).body.people;
+      expect(people.find(m => m.userId === p.userId).companies[0].branchIssue ?? null).toEqual(row.branchIssue);
+      return row.branchIssue;
+    };
+    const check = (branchId: string) => request(app).get('/api/orgs/' + orgId + '/customers/setup-check').set(at({ ...p, branchId }));
+    clearAccessCache();
+    await check(o.branchId).expect(403);
+    await check(other).expect(403);
+    expect(await coverage()).toBe('ROLE_ELSEWHERE');
+    await outsideTenant('test: grant only the intended branch', () => db.userBranchMembership.create({ data: { ...scope, branchId: other } }));
+    expect(await coverage()).toBeNull();
+    await check(other).expect(200);
+    await check(o.branchId).expect(403);
+    await outsideTenant('test: inactive branch', () => db.branch.update({ where: { id: other }, data: { isActive: false } }));
+    expect(await coverage()).toBe('ROLE_ELSEWHERE');
+    await outsideTenant('test: remove remaining branch', () => db.userBranchMembership.deleteMany({ where: { ...scope, branchId: o.branchId } }));
+    expect(await coverage()).toBe('NO_ACTIVE_BRANCH');
+    await request(app).get('/api/account/members/directory').set(at(p)).expect(403);
   });
 
   it('shows only enabled apps even for the owner of a Books-only company', async () => {

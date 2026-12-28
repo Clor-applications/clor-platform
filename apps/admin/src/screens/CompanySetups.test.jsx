@@ -65,12 +65,12 @@ describe('Admin center → Company setups', () => {
   });
 
   it('shows a client waiting, with resend and cancel', async () => {
-    api.listClientStarts.mockResolvedValue({ starts: [{ id: 'st1', companyName: 'Bharat Stores', clientEmail: 'owner@bharat.in', status: 'waiting', lastSentAt: '2026-12-07T10:00:00Z' }] });
+    api.listClientStarts.mockResolvedValue({ starts: [{ id: 'st1', companyName: 'Bharat Stores', clientEmail: 'owner@bharat.in', status: 'waiting', sendCount: 1, delivery: 'sent', lastSentAt: '2026-12-07T10:00:00Z' }] });
     api.cancelClientStart.mockResolvedValue({ cancelled: true });
     render(<CompanySetups tenant={tenant} allCompanies={allCompanies} />);
     expect(await screen.findByText('Waiting for the client')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
-    await waitFor(() => expect(api.cancelClientStart).toHaveBeenCalledWith('st1'));
+    await waitFor(() => expect(api.cancelClientStart).toHaveBeenCalledWith('st1', 1));
   });
 
   it('deletes a setup after asking', async () => {
@@ -80,4 +80,55 @@ describe('Admin center → Company setups', () => {
     await waitFor(() => expect(api.deleteSetup).toHaveBeenCalledWith('s1'));
     expect(ask.confirmDialog).toHaveBeenCalled();
   });
+});
+
+const client = { id: 'st1', setupId: 's1', companyName: 'Bharat Stores', clientEmail: 'owner@example.test', status: 'waiting', sendCount: 2, delivery: 'sent', lastSentAt: '2026-12-07T22:00:00Z' };
+
+it('keeps a failed client list out of the figures and recovers without sending', async () => {
+  api.listClientStarts.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue({ starts: [client] });
+  render(<CompanySetups tenant={tenant} />);
+  expect(await screen.findByText(/Could not check client invitations/)).toBeVisible();
+  expect(screen.queryByText('waiting for the client')).toBeNull();
+  expect(screen.getByRole('button', { name: /Start a client/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  expect(await screen.findByText('Bharat Stores')).toBeVisible();
+  expect(screen.getByText(/8 Dec 2026/)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Delete/ })).toBeDisabled();
+  expect(api.startClient).not.toHaveBeenCalled();
+});
+
+it('checks the company and warns that replacement stops the old link, then recovers after a lost reply', async () => {
+  api.listClientStarts.mockResolvedValueOnce({ starts: [client] }).mockResolvedValue({ starts: [{ ...client, sendCount: 3, delivery: 'waiting' }] });
+  api.resendClientStart.mockRejectedValue(new Error('lost response'));
+  render(<CompanySetups tenant={tenant} />);
+  const resend = await screen.findByRole('button', { name: /Resend/ });
+  ask.confirmDialog.mockResolvedValueOnce(false);
+  fireEvent.click(resend);
+  expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/owner@example.test.*old link/i) }));
+  expect(api.resendClientStart).not.toHaveBeenCalled();
+  fireEvent.click(resend);
+  await waitFor(() => expect(api.resendClientStart).toHaveBeenCalledWith('st1', 2));
+  expect(await screen.findByText(/Email waiting/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Resend/ })).toBeNull();
+  expect(screen.getByText(/Check the latest invitation/)).toBeVisible();
+  expect(api.resendClientStart).toHaveBeenCalledTimes(1);
+});
+
+it('reports a stopped email separately from the client’s decision', async () => {
+  api.startClient.mockResolvedValue({ start: { ...client, delivery: 'stopped' } });
+  render(<CompanySetups tenant={tenant} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Start a client/ }));
+  fireEvent.change(screen.getByLabelText('Client’s company name'), { target: { value: client.companyName } });
+  fireEvent.change(screen.getByLabelText('Client’s email'), { target: { value: client.clientEmail } });
+  fireEvent.click(screen.getByRole('button', { name: /Send to the client/ }));
+  expect(await screen.findByText(/Email stopped/)).toBeVisible();
+  expect(screen.queryByText(/Sent to owner/)).toBeNull();
+});
+
+it('offers cancellation without another send if the original administrator is unavailable', async () => {
+  api.listClientStarts.mockResolvedValue({ starts: [{ ...client, blocked: true }] });
+  render(<CompanySetups tenant={tenant} />);
+  expect(await screen.findByText(/Check the original sender/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Resend/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
 });

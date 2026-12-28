@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useBeforeDeadline } from './useBeforeDeadline';
 import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { ArrowLeft, ArrowRight, Clock3, Pencil, RefreshCw, ShieldCheck, WandSparkles } from 'lucide-react';
@@ -40,8 +41,9 @@ function Schedule({ agent }) {
   return <span className="ai-time"><Clock3 size={14} aria-hidden="true" />{schedules[agent.schedule]}</span>;
 }
 
-function AgentCard({ agent, latest, go }) {
-  const report = latest?.results.find(r => r.id === agent.id);
+function AgentCard({ agent, latest, go, enabled }) {
+  const rows = enabled && agent.schedule === 'every15m'
+    ? latest?.results.find(r => r.id === agent.id)?.rows : null;
   return <section className="ai-agent" aria-labelledby={'agent-' + agent.id}>
     <div className="ai-identity">
       <AgentIcon id={agent.id} />
@@ -55,32 +57,60 @@ function AgentCard({ agent, latest, go }) {
     </div>
     <p>{agent.description}</p>
     <ul className="ai-checks">{agent.checks.map(key => {
-      const row = report?.rows.find(r => r.check === key);
+      const row = rows?.find(r => r.check === key);
       return <li key={key}>
         {labels[key]}
         {row && <span className={row.count >= agent.threshold ? 'ws-pill ws-pill--warn' : ''}>
           {row.count >= agent.threshold && <span className="sr-only">Flagged </span>}
-          {row.count ?? 'Not delegated'}
+          {row.count ?? (row.delayed ? 'Check overdue' : 'Not delegated')}
         </span>}
       </li>;
     })}</ul>
+    <Summary agent={agent} rows={rows} enabled={enabled} />
     <footer>
-      {report && <span className="ai-time">{when(latest.at)}</span>}
+      {rows?.length > 0 && <span className="ai-time">Checked {when(latest.at)} IST</span>}
       <button type="button" onClick={() => go('agents', {}, agent.id)}>Open agent<ArrowRight size={16} aria-hidden="true" /></button>
     </footer>
   </section>;
 }
 
+function useCurrentReport(report) {
+  return useBeforeDeadline(Date.parse(report?.expiresAt)) ? report : null;
+}
+
+function Summary({ agent, rows, enabled }) {
+  if (!enabled || agent.schedule === 'paused') return null;
+  if (agent.schedule === 'manual') return <p className="ws-item-sub">Open this agent to request a report.</p>;
+  if (!rows?.length) return <p className="ws-notice">No current report. Open the agent to check now.</p>;
+  const missing = rows.filter(r => r.count === null);
+  const flagged = rows.filter(r => r.count >= agent.threshold);
+  return <div className="grid gap-1">
+    {flagged.length ? <p><strong>{labels[flagged[0].check]} · {flagged[0].count}</strong> · {hints[flagged[0].check]}</p>
+      : !missing.length && <p>{rows.some(r => r.count > 0)
+        ? 'Below the review threshold of ' + agent.threshold + '. ' + rows.map(r => labels[r.check] + ' · ' + r.count).join(', ')
+        : 'No items at the last check.'}</p>}
+    {missing.length > 0 && <p className="ws-notice">Incomplete report. {missing.map(r => labels[r.check]).join(', ')} · Check Delegate work.</p>}
+  </div>;
+}
+
 function Report({ agent, rows, go, view }) {
   const largest = view === 'largest' && largestQueue(rows.map(row => ({ key: row.check, count: row.count })));
   const focus = rows.find(r => r.count >= agent.threshold);
+  const delayed = rows.some(r => r.delayed);
+  const unassigned = rows.some(r => r.count === null && !r.delayed);
   return <div className="grid gap-3">
-    <p className="ws-card-blurb" role="status">{largest || (focus ? hints[focus.check] :
-      rows.every(r => r.count === null) ? 'Enable these checks in Delegate work.' : 'No active check reached your review threshold.')}</p>
-    <ul className="ws-list">{rows.map(({ check, count }) =>
+    <div className="ws-card-blurb" role="status">
+      {largest && <p>{(delayed || unassigned) && 'Among current checks only · '}{largest}</p>}
+      {focus && <p>{hints[focus.check]}</p>}
+      {delayed && <p>Check overdue. In Delegate work, choose Run checks now. Then ask again.</p>}
+      {unassigned && <p>Not delegated. Confirm with the Ops owner whether these checks should run. Leave intentional limits in place.</p>}
+      {!focus && !delayed && !unassigned && <p>All checks below the review threshold of {agent.threshold}.</p>}
+      {go && <p>Review the current queue and contact preferences before following up.</p>}
+    </div>
+    <ul className="ws-list">{rows.map(({ check, count, delayed }) =>
       <li className="ws-item flex-wrap justify-between gap-2" key={check}>
         <span>{labels[check]}</span>
-        <strong className={count >= agent.threshold ? 'ws-pill ws-pill--warn' : 'ws-pill'}>{count ?? 'Not delegated'}</strong>
+        <strong className={count >= agent.threshold ? 'ws-pill ws-pill--warn' : 'ws-pill'}>{count ?? (delayed ? 'Check overdue' : 'Not delegated')}</strong>
         {go && <button type="button" className="ops-link" onClick={() => links[check]
           ? go(links[check], check === 'reviews' ? { status: 'REVIEW' } : {})
           : go('aiWorkspace', { section: 'Delegate work' })}>{links[check] ? 'Open queue' : 'Delegate work'}</button>}
@@ -224,27 +254,35 @@ function AgentChat({ team, agent, go, me }) {
   const tools = { sales: 'Prepare sales follow-ups', support: 'Review support enquiries', finance: 'Prepare reminders' };
   const [question, setQuestion] = useState('');
   const [reply, setReply] = useState(null);
+  const [retry, setRetry] = useState(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const scheduled = team.latest?.results.find(r => r.id === agent.id);
+  const current = useCurrentReport(reply || team.latest);
+  const scheduled = agent.schedule === 'every15m' && !reply && current?.results.find(r => r.id === agent.id);
   const enabled = team.enabled && agent.schedule !== 'paused';
-  async function ask(text) {
+  async function ask(text, previousIntent) {
     if (!enabled || busy) return;
-    const next = planReport(text, reply?.rows.map(row => row.check));
+    const next = previousIntent || planReport(text, reply?.rows.map(row => row.check));
     setReply(null);
+    setRetry(null);
+    let intent;
     setProblem('');
     try {
       if (next instanceof Promise) setBusy(true);
-      const intent = next instanceof Promise ? await next : next;
+      intent = next instanceof Promise ? await next : next;
       const plan = match(intent, agent.checks);
       if (plan.error) return setProblem(plan.error);
       if (intent.compare) return setProblem('Use My AI team to compare with this morning.');
       setBusy(true);
       const result = await opsAgentReport(agent.id);
       if (team.revision !== result.revision) return setProblem('Settings changed. Reopen the agent for the latest instructions.');
-      setReply({ text, view: intent.view, source: intent.source, at: result.at, rows: result.results[0].rows.filter(r => plan.selected.includes(r.check)) });
+      setReply({ text, view: intent.view, source: intent.source, at: result.at, expiresAt: result.expiresAt,
+        rows: result.results[0].rows.filter(r => plan.selected.includes(r.check)) });
       setQuestion('');
-    } catch (e) { setProblem(errorWords(e, 'check this queue')); }
+    } catch (e) {
+      setProblem(errorWords(e, 'check this queue'));
+      if (![403, 404, 409].includes(e?.status)) setRetry({ text, intent });
+    }
     finally { setBusy(false); }
   }
   return <>
@@ -259,11 +297,11 @@ function AgentChat({ team, agent, go, me }) {
           <button className={quiet + ' justify-self-start'} disabled={busy} onClick={() => ask(agent.starter || defaultQuestion)}>{agent.starter || defaultQuestion}</button>
           <form className="flex gap-2" onSubmit={e => { e.preventDefault(); ask(question); }}>
             <input className="ui-input min-w-0 flex-1" aria-label="Agent question" disabled={busy} value={question} maxLength={300}
-              onChange={e => setQuestion(e.target.value)} placeholder="Ask about a queue or request a summary" />
+              onChange={e => { setQuestion(e.target.value); setRetry(null); }} placeholder="Ask about a queue or request a summary" />
             <button className={primary} disabled={busy || !question.trim()}>{busy ? 'Checking…' : 'Ask'}</button>
           </form>
         </> : <p>{team.enabled ? 'This report is paused. Edit the agent to resume.' : 'Enable internal assistants in My AI team to run checks.'}</p>}
-        <Err>{problem}</Err>
+        <Err onRetry={retry ? () => ask(retry.text, retry.intent) : null}>{problem}</Err>
       </div>
     </Panel>
     {enabled && agent.checks.some(k => tools[k]) && <>
@@ -275,10 +313,17 @@ function AgentChat({ team, agent, go, me }) {
       {work === 'finance' && <FinanceDesk go={go} />}
       {(work === 'support' || work === 'sales') && <EnquiryDesk kind={work} go={go} me={me} />}
     </>}
-    {enabled && reply && <Panel title={reply.text} action={<span className="ws-item-sub">{reply.source && reply.source + ' · '}{when(reply.at)}</span>}><Report agent={agent} view={reply.view} rows={reply.rows} go={go} /></Panel>}
-    {enabled && !reply && scheduled && <Panel title="Last scheduled report" action={<span className="ws-item-sub">{when(team.latest.at)}</span>}>
-      <Report agent={agent} rows={scheduled.rows} go={go} />
-    </Panel>}
+    {enabled && !busy && !problem && <>
+      {reply && current && <Panel title={reply.text} action={<span className="ws-item-sub">{reply.source && reply.source + ' · '}{when(reply.at)} IST</span>}>
+        <Report agent={agent} view={reply.view} rows={reply.rows} go={go} />
+      </Panel>}
+      {scheduled && <Panel title="Last scheduled report" action={<span className="ws-item-sub">{when(current.at)} IST</span>}>
+        <Report agent={agent} rows={scheduled.rows} go={go} />
+      </Panel>}
+      {!current && (reply || agent.schedule === 'every15m') && <p className="ws-notice" role="status">
+        No current report. Ask for a summary to check the latest work.
+      </p>}
+    </>}
   </>;
 }
 
@@ -288,8 +333,9 @@ export function Agents(props) {
 
 function AgentPage({ go, id, create, editing, me }) {
   const { data, error, reload, refreshing } = useRequest(opsAgents, []);
+  const current = useCurrentReport(data?.latest);
   if (error) return <Err onRetry={reload}>{errorWords(error, 'load agents')}</Err>;
-  if (!data) return <Loading />;
+  if (!data || refreshing) return <Loading />;
   const selected = data.agents.find(a => a.id === id);
   if (id && !selected) return <p role="alert">Agent unavailable. <button className="ops-link" onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button></p>;
   if (create || editing) return <Builder team={data} original={selected} go={go} />;
@@ -302,7 +348,7 @@ function AgentPage({ go, id, create, editing, me }) {
     </AiHeader>
     {!data.enabled && <p className="ws-notice">Internal assistants are off. <button className="ops-link" onClick={() => go('aiWorkspace')}>Open My AI team</button></p>}
     <div className="ops-agent-grid">{data.agents.map(agent =>
-      <AgentCard key={agent.id} agent={agent} latest={data.latest} go={go} />
+      <AgentCard key={agent.id} agent={agent} latest={current} enabled={data.enabled} go={go} />
     )}</div>
   </>;
 }

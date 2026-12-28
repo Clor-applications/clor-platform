@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { handoverTime, useHandoverExpiry } from '@ui/hooks/useHandoverExpiry';
 import { CopyHandover } from './IncidentBrief';
 import { api } from './api';
 import IncidentLinkCheck, { IncidentLinkSuccess } from './IncidentLinkCheck';
@@ -65,12 +66,19 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
   const [status, setStatus] = useState({});
   const active = incidents.find(i => i.id === incidentId);
   const already = active?.events.some(e => e.kind === 'SUPPORT' && e.code === report?.code);
-  function clear(status = {}) {
+  const clear = useCallback((status = {}) => {
     setStatus(status);
     setHandover('');
     setReport(null);
     setIncidentId('');
-  }
+  }, []);
+  const form = useRef(null);
+  const expire = useCallback(() => {
+    clear({ error: 'The handover code expired. Ask Support for a fresh code for the same ticket.',
+      returnFocus: form.current?.contains(document.activeElement) });
+  }, [clear]);
+  // Never replace a pending or uncertain link with another submission.
+  useHandoverExpiry(!status.busy && !status.check && report?.deadline, expire);
   function finish() {
     clear({ done: report.code, incidentId });
     reload();
@@ -82,6 +90,7 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
   async function submit(e) {
     e.preventDefault();
     if (!canEdit || status.busy || status.check || !available || !handover.trim() || (report && (!active || already))) return;
+    if (report && Date.now() >= report.deadline) return expire();
     if (validUntil && Date.now() >= validUntil) {
       setStatus({ error: 'Refresh alerts, then confirm the ticket and incident before linking.' });
       return;
@@ -91,7 +100,10 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
       const result = await api.supportReport(handover.trim(), report ? incidentId : undefined);
       if (!report) {
         if (!result?.report?.code) throw new Error('The ticket could not be read. Ask Support for a fresh handover code.');
-        setReport(result.report);
+        const deadline = Date.parse(result.expiresAt);
+        if (!Number.isFinite(deadline)) return clear({ error: 'Could not confirm when the code expires. Ask the Console owner to check the service before linking.' });
+        if (deadline <= Date.now()) return expire();
+        setReport({ ...result.report, deadline });
         setStatus({});
         return;
       }
@@ -113,16 +125,16 @@ export default function SupportReport({ incidents, alarms, reload, canEdit, avai
       : status.check ? <IncidentLinkCheck incidentId={incidentId} ticket={report.code} onFound={finish} onLeave={() => clear()} />
       : !available ? <p>Refresh the alerts first. If the check still fails, ask the engineer on duty to check the service.</p>
       : !incidents.length ? <p>No open incidents. Check the alerts below. If no alert matches, keep the ticket with Support and ask an engineer to investigate.</p>
-      : <form className="con-request-form" onSubmit={submit}>
+      : <form ref={form} className="con-request-form" onSubmit={submit}>
         <p>Link tickets for the same problem to one incident. Each conversation stays private. Linking gives no account access and sends no message.</p>
         {!report && <label>Handover code from Ops
-          <input type="password" value={handover} disabled={status.busy} autoComplete="off" spellCheck={false} maxLength={2000}
+          <input type="password" autoFocus={status.returnFocus} value={handover} disabled={status.busy} autoComplete="off" spellCheck={false} maxLength={2000}
             onChange={e => { setHandover(e.target.value); setReport(null); setIncidentId(''); setStatus({}); }} />
           <span className="con-quiet">Support prepares this in the ticket. The code lasts 10 minutes.</span>
         </label>}
         {report && <>
           <div className="con-request-results"><ReportDetails report={report} />
-            <p>Check that the time and problem match the alert. Leave it unlinked if unsure.</p>
+            <p>Link before {handoverTime(report.deadline)}. Check that the time and problem match the alert. Leave it unlinked if unsure.</p>
             <button type="button" className="con-link con-request-example" disabled={status.busy}
               onClick={() => clear()}>Use a different code</button>
           </div>

@@ -9,7 +9,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const plan = { name: 'Books Starter', ref: 'books', unit: 'USER', apps: ['accounting'], includedUnits: 1, monthly: {}, yearly: {} };
 const offer = { code: 'START20', words: '20% off for 2 months', periods: ['MONTHLY'], planCodes: ['books'] };
-const deal = { plan, quantity: 3, period: 'MONTHLY', total: 72000, listAmount: 90000, discount: 18000, tax: { amount: 0 }, offer };
+const deal = { plan, quantity: 3, period: 'MONTHLY', total: 72000, periodAmount: 72000, listAmount: 90000, discount: 18000, tax: { amount: 0 }, offer };
 const quote = { id: 'q1', deal, createdAt: '2026-12-19', validThrough: '2027-01-01', version: 1, renewal: 90000 };
 const data = { request: { id: 'd1', company: 'Asha Books', users: 3 }, account: { id: 'a1', name: 'Asha Books' }, quote };
 const click = name => fireEvent.click(screen.getByRole('button', { name }));
@@ -18,10 +18,10 @@ it('prefills the previous quote and saves a new revision only after reviewing pu
   const go = vi.fn();
   vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [plan], samples: [plan], offers: [offer] });
   vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(data);
-  vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal, renewal: 90000 });
+  vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal, renewal: 90000, sample: false, version: 2, needsApproval: false });
   const save = vi.spyOn(api, 'opsSaveDemoQuote').mockResolvedValue({ quoteId: 'q2' });
   render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={go} />);
-  expect(await screen.findByText('₹720')).toBeInTheDocument();
+  expect(await screen.findByText('₹720', { selector: 'strong' })).toBeInTheDocument();
   expect(screen.getByLabelText('Offer')).toHaveValue(offer.code);
   expect(screen.getByRole('button', { name: 'Replace quote' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Valid through (India)'), { target: { value: '2027-02-28' } });
@@ -94,7 +94,10 @@ it.each([
 ])('requires a choice when the old plan or period disappears', async (replacement, label, prompt) => {
   vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [replacement], samples: [plan], offers: [] });
   vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(data);
-  const price = vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal: { ...deal, offer: null, discount: 0, total: 90000 } });
+  const price = vi.spyOn(api, 'opsDemoQuote').mockImplementation(async input => ({
+    version: 2, sample: false, renewal: null, needsApproval: false,
+    deal: { ...deal, plan: replacement, period: input.period, offer: null, discount: 0, periodAmount: 90000, total: 90000 },
+  }));
   render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={vi.fn()} />);
   expect(await screen.findByText(prompt)).toBeInTheDocument();
   expect(screen.getByLabelText(label)).toHaveValue('');
@@ -122,13 +125,13 @@ it.each([false, true])('checks an interrupted save without replaying it (replace
   const go = vi.fn();
   const lead = { ...data, quote: replacement ? quote : null };
   vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [plan], samples: [], offers: [offer] });
-  vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal, renewal: 90000 });
+  vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal, renewal: 90000, sample: false, version: 2, needsApproval: false });
   const read = vi.spyOn(api, 'opsDemoRequest').mockResolvedValueOnce(lead)
     .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(lead)
     .mockResolvedValue({ ...data, quote: { ...quote, id: 'q2', deal: { ...deal, total: 88000 } } });
   const save = vi.spyOn(api, 'opsSaveDemoQuote').mockRejectedValue({ status: replacement ? 409 : 503 });
-  render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={go} />);
-  await screen.findByText('₹720');
+  render(<DemoPricing initial={{ request: 'd1', offer: 'START20' }} role="SALES" go={go} />);
+  await screen.findByText('₹720', { selector: 'strong' });
   fireEvent.change(screen.getByLabelText('Valid through (India)'), { target: { value: '2027-02-28' } });
   if (replacement) fireEvent.click(screen.getByLabelText(/I confirmed the price/));
   const action = replacement ? 'Replace quote' : 'Save quote';
@@ -182,7 +185,9 @@ function openPricing(apps, plans, extra = {}, users = 7) {
   vi.spyOn(api, 'opsDemoRequest').mockResolvedValue({ request });
   vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans, samples: [plan, people], offers: [offer] });
   const price = vi.spyOn(api, 'opsDemoQuote').mockImplementation(async input => ({
-    deal: { ...deal, offer: null, plan: plans.find(p => p.ref === input.ref) || plan, quantity: input.quantity },
+    sample: input.sample, version: input.version, needsApproval: false, renewal: input.offerCode ? 90000 : null,
+    deal: { ...deal, offer: input.offerCode ? offer : null, plan: plans.find(p => p.ref === input.ref) || plan,
+      period: input.period, quantity: input.quantity },
   }));
   const save = vi.spyOn(api, 'opsSaveDemoQuote').mockResolvedValue({ quoteId: 'q1' });
   render(<DemoPricing initial={{ request: 'd1', ...extra }} role="SALES" go={vi.fn()} />);

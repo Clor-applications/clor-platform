@@ -140,7 +140,7 @@ function Editor({ rule, users, company, busy, onSave, reload, close }) {
     <fieldset disabled={busy || pending} className="grid gap-3 min-w-0" onChange={() => { setPreview(null); setError(''); }}>
       <legend className="sr-only">Reminder settings</legend>
       <label className="ws-field">
-        <span>{to ? 'Days before access ends' : 'Days after the invitation was sent'}</span>
+        <span>{to ? 'Days before access ends' : 'Days after the latest invitation request'}</span>
         <input className="ui-input max-w-32" type="number" min={rule.range.min} max={rule.range.max} value={n} onChange={e => setDays(e.target.value)} />
       </label>
       {!valid && <p role="alert">Enter a whole number from {rule.range.min} to {rule.range.max}.</p>}
@@ -168,6 +168,11 @@ function Editor({ rule, users, company, busy, onSave, reload, close }) {
         <p>Preview only. Nothing has been posted. CLOR checks again each morning and skips closed or changed records.</p>
         {preview.skips.sample > 0 && <p>Sample companies receive no notices.</p>}
         <p>Excluded · {preview.skips.notified} already posted · {preview.skips.muted} muted · {preview.skips.exhausted} at the retry limit</p>
+        {preview.invitationDelivery && preview.total > 0 && <div role="group" aria-label="Invitation email status" className="grid gap-1">
+          <strong>Invitation email status</strong>
+          <p>{preview.invitationDelivery.stopped} stopped · {preview.invitationDelivery.unknown} unconfirmed · {preview.invitationDelivery.waiting} pending · {preview.invitationDelivery.sent} sent to the email service</p>
+          <p>Counted once per reminder. A posted reminder does not confirm the email arrived. Check the latest request in Members → Invited.</p>
+        </div>}
         {preview.total > 10 && <p>Showing the first 10 notices.</p>}
         {preview.sample.map((s, i) => <div key={i} className="grid gap-1">
           <strong>For {s.recipient}</strong><p>{s.title}</p><p>{s.body}</p>

@@ -59,6 +59,9 @@ it('guides a viewer through uncertain results and shared incidents without chang
   expect(screen.getByText(/Stop before sending again/)).toBeTruthy();
   fireEvent.change(choice, { target: { value: 'office' } });
   expect(screen.getByText(/Do not clear its queue/)).toBeTruthy();
+  expect(screen.getByText(/online reader can still miss punches/)).toBeTruthy();
+  expect(screen.getByText(/when the alert opened/)).toBeTruthy();
+  expect(screen.getByText(/Never mark anyone absent/)).toBeTruthy();
   fireEvent.change(choice, { target: { value: 'access' } });
   expect(screen.getByText(/Never request a password/)).toBeTruthy();
   fireEvent.change(choice, { target: { value: 'shared' } });
@@ -108,4 +111,16 @@ it('keeps the handover in practice mode when there is only a sample report', asy
   await screen.findByText(/Nothing was sent/);
   expect(writeText.mock.calls[0][0]).toMatch(/^Practice only/);
   expect(writeText.mock.calls[0][0]).not.toContain('Both checks');
+});
+
+it('helps a Viewer check a missing update during a monitoring outage', async () => {
+  vi.spyOn(api, 'integrations').mockRejectedValue(new Error('offline'));
+  const go = vi.fn();
+  render(<Integrations go={go} />);
+  await screen.findByText(/Alarm access is unknown/);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'webhook' } });
+  expect(screen.getByText(/CLOR may try again/)).toBeVisible();
+  expect(screen.getByText(/exactly once/)).toBeVisible();
+  fireEvent.click(screen.getByRole('link', { name: 'Check existing incidents' }));
+  expect(go).toHaveBeenCalledWith('/monitoring');
 });

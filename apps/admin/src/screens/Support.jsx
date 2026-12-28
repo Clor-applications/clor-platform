@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/
 
 import { confirmDialog } from '@ui/components/ui/notify';
 import { closeTicketPrompt, useTicketSend } from '@ui/components/ui/useTicketSend';
+import { ReaderReport } from '@ui/components/ui/SyncReceipt';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import ScreenshotPicker from './ScreenshotPicker';
 import { getTicketScreenshot, removeTicketScreenshot, getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
@@ -105,8 +106,9 @@ export default function Support({ params }) {
   const [openId, setOpenId] = useState(() => params?.ticket || ticketFromUrl());
   const [asking, setAsking] = useState(false);
   const [callback, setCallback] = useState(params?.billingCallback === true);
+  const [renewalPrice, setRenewalPrice] = useState(params?.renewalPrice === true && !callback);
   const [filters, setFilters] = useState(() => ({
-    view: params?.waiting ? 'waiting' : 'all', q: callback ? 'callback' : '', page: 0, pageSize: 25,
+    view: params?.waiting ? 'waiting' : 'all', q: callback ? 'callback' : renewalPrice ? 'renewal' : '', page: 0, pageSize: 25,
   }));
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -199,6 +201,15 @@ export default function Support({ params }) {
           }
         />
 
+        {renewalPrice && <section className="ws-support-notice grid gap-2">
+          <h2 className="ws-h2">Check a renewal price</h2>
+          <p>Look for an existing request below. Reply on the same ticket if you already asked. Otherwise, prepare a question for Billing and review it before sending.</p>
+          <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={!data || Boolean(error)}
+            onClick={() => setAsking({ category: 'BILLING', subject: 'Confirm my renewal price',
+              body: 'Please confirm the regular price after my offer ends, the renewal date and any add-ons and GST. Reply here. Please leave my plan and contact choices unchanged.' })}>
+            Prepare price question
+          </button>
+        </section>}
         {callback && <section className="ws-support-notice grid gap-2">
           <h2 className="ws-h2">Ask about a billing callback</h2>
           <p>Check the tickets below first. If you already asked, reply on the same ticket. Otherwise, add a preferred day, time and time zone. Wait for Support to confirm. This request leaves regular follow-ups stopped.</p>
@@ -329,7 +340,7 @@ export default function Support({ params }) {
           </aside>
         </div>
       </div>
-      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setCallback(false); setAsking(false); setUnsent(message); setOpenId(t.id); }} />
+      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setCallback(false); setRenewalPrice(false); setAsking(false); setUnsent(message); setOpenId(t.id); }} />
     </div>
   );
 }
@@ -524,6 +535,11 @@ function TicketView({ id, onBack, unsent }) {
       }
       setReviewSolve(false);
       setNeedsRefresh(false);
+      if (latest.canConfirm === false && delivery.retry?.result) {
+        delivery.reset();
+        setReceipt('The earlier result may have been saved. Check the ticket history in the reporting company before trying again.');
+        setReply('');
+      }
       setT(latest);
       if (key === 'reply') setReceipt(latest.replayed ? 'Your reply was already saved. Nothing was sent again.' : 'Your reply was saved.');
       else if (key === 'check' && latest.replayed) setReceipt('Your earlier result was already saved. Read the latest update before doing anything else.');
@@ -555,7 +571,8 @@ function TicketView({ id, onBack, unsent }) {
   };
 
   const closed = t?.status === 'CLOSED';
-  const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
+  const canConfirm = t?.canConfirm !== false;
+  const checking = canConfirm && (t?.checkState === 'PENDING' || t?.checkState === 'FAILED');
   const retryResult = delivery.retry?.result;
   const report = result => act('check', () => delivery.send({
     reviewedAt: t.updatedAt, result, note: reply.trim() || undefined,
@@ -583,8 +600,9 @@ function TicketView({ id, onBack, unsent }) {
           </div>
           <div className="flex flex-wrap gap-2">
             {t && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh ticket'}</button>}
-            {t && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
+            {t && canConfirm && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
               reviewSolve ? <div className="grid gap-2" role="group" aria-label="Mark this ticket solved?">
+                {t.readerReport && <p>Confirm only after a fresh punch appears once and the full register matches the reader log, including any rejected lines.</p>}
                 <p>Keep this ticket open if you still expect a call or other help. Marking it solved ends any planned follow-up on this ticket.</p>
                 <div className="flex flex-wrap gap-2">
                   <button ref={keepButton} type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)}
@@ -617,6 +635,11 @@ function TicketView({ id, onBack, unsent }) {
         )}
         {t ? (
           <>
+            {t.readerReport && <details className="ws-support-notice">
+              <summary>Reader details shared when you opened this ticket</summary>
+              <ReaderReport report={t.readerReport} />
+              <p>Check Integrations for the latest figures. Compare the register with the original log before confirming recovery.</p>
+            </details>}
             <ol className="ws-thread" aria-label="Conversation">
               {t.messages.map((m) => (
                 <li key={m.id} className={`ws-msg${m.fromStaff ? ' ws-msg--staff' : ''}`}>
@@ -642,7 +665,9 @@ function TicketView({ id, onBack, unsent }) {
               </button>
             </details>}
             {t.status === 'SOLVED' && t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
-            {t.status === 'OPEN' && !checking && t.messages.at(-1)?.fromStaff &&
+            {!canConfirm && (t.status === 'OPEN' || t.status === 'WAITING') &&
+              <p role="status" className="ws-support-notice">You can reply here. To confirm the result, switch to the company that reported the issue and reopen this ticket. If you still cannot confirm it, ask that company’s administrator.</p>}
+            {canConfirm && t.status === 'OPEN' && !checking && t.messages.at(-1)?.fromStaff &&
               <p className="ws-support-notice">CLOR has the next step. You can reply here if anything changes.</p>}
             {receipt && <p role="status" className="ws-support-notice">{receipt}</p>}
             {retryResult ? (
@@ -671,6 +696,7 @@ function TicketView({ id, onBack, unsent }) {
                     ? 'We recorded the failure. Your ticket stays open with the same number. You can add details below.'
                     : 'Read the latest reply and check the result. Avoid repeating a payment or creating a record twice. If you’re unsure, send a question instead.'}</p>
                   {t.checkState === 'PENDING' && t.status === 'OPEN' && <p>Support has the next step. If you asked a question, wait for their reply before confirming.</p>}
+                  {t.readerReport && <p>Check that a fresh punch appears once and the full register matches the original log. If any entry is missing, tell Support.</p>}
                   <p className="ws-card-blurb">Your answer includes any text below. Confirming success marks the ticket solved.</p>
                 </div>}
                 <div className="grid">

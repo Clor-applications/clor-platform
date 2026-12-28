@@ -7,6 +7,7 @@ import { errorWords } from '@ui/utils/errorWords';
 
 import { hasApp, orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
+import ReaderSupport from './ReaderSupport';
 import { Loading, LoadError, PageHead, ago } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
@@ -43,13 +44,17 @@ function nextCheck(kind, part) {
     if (part.reader?.batch) return 'Check the attendance register before payroll. A saved punch may still need a person or a shift assigned.';
   }
   if (kind === 'connectors') return 'Keep the office computer online and the connector running. Never clear the queue.';
-  if (kind === 'webhooks') return 'CLOR sends updates to your other app. Check its delivery history before retrying. A second delivery could repeat an action.';
+  if (kind === 'webhooks') {
+    const check = 'Ask the other app’s administrator to confirm the original change appears exactly once. A later success may be for a different update.';
+    return part.delivery?.pending > 0 ? 'CLOR may try again. Do not resend while an update is waiting. ' + check
+      : check + ' If anything is missing, contact Support before sending again.';
+  }
   if (kind === 'scim') return 'Your directory sends staff changes to CLOR. Compare the affected person in both lists before making another change.';
   if (kind === 'sso' && part.status === 'attention') return 'Ask your sign-in administrator to check the provider. Keep a working administrator session open.';
   return null;
 }
 
-function ConnectionDetails({ label, kind, parts }) {
+function ConnectionDetails({ label, kind, parts, ask }) {
   const attention = parts.filter((part) => part.status === 'attention').length;
   const title = attention
     ? `Connection details · ${attention} ${attention === 1 ? 'needs' : 'need'} attention`
@@ -70,6 +75,8 @@ function ConnectionDetails({ label, kind, parts }) {
             {part.note ? <p className="ws-cell-sub">{part.note}</p> : null}
             <SyncReceipt reader={part.reader} queue={part.queue} delivery={part.delivery} />
             {nextCheck(kind, part) && <p className="ws-cell-sub">{nextCheck(kind, part)}</p>}
+            {kind === 'readers' && ask && part.help?.report && <button type="button" className="ws-btn ws-btn--quiet"
+              aria-label={'Report missing punches for ' + part.name} onClick={() => ask(part.help)}>Report missing punches</button>}
             {part.lastSeenAt ? <p className="ws-cell-sub">Last activity <time dateTime={part.lastSeenAt}>{ago(part.lastSeenAt)}</time></p> : null}
           </li>
         ))}
@@ -78,7 +85,7 @@ function ConnectionDetails({ label, kind, parts }) {
   );
 }
 
-function IntegrationTable({ title, rows, configured = false, openApp, openScreen }) {
+function IntegrationTable({ title, rows, configured = false, openApp, openScreen, ask }) {
   const action = configured ? 'Manage' : 'Set up';
   const infoLabel = configured ? 'Details' : 'Set up in';
   return (
@@ -104,7 +111,7 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
                 <td role="rowheader" data-int-column="name">
                   <h3>{label}</h3>
                   {about ? <p className="ws-cell-sub">{about}</p> : null}
-                  {parts?.length ? <ConnectionDetails kind={key} label={label} parts={parts} /> : null}
+                  {parts?.length ? <ConnectionDetails ask={ask} kind={key} label={label} parts={parts} /> : null}
                 </td>
                 {configured ? (
                   <td role="cell" data-int-column="status">
@@ -149,7 +156,9 @@ export default function Integrations(props) {
   return <CompanyIntegrations key={companyId} {...props} companyId={companyId} />;
 }
 
-function CompanyIntegrations({ companyId, openApp, openScreen }) {
+function CompanyIntegrations({ companyId, openApp, openScreen, navItems = [] }) {
+  const [help, setHelp] = useState(null);
+  const ask = openScreen && navItems.some(n => n.key === 'support') ? setHelp : null;
   const [query, setQuery] = useState('');
   const { data, loading, error, refresh } = useConnectionCheck(checkCompany, companyId);
   const rows = data || [];
@@ -174,6 +183,8 @@ function CompanyIntegrations({ companyId, openApp, openScreen }) {
 
   return (
     <div className="ws ws-integrations-page">
+      {ask && help && <ReaderSupport help={help} companyId={companyId} onClose={() => setHelp(null)}
+        openScreen={openScreen} read={checkCompany} />}
       <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Apps', 'Integrations']}
@@ -196,7 +207,7 @@ function CompanyIntegrations({ companyId, openApp, openScreen }) {
             <section className="ws-integration-section" aria-labelledby="configured-integrations">
               <h2 id="configured-integrations">Configured integrations</h2>
               {listed.length ? (
-                <IntegrationTable title="Configured integrations" rows={listed} configured openApp={openApp} openScreen={openScreen} />
+                <IntegrationTable title="Configured integrations" rows={listed} configured ask={ask} openApp={openApp} openScreen={openScreen} />
               ) : <p className="ws-integration-empty">{needle ? 'No configured integrations match your search.' : 'No integrations are set up for this company yet.'}</p>}
             </section>
             {options.length ? (

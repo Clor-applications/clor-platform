@@ -1,3 +1,4 @@
+import { AttendanceAlerts } from './AttendanceAlerts';
 import { dayText, dayTimeText } from '@ui/utils/errorWords';
 import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
 import { SupportDraftSettings } from './SupportDraftSettings';
@@ -75,10 +76,14 @@ const STATUS = {
 };
 const FILTERS = [
   ['all', 'All'],
+  ['new-week', 'Joined in the last 7 full days'],
   ['trialing', 'Trial'],
+  ['ending', 'Trial ends in the next 7 days'],
   ['stalled', 'Stalled trials'],
   ['quiet', 'Quiet accounts'],
   ['active', 'Active'],
+  ['subscribed', 'Active subscriptions'],
+  ['legacy', 'Older accounts with no plan'],
   ['overdue', 'Overdue'],
   ['suspended', 'Suspended'],
   ['cancelled', 'Cancelled'],
@@ -196,6 +201,9 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
         description="Every customer account. Open one to see its companies, subscription, users and support access."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'account' : 'accounts'}` : null}
       />
+      {view.status === 'new-week' && <p className="ws-card-blurb">Accounts created in the seven days through yesterday, India time. Check setup progress and recent contact before offering help.</p>}
+      {view.status === 'subscribed' && <p className="ws-card-blurb">Active subscriptions include manual plans. Check billing before confirming payment.</p>}
+      {view.status === 'legacy' && <p className="ws-card-blurb">These accounts have unrestricted access without a subscription. Confirm which apps the customer needs before changing access.</p>}
       {view.status === 'quiet' && <p className="ws-card-blurb">Active subscriptions with no sign-in in the last 14 days, including accounts nobody has used yet.</p>}
       {view.status === 'stalled' && <p className="ws-card-blurb">Unexpired trials started 7 to 30 days ago with no sign-in after the first 24 hours. Check contact preferences before calling.</p>}
       <div className="ops-list-panel">
@@ -272,6 +280,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                           <ChevronRight size={16} aria-hidden="true" />
                         </button>
                         <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
+                        {view.status === 'new-week' && a.createdAt && <div className="ws-item-sub">Joined {dayText(a.createdAt)}</div>}
                         {a.tags?.length ? (
                           <div className="ops-account-tags">
                             {a.tags.map((tag) => <span key={tag} className="ws-pill">{tag}</span>)}
@@ -281,7 +290,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
                       <td role="cell" data-account-col="state">
                         <span className="ops-account-field-name" aria-hidden="true">Status</span>
                         <RowStatus status={status} />
-                        {a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
+                        {trial && a.trialDeclined && <div className="ws-item-sub">Follow-ups stopped for this trial</div>}
                       </td>
                       <td role="cell" data-account-col="health">
                         <span className="ops-account-field-name" aria-hidden="true">Health</span>
@@ -1070,15 +1079,15 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
             <table className="ws-table ops-stack ops-billing-table">
               <caption className="sr-only">Payment events</caption>
               <thead>
-                <tr><th>When</th><th>Through</th><th>What</th><th>Applied</th></tr>
+                <tr><th>When</th><th>Through</th><th>What</th><th>Result</th></tr>
               </thead>
               <tbody>
                 {d.payments.map((p) => (
                   <tr key={p.id}>
-                    <td data-label="When" className="tabular-nums">{when(p.at)}</td>
+                    <td data-label="When" className="tabular-nums">{dayTimeText(p.at)} IST</td>
                     <td data-label="Through">{p.gateway}</td>
-                    <td data-label="What">{paymentEventWord(p.type)}</td>
-                    <td data-label="Applied">{p.applied ? <span className="ws-pill ws-pill--ok">Applied</span> : <span className="ws-pill ws-pill--danger">Not applied</span>}</td>
+                    <td data-label="What">{p.what || paymentEventWord(p.type)}</td>
+                    <td data-label="Result">{p.result || (['payment.failed', 'PAYMENT_FAILED_WEBHOOK'].includes(p.type) ? 'Attempt only' : 'Check Payments log')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1186,6 +1195,8 @@ const DRAWER = {
 
 const ACCOUNT_ROLE = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing administrator', MEMBER: 'Member' };
 
+const deliveryPriority = i => i.delivery === 'stopped' ? 0 : i.delivery === 'waiting' ? 2 : 1;
+
 function Users({ id, role, name }) {
   const [receipt, setReceipt] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -1260,8 +1271,13 @@ function Users({ id, role, name }) {
 
   if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
   const who = act?.user ? act.user.name || act.user.email : act?.invitation?.email;
-  const inviteMatches = d.invitations.filter(i => i.email.toLowerCase().includes(inviteSearch.trim().toLowerCase())
-    && (inviteStatus === 'all' || (inviteStatus === 'expired' ? i.expired : !i.expired)));
+  const needsCheck = d.invitations.filter(i => !i.expired && i.delivery !== 'sent');
+  const checkingDelivery = inviteStatus === 'delivery';
+  const invitations = checkingDelivery
+    ? needsCheck.sort((a, b) => deliveryPriority(a) - deliveryPriority(b))
+    : d.invitations;
+  const inviteMatches = invitations.filter(i => i.email.toLowerCase().includes(inviteSearch.trim().toLowerCase())
+    && (checkingDelivery || inviteStatus === 'all' || (inviteStatus === 'expired' ? i.expired : !i.expired)));
   const invitePages = Math.ceil(inviteMatches.length / 10);
   const shownPage = Math.max(0, Math.min(invitePage, invitePages - 1));
   return (
@@ -1309,13 +1325,14 @@ function Users({ id, role, name }) {
       </div>
       <Panel title="Invitations not taken up">
         <div className="ops-invite-tools" role="search" aria-label="Open invitations">
-          {d.invitations.length > 0 && <>
+          {(d.invitations.length > 0 || inviteStatus !== 'all' || inviteSearch) && <>
             <input type="search" className="ui-input" value={inviteSearch} aria-label="Find invitation by email"
               placeholder="Find invitation by email" onChange={e => { setInviteSearch(e.target.value); setInvitePage(0); }} />
             <select className="ui-select" aria-label="Invitation status" value={inviteStatus}
               onChange={e => { setInviteStatus(e.target.value); setInvitePage(0); }}>
               <option value="all">Waiting and expired</option>
               <option value="waiting">Waiting to join</option>
+              <option value="delivery">Check email delivery ({needsCheck.length})</option>
               <option value="expired">Expired links</option>
             </select>
             {(inviteStatus !== 'all' || inviteSearch) && <button type="button" className="ws-btn ws-btn--quiet"
@@ -1327,8 +1344,11 @@ function Users({ id, role, name }) {
         </div>
         {receipt && <p role="status" className="ws-notice">{receipt}</p>}
         {error && <p role="alert">This list may be out of date. Refresh before resending.</p>}
+        {checkingDelivery && needsCheck.length > 0 && <p className="ws-card-blurb">
+          Check stopped emails first. Refresh before requesting another link. A reminder inside CLOR does not confirm the email arrived.
+        </p>}
         {inviteMatches.length > 0 ? <>
-          <p className="ws-card-blurb" role="status">{inviteMatches.length} {inviteMatches.length === 1 ? 'invitation' : 'invitations'} · Only waiting and expired links appear here.</p>
+          <p className="ws-card-blurb" role="status">{inviteMatches.length} {inviteMatches.length === 1 ? 'invitation' : 'invitations'} · {checkingDelivery ? 'Active links needing an email check.' : 'Only waiting and expired links appear here.'}</p>
           <ul className="ws-list ops-invite-rows">
             {inviteMatches.slice(shownPage * 10, (shownPage + 1) * 10).map((i) => (
               <li key={i.id}>
@@ -1348,7 +1368,8 @@ function Users({ id, role, name }) {
           </ul>
           <Pager page={shownPage} pages={invitePages} onPage={setInvitePage} />
         </> : !error && <p className="ws-card-blurb" role="status">
-          {d.invitations.length ? 'No matching invitations. Clear the filters or check the address.' : 'No invitation is waiting to be accepted.'}
+          {checkingDelivery && !needsCheck.length ? 'No active invitations need a delivery check.'
+            : d.invitations.length ? 'No matching invitations. Clear the filters or check the address.' : 'No invitation is waiting to be accepted.'}
           {' '}For joined or withdrawn invitations, ask the owner to check Admin Centre → Members → Invited.
         </p>}
       </Panel>
@@ -1448,12 +1469,12 @@ function ConnectionList({ d, role, load, canRetry, onRetry }) {
   const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting', 'unknown'].includes(i.state)).length;
   return (
     <>
+      <AttendanceAlerts alerts={d.attendanceAlerts} count={d.openReaderAlerts} />
       <Facts
         rows={[
-          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : ', no issues reported in this list'}` : 'None set up'],
+          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : d.openReaderAlerts ? ', check attendance alerts' : ', no issues reported in this list'}` : 'None set up'],
           ['Emails that failed this week', <span key="m" className="tabular-nums">{d.emailsFailedThisWeek}</span>],
-          ['Webhook deliveries that failed this week', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
-          ['Open reader alerts', <span key="r" className="tabular-nums">{d.openReaderAlerts}</span>],
+          ['Failed app updates (webhooks) created in the last 7 days', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
         ]}
       />
       {d.emailsFailedThisWeek && may(role, 'SUPPORT') ? (
@@ -1468,7 +1489,7 @@ function ConnectionList({ d, role, load, canRetry, onRetry }) {
         {d.items.length ? (
           <ul className="ws-list">
             {d.items.map((i) => {
-              const [word, cls] = CONNECTION_STATE[i.state] || [i.state, ''];
+              const [word, cls] = i.kind === 'Attendance reader' && i.state === 'ok' ? ['In contact', 'ok'] : CONNECTION_STATE[i.state] || [i.state, ''];
               return (
                 <li key={`${i.kind}-${i.id}`}>
                   <div className="ws-item" style={{ flexWrap: 'wrap', alignItems: 'start' }}>
@@ -1525,8 +1546,8 @@ const KINDS = [
   ['sign-in', 'Sign-ins'],
 ];
 const TONE = { good: 'rgb(var(--ws-ok))', bad: 'rgb(var(--ws-danger))' };
-const dayHead = (d) => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-const clock = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const dayHead = (d) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const clock = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
 
 function TimelineRow({ l, openLink }) {
   return (
@@ -1626,7 +1647,7 @@ function Timeline({ id, openLink }) {
         days.map((g) => (
           <section key={g.head} aria-label={g.head}>
             <h3 className="ws-item-sub" style={{ fontWeight: 600, margin: '16px 0 2px' }}>
-              {g.head}
+              {g.head} · IST
             </h3>
             <ul className="ws-list">
               {g.lines.map((l) => (

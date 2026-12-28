@@ -6,7 +6,7 @@ import type { ReleaseTag, Run } from './github.js';
 import type { AuditEvent } from './store.js';
 import { DATABASES, type Readiness } from './platformStatus.js';
 
-export const destinations = ['api', 'platform', 'books', 'console', 'website', 'connector'] as const;
+export const destinations = ['api', 'platform', 'books', 'console', 'consoleService', 'website', 'connector'] as const;
 type Destination = typeof destinations[number];
 const commit = z.string().regex(/^[a-f0-9]{40}$/);
 const surface = (id: string) => ['books', 'console', 'website'].includes(id) ? id : 'platform';
@@ -68,7 +68,7 @@ export const decision = z.strictObject({
 }).refine(d => d.check === (d.result === 'UNCHANGED' || d.result === 'INCLUDE' ? 'PLAN' : d.destination === 'website' ? 'PUBLIC_SITE' : 'SIGNED_IN'));
 
 export type EvidenceInput = {
-  target: string | null; tags: ReleaseTag[]; service: ServiceState | null; ready: Readiness | null;
+  consoleRevision?: string; target: string | null; tags: ReleaseTag[]; service: ServiceState | null; ready: Readiness | null;
   hosts: Observation[]; webRun: Run | null; platformBuilt: boolean; releaseRun: Run | null;
   checkedAt: number; history: AuditEvent[]; preview: boolean;
 };
@@ -89,17 +89,23 @@ export function releaseEvidence(input: EvidenceInput) {
   const { service, ready, tags, history, checkedAt, preview } = input;
   const target = commit.safeParse(input.target).success ? input.target : null;
   const active = apiRevision(service, tags);
+  const consoleRevision = commit.safeParse(input.consoleRevision).data ?? null;
   const healthy = ready?.ok && ready.status === 200 && Object.keys(DATABASES).every(key => ready.checks?.[key as keyof typeof DATABASES] === true);
   const rows = destinations.map(id => {
     const hosts = input.hosts.filter(host => surface(host.id) === id);
-    const versions = id === 'api' ? [active] : hosts.map(h => h.sha);
+    const versions = id === 'api' ? [active] : id === 'consoleService' ? [consoleRevision] : hosts.map(h => h.sha);
     const live = versions.length && versions.every(v => v === versions[0]) ? versions[0] : null;
     const fault = id === 'api' ? Boolean(ready && (!ready.ok || Object.values(ready.checks ?? {}).includes(false)))
       : hosts.some(h => ['ASSET', 'WRONG_APP'].includes(h.status));
     const known = Boolean(live && (id === 'api' ? healthy : hosts.every(h => h.status === 'OK')));
     const matched = Boolean(target && known && live === target);
     const mixed = new Set(versions.filter(Boolean)).size > 1;
-    const observation = createHash('sha256').update(JSON.stringify([id, target, hosts, id === 'api' ? [service?.serving, active, healthy] : null])).digest('hex');
+    // A signed-in Console task exercises both builds. Never reuse a pass
+    // after either side has changed, even if the other still matches.
+    const context = id === 'api' ? [service?.serving, active, healthy]
+      : id === 'console' ? [consoleRevision]
+      : id === 'consoleService' ? input.hosts.filter(host => host.id === 'console') : null;
+    const observation = createHash('sha256').update(JSON.stringify([id, target, hosts, context])).digest('hex');
     const events = history.filter(e => e.detail.destination === id && e.detail.preview === preview && e.target === target);
     const plan = events.find(e => e.detail.check === 'PLAN');
     const result = events.find(e => e.detail.check !== 'PLAN');

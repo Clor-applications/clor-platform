@@ -6,6 +6,7 @@ import {
 
 import { ClientHelp } from './ClientHandover';
 import { api } from './api';
+import { fullTestReading } from './operatorStatus';
 import { useStatusCheck } from './useStatusCheck';
 import SavedPlatformChecks from './SavedPlatformChecks';
 import { Loading, Notice, Pill, When, useAction } from './kit';
@@ -211,11 +212,9 @@ function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
 
   const [next, detail] = RELEASE_NEXT[state.next] ?? RELEASE_NEXT.UNKNOWN;
   const canPrepare = ['OWNER', 'ENGINEER'].includes(me.role) && me.github?.connected;
-  const testStatus = state.tests?.status === 'completed'
-    ? state.tests.conclusion === 'success' ? 'Passed' : 'Did not pass'
-    : state.tests ? 'Running' : 'No result';
+  const reading = fullTestReading(state);
   const stages = [
-    ['Verify the change', testStatus, testStatus === 'Passed' ? 'ok' : testStatus === 'Did not pass' ? 'bad' : 'none'],
+    ['Verify the change', reading.state, reading.tone],
     ['Prepare the release', state.staged ? 'Prepared' : 'Not prepared', state.staged ? 'ok' : 'none'],
     ['Review and publish', state.next === 'NOTHING' ? 'No release pending' : state.next === 'RELEASE' ? 'Owner review' : state.next === 'BUSY' ? 'Workflow active' : 'Waiting',
       state.next === 'NOTHING' ? 'ok' : state.next === 'BUSY' || state.next === 'RELEASE' ? 'warn' : 'none'],

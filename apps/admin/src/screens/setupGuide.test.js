@@ -13,13 +13,36 @@ describe('setup guide', () => {
   };
   const done = (s) => Object.fromEntries(s.map((x) => [x.key, x.done]));
 
+  it('resumes Books setup on the existing member when the role is in another branch', () => {
+    const person = (userId, branchIssue, orgId = 'c1') => ({ userId, status: 'ACTIVE', canSignIn: true,
+      companies: [{ orgId, apps: ['accounting'], branchIssue }] });
+    const steps = (...extra) => setupSteps({ ...base, directory: { members: [...base.directory.members, ...extra] },
+      subscriptions: ['accounting'], checks: { accounting: { state: 'ready', count: 1 } } });
+    const clerk = person('clerk', 'ROLE_ELSEWHERE');
+    const current = steps(clerk, person('other', 'NO_ACTIVE_BRANCH', 'c2'));
+    expect(done(current)).toEqual({ company: false, invite: true, access: false, accounting: true, secure: false });
+    expect(current[2]).toMatchObject({ screen: 'members', params: { member: 'clerk' }, text: expect.stringContaining('1 member needs a branch access check') });
+    expect(steps(clerk, person('second', 'NO_ACTIVE_BRANCH'))[2].params).toEqual({ companyId: 'c1', risk: 'branch' });
+    expect(steps(clerk, { ...person('off', 'NO_ACTIVE_BRANCH'), canSignIn: false })[2].params).toEqual({ companyId: 'c1' });
+    expect(steps(person('clerk', null))[2].done).toBe(true);
+  });
+
   it('starts with nothing done for a fresh company', () => {
     expect(done(setupSteps(base))).toEqual({ company: false, invite: false, access: true, secure: false });
   });
 
   it('uses the current company check separately from account-wide pending totals', () => {
-    expect(done(setupSteps({ ...base, pendingHere: true })).invite).toBe(true);
+    expect(setupSteps({ ...base, pendingHere: true })[1]).toMatchObject({ done: false, screen: 'invitations', params: { status: 'PENDING' } });
     expect(done(setupSteps({ ...base, pendingHere: false, invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] })).invite).toBe(false);
+  });
+
+  it.each([['stopped', 'Support'], ['waiting', 'Wait'], ['unknown', 'recipient']])('keeps %s email open after another admin joins', (state, hint) => {
+    const directory = { members: [...base.directory.members, { ...base.directory.members[0], userId: 'next' }] };
+    const counts = { sent: 2, stopped: 0, waiting: 0, unknown: 0, [state]: 1 };
+    const step = setupSteps({ ...base, directory, pendingHere: true, pendingDeliveryHere: counts })[1];
+    expect(step).toMatchObject({ done: false, screen: 'invitations', params: { status: 'DELIVERY' } });
+    expect(step.text).toContain(hint);
+    expect(setupSteps({ ...base, directory, pendingHere: true, pendingDeliveryHere: { ...counts, [state]: 0 } })[1]).toMatchObject({ done: true, result: expect.stringContaining('email service') });
   });
 
   it('ticks each step from real data', () => {
@@ -27,7 +50,7 @@ describe('setup guide', () => {
       ...base,
       overview: { companies: [{ orgId: 'c1', gstin: '29ABCDE1234F1Z5' }] },
       profile: { pan: 'AABCC1234D', addressLine: '8, Main Road' },
-      invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }],
+      invitations: [{ status: 'PENDING', delivery: 'sent', grants: [{ orgId: 'c1' }] }],
       policy: { requireAdminTwoFactor: true },
     });
     expect(done(s)).toEqual({ company: true, invite: true, access: true, secure: true });

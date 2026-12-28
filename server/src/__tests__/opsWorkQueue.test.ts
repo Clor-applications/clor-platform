@@ -61,6 +61,32 @@ it('combines current work, scopes customer pages, and keeps approval decisions i
   expect(new Set([...(await query()).items, ...next.items].map(i => i.id)).size).toBe(10);
 });
 
+it('agrees with invoice balances just after a due time and signals payment checks without disclosing links', async () => {
+  const { workQueue, workFilters } = await import('../services/ops/workQueue.js');
+  const { invoiceBalances } = await import('../billing/invoiceBalance.js');
+  const { accountId } = await company('deadlines');
+  const bill = await staff('BILLING');
+  const now = new Date('2030-06-01T06:00:00.000Z');
+  const q = 'invoice-' + rnd() + '-';
+  const earlier = new Date(+now - 1);
+  const entry = { accountId, total: 1000, status: 'ISSUED', dueDate: earlier };
+  const started = await db.billingInvoice.create({ data: { ...entry, number: q + rnd(), payLinkId: 'private-' + rnd() } });
+  await db.billingInvoice.createMany({ data: [
+    { ...entry, number: q + rnd(), dueDate: now },
+    { ...entry, number: q + rnd(), dueDate: new Date(+now + 1) },
+    { ...entry, number: q + rnd(), paymentReviewId: 'held-' + rnd() },
+    { ...entry, number: q + rnd(), status: 'PAID' },
+  ] });
+  const [balance] = await invoiceBalances([accountId], now);
+  expect(balance).toMatchObject({ count: 3, overdue: 1, paymentStarted: 1, underReview: 1 });
+  const queue = await workQueue(workFilters.parse({ q, kind: 'invoice', report: 'summary' }), bill.userId, 'BILLING', now);
+  expect(queue.counts).toMatchObject({ due: 3, overdue: balance.overdue });
+  expect(queue.workload?.overdue).toEqual({ billing: 1 });
+  expect(queue.items[0]).toMatchObject({ id: started.id, paymentStarted: true, timing: 'overdue' });
+  expect(queue.items.slice(1).map(i => i.timing)).toEqual(['today', 'today']);
+  expect(JSON.stringify(queue)).not.toContain('private-');
+});
+
 it('only lets one support operator take a ticket and removes solved work', async () => {
   const c = await company('claim');
   const one = await staff('SUPPORT'), two = await staff('SUPPORT');

@@ -2,7 +2,7 @@ import type { Subscription } from '../generated/platform/index.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { istDate } from '../utils/istDate.js';
 import { taxSetting } from '../services/pricing/settings.js';
-import { buyerLocation, dealLine, invoiceTotals, type Line } from './invoices.js';
+import { buyerLocation, dealLine, invoiceTotals, missingRegularPrice, type Line } from './invoices.js';
 import { addOnLines, renewalAddOns } from './addOns.js';
 
 export function offerCoversPlan(sub: Subscription) {
@@ -11,6 +11,8 @@ export function offerCoversPlan(sub: Subscription) {
 }
 
 export function renewalLines(sub: Subscription, extras: Line[]) {
+  // Never let paid extras become the entire renewal when the plan is unpriced.
+  if (sub.currentPeriodEnd && missingRegularPrice(sub, sub.currentPeriodEnd)) return [];
   const plan = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd);
   return [...(plan && plan.amount > 0 ? [plan] : []), ...extras];
 }
@@ -49,7 +51,7 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     db.subscriptionAddOn.findMany({ where: { accountId: { in: ids }, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } }),
     db.billingInvoice.findMany({ where: { accountId: { in: ids }, renewalFor: { in: dates }, source: 'RENEWAL' },
       select: { id: true, accountId: true, renewalFor: true, status: true, number: true, total: true, subtotal: true, taxTotal: true,
-        dueDate: true, issueDate: true, paymentReviewId: true, remindersOff: true, reminderCount: true } }),
+        dueDate: true, issueDate: true, paymentReviewId: true, payLinkId: true, remindersOff: true, reminderCount: true } }),
     taxSetting(),
     db.billingInvoice.groupBy({ by: ['accountId'], where: { accountId: { in: ids }, status: 'PAID', source: 'RENEWAL' },
       _max: { renewalFor: true } }),
@@ -72,7 +74,9 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     const base = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd)?.amount;
     // An offer may cover the entire plan. The issuing job still skips empty invoices.
     const fullyDiscounted = offerCoversPlan(sub);
-    const priced = !trial && !stopping && !paused && sub.status === 'active' && date && sub.currency === 'INR'
+    const priceCheck = !issued && !stopping && !paused && sub.status === 'active' &&
+      !!sub.currentPeriodEnd && missingRegularPrice(sub, sub.currentPeriodEnd);
+    const priced = !priceCheck && !trial && !stopping && !paused && sub.status === 'active' && date && sub.currency === 'INR'
       && ['month', 'year'].includes(sub.billingInterval || '') && sub.periodAmount != null && (lines.length > 0 || fullyDiscounted);
     const estimate = priced ? invoiceTotals(lines, state, gst) : null;
     const bill = issued?.status === 'VOID' ? null : issued ?? estimate;
@@ -85,13 +89,15 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     const later = normal ? invoiceTotals([normal, ...addOns], state, gst) : null;
     const customer = {
       ended: Boolean(trial && sub.trialEndsAt && sub.trialEndsAt <= now),
-      trial, date, stopping, paused, plan: sub.planName, interval: sub.billingInterval,
+      trial, date, stopping, paused, priceCheck, plan: sub.planName, interval: sub.billingInterval,
       offerEnds: comparable ? offerEnds : null, regular,
       offerPrice: comparable && regular ? sub.periodAmount : null,
       base: comparable ? base ?? null : null,
       afterOffer: later ? { subtotal: later.subtotal, tax: later.taxTotal, total: later.total } : null,
       subtotal: bill?.subtotal ?? null, tax: bill?.taxTotal ?? null, total: bill?.total ?? null,
-      invoice: issued ? { id: issued.id, number: issued.number, status: issued.status, held: !!issued.paymentReviewId, due: issued.dueDate && istDate(issued.dueDate) } : null,
+      invoice: issued ? { id: issued.id, number: issued.number, status: issued.status, held: !!issued.paymentReviewId,
+        paymentStarted: issued.status === 'ISSUED' && Boolean(issued.payLinkId) && !issued.paymentReviewId,
+        due: issued.dueDate && istDate(issued.dueDate) } : null,
     };
     return { sub, cycle, customer, inv, name: org?.name || account?.name || 'Customer', code: account?.code,
       priceChanged: Boolean(estimate && inv && estimate.total !== inv.total) || Boolean(!trial && regular && sub.periodAmount !== sub.listAmount) };

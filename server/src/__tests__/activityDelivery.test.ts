@@ -152,6 +152,63 @@ it('keeps notification preferences private and rechecks a missed period without 
   await list(reader).expect(403);
 });
 
+it('shows a private reminder only on the recipient’s matching schedule and leaves the report available', async () => {
+  const { owner, reader, draft, save, list, read, inbox, orgId, branchId } = await setup();
+  await save({ ...draft, cadence: 'daily' }).expect(200);
+  const schedule = await read();
+  await deliverActivity(orgId, schedule.id, new Date(schedule.nextAt));
+  const [notice] = await inbox();
+  const api = '/api/orgs/' + orgId + '/notifications/inbox';
+  await request(app).post(api + '/snooze').set(at(owner)).send({ id: notice.id }).expect(404);
+  const { snoozedUntil } = (await request(app).post(api + '/snooze').set(at(reader)).send({ id: notice.id }).expect(200)).body;
+  const own = (await list(reader).expect(200)).body.schedules[0];
+  expect(own).toMatchObject({ outcome: 'delivered', reminderAt: snoozedUntil });
+  expect(own.period.from).toBe(own.period.to);
+  expect((await read())).not.toHaveProperty('reminderAt');
+  const bell = () => request(app).get(api).set(at(reader)).expect(200);
+  expect((await bell()).body.notifications.some(n => n.id === notice.id)).toBe(false);
+  const alter = (data: { snoozedUntil?: Date; linkJson?: string }) => runInTenant(orgId, () =>
+    db.notification.update({ where: { id: notice.id }, data }));
+  await alter({ snoozedUntil: new Date(Date.now() - 1000) });
+  expect((await list(reader)).body.schedules[0]).not.toHaveProperty('reminderAt');
+  expect((await bell()).body.notifications.some(n => n.id === notice.id)).toBe(true);
+  await alter({ snoozedUntil: new Date(snoozedUntil), linkJson: '{}' });
+  const invalid = (await list(reader)).body.schedules[0];
+  expect(invalid.outcome).toBe('unverified');
+  expect(invalid).not.toHaveProperty('reminderAt');
+  await db.userBranchMembership.deleteMany({ where: { userId: reader.userId, branchId, orgId } });
+  await list(reader).expect(403);
+});
+
+it('distinguishes consecutive daily links in both inboxes even if a reminder returns alongside a new report', async () => {
+  const { reader, draft, save, read, inbox, orgId } = await setup();
+  await save({ ...draft, cadence: 'daily' }).expect(200);
+  const schedule = await read();
+  const when = new Date('2024-03-01T03:30:00Z');
+  await runInTenant(orgId, () => db.activityDelivery.update({ where: { id: schedule.id }, data: { nextAt: when } }));
+  expect(await deliverActivity(orgId, schedule.id, when)).toBe('delivered');
+  const [earlier] = await inbox();
+  await runInTenant(orgId, () => db.notification.update({ where: { id: earlier.id }, data: {
+    title: 'Review company activity', body: 'Open the report for the previous day.', snoozedUntil: new Date(0), createdAt: new Date(),
+  } }));
+  expect(await deliverActivity(orgId, schedule.id, new Date(+when + 86400000))).toBe('delivered');
+  const api = '/api/orgs/' + orgId;
+  const reports = async () => (await request(app).get(api + '/notifications/inbox').set(at(reader)).expect(200)).body.notifications.filter(n => n.kind === kind);
+  const rows = await reports();
+  expect(rows.map(n => n.title).sort()).toEqual(['Review company activity · 1 Mar 2024', 'Review company activity · 29 Feb 2024']);
+  const updates = (await request(app).get(api + '/workspace/inbox').set(at(reader)).expect(200)).body.updates;
+  for (const item of rows) {
+    expect(item.body).not.toMatch(/previous day|yesterday|Branch reader/);
+    expect(updates.find(u => u.id === item.id)).toMatchObject({ title: item.title, open: item.link });
+    expect(JSON.parse(item.link.params.activity).from).toBe(item.id === earlier.id ? '2024-02-29' : '2024-03-01');
+  }
+  await runInTenant(orgId, () => db.notification.update({ where: { id: earlier.id }, data: { linkJson: 'bad link' } }));
+  const damaged = (await reports()).find(n => n.id === earlier.id);
+  expect(damaged.link).toBeNull();
+  expect(damaged.body).toContain('Scheduled activity links');
+  expect(await inbox()).toHaveLength(2);
+});
+
 it('shows staff an overdue count without exposing recipients, branches or filters', async () => {
   const { owner, save, draft, list, orgId } = await setup();
   const viewer = await staff('READ_ONLY');
@@ -245,4 +302,46 @@ it('distinguishes similar names and the You label only in the administrator dire
   await db.user.update({ where: { id: user.id }, data: { fullName: 'Ｙou' } });
   expect(await directory()).toContainEqual({ id: user.id, name: 'Ｙou (' + email + ')' });
   expect(await directory()).toContainEqual({ id: reader.userId, name: 'Branch reader' });
+});
+
+it('keeps older links intact without carrying their result onto replacement filters', async () => {
+  const { reader, save, list, draft, read, inbox, orgId, branchId } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  const now = new Date();
+  const { nextAt } = activitySlot('monthly', now);
+  await runInTenant(orgId, () => db.activityDelivery.update({ where: { id: row.id }, data: { nextAt: now } }));
+  expect(await deliverActivity(orgId, row.id, now)).toBe('delivered');
+  const previous = await read();
+  expect(previous).toMatchObject({ outcome: 'delivered', period: { from: activitySlot('monthly', now).from } });
+  const replacement = { ...draft, filters: { ...draft.filters, entity: 'User', columns: ['action'] },
+    reviewedNextAt: nextAt.toISOString(), replace: { id: row.id, updatedAt: previous.updatedAt } };
+  await save(replacement).expect(200);
+  await save(replacement).expect(409);
+  for (const current of [await read(), (await list(reader)).body.schedules[0]]) {
+    expect(current).toMatchObject({ id: row.id, enabled: true, filters: replacement.filters, lastAt: null, outcome: null, period: null });
+  }
+  const activity = (notice: { linkJson: string | null }) => JSON.parse(JSON.parse(notice.linkJson!).params.activity);
+  const original = await inbox();
+  expect(original).toHaveLength(1);
+  expect(activity(original[0])).toMatchObject({ ...draft.filters, branchId });
+  expect(await deliverActivity(orgId, row.id, nextAt)).toBe('delivered');
+  expect(await deliverActivity(orgId, row.id, nextAt)).toBe('idle');
+  const all = await inbox();
+  expect(all).toHaveLength(2);
+  expect(activity(all.find(n => n.id !== original[0].id)!)).toMatchObject({ ...replacement.filters, branchId, from: activitySlot('monthly', nextAt).from });
+  expect((await list(reader)).body.schedules[0]).toMatchObject({ outcome: 'delivered', period: { from: activitySlot('monthly', nextAt).from } });
+});
+
+it('does not present a link posted before a legacy filter change as a current delivery', async () => {
+  const { reader, save, list, draft, read, inbox, orgId } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  expect(await deliverActivity(orgId, row.id, new Date(row.nextAt))).toBe('delivered');
+  expect((await read()).outcome).toBe('delivered');
+  await runInTenant(orgId, () => db.activityDelivery.update({ where: { id: row.id },
+    data: { filters: { ...draft.filters, columns: ['action', 'by'] } } }));
+  expect(await read()).toMatchObject({ outcome: 'unverified', period: null });
+  expect((await list(reader)).body.schedules[0]).toMatchObject({ outcome: 'unverified', period: null });
+  expect(await inbox()).toHaveLength(1);
 });

@@ -363,7 +363,11 @@ describe('the migration brings unchanged roles to the new templates and leaves c
   // Books centre resources were added after this immutable migration. Its SQL
   // must still reproduce the catalogue at the time, without granting new access.
   const BOOKS_CENTRE_RESOURCES = ['MASTERS::Cost Centers', 'MASTERS::Centre Rules', 'REPORTS::Centre Analysis', 'SETTINGS::Centre Settings'];
+  // AI Workspace was introduced after the November template migration.
+  // Exclude only its new read grant when comparing with that historical snapshot.
+  const workspaceView = 'SETTINGS::AI Workspace::VIEW';
   const templateThen = (preset: string) => keysOf(preset).filter((k) => !isSplit(k)
+    && !(preset === 'VIEWER' && k === workspaceView)
     && !BOOKS_CENTRE_RESOURCES.some((resource) => k.startsWith(`${resource}::`)));
 
   const run = () => outsideTenant('test: the role template migration', () => platformPrisma.$transaction(async (tx) => {
@@ -444,7 +448,9 @@ describe('the migration brings unchanged roles to the new templates and leaves c
 
     await run();
 
-    expect(await held(xViewer.id)).toEqual(templateThen('VIEWER').sort());
+    const migratedViewer = await held(xViewer.id);
+    expect(migratedViewer).not.toContain(workspaceView);
+    expect(migratedViewer).toEqual(templateThen('VIEWER').sort());
     expect((await roleOf(x, 'Viewer')).description).toBe(ROLE_PRESETS.VIEWER.description);
     expect(await held(xHrManager.id)).toEqual(templateThen('HR_MANAGER').sort());
     expect(await held(xHrUser.id)).toEqual(templateThen('HR_USER').sort());

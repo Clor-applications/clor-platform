@@ -20,6 +20,65 @@ const { company, staff } = opsKit(app);
 const tag = () => Math.random().toString(36).slice(2, 7).toUpperCase();
 
 describe('offers, custom plans and subscription deals', () => {
+  it('finds an older active code behind 300 archived offers and counts matching states before paging', async ({ onTestFinished }) => {
+    const reader = await staff('READ_ONLY');
+    const prefix = 'O' + tag() + tag();
+    const base = { name: 'Festival', kind: 'PERCENT', value: 10, planCodes: [], periods: [], createdByUserId: reader.userId };
+    const now = new Date();
+    const past = new Date(+now - 86400000);
+    const future = new Date(+now + 86400000);
+    const where = { code: { startsWith: prefix } };
+    onTestFinished(async () => { await platformPrisma.offer.deleteMany({ where }); });
+    await platformPrisma.offer.createMany({ data: [
+      { ...base, code: prefix + 'OLD', createdAt: past, startsAt: past, name: 'Save 10%_today', redemptions: 1, maxRedemptions: 2 },
+      { ...base, code: prefix + 'LAST', endsAt: future },
+      { ...base, code: prefix + 'NEXT', startsAt: future },
+      { ...base, code: prefix + 'STOP', pausedAt: now, endsAt: past },
+      { ...base, code: prefix + 'END', startsAt: past, endsAt: past, redemptions: 2, maxRedemptions: 2 },
+      { ...base, code: prefix + 'FULL', maxRedemptions: 1, redemptions: 1 },
+      ...Array.from({ length: 300 }, (_, i) => ({ ...base, code: prefix + i, archivedAt: now, pausedAt: now, createdAt: now })),
+    ] });
+    const check = (tab: string, page = 0, q = prefix.toLowerCase()) =>
+      request(app).get('/api/ops/offers').query({ tab, page, q }).set(reader.h);
+    const first = (await check('active').expect(200)).body;
+    expect(first.offers.map(o => o.code)).toEqual([prefix + 'LAST', prefix + 'OLD']);
+    expect(first.counts).toEqual({ active: 2, scheduled: 1, paused: 1, ended: 1, 'used-up': 1, archived: 300 });
+    expect(first.checkedAt).toBeTruthy();
+    expect((await check('active', 0, '10%_today').expect(200)).body.offers.map(o => o.code)).toContain(prefix + 'OLD');
+    expect((await check('active', 0, prefix + '%').expect(200)).body.offers).toHaveLength(0);
+    for (const tab of ['scheduled', 'paused']) expect((await check(tab).expect(200)).body.offers.map(o => o.status)).toEqual([tab]);
+    const over = (await check('over').expect(200)).body;
+    const next = (await check('over', 1).expect(200)).body;
+    expect(over.offers).toHaveLength(25);
+    expect(new Set([...over.offers, ...next.offers].map(o => o.id)).size).toBe(50);
+    expect((await check('over', 12).expect(200)).body.offers).toHaveLength(2);
+    await check('active', -1).expect(400);
+    await check('unknown').expect(400);
+    await request(app).post('/api/ops/offers/' + first.offers[0].id + '/pause').set(reader.h).send({}).expect(403);
+  });
+
+  it('keeps a newer Billing decision when a colleague saves or archives from an old review', async () => {
+    const fin = await staff('BILLING');
+    const another = await staff('BILLING');
+    const offer = (await request(app).post('/api/ops/offers').set(fin.h)
+      .send({ code: 'S' + tag() + tag(), name: 'Original terms', kind: 'PERCENT', value: 10 }).expect(201)).body.offer;
+    const path = '/api/ops/offers/' + offer.id;
+    const reviewedAt = offer.updatedAt;
+    const fresh = (await request(app).patch(path).set(another.h).send({ reviewedAt, value: 15 }).expect(200)).body.offer;
+    await request(app).patch(path).set(fin.h).send({ reviewedAt, value: 30 }).expect(409);
+    for (const step of ['archive', 'pause']) await request(app).post(path + '/' + step).set(fin.h).send({ reviewedAt }).expect(409);
+    expect((await request(app).post(path + '/pause').set(fin.h).send({ reviewedAt: fresh.updatedAt }).expect(200)).body.offer)
+      .toMatchObject({ status: 'paused', value: 15 });
+    await request(app).post(path + '/resume').set(fin.h).send({ reviewedAt: fresh.updatedAt }).expect(409);
+    await request(app).patch(path).set(fin.h).send({ reviewedAt: 'unknown', name: 'Invalid review' }).expect(400);
+    const paused = await platformPrisma.offer.findUniqueOrThrow({ where: { id: offer.id } });
+    const edits = await Promise.all([fin, another].map((person, i) => request(app).patch(path).set(person.h)
+      .send({ reviewedAt: paused.updatedAt.toISOString(), value: 20 + i })));
+    expect(edits.map(r => r.status).sort()).toEqual([200, 409]);
+    expect((await platformPrisma.offer.findUniqueOrThrow({ where: { id: offer.id } })).value)
+      .toBe(edits.find(r => r.status === 200)?.body.offer.value);
+  });
+
   it('pages past payments with identical timestamps without skipping or duplicating any', async ({ onTestFinished }) => {
     const reader = await staff('READ_ONLY');
     const prefix = 'cursor-' + reader.accountId;

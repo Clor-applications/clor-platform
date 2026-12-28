@@ -1,3 +1,4 @@
+import { invitationCheck } from './setupInvitations';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight } from '@ui/components/ui/lineIcons';
 
@@ -15,26 +16,28 @@ import './workspace.css';
  * admin centre, Zoho One's "Getting started"): how far this company is from
  * being set up, and the next thing to do. Every step is read from data the
  * server already holds; nothing is ticked by hand. Shown to account owners
- * and admins only, and gone once every step is done.
+ * and admins only. A completed check may still have a problem or a reply.
  */
 
 const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || (m.companies || []).some((c) => c.isAdmin);
 
 /** The steps, each done or not, from what the server returned. Pure, for the tests. */
-export function setupSteps({ tenantId, overview, profile, directory, invitations, pendingHere, policy, profileRestricted, policyRestricted, subscriptions, checks }) {
+export function setupSteps({ tenantId, overview, profile, directory, invitations, pendingHere, pendingDeliveryHere, policy, profileRestricted, policyRestricted, subscriptions, checks }) {
   const company = (overview?.companies || []).find((c) => c.orgId === tenantId);
   const members = directory?.members || [];
   const here = members.map((m) => ({ ...m, place: (m.companies || []).find((c) => c.orgId === tenantId) })).filter((m) => m.place && m.status === 'ACTIVE');
   const privileged = members.filter((m) => m.status === 'ACTIVE' && isPrivileged(m));
-  const pending = pendingHere ?? (invitations || []).some(i => i.status === 'PENDING'
-    && (i.grants || i.companies || []).some(grant => grant.orgId === tenantId));
+  const check = invitationCheck(tenantId, { invitations, pendingHere, pendingDeliveryHere });
+  const { pending } = check;
   // Membership can stay active when the person's sign-in has been switched
   // off. Keep them on the team and review the existing record before inviting.
   const disabled = here.filter(m => m.canSignIn === false);
-  const missingAccess = here.filter(m => m.canSignIn !== false && !m.place.isAdmin && !m.place.apps?.length);
-  const review = [...disabled, ...missingAccess];
+  const branchIssues = here.filter(m => m.canSignIn !== false && m.place.branchIssue);
+  const missingAccess = here.filter(m => m.canSignIn !== false && !m.place.branchIssue && !m.place.isAdmin && !m.place.apps?.length);
+  const review = [...disabled, ...branchIssues, ...missingAccess];
   const accessHelp = [
     disabled.length && `Sign-in is off for ${disabled.length} ${disabled.length === 1 ? 'member' : 'members'}. Check their status in Members. Keep intentional restrictions in place.`,
+    branchIssues.length && `${branchIssues.length} ${branchIssues.length === 1 ? 'member needs' : 'members need'} a branch access check. Check the existing member’s branches and roles before sending another invitation.`,
     missingAccess.length && `${missingAccess.length} active ${missingAccess.length === 1 ? 'person needs' : 'people need'} an app role in this company. Review their branch access in Members.`,
   ].filter(Boolean).join(' ');
   const details = [!profile?.pan && 'PAN', !profile?.addressLine && 'registered address'].filter(Boolean);
@@ -48,22 +51,26 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
       screen: 'company',
       done: !profileRestricted && Boolean(company && !details.length),
     },
-    {
+    check.params ? {
+      key: 'invite', title: 'Check invitation emails', text: check.title + '. ' + check.text,
+      screen: 'invitations', params: check.params, done: false,
+    } : {
       key: 'invite',
       title: 'Invite your team',
       text: 'Bring in the people who will work here.',
       screen: 'members',
       params: { add: 'people' },
-      done: here.length > 1 || pending,
-      result: pending && here.length <= 1 ? 'Invitation sent. Check Invitations for acceptance.' : 'Team members have joined this company.',
+      done: here.length > 1 || Boolean(check.sent),
+      result: check.sent ? 'Sent to the email service. Check Invitations for acceptance.' : 'Team members have joined this company.',
     },
     {
       key: 'access',
       title: 'Check app access for active members',
-      result: pending ? 'Active members have access. Check new members again after they accept.' : 'Active members have access.',
+      result: pending ? 'Active members have an app role and a branch. Check new members again after they accept.' : 'Active members have an app role and a branch.',
       text: accessHelp || 'Check company membership and assign a role that opens an app.',
       screen: 'members',
-      params: review.length === 1 && review[0].userId ? { member: review[0].userId } : { companyId: tenantId },
+      params: review.length === 1 && review[0].userId ? { member: review[0].userId }
+        : { companyId: tenantId, ...(branchIssues.length && branchIssues.length === review.length ? { risk: 'branch' } : {}) },
       done: here.length > 0 && review.length === 0,
     },
     ...appSteps(subscriptions, checks),
@@ -81,12 +88,13 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
 export default function SetupGuide({ tenant, goTo, screen, navItems, openApp }) {
   // Home already renders the same checklist. Avoid a second set of reads on every visit.
   if (screen === 'home') return null;
-  return <CompanyGuide key={`${tenant?.id}:${tenant?.branchId}:${screen}`} tenant={tenant} goTo={goTo} navItems={navItems} openApp={openApp} />;
+  return <CompanyGuide key={JSON.stringify([tenant?.id, tenant?.branchId, tenant?.subscriptions, screen])} tenant={tenant} goTo={goTo} navItems={navItems} openApp={openApp} />;
 }
 
 function CompanyGuide({ tenant, goTo, navItems, openApp }) {
   const [steps, setSteps] = useState(null);
   const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const orgId = tenant?.id;
@@ -97,7 +105,12 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
     let live = true;
     (async () => {
       const me = await getAccountMe();
-      if (!live || !['OWNER', 'ADMIN'].includes(me?.role)) return;
+      if (!live) return;
+      if (!['OWNER', 'ADMIN'].includes(me?.role)) {
+        setSteps(null);
+        setOpen(false);
+        return;
+      }
       const [overview, details, directory, summary, checks] = await Promise.all([
         getAccountOverview(),
         setupDetails(orgId),
@@ -105,32 +118,49 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
         listInvitations({ view: 'summary' }),
         appChecks(subsKey.split(','), me.apps, appReader(orgId)),
       ]);
-      if (live) setSteps(setupSteps({ tenantId: orgId, overview, ...details, directory, invitations: summary.invitations, pendingHere: summary.pendingHere, subscriptions: subsKey.split(','), checks }));
+      if (live) setSteps(setupSteps({ tenantId: orgId, overview, ...details, directory, invitations: summary.invitations, pendingHere: summary.pendingHere, pendingDeliveryHere: summary.pendingDeliveryHere, subscriptions: subsKey.split(','), checks }));
     })().catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [orgId, subsKey, attempt]);
 
+  // Only check assignments in the closed rail when progress alone would
+  // hide it. Reuse that read in the drawer and refresh on opening.
+  const done = steps?.filter(s => s.done).length;
+  const complete = Boolean(steps && done === steps.length);
+  const work = useSetupWork(complete || open ? orgId : null);
   if (failed) return <button type="button" className="ui-split-mod ws-setup-ring" title="Setup progress unavailable. Try again."
     onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry setup check</button>;
   if (!steps) return null;
-  const done = steps.filter((s) => s.done).length;
-  if (done === steps.length) return null;
+  const canOpen = key => !navItems || navItems.some(item => item.key === key);
+  const count = complete ? setupFollowUp(steps, work.data, canOpen, openApp).follow.length : 0;
+  // Keep the trigger mounted until navigation so closing the last item
+  // still returns keyboard focus to the shortcut.
+  if (complete && !visited && !work.error && !count) return null;
+  const label = count ? 'Follow-up' : complete && work.error ? 'Check setup' : 'Setup';
+  function review() {
+    setVisited(true);
+    setOpen(true);
+    if (complete) work.reload();
+  }
   const pct = done / steps.length;
   const C = 2 * Math.PI * 15;
 
   return (
     <>
-      <button type="button" className="ui-split-mod ws-setup-ring" onClick={() => setOpen(true)} title="Set up your workspace">
+      <button type="button" className="ui-split-mod ws-setup-ring" aria-haspopup="dialog" onClick={review}
+        title={count ? 'Review setup problems and replies' : complete && work.error ? 'Retry setup follow-up' : 'Set up your workspace'}>
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
           <circle cx="18" cy="18" r="15" className="ws-setup-ring-track" />
           <circle cx="18" cy="18" r="15" className="ws-setup-ring-fill" strokeDasharray={`${C * pct} ${C}`} transform="rotate(-90 18 18)" />
-          <text x="18" y="22" textAnchor="middle" className="ws-setup-ring-text">{done}/{steps.length}</text>
+          <text x="18" y="22" textAnchor="middle" className="ws-setup-ring-text">{count || (complete && work.error ? '?' : done + '/' + steps.length)}</text>
         </svg>
         {/* Named by its visible word, then the count for a screen reader (axe label-content-name-mismatch). */}
-        <span>Setup</span><span className="sr-only">: {done} of {steps.length} done</span>
+        <span>{label}</span><span className="sr-only">{count ? ' · ' + count + ' to review · Setup' : ''}: {done} of {steps.length} done</span>
       </button>
 
-      <SetupChecklist orgId={orgId} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
+      <SetupChecklist orgId={orgId} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)}
+        open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={canOpen}
+        assignments={work} initialView={complete ? 'follow' : 'all'} />
     </>
   );
 }

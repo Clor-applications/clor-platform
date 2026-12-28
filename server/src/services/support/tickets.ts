@@ -1,3 +1,4 @@
+import type { ReaderHelp } from '../workspace/integrations.js';
 import { createHash } from 'node:crypto';
 import type { Prisma, SupportTicket } from '../../generated/platform/index.js';
 import { ACCOUNT_BILLING } from '../accountMembership.js';
@@ -55,6 +56,12 @@ async function names(ids: string[]) {
 }
 
 /** What a customer reads: CLOR's people are "CLOR support", internal notes are gone. */
+// Never include diagnostic details on lists, in emails, or in Engineering reports.
+export function readerDetails(t: SupportTicket) {
+  const value = t.readerReport as ReaderHelp | null;
+  return value?.report ? { readerReport: value.report } : {};
+}
+
 export async function customerTicket(t: any) {
   const shown = (t.messages || []).filter((m: any) => !m.internal);
   const who = await names([t.openedByUserId, ...shown.filter((m: any) => !m.fromStaff).map((m: any) => m.authorUserId)]);
@@ -80,7 +87,7 @@ export async function customerTicket(t: any) {
   };
 }
 
-export async function staffTicket(t: any) {
+export async function staffTicket(t: any, operatorRole?: string) {
   const ids = [t.openedByUserId, t.assignedOperatorId, ...(t.messages || []).map((m: any) => m.authorUserId)].filter(Boolean);
   const [who, account, owner, invoice] = await Promise.all([
     names(ids),
@@ -100,6 +107,7 @@ export async function staffTicket(t: any) {
     category: t.category,
     app: t.app,
     billingInvoiceNumber: invoice?.number ?? null,
+    ...(t.messages && (operatorRole === 'SUPPORT' || operatorRole === 'SUPER_ADMIN') && readerDetails(t)),
     priority: t.priority,
     handoverAt: t.handoverAt,
     status: t.status,
@@ -211,6 +219,7 @@ export async function writeTicket(db: PlatformDb, input: Parameters<typeof openT
       orgId: input.orgId,
       openedByUserId: input.userId,
       billingInvoiceId: input.billingInvoiceId,
+      readerReport: input.reader?.current,
       subject: input.subject,
       category: input.category,
       app: input.app,
@@ -225,7 +234,15 @@ export async function writeTicket(db: PlatformDb, input: Parameters<typeof openT
   });
 }
 
-export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; billingInvoiceId?: string; engineeringConsent?: boolean; screenshot?: Buffer; submissionId?: string }) {
+export class ExistingReaderTicketError extends TicketError {
+  constructor(public ticket: { id: string; code: string }) {
+    super('Check your existing ticket for this reader.', 409);
+  }
+}
+
+export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; billingInvoiceId?: string; engineeringConsent?: boolean; screenshot?: Buffer; submissionId?: string;
+  reader?: { deviceId: string; version: string; current?: ReaderHelp };
+}) {
   return outsideTenant('support: open a ticket', async () => {
     const invoiceId = input.billingInvoiceId;
     const t = await platformPrisma.$transaction(async tx => {
@@ -233,6 +250,7 @@ export async function openTicket(input: { accountId: string; orgId: string | nul
         'open', input.accountId, input.orgId, invoiceId, input.subject, input.body, input.category,
         input.app, input.urgent, input.requestId, !!input.engineeringConsent,
         input.screenshot && createHash('sha256').update(input.screenshot).digest('hex'),
+        ...(input.reader ? ['reader', input.reader.deviceId, input.reader.version] : []),
       ]);
       if (receipt.earlier) {
         const original = await tx.supportTicket.findFirst({
@@ -240,6 +258,20 @@ export async function openTicket(input: { accountId: string; orgId: string | nul
         });
         if (!original) throw new TicketError('No such ticket.', 404);
         return { ...original, replayed: true };
+      }
+      if (input.reader) {
+        // submission() holds the reporter lock. Check a replay before comparing
+        // live totals so a new punch cannot turn a lost reply into a second case.
+        const { deviceId, version, current } = input.reader;
+        const earlier = await tx.supportTicket.findFirst({
+          where: { accountId: input.accountId, orgId: input.orgId, openedByUserId: input.userId,
+            status: { in: ['OPEN', 'WAITING', 'SOLVED'] }, readerReport: { path: ['deviceId'], equals: deviceId } },
+          select: { id: true, number: true },
+        });
+        if (earlier) throw new ExistingReaderTicketError({ id: earlier.id, code: ticketCode(earlier.number) });
+        if (!current || current.deviceId !== deviceId || current.version !== version) {
+          throw new TicketError('The reader or branch changed. Refresh Integrations and review the latest details before sharing.', 409);
+        }
       }
       if (invoiceId) {
         const { ticket } = await paymentQuestion(tx, input.accountId, input.userId, invoiceId, true);
@@ -304,6 +336,7 @@ export const clearFollowUp = { followUpAt: null, followUpAction: null };
 // Advance even when two writes land in the same millisecond.
 export const nextTime = (t: SupportTicket) => new Date(Math.max(Date.now(), +t.updatedAt + 1));
 export const needsCheck = (t: SupportTicket) => t.checkState === 'PENDING' || t.checkState === 'FAILED';
+export const readerUnconfirmed = (t: SupportTicket) => Boolean(t.readerReport) && t.checkState !== 'PASSED';
 export const ticketChanged = () => new TicketError('This ticket changed. Refresh it before continuing.', 409);
 
 export async function customerReply(t: SupportTicket, userId: string, body: string, submissionId?: string, reviewedAt?: string) {
@@ -316,6 +349,7 @@ export async function customerReply(t: SupportTicket, userId: string, body: stri
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
       data: { status: 'OPEN', lastCustomerAt: now, solvedAt: null, updatedAt: now,
+        ...(t.followUpAction === 'CHECK_CLIENT' && clearFollowUp),
         ...(t.checkState === 'PASSED' ? clearConfirmation : {}) },
     });
     if (!changed.count) throw ticketChanged();
@@ -329,8 +363,11 @@ export async function customerSolved(t: SupportTicket, reviewedAt?: string) {
   // A newer staff plan must not be cleared by an old customer screen.
   if ((!reviewedAt && t.followUpAt) || (reviewedAt && Date.parse(reviewedAt) !== +t.updatedAt)) throw ticketChanged();
   if (needsCheck(t)) throw new TicketError('Use the check on this ticket to tell us whether it works.', 409);
+  if (t.readerReport && !reviewedAt) throw ticketChanged();
+  const now = nextTime(t);
   const changed = await outsideTenant('support: customer says solved', () => platformPrisma.supportTicket.updateMany({
-    where: { id: t.id, updatedAt: t.updatedAt }, data: { ...clearFollowUp, status: 'SOLVED', solvedAt: new Date(), updatedAt: nextTime(t) },
+    where: { id: t.id, updatedAt: t.updatedAt }, data: { ...clearFollowUp, status: 'SOLVED', solvedAt: now, updatedAt: now,
+      ...(t.readerReport && { checkState: 'PASSED', checkedAt: now }) },
   }));
   if (!changed.count) throw ticketChanged();
 }
@@ -347,7 +384,10 @@ export async function customerCheck(t: SupportTicket, userId: string, result: 'P
     const now = nextTime(t);
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
-      data: { ...(passed && clearFollowUp), status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
+      // A failed check is also a reply. Keep the case open and preserve any
+      // separate promise to call, answer or consult Engineering.
+      data: { ...((passed || t.followUpAction === 'CHECK_CLIENT') && clearFollowUp),
+        status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
         checkedAt: now, lastCustomerAt: now, updatedAt: now },
     });
     if (!changed.count) throw ticketChanged();
@@ -378,14 +418,17 @@ export async function staffReply(t: SupportTicket, operatorId: string, input: {
       if (keep && (!reviewedAt || !t.followUpAt || !['CALL', 'CHECK_ENGINEERING'].includes(t.followUpAction || '') ||
           t.status === 'SOLVED' || needsCheck(t))) throw ticketChanged();
       if (requestCheck && (internal || solve || t.status === 'SOLVED' || t.checkState === 'PENDING')) throw ticketChanged();
-      if (solve && needsCheck(t)) throw new TicketError('Wait for the customer to confirm the original task works.', 409);
+      if (solve && (needsCheck(t) || readerUnconfirmed(t))) throw new TicketError('Wait for the customer to confirm the original task works.', 409);
       const now = nextTime(t);
       const staffNext = keep || (t.checkState === 'FAILED' && !requestCheck);
       const status = solve ? 'SOLVED' : staffNext ? 'OPEN' : 'WAITING';
       if (!internal) {
         const changed = await tx.supportTicket.updateMany({
           where: { id: t.id, updatedAt: t.updatedAt, status: { not: 'CLOSED' } },
-          data: { ...(solve && clearFollowUp), status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
+          // Finish a reviewed reply task in the same write as the public
+          // message. A legacy request without a revision cannot retire a plan.
+          data: { ...((solve || (reviewedAt && t.followUpAction === 'REPLY')) && clearFollowUp),
+            status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
             assignedOperatorId: t.assignedOperatorId || operatorId,
             ...(!solve && t.checkState === 'PASSED' && clearConfirmation),
             ...(requestCheck ? { checkState: 'PENDING', checkRequestedAt: now, checkedAt: null } : {}) },

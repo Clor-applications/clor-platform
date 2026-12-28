@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { useQueueView } from './useQueue';
@@ -42,10 +42,12 @@ function AlertRules({ rules, fresh, unavailable, reload, onSaved }) {
   const changed = dirty && !sameThresholds(edit.reviewed, rules);
   const review = changed || uncertain;
   useUnsavedChanges(dirty);
-  useEffect(() => {
+  // Restore focus before paint only if the pending request left it on the page.
+  // An operator may have moved elsewhere or closed settings while waiting.
+  useLayoutEffect(() => {
     if (!focusAfterCheck.current || (!fresh && !unavailable)) return;
     focusAfterCheck.current = false;
-    recovery.current?.focus();
+    if (document.activeElement === document.body && recovery.current?.closest('details')?.open) recovery.current.focus();
   }, [fresh, unavailable]);
   function checkCurrent() {
     focusAfterCheck.current = true;
@@ -143,7 +145,7 @@ export function Alerts({ go, me, views, showChecks }) {
           if (!live) return;
           setAnswer({ view, data });
           setRules(data.rules);
-          setAutomations(data.automations || []);
+          if (data.automations?.length) setAutomations(data.automations);
         })
         .catch(e => { if (live) setAnswer({ view, error: errorWords(e, 'load the alerts') }); });
     }, q.trim() ? 200 : 0);
@@ -177,8 +179,8 @@ export function Alerts({ go, me, views, showChecks }) {
           description="Checked every ten minutes. Choose “I am on it” to claim an alert for your team."
           counts={d ? countLine([[d.counts.open, 'open'], [d.counts.critical, 'urgent'], [d.counts.unacknowledged, 'not acknowledged']], 'No open alerts') : null}
         />
-        {showChecks && d && !automations.length && <p className="ws-notice" role="status">Staff automation details are unavailable. Refresh Alerts or ask an Ops owner to check the rules.</p>}
-        <StaffChecks rows={automations} expanded={showChecks} fresh={Boolean(d)} canEdit={me?.role === 'SUPER_ADMIN'} reload={load} />
+        {d && !d.automations?.length && <p className="ws-notice" role="status">Staff automation details are unavailable. Refresh Alerts or ask an Ops owner to check the rules.</p>}
+        <StaffChecks go={go} rows={automations} expanded={showChecks} fresh={Boolean(d?.automations?.length)} canEdit={me?.role === 'SUPER_ADMIN'} reload={load} />
         <Tabs
           label="Which alerts"
           value={tab}
@@ -202,7 +204,7 @@ export function Alerts({ go, me, views, showChecks }) {
           <Loading />
         ) : d && rows.length === 0 ? (
           <div className="ws-empty">
-            <p>{q || page || !['open', 'closed'].includes(tab) ? 'No matching alerts.' : tab === 'closed' ? 'Nothing closed in the last 7 days.' : automations.length ? 'No open alerts. Check the latest automation results above.' : 'Nothing needs CLOR staff right now.'}</p>
+            <p>{q || page || !['open', 'closed'].includes(tab) ? 'No matching alerts.' : tab === 'closed' ? 'Nothing closed in the last 7 days.' : d.automations?.length ? 'No open alerts. Check the latest automation results above.' : 'No open alerts. Check new enquiries and attendance manually.'}</p>
           </div>
         ) : d ? (
           <ul className="ws-list ws-list--ground ops-alerts-list" aria-label="Alerts">

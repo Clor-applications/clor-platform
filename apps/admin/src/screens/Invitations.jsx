@@ -46,7 +46,7 @@ export default function Invitations(props) {
 function InvitationList({ tenant, companies = [], params }) {
   const companyNames = new Map([...(tenant ? [tenant] : []), ...companies].map((company) => [company.id, company.name]));
   const [filters, setFilters] = useState(() => ({
-    view: params?.status === 'PENDING' ? 'pending' : 'all',
+    view: params?.status === 'DELIVERY' ? 'delivery' : params?.status === 'PENDING' ? 'pending' : 'all',
     email: typeof params?.email === 'string' ? params.email.toLowerCase() : '',
     q: '', page: 1, pageSize: 25,
   }));
@@ -55,7 +55,8 @@ function InvitationList({ tenant, companies = [], params }) {
   const [denied, setDenied] = useState(false);
   const rows = data?.invitations ?? null;
   const onlyWaiting = filters.view === 'open';
-  const pendingOnly = filters.view === 'pending';
+  const delivery = filters.view === 'delivery';
+  const pendingOnly = delivery || filters.view === 'pending';
   const onlyEmail = filters.email;
   const editing = filters.q !== query.trim().toLowerCase();
   const [error, setError] = useState('');
@@ -68,6 +69,7 @@ function InvitationList({ tenant, companies = [], params }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
+  const invalidateReview = useCallback(() => { request.current++; }, []);
   const pageStart = useRef(null);
   const movingPage = useRef(false);
   useLayoutEffect(() => {
@@ -77,6 +79,16 @@ function InvitationList({ tenant, companies = [], params }) {
       if (document.activeElement === document.body) pageStart.current?.focus();
     }
   }, [data]);
+  const hideInvitations = useCallback(() => {
+    setDenied(true);
+    setImporting(false);
+    setInviting(false);
+    setError('');
+    setData(null);
+    setResult(null);
+    setNotice('');
+    setReview(null);
+  }, []);
   const load = useCallback(async () => {
     const attempt = ++request.current;
     setLoading(true);
@@ -87,28 +99,23 @@ function InvitationList({ tenant, companies = [], params }) {
       if (attempt === request.current) {
         setDenied(false);
         setData(latest);
+        return latest;
       }
     } catch (e) {
       if (attempt === request.current) {
         if ([401, 403].includes(e?.status)) {
-          setDenied(true);
-          setImporting(false);
-          setInviting(false);
-          setError('');
-          setData(null);
-          setResult(null);
-          setNotice('');
-          setReview(null);
+          hideInvitations();
         }
         setLoadError(errorWords(e, 'load the invitations'));
       }
     } finally {
       if (attempt === request.current) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, hideInvitations]);
   useEffect(() => {
     load();
-  }, [load]);
+    return invalidateReview;
+  }, [load, invalidateReview]);
 
   const invitation = useInvitationForm({
     tenant, companies, open: inviting, close: () => setInviting(false),
@@ -118,7 +125,7 @@ function InvitationList({ tenant, companies = [], params }) {
   const disabled = loading || !!loadError || !!rowBusy || !!review || editing;
   const change = (next) => {
     movingPage.current = !!next.page || !!next.pageSize;
-    request.current++;
+    invalidateReview();
     setData(null);
     setLoading(true);
     setLoadError('');
@@ -133,19 +140,60 @@ function InvitationList({ tenant, companies = [], params }) {
     change({ q, email: '' });
   };
   const withdraw = async (r) => {
-    if (disabled || !(await confirmDialog({ title: `Withdraw the invitation to ${r.email}?`, message: 'Their link stops working. You can invite them again.', confirmLabel: 'Withdraw invitation', tone: 'danger' }))) return;
+    if (disabled) return;
+    if (!Number.isSafeInteger(r.sendCount) || r.sendCount < 1) {
+      setError('Request number unavailable. Refresh invitations before withdrawing a link.');
+      return;
+    }
+    const attempt = request.current;
+    const details = [assigned(r).join(', '), ROLE_LABEL[r.accountRole] || r.accountRole, 'Request ' + r.sendCount,
+      r.lastSentAt && dayTimeText(r.lastSentAt) + ' IST'].filter(Boolean).join(' · ');
+    const confirmed = await confirmDialog({
+      title: `Withdraw the invitation to ${r.email}?`,
+      message: details + '. This link stops working. Existing member access stays the same. You can invite them again.',
+      confirmLabel: 'Withdraw invitation', tone: 'danger',
+    });
+    if (!confirmed || request.current !== attempt) return;
     setRowBusy(r.id);
     setResult(null);
     setError('');
     setNotice('');
+    const joined = 'This person already joined. Check their access in Members.';
+    let uncertain = false;
     try {
-      await revokeInvitation(r.id);
+      const receipt = await revokeInvitation(r.id, r.sendCount);
+      if (attempt !== request.current) return;
+      if (receipt?.revoked !== true || receipt.id !== r.id || receipt.sendCount !== r.sendCount) throw new Error();
       setNotice('Withdrew the invitation to ' + r.email + '.');
-    } catch {
-      setError('Could not confirm withdrawal. Check the latest status before trying again.');
+    } catch (e) {
+      if (attempt !== request.current) return;
+      if ([401, 403].includes(e?.status)) {
+        hideInvitations();
+        setLoadError('Access changed. Ask an account administrator to check the invitation.');
+        return;
+      }
+      if (e?.code === 'ALREADY_ACCEPTED') {
+        setError(joined);
+      } else if (e?.status === 409 || e?.status === 404) {
+        setError('The invitation changed. Check the latest request before withdrawing any link.');
+      } else {
+        uncertain = true;
+        const check = pendingOnly ? 'Choose Show all invitations and search by email.'
+          : onlyWaiting ? 'Choose All and search by email.' : 'Check invitation history before trying again.';
+        setError('Could not confirm withdrawal. ' + check);
+      }
     } finally {
       setRowBusy('');
-      load();
+    }
+    const latest = await load();
+    if (uncertain) {
+      const reviewed = latest?.invitations.find(item => item.id === r.id && item.sendCount === r.sendCount);
+      if (reviewed?.status === 'REVOKED') {
+        setError('');
+        setNotice('The reviewed link is withdrawn. Check for a separate invitation before sending another.');
+      } else if (reviewed?.status === 'ACCEPTED') {
+        setError(joined);
+      }
     }
   };
 
@@ -155,6 +203,7 @@ function InvitationList({ tenant, companies = [], params }) {
   // Keep exact-address drills and old service responses scoped on the client too.
   const shown = (rows || []).filter(r => (!onlyEmail || r.email.toLowerCase() === onlyEmail)
     && (!filters.q || r.email.toLowerCase().includes(filters.q))
+    && (!delivery || (r.delivery !== 'sent' && (r.companies || r.grants || []).some(c => c.orgId === tenant?.id)))
     && (!pendingOnly || r.status === 'PENDING') && (!onlyWaiting || ['PENDING', 'EXPIRED'].includes(r.status)));
   const total = data?.total ?? shown.length;
   const page = data?.page ?? filters.page;
@@ -184,10 +233,10 @@ function InvitationList({ tenant, companies = [], params }) {
           description="People invited to this account choose their own password. Each link lasts 7 days."
           actions={!denied && <>
             {rows && <button className="ws-btn ws-btn--quiet" disabled={loading || !!rowBusy} onClick={load}>Refresh invitations</button>}
-            {tenant?.id && rows && !loadError && <button className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import invitations</button>}
-            <button type="button" className="ws-btn ws-btn--primary" onClick={() => { setInviting(true); setNotice(''); setError(''); }}>
+            {!delivery && tenant?.id && rows && !loadError && <button className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import invitations</button>}
+            {!delivery && <button type="button" className="ws-btn ws-btn--primary" onClick={() => { setInviting(true); setNotice(''); setError(''); }}>
               <Plus size={16} aria-hidden="true" /> Invite people
-            </button>
+            </button>}
           </>}
         />
         {importing && tenant?.id && <AdminImport key={tenant.id} kind="invitations" orgId={tenant.id} companyName={tenant.name} onClose={() => setImporting(false)} onChange={load} />}
@@ -200,7 +249,7 @@ function InvitationList({ tenant, companies = [], params }) {
           {(query || filters.q) && <button type="button" className="ws-row-link" disabled={loading || !!rowBusy} onClick={() => search('')}>Clear search</button>}
         </form>}
         {!denied && editing && <p className="ws-item-sub" role="status">Choose Search to update the list before making changes.</p>}
-        {rows && allCount > 0 ? (
+        {!delivery && rows && allCount > 0 ? (
           <CountLine label="Invitation figures" items={[
             { key: 'waiting', label: 'waiting', value: count('PENDING') },
             { key: 'joined', label: 'joined', value: count('ACCEPTED') },
@@ -225,7 +274,10 @@ function InvitationList({ tenant, companies = [], params }) {
         ) : null}
 
         {pendingOnly && rows && <p className="ws-item-sub" role="status">
-          {shown.length ? 'Showing pending invitations.' : filters.q ? 'No matching pending invitations.' : 'No pending invitations.'}{' '}
+          {delivery ? <><strong>{tenant?.name || 'This company'}</strong> · {shown.length
+            ? 'Refresh to check delivery. Resending cancels the old link.'
+            : filters.q ? 'No matching invitation emails.' : 'No invitation emails need checking for this company.'}</>
+            : shown.length ? 'Showing pending invitations.' : filters.q ? 'No matching pending invitations.' : 'No pending invitations.'}{' '}
           <button type="button" className="ws-row-link" onClick={() => change({ view: 'all' })}>Show all invitations</button>
         </p>}
         {onlyEmail && rows ? (
@@ -293,9 +345,9 @@ function InvitationList({ tenant, companies = [], params }) {
                       <td className="num">
                         {open ? (
                           <span className="inline-flex flex-wrap gap-x-4">
-                            <button type="button" className="ws-row-link" disabled={disabled} onClick={() => begin([r])}>
+                            {(!delivery || r.delivery !== 'waiting') && <button type="button" className="ws-row-link" disabled={disabled} onClick={() => begin([r])}>
                               <RotateCw size={14} aria-hidden="true" /> Resend
-                            </button>
+                            </button>}
                             <button type="button" className="ws-row-link ws-row-link--danger" disabled={disabled} aria-busy={rowBusy === r.id || undefined} onClick={() => withdraw(r)}>
                               <XCircle size={14} aria-hidden="true" /> {rowBusy === r.id ? 'Withdrawing…' : 'Withdraw'}
                             </button>

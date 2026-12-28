@@ -106,7 +106,12 @@ export async function buyerFor(accountId: string): Promise<Buyer> {
   });
 }
 
-/** Lines to start a draft from: the apps the account's subscription carries, at the price set on it. */
+// A fixed-term offer is valid strictly before its end. A missing regular
+// price at the boundary is unknown, even if a discounted amount was saved.
+export function missingRegularPrice(sub: { offerEndsAt: Date | null; listAmount: number | null }, periodStarts: Date) {
+  return sub.offerEndsAt != null && sub.offerEndsAt <= periodStarts && sub.listAmount == null;
+}
+
 /**
  * A deal CLOR staff set (routes/opsDeals.ts) is one line for a period: the
  * offer's price while it lasts, the list price for a period that starts after
@@ -116,7 +121,7 @@ export function dealLine(
   sub: { periodAmount: number | null; listAmount: number | null; planName: string | null; planUnit: string | null; quantity: number | null; billingInterval: string | null; offerCode: string | null; offerEndsAt: Date | null },
   periodStarts: Date = new Date(),
 ): Line | null {
-  if (sub.periodAmount == null || !sub.planName) return null;
+  if (sub.periodAmount == null || !sub.planName || missingRegularPrice(sub, periodStarts)) return null;
   const offerOn = Boolean(sub.offerCode) && (!sub.offerEndsAt || sub.offerEndsAt > periodStarts);
   const amount = offerOn ? sub.periodAmount : (sub.listAmount ?? sub.periodAmount);
   const per = sub.billingInterval === 'year' ? 'yearly' : 'monthly';
@@ -126,7 +131,9 @@ export function dealLine(
 
 export async function suggestedLines(accountId: string): Promise<Line[]> {
   const sub = await outsideTenant('billing: lines for an invoice', () => platformPrisma.subscription.findUnique({ where: { accountId }, include: { items: true } }));
-  const deal = sub ? dealLine(sub) : null;
+  const now = new Date();
+  if (sub && missingRegularPrice(sub, now)) return [];
+  const deal = sub ? dealLine(sub, now) : null;
   if (deal) return [deal];
   /* Apps with a price set come first; an app without one is not billed by default. With no prices at all, every app is listed for a price to be typed. */
   const priced = (sub?.items || []).filter((it) => it.unitAmount != null && it.unitAmount > 0);
@@ -246,7 +253,7 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
       if (inv.source === 'RENEWAL') {
         await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId" = ${inv.accountId} FOR UPDATE`;
         const sub = await tx.subscription.findUnique({ where: { accountId: inv.accountId },
-          select: { currentPeriodEnd: true, cancelAtPeriodEnd: true, status: true, updatedAt: true } });
+          select: { currentPeriodEnd: true, cancelAtPeriodEnd: true, status: true, updatedAt: true, offerEndsAt: true, listAmount: true } });
         if (opts.renewal) {
           const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Account" WHERE id = ${inv.accountId} AND "suspendedAt" IS NULL FOR SHARE`;
           if (!active.length || +opts.renewal.draftVersion !== +inv.updatedAt || sub?.updatedAt.getTime() !== opts.renewal.version.getTime()
@@ -256,6 +263,9 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
         }
         if (sub?.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd || istDate(sub.currentPeriodEnd) !== inv.renewalFor) {
           throw new PaymentsError('The renewal is off or the period changed. Check the current plan before billing.', 409, [], 'RENEWAL_CHANGED');
+        }
+        if (missingRegularPrice(sub, sub.currentPeriodEnd)) {
+          throw new PaymentsError('This offer does not cover the renewal. Confirm the regular plan price before issuing.', 409, [], 'RENEWAL_CHANGED');
         }
       }
       await tx.platformSetting.upsert({ where: { key: INVOICING_KEY }, create: { key: INVOICING_KEY, value: {} }, update: {} });

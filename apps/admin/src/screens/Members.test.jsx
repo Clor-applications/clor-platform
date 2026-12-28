@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const csv = vi.hoisted(() => vi.fn());
+vi.mock('@ui/utils/csv', async original => ({ ...await original(), downloadCsv: csv }));
 const api = vi.hoisted(() => ({ accountPeople: vi.fn(), createInvitation: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 const companyApi = vi.hoisted(() => ({
@@ -17,7 +19,7 @@ vi.mock('@ui/permissions/usePermissions', () => ({ usePermissions: () => ({ can:
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: (key) => key === 'branches' }) }));
 vi.mock('@ui/permissions/ActionGuard', () => ({ PermissionButton: ({ permission: _permission, ...props }) => <button {...props} /> }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, children }) => (open ? <div role="dialog" aria-label={title}>{children}</div> : null) }));
+vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, description, children }) => (open ? <div role="dialog" aria-label={title}>{description && <p>{description}</p>}{children}</div> : null) }));
 
 import Members from './Members';
 import { filterMembers } from './memberFilters';
@@ -50,11 +52,46 @@ beforeEach(() => {
   companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview());
   companyApi.listRoles.mockResolvedValue({ roles: [{ id: 'r2', name: 'Payroll User' }, { id: 'r3', name: 'Payroll Manager' }] });
   companyApi.listBranches.mockResolvedValue({ branches: [{ id: 'b1', name: 'Head office' }] });
-  companyApi.getLeaving.mockResolvedValue({ pending: { approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
+  companyApi.markUserLeft.mockResolvedValue({ ok: true, handover: { approvals: 0, deskRequests: 0, exceptions: 0 } });
+  companyApi.getLeaving.mockResolvedValue({ departed: false, review: 'v1', pending: { companies: 1, approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
 });
 
 /* W-4: the account's people, their effective access, and separate acts. */
 describe('Workspace → Members', () => {
+  it.each(['new member', 'role change'])('refreshes a changed directory before exporting a %s', async change => {
+    csv.mockClear();
+    render(<Members tenant={{ id: 'c1' }} />);
+    await screen.findByText('Kavya');
+    const people = change === 'new member'
+      ? [...DIR.people, { ...DIR.people[2], userId: 'u4', name: 'Daya' }]
+      : DIR.people.map(m => m.userId !== 'u2' ? m : { ...m, accountRole: 'ADMIN' });
+    api.accountPeople.mockResolvedValue({ ...DIR, people, download: { orgId: 'c1', expiresAt: new Date(Date.now() + 60000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('members list changed');
+    expect(csv).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(csv).toHaveBeenCalledTimes(1));
+    expect(csv.mock.calls[0][0].rows).toHaveLength(people.length);
+    if (change === 'role change') expect(csv.mock.calls[0][0].rows[1].Access).toBe('Administrator');
+  });
+
+  it('drops a pending download after the search changes and exports the new selection only', async () => {
+    csv.mockClear();
+    render(<Members tenant={{ id: 'c1' }} />);
+    await screen.findByText('Kavya');
+    let finish;
+    const reply = { ...DIR, download: { orgId: 'c1', expiresAt: new Date(Date.now() + 60000) } };
+    api.accountPeople.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(reply);
+    const button = screen.getByRole('button', { name: 'Export' });
+    fireEvent.click(button);
+    fireEvent.change(screen.getByPlaceholderText('Search members'), { target: { value: 'Kavya' } });
+    await act(async () => finish(reply));
+    expect(csv).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(csv).toHaveBeenCalledTimes(1));
+    expect(csv.mock.calls[0][0].rows.map(row => row.Name)).toEqual(['Kavya']);
+  });
+
   it('stops a members download if account access changed while the list was open', async () => {
     render(<Members tenant={{ id: 'c1', name: 'Anand Traders' }} />);
     await screen.findByText('Kavya');
@@ -62,6 +99,54 @@ describe('Workspace → Members', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(await screen.findByRole('alert')).toBeVisible();
     expect(api.accountPeople).toHaveBeenLastCalledWith({ download: true });
+  });
+
+  it.each(['ROLE_ELSEWHERE', 'NO_ACTIVE_BRANCH'])('shows the existing member and preserves limits for %s', async branchIssue => {
+    const current = { ...DIR.people[1], companies: [DIR.people[0].companies[0], { ...DIR.people[1].companies[0], branchIssue }] };
+    api.accountPeople.mockResolvedValue({ ...DIR, people: [DIR.people[0], current] });
+    api.memberAccess.mockResolvedValue({ ...ACCESS, companies: [DIR.people[0].companies[0], {
+      ...ACCESS.companies[0], branchIssue, words: [{ app: 'payroll', label: 'Payroll', lines: ['Run payroll'] }],
+    }] });
+    render(<Members params={{ risk: 'branch', companyId: 'c2' }} tenant={{ id: 'c2' }} />);
+    expect(await screen.findByText('Kavya')).toBeVisible();
+    expect(screen.queryByText('Rohit')).toBeNull();
+    expect(screen.getByRole('button', { name: '1 needs a branch check' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Kavya/ }));
+    const issue = await screen.findByText(branchIssue === 'ROLE_ELSEWHERE' ? 'App roles do not match assigned branches' : 'No active branch assigned');
+    expect(issue).toBeVisible();
+    expect(screen.getByText(/A new invitation will not fix this/)).toBeVisible();
+    expect(screen.queryByText('What they can do')).toBeNull();
+    expect(screen.getByText(/Assigned roles include sensitive data/)).toBeVisible();
+    expect(api.createInvitation).not.toHaveBeenCalled();
+    expect(companyApi.assignUserBranches).not.toHaveBeenCalled();
+    expect(filterMembers([current], { risk: 'branch', companyId: 'c1' })).toHaveLength(0);
+  });
+
+  it('keeps a setup link in the current company when a different company has a branch warning', async () => {
+    const other = { ...ACCESS.companies[0], orgId: 'c1', name: 'Anand Traders', branchIssue: 'ROLE_ELSEWHERE' };
+    const current = { ...DIR.people[1], companies: [other, DIR.people[1].companies[0]] };
+    api.accountPeople.mockResolvedValue({ ...DIR, people: [current] });
+    api.memberAccess.mockResolvedValue({ ...ACCESS, companies: [other, ACCESS.companies[0]] });
+    render(<Members params={{ member: 'u2' }} tenant={{ id: 'c2' }} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Kavya' });
+    await waitFor(() => expect(dialog).toHaveTextContent('Can reach sensitive data'));
+    expect(dialog).not.toHaveTextContent('App roles do not match assigned branches');
+  });
+
+  it('checks the branch warning again before exporting the selected company', async () => {
+    csv.mockClear();
+    const people = [{ ...DIR.people[1], companies: [{ ...DIR.people[1].companies[0], branchIssue: 'ROLE_ELSEWHERE' }] }];
+    const download = { orgId: 'c2', expiresAt: new Date(Date.now() + 60000) };
+    api.accountPeople.mockResolvedValue({ ...DIR, people, download });
+    render(<Members params={{ risk: 'branch', companyId: 'c2' }} tenant={{ id: 'c2' }} />);
+    await screen.findByText('Kavya');
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(csv).toHaveBeenCalledOnce());
+    expect(csv.mock.calls[0][0].rows[0]['Branch check']).toBe('Anand Exports — App roles do not match assigned branches');
+    api.accountPeople.mockResolvedValue({ ...DIR, download });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('members list changed');
+    expect(csv).toHaveBeenCalledOnce();
   });
 
   it('reviews setup in the current company and warns before suspending a member', async () => {
@@ -220,7 +305,7 @@ describe('Workspace → Members', () => {
     await within(leaving).findByRole('option', { name: 'Resigned' });
     fireEvent.change(within(leaving).getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
     fireEvent.click(within(leaving).getByRole('button', { name: 'Mark as left' }));
-    await waitFor(() => expect(companyApi.markUserLeft).toHaveBeenCalledWith('c2', 'u2', expect.objectContaining({ reason: 'RESIGNED' })));
+    await waitFor(() => expect(companyApi.markUserLeft).toHaveBeenCalledWith('c2', 'u2', expect.objectContaining({ reason: 'RESIGNED', review: 'v1' })));
     expect(openScreen).not.toHaveBeenCalled();
     expect(companyApi.listUsers).not.toHaveBeenCalled();
   });
@@ -294,7 +379,7 @@ describe('Workspace → Members', () => {
 
   it('keeps the leaver action unavailable on a failed check and requires a colleague after retry', async () => {
     companyApi.getLeaving.mockRejectedValueOnce(new Error('Work could not be checked.')).mockResolvedValue({
-      pending: { approvals: 1, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }],
+      departed: false, review: 'v2', pending: { companies: 2, approvals: 1, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }],
     });
     render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
     const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
@@ -304,6 +389,74 @@ describe('Workspace → Members', () => {
     expect(await panel.findByText(/Open work includes/)).toBeVisible();
     expect(panel.getByRole('button', { name: 'Mark as left' })).toBeDisabled();
     expect(companyApi.markUserLeft).not.toHaveBeenCalled();
+  });
+
+  it('keeps a lost confirmation read-only until a fresh check, including a failed read and a completed departure', async () => {
+    const initial = { departed: false, review: 'v1', pending: { companies: 2, approvals: 0, exceptions: 0, deskRequests: 0 },
+      reasons: [{ key: 'RESIGNED', label: 'Resigned' }] };
+    companyApi.getLeaving.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce({ ...initial, departed: true });
+    companyApi.markUserLeft.mockRejectedValueOnce(new Error('Missing confirmation'));
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    await panel.findByText('2 companies affected');
+    fireEvent.change(panel.getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.change(panel.getByLabelText('Last working day'), { target: { value: '2099-01-01' } });
+    expect(panel.getByText(/Saving now still ends sign-in immediately/)).toBeVisible();
+    const submit = panel.getByRole('button', { name: 'Mark as left' });
+    fireEvent.click(submit);
+    const check = () => panel.findByRole('button', { name: 'Check sign-in and work' });
+    fireEvent.click(await check());
+    expect(submit).toBeDisabled();
+    api.accountPeople.mockClear();
+    fireEvent.click(await check());
+    await screen.findByRole('dialog', { name: 'Kavya is marked as left' });
+    expect(screen.getByText(/No second save is needed/)).toBeVisible();
+    await waitFor(() => expect(api.accountPeople).toHaveBeenCalledTimes(1));
+    expect(companyApi.markUserLeft).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Mark as left' })).toBeNull();
+  });
+
+  it('explains a refused handover, clears the recipient and keeps the reason for another choice', async () => {
+    api.accountPeople.mockResolvedValue({ ...DIR, people: DIR.people.map(person => person.userId === 'u3'
+      ? { ...person, status: 'ACTIVE', companies: DIR.people[1].companies } : person) });
+    companyApi.getLeaving.mockResolvedValue({ departed: false, review: 'v1', pending: { companies: 1, approvals: 0, exceptions: 0, deskRequests: 1 },
+      reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
+    companyApi.markUserLeft.mockRejectedValueOnce({ status: 409, data: { code: 'HANDOVER_ACCESS' },
+      message: 'Choose a colleague who can answer HR requests in every company with that work. Nothing was transferred.' });
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    await panel.findByText(/Open work includes 1 HR request/);
+    fireEvent.change(panel.getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.click(panel.getByText('Choose an active colleague'));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Meera' }));
+    fireEvent.click(panel.getByLabelText(/Free their email/));
+    const submit = panel.getByRole('button', { name: 'Mark as left' });
+    fireEvent.click(submit);
+    expect(await panel.findByRole('alert')).toHaveTextContent(/can answer HR requests/);
+    expect(panel.getByLabelText(/Free their email/)).not.toBeChecked();
+    expect(panel.getByLabelText('Why they left')).toHaveValue('RESIGNED');
+    expect(submit).toBeDisabled();
+    expect(companyApi.markUserLeft).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the shared address choice and rechecks work if the departure no longer matches', async () => {
+    const state = { departed: false, review: 'v1', pending: { companies: 1, approvals: 0, exceptions: 0, deskRequests: 0 },
+      reasons: [{ key: 'RESIGNED', label: 'Resigned' }] };
+    companyApi.getLeaving.mockResolvedValueOnce(state).mockResolvedValueOnce({ ...state, review: 'v2', pending: { ...state.pending, approvals: 1 } });
+    companyApi.markUserLeft.mockRejectedValueOnce({ status: 409, data: { code: 'HANDOVER_CHANGED' } });
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    await panel.findByText('1 company affected');
+    fireEvent.change(panel.getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.click(panel.getByLabelText(/Free their email/));
+    const submit = panel.getByRole('button', { name: 'Mark as left' });
+    fireEvent.click(submit);
+    fireEvent.click(await panel.findByRole('button', { name: 'Check sign-in and work' }));
+    expect(await panel.findByText(/Open work includes 1 approval/)).toBeVisible();
+    expect(panel.getByLabelText(/Free their email/)).not.toBeChecked();
+    expect(panel.getByLabelText('Why they left')).toHaveValue('RESIGNED');
+    expect(submit).toBeDisabled();
+    expect(companyApi.markUserLeft).toHaveBeenCalledTimes(1);
   });
 
   it('explains directory changes without treating an old sync as current', async () => {

@@ -36,7 +36,7 @@ export const guides = {
     goal: 'Review new alerts and decisions',
     purpose: 'Find warnings, open problems and changes waiting for an owner.',
     steps: [
-      'Read active warnings first. An open incident is a problem the team is following. A cleared warning can still need a client check.',
+      'Read active warnings first. An open incident is a problem the team is following. When a warning clears, the incident appears as New for a recovery check. Ask Support to check existing records before repeating a save or payment.',
       'Open the item for its latest status. Look for Handling this and the next update time. If overdue, ask privately now. If nobody replies, tell your shift lead.',
       'Mark items read once reviewed. This changes your unread list in this browser only.',
     ],
@@ -60,14 +60,14 @@ export const guides = {
     access: {
       VIEWER: 'Copy the issue brief for Support. Ask an engineer to look up a request or update the incident.',
       ENGINEER: 'You can look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
-      OWNER: 'You can look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
+      OWNER: 'You can schedule an engineer and backup, look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
     },
     impact: 'Closing an incident signals recovery to staff. Check every linked case with Support first. If one client still cannot finish, keep the incident open.',
     goal: 'Investigate a client problem',
-    purpose: 'Find an alert or an existing incident and collect enough detail for an engineer.',
+    purpose: 'Find the incident and choose Prepare an internal handover. Check the person handling it, the next update and the number of tickets.',
     steps: [
       'Match the time and affected service. An alarm is an automatic warning. An incident records the steps staff have taken.',
-      'Open the existing incident first. Under Investigate an issue, choose the symptom and copy the issue brief for the internal support case.',
+      'Have a ticket number? Use Find incidents to see who is handling it. Otherwise choose the symptom under Investigate an issue and copy the brief for Support.',
       'Include the app, time with time zone and request ID if shown. An engineer can look it up. Leave out passwords, sign-in codes and private records.',
     ],
     verify: 'Check for a clear alarm and ask support to retest the original action. For payments, check the receipt before anyone retries.',

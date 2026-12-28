@@ -319,7 +319,7 @@ This link works once, until {{expiresOn}}. If you were not expecting this, ignor
 
 {{acceptUrl}}
 
-The company is yours: you own it and its trial, and {{caName}} works in it with the access you give. This link works once, until {{expiresOn}}. If you were not expecting this, ignore this email.`,
+Accepting gives {{caName}} outside access as an Accountant. Your account administrator can change or remove this access. This link works once, until {{expiresOn}}. If you were not expecting this, ignore this email.`,
     fields: ['caName', 'companyName', 'appName', 'acceptUrl', 'expiresOn'],
     transactional: true,
   },

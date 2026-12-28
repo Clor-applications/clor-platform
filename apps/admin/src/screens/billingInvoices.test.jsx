@@ -3,9 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 
 /* The customer's side of roadmap item 8: CLOR's invoices in Workspace, Billing, and how to pay one. */
-const fetches = vi.hoisted(() => ({ call: vi.fn() }));
+const fetches = vi.hoisted(() => ({ call: vi.fn(), overview: vi.fn() }));
 vi.mock('@platform/http', () => ({ apiFetch: (...a) => fetches.call(...a) }));
-vi.mock('@platform/admin/admin', () => ({ getAccountOverview: async () => ({ usage: { companies: 1, users: 3 } }) }));
+vi.mock('@platform/admin/admin', () => ({ getAccountOverview: async () => fetches.overview() ?? { usage: { companies: 1, users: 3 } } }));
 vi.mock('@ui/api/features', () => ({ getEntitlement: async () => ({ plan: { name: 'People', inGoodStanding: true } }) }));
 vi.mock('@ui/utils/printElement', () => ({ printElement: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
@@ -258,3 +258,115 @@ describe('the Invoices page’s figures (WS-10)', () => {
   });
 });
 
+
+it('refreshes the next period after a payment check without resetting reminder edits or asking for another payment', async () => {
+  fetches.call.mockReset();
+  let settled = false;
+  fetches.call.mockImplementation(async path => {
+    if (path.endsWith('/pay/check')) { settled = true; return { paid: true }; }
+    const row = settled ? { ...invoice, status: 'PAID', receipt: 'RCPT-8', paidAmount: invoice.total }
+      : { ...invoice, paymentStarted: true, payOnline: true };
+    if (path === '/billing/invoices') return { invoices: [row] };
+    if (path === '/billing/renewal') return { mayEdit: true, preferences: { version: 1, fromHour: 9, untilHour: 17, trials: true, renewals: true },
+      period: { plan: 'Growth', interval: 'month', date: settled ? '2030-02-01' : '2030-01-01', invoice: settled ? null : row,
+        subtotal: invoice.total, tax: 0, total: invoice.total } };
+    return row;
+  });
+  render(<BillingPreview />);
+  fireEvent.click(await screen.findByText('Change reminder settings'));
+  fireEvent.click(screen.getByLabelText('Renewal payment reminders'));
+  fireEvent.click(screen.getByRole('button', { name: 'Open invoice ' + invoice.number }));
+  const drawer = within(await screen.findByRole('dialog'));
+  fireEvent.click(await drawer.findByRole('button', { name: 'Check payment status' }));
+  expect(await drawer.findByText(/Payment receipt · RCPT-8/)).toBeVisible();
+  fireEvent.click(drawer.getByText('Close'));
+  expect(await screen.findByText(/Period starts 1 Feb 2030/)).toBeVisible();
+  expect(screen.queryByText(/A payment link was created/)).toBeNull();
+  expect(screen.getByLabelText('Renewal payment reminders')).not.toBeChecked();
+  expect(fetches.call.mock.calls.filter(([p]) => p.endsWith('/pay/check'))).toHaveLength(1);
+  expect(fetches.call.mock.calls.some(([p]) => p.endsWith('/pay'))).toBe(false);
+});
+
+describe('checking a plan after a staff change', () => {
+  const preferences = { version: 1, trials: true, renewals: true, fromHour: 9, untilHour: 19 };
+  const trial = { plan: { name: 'Trial plan' }, renewal: { status: 'trialing' }, seats: [{ app: 'accounting', bought: 3 }] };
+  const paid = { plan: { name: 'Books Starter' }, renewal: { status: 'active' }, runRate: { periodAmount: 54000 } };
+  const refresh = () => screen.getByRole('button', { name: 'Refresh billing' });
+  function beforeChange(path) {
+    if (path === '/billing/renewal') return { preferences, mayEdit: true, period: { trial: true, date: '2030-01-01' } };
+    if (path === '/billing/invoices') return { invoices: [invoice] };
+    if (path === '/account/members/directory') return { members: [{ status: 'ACTIVE', companies: [{ apps: ['accounting'] }] }] };
+    return {};
+  }
+
+  it('removes old payment prompts while checking and replaces the trial with the approved plan', async () => {
+    fetches.overview.mockReturnValueOnce(trial).mockReturnValueOnce(paid);
+    fetches.call.mockImplementation(async path => beforeChange(path));
+    render(<BillingPreview />);
+    expect(await screen.findByText('Trial plan')).toBeVisible();
+    expect(await screen.findByText(/One invoice is unpaid/)).toBeVisible();
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    fetches.call.mockImplementation(async path => {
+      if (path === '/billing/invoices') return pending;
+      if (path === '/billing/renewal') return { preferences, period: { plan: 'Books Starter', total: 54000, subtotal: 54000, tax: 0 } };
+      return {};
+    });
+    fireEvent.click(refresh());
+    expect(await screen.findByText('Books Starter')).toBeVisible();
+    expect(await screen.findByText('Estimated next bill')).toBeVisible();
+    expect(screen.queryByText(/Free trial/i)).toBeNull();
+    expect(screen.queryByText(/One invoice is unpaid|Nothing unpaid/)).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    await act(async () => finish({ invoices: [] }));
+    expect(screen.getByText('Nothing unpaid')).toBeVisible();
+  });
+
+  it('keeps edits safe even when the reminder settings are collapsed', async () => {
+    fetches.call.mockImplementation(async path => beforeChange(path));
+    render(<BillingPreview />);
+    const settings = await screen.findByText('Change reminder settings');
+    fireEvent.click(settings);
+    const trials = screen.getByLabelText('Trial ending reminders');
+    fireEvent.click(trials);
+    fireEvent.click(settings);
+    expect(refresh()).toHaveAttribute('aria-disabled', 'true');
+    expect(refresh()).toHaveAccessibleDescription(/Finish reviewing/);
+    const reads = fetches.call.mock.calls.length;
+    fireEvent.click(refresh());
+    expect(fetches.call.mock.calls).toHaveLength(reads);
+    fireEvent.click(settings);
+    expect(trials).not.toBeChecked();
+    fireEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(refresh()).toHaveAttribute('aria-disabled', 'false'));
+  });
+
+  it('reports missing details instead of showing a generic active tier or stale seat counts', async () => {
+    fetches.overview.mockReturnValueOnce(trial).mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(trial);
+    fetches.call.mockImplementation(async path => beforeChange(path));
+    render(<BillingPreview />);
+    expect(await screen.findByText('Seats by app')).toBeVisible();
+    fetches.call.mockImplementation(async path => {
+      if (path === '/account/members/directory') throw new Error('offline');
+      return beforeChange(path);
+    });
+    fireEvent.click(refresh());
+    expect(await screen.findByText('The plan could not be loaded.')).toBeVisible();
+    expect(screen.queryByText('Active')).toBeNull();
+    fireEvent.click(refresh());
+    expect(await screen.findByText('Seat usage could not be loaded.')).toBeVisible();
+    expect(screen.queryByText('Seats by app')).toBeNull();
+  });
+
+  it('drops previous billing documents and controls if access has changed', async () => {
+    fetches.call.mockImplementation(async path => beforeChange(path));
+    render(<BillingPreview />);
+    expect(await screen.findByText(/One invoice is unpaid/)).toBeVisible();
+    fetches.call.mockRejectedValue({ status: 403 });
+    fireEvent.click(refresh());
+    expect(await screen.findByText(/can view these billing documents/)).toBeVisible();
+    expect(screen.queryByText('Change reminder settings')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText(/Nothing unpaid|One invoice is unpaid/)).toBeNull();
+  });
+});

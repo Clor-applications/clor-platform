@@ -2,6 +2,9 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 
 import { seesAccountInvoices } from '../billing/invoiceAccess.js';
+import { authorize } from '../middleware/rbac.js';
+import { PermissionAction } from '../constants/enums.js';
+import { workspaceIntegrations } from '../services/workspace/integrations.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { accountRoleOf } from '../services/accountMembership.js';
@@ -9,7 +12,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { REQUEST_ID } from '../utils/log.js';
 import { cleanScreenshot, screenshotInput } from '../services/support/screenshot.js';
-import { APPS, CATEGORIES, ExistingPaymentTicketError, paymentTicketFor, TicketError, customerCheck, customerReply, customerSolved, customerTicket, customerTicketPage, nextTime, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
+import { APPS, CATEGORIES, ExistingReaderTicketError, readerDetails, ticketCode, ExistingPaymentTicketError, paymentTicketFor, TicketError, customerCheck, customerReply, customerSolved, customerTicket, customerTicketPage, nextTime, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
 
 /**
  * Help and support in the Workspace (Ops plan P1, customer tickets). Anyone
@@ -26,6 +29,7 @@ const wholeAccount = async (req: any) => {
 };
 
 const fail = (res: any, e: unknown) => {
+  if (e instanceof ExistingReaderTicketError) return res.status(e.status).json({ error: e.message, code: 'READER_TICKET_EXISTS', ticket: e.ticket });
   if (e instanceof ExistingPaymentTicketError) return res.status(e.status).json({ error: e.message, code: 'PAYMENT_TICKET_EXISTS', ticket: e.ticket });
   if (e instanceof TicketError) return res.status(e.status).json({ error: e.message });
   throw e;
@@ -49,6 +53,33 @@ const openSchema = z.object({
     .nullable()
     .transform((v) => v || null)
     .refine((v) => v === null || REQUEST_ID.test(v), 'That does not look like an error code. Copy it exactly as shown, or leave it empty.'),
+});
+
+const readerQuestion = z.strictObject({
+  orgId: z.string().min(1).max(100), deviceId: z.string().min(1).max(100),
+  version: z.string().regex(/^[a-f0-9]{64}$/), submissionId: z.uuid(),
+  share: z.literal(true), engineeringConsent: z.boolean(), body: z.string().trim().min(10).max(2000),
+});
+const mayReadConnections = async (req: Request) => !req.tenant!.supportGrant &&
+  !(await authorize(req, 'SETTINGS', PermissionAction.VIEW, 'Company Profile'));
+
+// A separate path stops older servers silently dropping a reviewed attachment.
+supportRouter.post('/support/reader-ticket', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const parsed = readerQuestion.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Check the message and agree to share the reader details.' });
+  const { orgId, deviceId, version, submissionId, body, engineeringConsent } = parsed.data;
+  if (orgId !== req.tenant!.orgId || !await mayReadConnections(req)) {
+    return res.status(403).json({ error: 'Ask a company administrator to review this reader in Integrations.' });
+  }
+  const { integrations } = await workspaceIntegrations(req);
+  const current = integrations.find(i => i.key === 'readers')?.parts.find(p => p.help?.deviceId === deviceId)?.help;
+  try {
+    const t = await openTicket({ accountId: req.tenant!.accountId, orgId, userId: req.auth!.userId, body, submissionId,
+      subject: 'Check missing attendance punches', category: 'PROBLEM', app: 'attendance', urgent: false,
+      requestId: null, engineeringConsent, reader: { deviceId, version, current } });
+    res.status(t.replayed ? 200 : 201).json({ ticket: { id: t.id, code: ticketCode(t.number) }, replayed: t.replayed });
+  } catch (e) { fail(res, e); }
 });
 
 supportRouter.get('/support/payment-ticket/:invoiceId', async (req, res) => {
@@ -101,10 +132,30 @@ supportRouter.post('/support/tickets', async (req, res) => {
   }
 });
 
+type CustomerTicket = Awaited<ReturnType<typeof ticketForCustomer>>;
+
+// Account-wide ticket access allows conversation, but a reader result must be
+// checked in the reporting company by someone allowed to see the original report.
+const canConfirm = async (req: Request, t: CustomerTicket) =>
+  !t.readerReport || (t.orgId === req.tenant!.orgId && await mayReadConnections(req));
+
+async function customerDetail(req: Request, t: CustomerTicket) {
+  const ticket = await customerTicket(t);
+  if (!t.readerReport) return ticket;
+  return await canConfirm(req, t) ? { ...ticket, ...readerDetails(t) } : { ...ticket, canConfirm: false };
+}
+
+async function requireConfirmationAccess(req: Request, t: CustomerTicket) {
+  if (!await canConfirm(req, t)) {
+    throw new TicketError('Open the ticket in the company that reported the issue or ask its administrator to check the result.', 403);
+  }
+}
+
 supportRouter.get('/support/tickets/:id', async (req, res) => {
   try {
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, await wholeAccount(req), String(req.params.id));
-    res.json({ ticket: await customerTicket(t) });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ ticket: await customerDetail(req, t) });
   } catch (e) {
     fail(res, e);
   }
@@ -150,7 +201,7 @@ supportRouter.post('/support/tickets/:id/reply', async (req, res) => {
     const all = await wholeAccount(req);
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, String(req.params.id));
     const replayed = await customerReply(t, req.auth!.userId, parsed.data.body, parsed.data.submissionId, parsed.data.reviewedAt);
-    res.json({ ...(replayed && { replayed }), ticket: await customerTicket(await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
+    res.json({ ...(replayed && { replayed }), ticket: await customerDetail(req, await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }
@@ -163,8 +214,9 @@ supportRouter.post('/support/tickets/:id/solved', async (req, res) => {
   try {
     const all = await wholeAccount(req);
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, String(req.params.id));
+    await requireConfirmationAccess(req, t);
     await customerSolved(t, parsed.data.reviewedAt);
-    res.json({ ticket: await customerTicket(await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
+    res.json({ ticket: await customerDetail(req, await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }
@@ -184,9 +236,10 @@ supportRouter.post('/support/tickets/:id/check', async (req, res) => {
     const { accountId } = req.tenant!;
     const { userId } = req.auth!;
     const t = await ticketForCustomer(accountId, userId, all, String(req.params.id));
+    await requireConfirmationAccess(req, t);
     const { result, reviewedAt, note } = parsed.data;
     const replayed = await customerCheck(t, userId, result, reviewedAt, note, parsed.data.submissionId);
-    res.json({ ...(replayed && { replayed }), ticket: await customerTicket(await ticketForCustomer(accountId, userId, all, t.id)) });
+    res.json({ ...(replayed && { replayed }), ticket: await customerDetail(req, await ticketForCustomer(accountId, userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }
@@ -211,7 +264,7 @@ supportRouter.post('/support/tickets/:id/engineering-consent', async (req, res) 
       data: { engineeringConsentAt: input.data.allow ? now : null, updatedAt: now },
     }));
     if (!changed.count) return res.status(409).json({ error: 'Refresh this ticket before changing sharing.' });
-    res.json({ ticket: await customerTicket(await ticketForCustomer(accountId, userId, all, t.id)) });
+    res.json({ ticket: await customerDetail(req, await ticketForCustomer(accountId, userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }

@@ -11,6 +11,11 @@ const hour = value => (value % 12 || 12) + (value >= 12 ? ' pm' : ' am');
 function Period({ period: p, openInvoice }) {
   const inv = p.invoice;
   const ended = p.ended;
+  if (p.priceCheck && !inv) return <div className="grid gap-2">
+    <h2 className="ws-h2">Renewal price needs confirmation</h2>
+    <p>The offer does not cover the period starting {day(p.date)}. We need to confirm the regular plan price before billing you, including any add-ons.</p>
+    <p className="ws-billing-note">Please wait for a confirmed invoice before paying. This check leaves your plan unchanged.</p>
+  </div>;
   const label = p.trial ? 'Free trial' : inv ? 'Renewal invoice' : p.stopping || p.paused ? 'Renewal status' : 'Estimated next bill';
   return <div className="grid gap-2">
     <h2 className="ws-h2">{label}</h2>
@@ -32,6 +37,10 @@ function Period({ period: p, openInvoice }) {
       <p>Includes current add-ons and GST. This amount is for a later period.</p>
     </div>}
     {p.stopping && inv && inv.status === 'ISSUED' && <p>Turning renewal off leaves this invoice in place. Check with Billing before paying if you expected it to be cancelled.</p>}
+    {inv?.status === 'ISSUED' && inv.paymentStarted && !inv.held && <div className="ws-notice">
+      <p>A payment link was created. Open this invoice and choose Check payment status.</p>
+      <p>Do not pay again if money left your account or payment is pending. Ask Billing if you are unsure.</p>
+    </div>}
     {inv?.held ? <p className="ws-notice">Finance is checking this payment. Please do not pay again.</p> :
       inv?.status === 'ISSUED' && inv.due ? <p>Due {day(inv.due)}</p> : inv?.status === 'PAID' ? <p>Paid</p> : null}
     {inv && <button className="ws-name-link justify-self-start" onClick={() => openInvoice(inv.id)}>Open invoice {inv.number}</button>}
@@ -40,7 +49,7 @@ function Period({ period: p, openInvoice }) {
 
 const sameChoices = (a, b) => ['trials', 'renewals', 'fromHour', 'untilHour'].every(key => a[key] === b[key]);
 
-function Delivery({ data, reload }) {
+function Delivery({ data, reload, onEditing, refreshing }) {
   const [form, setForm] = useState(data.preferences);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,6 +58,11 @@ function Delivery({ data, reload }) {
   const pref = data.preferences;
   const conflict = form.version !== pref.version || refused;
   const dirty = !sameChoices(form, pref);
+  const editing = data.mayEdit && (dirty || busy || uncertain || conflict);
+  useEffect(() => {
+    onEditing?.(Boolean(editing));
+    return () => onEditing?.(false);
+  }, [editing, onEditing]);
   const invalid = form.fromHour >= form.untilHour;
   const change = key => e => setForm({ ...form, [key]: e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value) });
   async function save(e) {
@@ -70,17 +84,24 @@ function Delivery({ data, reload }) {
     }
   }
   return <div className="grid gap-2">
+    {!refreshing && data.period?.priceCheck && !data.period.invoice && (data.mayEdit
+      ? <button type="button" className="ws-link justify-self-start" disabled={editing}
+          onClick={() => requestOpenScreen('support', { renewalPrice: true })}>Ask Billing to check the price</button>
+      : <p>Ask the account owner to check the price with Billing.</p>)}
     <h2 className="ws-h2">Reminder emails</h2>
-    <p className="ws-billing-note">{[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || 'Off'}
+    <p className="ws-billing-note">Saved for this account · {[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || <strong>Off</strong>}
       {(pref.trials || pref.renewals) && ' · ' + hour(pref.fromHour) + ' to ' + hour(pref.untilHour) + ' IST'}</p>
-    {data.declined ? <div>
+    {!refreshing && (data.declined ? <div>
       <p>Follow-ups have stopped for this period. Changing email settings won’t restart them.</p>
       {data.mayEdit && !data.period?.stopping && !data.period?.paused &&
         <button type="button" className="ws-link" disabled={busy || dirty || uncertain || conflict}
           onClick={() => requestOpenScreen('support', { billingCallback: true })}>Ask about a callback</button>}
       {data.mayEdit && (dirty || uncertain || conflict) && <p>Finish reviewing your email choices before leaving this page.</p>}
     </div> :
-      data.dates?.length > 0 && <p>Earliest next reminder · {day(data.dates[0])}</p>}
+      data.trialNotice === 'UNAVAILABLE' ? <p className="ws-notice">No trial email is expected. The account allows reminders, but delivery is unavailable. Use the trial date above or ask Support to check delivery.</p> :
+      data.dates?.length > 0 && <p>{data.trialNotice === 'ENDED' ? 'Trial end notice · Earliest date' :
+        data.trialNotice === 'ENDING' ? 'Earliest trial reminder' : 'Earliest next reminder'} · {day(data.dates[0])}
+        {data.trialNotice === 'ENDED' && '. This notice comes after the trial ends.'}</p>)}
     {data.mayEdit ? <details>
       <summary className="ws-name-link cursor-pointer">Change reminder settings</summary>
       <form className="grid gap-3 mt-3" onSubmit={save}>
@@ -111,7 +132,7 @@ function Delivery({ data, reload }) {
   </div>;
 }
 
-export function RenewalPanel({ openInvoice, refresh = 0 }) {
+export function RenewalPanel({ openInvoice, onEditing, refresh = 0 }) {
   const [state, setState] = useState(null);
   const [request, setRequest] = useState({});
   const reload = (check = {}) => { setState(null); setRequest({ ...check, refresh }); };
@@ -130,6 +151,6 @@ export function RenewalPanel({ openInvoice, refresh = 0 }) {
     : 'Your current choices differ from what you submitted. Review the saved choices below before making another change.');
   return <section className="ws-billing-summary" aria-label="Renewal and reminders" style={{ overflowWrap: 'anywhere' }}>
     {state.refresh !== refresh ? <p role="status">Checking your next bill…</p> : state.period ? <Period period={state.period} openInvoice={openInvoice} /> : <p>No subscription to renew.</p>}
-    <div>{result && <p role="status">{result}</p>}<Delivery data={state} reload={reload} /></div>
+    <div>{result && <p role="status">{result}</p>}<Delivery data={state} refreshing={state.refresh !== refresh} reload={reload} onEditing={onEditing} /></div>
   </section>;
 }

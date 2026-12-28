@@ -190,7 +190,95 @@ describe('saved replies', () => {
   }, 90_000);
 });
 
+// Reports include other accounts from the same test run. Read every page of the
+// selected version and reconcile the totals just as the download does.
+async function insightDetail(viewer: Awaited<ReturnType<typeof staff>>, records: string) {
+  const rows: { id: string; accountId: string; amount: number | null; needsPrice?: boolean }[] = [];
+  let offset = 0;
+  for (;;) {
+    const { body } = await request(app).get('/api/ops/insights').set(viewer.h).query({ records, offset }).expect(200);
+    expect(body).toMatchObject({ version: records, offset });
+    expect(body.rows.length).toBeGreaterThan(0);
+    rows.push(...body.rows);
+    if (body.next === null) {
+      expect(rows).toHaveLength(body.count);
+      expect(new Set(rows.map(row => row.id)).size).toBe(body.count);
+      expect(rows.filter(row => row.needsPrice)).toHaveLength(body.needsPrice);
+      expect(rows.reduce((sum, row) => sum + (row.amount ?? 0), 0)).toBe(body.amount);
+      return { rows, amount: body.amount };
+    }
+    expect(body.next).toBe(rows.length);
+    expect(body.next).toBeLessThan(body.count);
+    offset = body.next;
+  }
+}
+
 describe('insights', () => {
+  it('keeps an expired offer without a regular price out of confirmed revenue without reporting it as free', async ({ onTestFinished }) => {
+    const viewer = await staff('READ_ONLY');
+    const { accountId } = await company('check-price');
+    // Trial subscriptions count towards the People report even though they add no revenue.
+    // Put the account under review beyond the first 100 results, even in an empty database.
+    const prefix = 'a-trial-' + rnd() + '-';
+    const ids = Array.from({ length: 100 }, (_, i) => prefix + i);
+    onTestFinished(() => db(async () => {
+      await platformPrisma.subscription.deleteMany({ where: { id: { in: ids } } });
+      await platformPrisma.account.deleteMany({ where: { id: { in: ids } } });
+    }));
+    await db(async () => {
+      await platformPrisma.account.createMany({ data: ids.map(id => ({ id, name: id })) });
+      await platformPrisma.subscription.createMany({ data: ids.map(id => ({ id, accountId: id, status: 'trialing' })) });
+      await platformPrisma.subscriptionItem.createMany({ data: ids.map(subscriptionId => ({ subscriptionId, appCode: 'people' })) });
+    });
+    const path = '/api/ops/insights';
+    const report = async () => (await request(app).get(path).set(viewer.h).expect(200)).body;
+    const subscriptions = async () => (await request(app).get('/api/ops/subscriptions').set(viewer.h).expect(200)).body.summary;
+    const rows = (records: string) => request(app).get(path).set(viewer.h).query({ records });
+    await db(() => platformPrisma.subscription.deleteMany({ where: { accountId } }));
+    const before = await report();
+    const initial = await subscriptions();
+    const expired = new Date(Date.now() - 86400000);
+    await db(() => platformPrisma.subscription.create({ data: {
+      accountId, status: 'active', planName: 'Growth', periodAmount: 90001, billingInterval: 'month',
+      offerEndsAt: expired, listAmount: null, items: { create: [{ appCode: 'people' }] },
+    } }));
+    const report1 = await report();
+    const active = await insightDetail(viewer, report1.checks['state.active']);
+    expect(active.rows.find(r => r.accountId === accountId)).toMatchObject({ amount: null, needsPrice: true });
+    const people = await insightDetail(viewer, report1.checks['app.people']);
+    expect(people.rows.findIndex(r => r.accountId === accountId)).toBeGreaterThanOrEqual(100);
+    expect(people.rows.find(r => r.accountId === accountId)).toMatchObject({ amount: null, needsPrice: true });
+    expect(report1.mrr).toBe(before.mrr);
+    expect(report1.paying).toBe(before.paying);
+    expect(report1.needsPrice).toBe(before.needsPrice + 1);
+    const prices = await insightDetail(viewer, report1.checks.prices);
+    expect(prices.rows.find(r => r.accountId === accountId)).toMatchObject({ amount: null, status: 'active', plan: 'Growth', at: expired.toISOString() });
+    expect((await subscriptions()).activeNeedsPrice).toBe(initial.activeNeedsPrice + 1);
+
+    const update = (data: { status?: string; listAmount?: number | null; offerEndsAt?: Date }) =>
+      db(() => platformPrisma.subscription.update({ where: { accountId }, data }));
+    await update({ listAmount: 0 });
+    await rows(report1.checks.prices).expect(409);
+    await rows(report1.checks['app.people']).expect(409);
+    const free = await report();
+    expect(free.needsPrice).toBe(before.needsPrice);
+    const confirmed = await insightDetail(viewer, free.checks['state.active']);
+    expect(confirmed.rows.find(r => r.accountId === accountId)?.amount).toBe(0);
+    const priced = await insightDetail(viewer, free.checks['app.people']);
+    expect(priced.rows.find(r => r.accountId === accountId)?.amount).toBe(0);
+    await update({ listAmount: 120001 });
+    expect((await report()).mrr).toBe(before.mrr + 120001);
+    await update({ listAmount: null, offerEndsAt: new Date(Date.now() + 86400000) });
+    expect((await report()).mrr).toBe(before.mrr + 90001);
+    await update({ offerEndsAt: expired, status: 'past_due' });
+    const late = await report();
+    expect(late.needsPrice).toBe(before.needsPrice + 1);
+    expect((await subscriptions()).pastDueNeedsPrice).toBe(initial.pastDueNeedsPrice + 1);
+    await update({ status: 'cancelled' });
+    await rows(late.checks.prices).expect(409);
+    expect((await report()).needsPrice).toBe(before.needsPrice);
+  }, 90_000);
+
   it('counts recurring revenue from priced subscriptions, a yearly price spread over twelve', async () => {
     expect(lastMonths(new Date('2026-12-31T18:30:00Z'), 2)).toEqual(['2026-12', '2027-01']);
     expect(lastMonths(new Date('2026-11-14T00:00:00Z'), 3)).toEqual(['2026-09', '2026-10', '2026-11']);
@@ -309,7 +397,7 @@ describe('Insights records', () => {
     const summary = (await request(app).get(path).set(viewer.h).expect(200)).body;
     expect(summary.byApp.reduce((n: number, app: { mrr: number }) => n + app.mrr, 0)).toBe(summary.mrr);
     for (const key of ['state.active', 'app.unassigned', 'plan.Desk', 'paying']) {
-      const detail = (await request(app).get(path).set(viewer.h).query({ records: summary.checks[key] }).expect(200)).body;
+      const detail = await insightDetail(viewer, summary.checks[key]);
       expect(detail.rows).toContainEqual(expect.objectContaining({ accountId, amount: 12501 }));
       if (key === 'paying') expect(detail.amount).toBe(summary.mrr);
     }

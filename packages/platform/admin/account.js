@@ -20,12 +20,12 @@ export const listInvitations = ({ view, email, q, page, pageSize } = {}) => {
 };
 export const createInvitation = (body) => apiFetch('/account/invitations', { method: 'POST', body, ...opts });
 export const resendInvitation = (id, reviewedSendCount) => apiFetch(`/account/invitations/${encodeURIComponent(id)}/resend`, { method: 'POST', body: { reviewedSendCount }, ...opts });
-export const revokeInvitation = (id) => apiFetch(`/account/invitations/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: {}, ...opts });
+export const revokeInvitation = (id, reviewedSendCount) => apiFetch(`/account/invitations/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: { reviewedSendCount }, ...opts });
 
 /* W-3: the invited person's side, before they belong to any company (no company headers). */
 export const previewInvitation = (token) => apiFetch('/invitations/preview', { method: 'POST', body: { token }, skipAuth: true });
 export const acceptInvitationNew = (token, fullName, password) => apiFetch('/invitations/accept', { method: 'POST', body: { token, fullName, password }, skipAuth: true });
-export const acceptInvitationSignedIn = (token) => apiFetch('/invitations/accept-signed-in', { method: 'POST', body: { token }, skipAuth: true });
+export const acceptInvitationSignedIn = (token) => apiFetch('/invitations/accept-signed-in', { method: 'POST', body: { token }, skipCompanyHeaders: true });
 
 /* W-4: the account's people. */
 export const memberDirectory = () => apiFetch('/account/members/directory', opts);

@@ -34,13 +34,13 @@ export default function AttendanceGuide({ practice }) {
   const [complete, setComplete] = useState(false);
   const [label, instruction] = observations[observation];
   const checked = observation === 'empty' && matched && complete && !practice;
-  const next = checked ? 'Both checks were ticked. Ask Support to confirm the evidence with the office, record the result in the ticket and decide whether to close it.' : instruction;
+  const next = checked ? 'Both checks were ticked. Ask Support to compare the results with the office. Keep the ticket open until the client confirms recovery there.' : instruction;
   const summary = (practice ? 'Practice only. ' : '') + 'Attendance delay. ' + label + '. ' + next;
   return <div className="con-queue">
     <h3>Check delayed attendance</h3>
     <p>The office connector sends clock-ins and clock-outs to CLOR. Records waiting to be sent form a queue. Missing entries can change pay. If payroll is due soon, call Support and the engineer on duty now.</p>
     <ol>
-      <li>Ask Support to open the customer in Ops → Connections. A viewer can follow this guide. Only staff with access should open the customer record.</li>
+      <li>Ask Support to open the customer in Ops → Connections. Compare the ticket’s Reader report at opening with current results. Keep the same ticket even after a lost reply. A viewer can follow this guide. Only staff with access should open the customer record.</li>
       <li>Compare the time and count on two consecutive queue reports. Last contact only means the connector called in. If the report time has not advanced, choose “Old or missing report”.</li>
       <li>Keep the connector running. Do not clear the queue, repeat an import or ask for passwords. Keep employee details out of the handover.</li>
     </ol>

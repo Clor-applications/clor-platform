@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from './api';
+import { serviceCheck } from './operatorStatus';
 import DeveloperHome from './DeveloperHome';
 import Knowledge from './Knowledge';
 import Overview from './Overview';
@@ -34,12 +35,20 @@ afterEach(() => {
 });
 
 describe('Daily overview', () => {
+  it('keeps the original task in review when the alarm clears before verification', async () => {
+    vi.mocked(api.incidents).mockResolvedValue({ ...alarms, alarms: [{ ...alarms.alarms[0], state: 'OK', changedAt: at + 1000 }] });
+    render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} />);
+    const checks = within(await screen.findByRole('list', { name: 'Recent health checks' }));
+    expect(await checks.findByRole('link', { name: /API Needs retest/ })).toHaveAttribute('href', '/monitoring?incident=books-demo');
+  });
+
   it('prioritizes one tracked firing alarm and links to its incident, guide, check and release', async () => {
     const go = vi.fn();
     render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);
     const queue = within(await screen.findByRole('region', { name: 'Needs attention' }));
     const checks = within(await screen.findByRole('list', { name: 'Recent health checks' }));
-    expect(checks.getByRole('link', { name: /API Working/ })).toHaveAttribute('href', '/overview');
+    expect(await checks.findByRole('link', { name: /API Warning active/ })).toHaveAttribute('href', '/monitoring?incident=books-demo');
+    expect(checks.queryByText('Working')).toBeNull();
     const incident = await queue.findByRole('link', { name: 'Open incident' });
     expect(incident.getAttribute('href')).toBe('/monitoring?incident=books-demo');
     expect(queue.getAllByRole('listitem')[0].textContent).toContain('Opened by Engineer');
@@ -73,6 +82,7 @@ describe('Daily overview', () => {
     expect(screen.queryByText('rel-012abcd')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent health checks' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Find by ticket' })).toHaveAttribute('href', '/monitoring?focus=ticket');
   });
 
   it('opens a client guide without putting the full call description in the address', async () => {
@@ -111,8 +121,9 @@ describe('Daily overview', () => {
     const select = screen.getByRole('combobox', { name: 'What does the CLOR invoice say?' });
     for (const [value, words] of [
       ['Payment under review', /Leave this invoice out of reminders/],
-      ['Check payment', /does not prove that money moved/],
+      ['Check payment', /does not prove that money moved.*Plan & seats.*Check payment status.*same invoice/],
       ['Paid', /second charge/],
+      ['Paid but an attempt failed', /Do not ask for another payment.*Failed attempts.*two debits/],
       ['Due, unpaid or overdue', /before sending a reminder/],
       ['Cancelled', /Do not pay a cancelled invoice/],
       ['Cannot find it', /without asking for a screenshot/],
@@ -155,6 +166,24 @@ describe('Daily overview', () => {
   });
 });
 
+describe('Shared service results', () => {
+  const apiRow = overview.rows[0];
+  it('distinguishes a later warning from the previous incident', () => {
+    const data = { ...alarms, alarms: [{ ...alarms.alarms[0], changedAt: at + 1 }] };
+    expect(serviceCheck(apiRow, { data })).toMatchObject({ state: 'Warning active', monitor: '/monitoring?alarm=clor-api-errors' });
+  });
+
+  it('preserves a failed check and limits a successful result to what was checked', () => {
+    const failed = { ...apiRow, tone: 'bad', state: 'Not answering' };
+    expect(serviceCheck(failed, { data: alarms })).toBe(failed);
+    const data = { ...alarms, alarms: [{ id: 'clor-db-busy', state: 'ALARM' }], incidents: [{ ...alarms.incidents[0], step: 'VERIFIED' }] };
+    expect(serviceCheck(apiRow, { data })).toMatchObject({ state: 'Responding', tone: 'ok' });
+    expect(serviceCheck(apiRow, { data: alarms, error: new Error('Expired') })).toMatchObject({ state: 'Responding', tone: 'none' });
+    expect(serviceCheck(apiRow, { data: { ...data, incidents: undefined } }).tone).toBe('none');
+    expect(serviceCheck(apiRow, { data: { ...data, alarms: [{ state: 'UNKNOWN' }] } }).tone).toBe('none');
+  });
+});
+
 describe('Platform status', () => {
   it('clears previously healthy results after a failed refresh and retries', async () => {
     vi.mocked(api.overview).mockResolvedValue({ rows: [overview.rows[0]] });
@@ -163,9 +192,9 @@ describe('Platform status', () => {
     vi.mocked(api.overview).mockRejectedValueOnce(new Error('Service offline'));
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('Service offline')).toBeTruthy();
-    expect(screen.queryByText('Working')).toBeNull();
+    expect(screen.queryByText('Responding')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Working')).toBeTruthy();
+    expect(await screen.findByText('Responding')).toBeTruthy();
   });
 });
 
@@ -317,4 +346,22 @@ describe('Console guidance for the signed-in role', () => {
     view.rerender(<Knowledge go={go} />);
     expect(screen.getByLabelText('Search articles')).toHaveFocus();
   });
+});
+
+it('directs the Viewer to the exact open incident for a client retest and withholds it when the readings differ', async () => {
+  const clearedAt = at + 10000;
+  vi.mocked(api.incidents).mockResolvedValue({ ...alarms, preview: false, alarms: [{ ...alarms.alarms[0], state: 'OK', changedAt: clearedAt }] });
+  const home = time => {
+    const events = [{ id: 'incident:1', kind: 'INCIDENT', incidentId: 'books-demo', alarmId: 'clor-api-errors', alarmState: 'OK', clearedAt: time }];
+    return <DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} notifications={{ events, data: { events } }} />;
+  };
+  const { rerender } = render(home(clearedAt));
+  expect(await screen.findByRole('link', { name: 'Review recovery' })).toHaveAttribute('href', '/monitoring?incident=books-demo');
+  expect(screen.getByText(/Ask support to confirm the original task/)).toBeVisible();
+  expect(screen.getByText('Check recovery')).toBeVisible();
+  rerender(home(clearedAt + 30000));
+  expect(screen.queryByText('Check recovery')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Review recovery' })).toBeNull();
+  expect(screen.getByText('Confirm the latest incident update')).toBeVisible();
+  expect(screen.getByRole('link', { name: /API Confirm status/ })).toHaveAttribute('href', '/monitoring');
 });

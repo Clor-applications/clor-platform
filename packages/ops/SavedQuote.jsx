@@ -1,3 +1,4 @@
+import { demoRead } from './demoRead';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { Err, ReasonDrawer, appsText, errorWords } from './kit';
@@ -106,7 +107,7 @@ export function QuoteCheck({ data, estimate, conflict, openRequest }) {
     setError('');
     setLatest(null);
     try {
-      const result = await opsDemoRequest(data.request.id);
+      const result = await demoRead(opsDemoRequest(data.request.id));
       if (result?.request?.id !== data.request.id || result.account?.id !== data.account?.id ||
         !(result.quote === null || (result.quote?.id && result.quote.deal?.plan && result.quote.deal.tax))) {
         setError('We could not verify the company and quote. Ask Billing to check the demo request.');
@@ -161,7 +162,7 @@ export function SavedQuote({ data, billing, reload, preview }) {
     setBusy(true);
     setReview(null);
     try {
-      setReview(await opsDealQuote(account.id, body));
+      setReview(await demoRead(opsDealQuote(account.id, body)));
     } catch (e) {
       setError(errorWords(e, 'check this price') + ' Reopen the request or use Preview price to check other offers.');
     } finally {

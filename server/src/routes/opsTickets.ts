@@ -1,3 +1,4 @@
+import { lockWorkOwner, workOwners } from '../services/ops/workOwners.js';
 import { transcriptionConfigured } from '../services/aiWorkspace/transcribe.js';
 import { draftHandler } from './aiWorkspace.js';
 import { draftAvailable } from '../services/aiWorkspace/support.js';
@@ -6,12 +7,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
-import { operatorUserIds, requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { signSupportReport } from '../services/consoleGrant.js';
-import { clearConfirmation, clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
+import { clearConfirmation, clearFollowUp, nextTime, needsCheck, readerUnconfirmed, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -83,7 +84,7 @@ opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
         select: { id: true },
       })) calls = 'paused';
     }
-    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }), ...(calls && { calls, transcription: calls === 'enabled' && transcriptionConfigured() }) } });
+    res.json({ ticket: { ...await staffTicket(t, res.locals.operatorRole), ...(canDraft && { canDraft: true }), ...(calls && { calls, transcription: calls === 'enabled' && transcriptionConfigured() }) } });
   }),
 );
 
@@ -140,7 +141,7 @@ opsTicketsRouter.post('/ops/tickets', requireOperatorRole('SUPPORT'), requireOpe
       return { status: 201, ticket } as const;
     });
     if ('error' in made) return res.status(made.status).json({ error: made.error });
-    res.status(made.status).json({ ticket: await staffTicket(made.ticket) });
+    res.status(made.status).json({ ticket: await staffTicket(made.ticket, res.locals.operatorRole) });
   }),
 );
 
@@ -160,8 +161,8 @@ opsTicketsRouter.post('/ops/tickets/:id/engineering', requireOperatorRole('SUPPO
     if (!['OPEN', 'WAITING'].includes(t.status) || Date.parse(parsed.data.reviewedAt) !== +t.updatedAt)
       return res.status(409).json({ error: 'Refresh the ticket before preparing a report.' });
     const report = { code: ticketCode(t.number), app: t.app, reportedAt: +t.createdAt, symptom: parsed.data.symptom, requestId: t.requestId };
-    const handover = signSupportReport(report);
-    if (!handover) return res.status(503).json({ error: 'Engineering handovers are not set up. Ask the Console owner to check the CLOR connection.' });
+    const issued = signSupportReport(report);
+    if (!issued) return res.status(503).json({ error: 'Engineering handovers are not set up. Ask the Console owner to check the CLOR connection.' });
     const now = nextTime(t);
     const saved = await platformPrisma.$transaction(async tx => {
       const change = await tx.supportTicket.updateMany({ where: { id: t.id, updatedAt: t.updatedAt }, data: { handoverAt: now, updatedAt: now } });
@@ -171,7 +172,7 @@ opsTicketsRouter.post('/ops/tickets/:id/engineering', requireOperatorRole('SUPPO
       return true;
     });
     if (!saved) return res.status(409).json({ error: 'The ticket changed. Refresh it before continuing.' });
-    res.json({ handover, handoverAt: now });
+    res.json({ ...issued, handoverAt: now });
   }),
 );
 
@@ -204,25 +205,15 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
     }
     if (!r.replayed) await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), keepWithSupport: Boolean(parsed.data.keepWithSupport), told: r.told }, { customerLog: false });
     const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: ticketDetails });
-    res.json({ ticket: await staffTicket(fresh), told: r.told, ...(r.replayed && { replayed: true }) });
+    res.json({ ticket: await staffTicket(fresh, res.locals.operatorRole), told: r.told, ...(r.replayed && { replayed: true }) });
   }),
 );
-
-const supportAccess = () => ({
-  isActive: true, totpEnabledAt: { not: null },
-  OR: [{ id: { in: [...operatorUserIds()] } }, { platformOperator: { active: true, role: { in: ['SUPPORT', 'SUPER_ADMIN'] } } }],
-});
 
 opsTicketsRouter.get('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'), (req, res) =>
   outsideTenant('ops: eligible ticket owners', async () => {
     res.set('Cache-Control', 'private, no-store');
-    const users = await platformPrisma.user.findMany({
-      where: supportAccess(), select: { id: true, fullName: true, email: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
-    });
-    res.json({ owners: users.map(u => {
-      const duplicate = users.some(other => other.id !== u.id && other.fullName === u.fullName);
-      return { id: u.id, name: !u.fullName ? u.email : duplicate ? u.fullName + ' (' + u.email + ')' : u.fullName };
-    }) });
+    const team = await workOwners('ticket');
+    res.json({ owners: team.map(({ userId, name }) => ({ id: userId, name })) });
   }),
 );
 
@@ -231,6 +222,8 @@ const nextActions = {
 };
 const planSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('clear'), reviewedAt: z.iso.datetime() }),
+  z.strictObject({ action: z.literal('transfer'), reviewedAt: z.iso.datetime(),
+    previousOwnerId: z.string().min(1).max(64).nullable(), assignedOperatorId: z.string().min(1).max(64) }),
   z.strictObject({ action: z.literal('schedule'), reviewedAt: z.iso.datetime(), assignedOperatorId: z.string().min(1).max(64),
     task: z.enum(Object.keys(nextActions) as (keyof typeof nextActions)[]), dueAt: z.iso.datetime() }),
 ]);
@@ -244,21 +237,31 @@ opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
     if (Date.parse(plan.reviewedAt) !== +t.updatedAt || !['OPEN', 'WAITING'].includes(t.status))
       return res.status(409).json({ error: 'The ticket changed. Refresh it and review the latest reply and owner.' });
+    if (plan.action === 'transfer' && (plan.previousOwnerId !== t.assignedOperatorId || plan.assignedOperatorId === t.assignedOperatorId))
+      return res.status(409).json({ error: 'Check the current owner and choose a different person.' });
     if (plan.action === 'schedule' && Date.parse(plan.dueAt) <= Date.now())
       return res.status(400).json({ error: 'Choose a future time in India.' });
     const result = await platformPrisma.$transaction(async tx => {
       let note = 'Follow-up removed. The ticket stayed open.';
-      if (plan.action === 'schedule') {
-        const owner = await tx.user.findFirst({ where: { ...supportAccess(), id: plan.assignedOperatorId }, select: { fullName: true } });
+      if (plan.action !== 'clear') {
+        const owner = await lockWorkOwner(tx, 'ticket', plan.assignedOperatorId);
         if (!owner) return 'unavailable';
-        const deadline = new Date(plan.dueAt).toLocaleString('en-IN', {
+        const due = plan.action === 'schedule' ? new Date(plan.dueAt) : t.followUpAt;
+        const task = plan.action === 'schedule' ? plan.task : t.followUpAction;
+        const deadline = due?.toLocaleString('en-IN', {
           timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
         });
-        note = [nextActions[plan.task], owner.fullName || 'Support', deadline + ' IST'].join(' · ');
+        const name = owner.fullName || 'Support';
+        if (plan.action === 'schedule') note = [nextActions[plan.task], name, deadline + ' IST'].join(' · ');
+        else {
+          const action = task && nextActions[task as keyof typeof nextActions];
+          note = 'Assigned to ' + name + ' · ' + (deadline ? (action || 'Follow-up') + ' · ' + deadline + ' IST' : 'No follow-up scheduled');
+        }
       }
-      const to = plan.action === 'clear' ? clearFollowUp : {
-        assignedOperatorId: plan.assignedOperatorId, followUpAt: plan.dueAt, followUpAction: plan.task,
-      };
+      // A handover preserves even overdue and sub-minute deadlines exactly as recorded.
+      const to = plan.action === 'clear' ? clearFollowUp
+        : plan.action === 'transfer' ? { assignedOperatorId: plan.assignedOperatorId }
+          : { assignedOperatorId: plan.assignedOperatorId, followUpAt: plan.dueAt, followUpAction: plan.task };
       const changed = await tx.supportTicket.updateMany({
         where: { id: t.id, updatedAt: t.updatedAt, status: t.status, assignedOperatorId: t.assignedOperatorId },
         data: { ...to, updatedAt: nextTime(t) },
@@ -271,7 +274,7 @@ opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'
     });
     if (result === 'unavailable') return res.status(409).json({ error: 'That person cannot take this ticket. Refresh and choose another owner.' });
     if (!result) return res.status(409).json({ error: 'The ticket changed. Refresh and check the owner and deadline.' });
-    res.json({ ticket: await staffTicket(result) });
+    res.json({ ticket: await staffTicket(result, res.locals.operatorRole) });
   }),
 );
 
@@ -295,6 +298,8 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     const d = parsed.data;
     if (d.reviewedAt && Date.parse(d.reviewedAt) !== +t.updatedAt)
       return res.status(409).json({ error: 'Refresh the ticket to see the latest reply.' });
+    if (d.status && readerUnconfirmed(t) && ['SOLVED', 'CLOSED'].includes(d.status))
+      return res.status(409).json({ error: 'Ask the client to confirm the register matches the reader log before closing this ticket.' });
     if (d.status && needsCheck(t) && (['SOLVED', 'CLOSED'].includes(d.status) || (t.checkState === 'FAILED' && d.status === 'WAITING')))
       return res.status(409).json({ error: 'Keep this ticket active until the customer confirms that the task works.' });
     if (d.assignedOperatorId) {
@@ -323,6 +328,6 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     });
     if (!updated) return res.status(409).json({ error: 'The ticket changed. Refresh to see the current owner and status.' });
     await audit(req, 'TICKET_CHANGED', { accountId: t.accountId }, { ticket: ticketCode(t.number), from: { status: t.status, priority: t.priority, assigned: t.assignedOperatorId }, to: d }, { customerLog: false });
-    res.json({ ticket: await staffTicket(updated) });
+    res.json({ ticket: await staffTicket(updated, res.locals.operatorRole) });
   }),
 );

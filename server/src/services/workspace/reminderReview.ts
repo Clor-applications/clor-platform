@@ -1,4 +1,6 @@
 import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
+import { outsideTenant } from '../../utils/tenantScope.js';
+import { withInvitationDelivery } from '../invitationDelivery.js';
 import { istDate, dayWords } from '../../utils/istDate.js';
 import { sendNotice, type Notice } from '../notifications.js';
 import { isSampleOrg } from '../sampleIdentity.js';
@@ -9,7 +11,13 @@ export const reminderRules = ['workspace.invitationWaiting', 'workspace.outsideA
 type Rule = typeof reminderRules[number];
 type Scope = { accountId: string; orgId: string };
 type Target = { subjectId: string; dedupeKey: string; recipientId: string };
-type Candidate = Target & { notice: Notice };
+const deliveryAdvice = {
+  stopped: 'Email stopped. Check the address and ask Support to check delivery.',
+  unknown: 'Delivery unconfirmed. Check with the recipient before requesting a new link.',
+  waiting: 'Delivery pending. Refresh invitations before requesting a new link.',
+  sent: 'Sent to the email service. Check with the recipient and ask them to look in spam.',
+};
+type Candidate = Target & { notice: Notice; delivery?: keyof typeof deliveryAdvice };
 const day = 86400000;
 const limit = 3;
 const daysWord = (n: number) => n + (n === 1 ? ' day' : ' days');
@@ -39,14 +47,18 @@ async function candidates(scope: Scope, rule: Rule, setting: Setting, now: Date,
     });
     const waiting = pending.filter(i => includesCompany(i.grants, orgId));
     if (!waiting.length) return rows;
+    // Account invitations have no per-company outbox entry. Look up only
+    // current issues granted to this company, after checking the grant.
+    const issues = await outsideTenant('reminders: delivery status for this company’s account invitations', () =>
+      withInvitationDelivery(accountId, waiting));
     const active = await names(orgId, waiting.map(i => i.invitedByUserId));
     let owners: string[] | undefined;
-    for (const i of waiting) {
+    for (const i of issues) {
       const ids = active.has(i.invitedByUserId) ? [i.invitedByUserId] : (owners ??= await ownerUsers(accountId, orgId));
       for (const recipientId of ids) rows.push({
-        subjectId: i.id, recipientId, dedupeKey: 'invitation-waiting:' + i.id + ':' + i.sendCount,
+        subjectId: i.id, recipientId, delivery: i.delivery, dedupeKey: 'invitation-waiting:' + i.id + ':' + i.sendCount,
         notice: { kind: 'workspace.invitation_waiting', title: i.email + ' has not accepted the invitation yet',
-          body: 'Sent ' + daysWord(days) + ' or more ago. The link works until ' + dayWords(istDate(i.expiresAt)) + '. Check the address before sending it again.',
+          body: deliveryAdvice[i.delivery] + ' The link expires on ' + dayWords(istDate(i.expiresAt)) + '.',
           link: { app: 'admin', screen: 'invitations' } },
       });
     }
@@ -169,10 +181,18 @@ export async function previewReminders(scope: Scope, rule: Rule, draft: { n: num
   if (chosen.length && (await names(scope.orgId, chosen)).size !== new Set(chosen).size)
     throw new AutomationError('Choose a current company member.');
   const { ready, skips, version } = await planReminders(scope, rule, new Date(), draft);
+  // These counts are per notice, including fallback owners. Prioritise
+  // problems in the preview without changing the morning delivery order.
+  const invitationDelivery = { stopped: 0, unknown: 0, waiting: 0, sent: 0 };
+  if (rule === reminderRules[0]) {
+    const priority = { stopped: 0, unknown: 1, waiting: 2, sent: 3 };
+    for (const row of ready) invitationDelivery[row.delivery!]++;
+    ready.sort((a, b) => priority[a.delivery!] - priority[b.delivery!]);
+  }
   const sample = ready.slice(0, 10);
   const who = await names(scope.orgId, sample.map(c => c.recipientId));
   const org = await db.org.findFirstOrThrow({ where: { accountId: scope.accountId, id: scope.orgId }, select: { name: true } });
-  return { version, company: org.name, total: ready.length, skips, sample: sample.map(r => ({
+  return { version, company: org.name, total: ready.length, skips, ...(rule === reminderRules[0] && { invitationDelivery }), sample: sample.map(r => ({
     recipient: who.get(r.recipientId) || 'Company administrator', title: r.notice.title, body: r.notice.body,
   })) };
 }

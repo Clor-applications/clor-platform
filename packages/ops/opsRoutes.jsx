@@ -68,6 +68,7 @@ import { TextMessages } from './TextMessages';
 import { AppCatalogue } from './AppCatalogue';
 import { AuditLog } from './AuditLog';
 import { Health } from './Health';
+import { FailedUpdates } from './FailedUpdates';
 import { BrokenConnections } from './Connections';
 import { NewOpsTicket, TicketPage, Tickets } from './Tickets';
 import { Alerts } from './Alerts';
@@ -259,7 +260,9 @@ export const NAV = [
  */
 function workReturn(route, go, fallback) {
   const { from, account, via } = route.params;
+  if (from === 'home') return { backLabel: 'Overview', back: () => go('home') };
   if (from === 'my-work') return { backLabel: 'My work', back: () => go('my-work') };
+  if (from === 'renewals') return { backLabel: 'Renewals', back: () => go('renewals') };
   if (from === 'account' && account) return { backLabel: 'Customer account', back: () => go('customers', via === 'my-work' ? { from: via } : {}, account) };
   return { back: fallback };
 }
@@ -280,7 +283,7 @@ export const SCREENS = {
         work={<MyWork accountId={route.id} go={go} me={me} views={views} fromWork={route.params.from === 'my-work'} />}
         setTab={(tab) => go('customers', route.params, route.id, tab, true)}
         openDemo={(id) => go('demos', route.tab === 'subscription' ? { from: 'subscription', account: route.id } : {}, id)}
-        openLink={(l) => go(l.page, {}, l.id || '')}
+        openLink={(l) => go(l.page, l.params || {}, l.id || '')}
         openDenials={(account) => go('denials', { account })}
         openOrgs={(account) => go('orgs', { account })}
       />
@@ -309,8 +312,8 @@ export const SCREENS = {
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
-  renewals: ({ go, me }) => <RenewalWork role={me.role} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
-  subscriptions: ({ go, route, views }) => <Subscriptions openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  renewals: ({ go, me, views }) => <RenewalWork role={me.role} views={views} openDemo={id => go('demos', { from: 'renewals' }, id)} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
+  subscriptions: ({ go, route, views }) => <Subscriptions openInsights={() => go('insights')} openInvoice={id => go('invoices', {}, id)} openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,
@@ -319,7 +322,8 @@ export const SCREENS = {
   approvals: ({ route, go, views }) => <Approvals key={route.id || 'list'} id={route.id} {...workReturn(route, go, () => go('approvals'))} views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
   wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
-  payments: ({ go, me, route, views }) => <Payments openInvoice={id => go('invoices', {}, id)} key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
+  payments: ({ go, me, route, views }) => <Payments openInvoice={id => go('invoices', {}, id)} key={JSON.stringify([route.params.status, route.params.account])} views={views}
+    accountId={route.params.account} allAccounts={() => go('payments', { status: 'log' })} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   tax: ({ me }) => <TaxSettings role={me.role} />,
   invoices: ({ route, go, me }) =>
     route.id ? (
@@ -331,7 +335,7 @@ export const SCREENS = {
   tds: ({ go, me }) => <TdsCertificates role={me.role} openInvoice={(id) => go('invoices', {}, id)} />,
   vendorDocs: ({ me }) => <VendorDocuments role={me.role} />,
   breaches: ({ go, me }) => <Breaches me={me} openCustomer={(id) => go('customers', {}, id)} />,
-  invoicing: ({ go, me }) => <InvoiceSettings role={me.role} openTax={() => go('tax')} openPayments={() => go('payments')} openTemplates={() => go('emailTemplates')} />,
+  invoicing: ({ go, me }) => <InvoiceSettings role={me.role} openCustomer={id => go('customers', {}, id, 'subscription')} openTax={() => go('tax')} openPayments={() => go('payments')} openTemplates={() => go('emailTemplates')} />,
   catalogue: ({ me }) => <AppCatalogue role={me.role} />,
   sample: ({ go, me }) => <SampleCompany role={me.role} openLinks={() => go('links')} />,
   emailAddresses: ({ me }) => <EmailAddresses role={me.role} />,
@@ -359,9 +363,11 @@ export const SCREENS = {
   agents: ({ route, go, me }) => <Agents me={me} key={route.id + '/' + route.tab} id={route.id} editing={route.tab === 'edit'} go={go} />,
   createAgent: ({ go }) => <Agents create go={go} />,
   forms: ({ me }) => <Switches me={me} />,
-  connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
+  connections: ({ go, route }) => route.params.view === 'webhooks-failed'
+    ? <FailedUpdates go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />
+    : <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
-  health: ({ route, go, me }) => <Health role={me.role} key={route.params.request || ''} go={go} request={route.params.request || ''} />,
+  health: ({ route, go, me }) => <Health role={me.role} key={JSON.stringify([route.params.request, route.params.from])} fromChecks={route.params.from === 'staff-checks'} go={go} request={route.params.request || ''} />,
   audit: ({ go, route, views }) => <AuditLog views={views} key={route.params.operator || 'all'} initialOperator={route.params.operator} openCustomer={(id) => go('customers', {}, id)} />,
   access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
 };

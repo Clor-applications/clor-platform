@@ -10,7 +10,7 @@ import { storeChecks } from './status.js';
 import { REQUEST_ID } from '../utils/log.js';
 import { ticketCode, ticketReference } from '../services/support/tickets.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
-import { accountConnections, systemHealth, brokenConnections, offlineReaders } from '../services/ops/systemHealth.js';
+import { accountConnections, systemHealth, brokenConnections, failedUpdates, offlineReaders } from '../services/ops/systemHealth.js';
 import { audit, customerTitle } from './ops.js';
 import { requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
@@ -95,7 +95,7 @@ opsHealthRouter.get('/ops/books-check', (_req, res) =>
 /** Every customer's connection that is not working: in error, or a reader or agent silent for a day. Every staff role reads it. */
 opsHealthRouter.get('/ops/connections/broken', (req, res) =>
   outsideTenant('ops: broken connections', async () =>
-    res.json(req.query.view === 'readers-offline' ? await offlineReaders() : await brokenConnections()),
+    res.json(req.query.view === 'webhooks-failed' ? await failedUpdates() : req.query.view === 'readers-offline' ? await offlineReaders() : await brokenConnections()),
   ),
 );
 
@@ -233,7 +233,11 @@ opsHealthRouter.get('/ops/alerts', (req, res) =>
       platformPrisma.opsAlert.count({ where: { resolvedAt: null } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, severity: 'critical' } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, acknowledgedAt: null } }),
-      staffChecks(),
+      // A missing rule must not hide unrelated open alerts or appear to be off.
+      staffChecks().catch(() => {
+        console.error('[ops.alerts] staff check settings unavailable');
+        return [];
+      }),
     ]);
     const ackIds = [...new Set([...open, ...closed].map(a => a.acknowledgedBy).filter(Boolean) as string[])];
     const ackers = ackIds.length ? await platformPrisma.user.findMany({ where: { id: { in: ackIds } }, select: { id: true, fullName: true, email: true } }) : [];

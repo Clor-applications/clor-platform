@@ -236,6 +236,29 @@ describe('a customer’s page in the operator console', () => {
     expect(await platformPrisma.emailOutbox.count({ where: { accountId: c.accountId, toEmail: email, templateKey: 'account.invited' } })).toBe(2);
   }, 90000);
 
+  it('keeps a replacement sent by Support when an owner confirms an old withdrawal', async () => {
+    const c = await company('withdraw'), sup = await staff('SUPPORT');
+    const email = 'withdraw.' + Date.now() + '@example.com';
+    const { invitation } = (await request(app).post('/api/account/invitations').set(at(c))
+      .send({ email, grants: [{ orgId: c.orgId }] }).expect(201)).body;
+    const previous = { reviewedSendCount: invitation.sendCount };
+    const support = '/api/ops/accounts/' + c.accountId;
+    const revoke = (body: object) => request(app).post('/api/account/invitations/' + invitation.id + '/revoke').set(at(c)).send(body);
+    const fresh = (await request(app).post(support + '/invitations/' + invitation.id + '/resend')
+      .set(sup.h).send({ ...previous, reason: 'Requested by account owner' }).expect(200)).body.invitation;
+    expect((await revoke(previous).expect(409)).body.code).toBe('INVITATION_CHANGED');
+    expect((await request(app).get(support + '/users').set(sup.h).expect(200)).body.invitations)
+      .toMatchObject([{ id: invitation.id, sendCount: 2 }]);
+    const confirm = () => revoke({ reviewedSendCount: fresh.sendCount });
+    const pair = await Promise.all([confirm(), confirm()]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    expect((await request(app).get(support + '/users').set(sup.h).expect(200)).body.invitations).toEqual([]);
+    expect(await platformPrisma.accountAuditEvent.count({ where: {
+      accountId: c.accountId, action: 'INVITATION_REVOKED', targetId: invitation.id,
+    } })).toBe(1);
+    expect(await platformPrisma.emailOutbox.count({ where: { accountId: c.accountId, toEmail: email, templateKey: 'account.invited' } })).toBe(2);
+  }, 90000);
+
   it('shows the customer’s demo request on Requests and their payments, empty until there are some', async () => {
     const reader = await staff('READ_ONLY');
     const c = await company('cust');

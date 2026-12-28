@@ -172,3 +172,72 @@ it('clears a company search and ignores its late refresh when the administrator 
   expect(screen.getByText('No integrations are set up for this company yet.')).toBeVisible();
   expect(screen.queryByText('Head office server')).toBeNull();
 });
+
+it('warns against a repeat update when another delivery has succeeded', async () => {
+  http.apiFetch.mockResolvedValue({ integrations: [{ key: 'webhooks', label: 'Webhooks', status: 'attention', summary: '1 webhook, 1 update waiting',
+    parts: [{ name: 'Payroll', status: 'attention', delivery: { pending: 1, oldestAt: '2026-12-27T11:00:00Z', succeededAt: '2026-12-27T12:00:00Z' } }] }] });
+  render(<Integrations />);
+  fireEvent.click(await screen.findByText(/Connection details/));
+  expect(screen.getByText(/CLOR may try again/)).toBeVisible();
+  expect(screen.getByText(/exactly once/)).toBeVisible();
+  expect(http.apiFetch).toHaveBeenCalledTimes(1);
+});
+
+const report = { name: 'Front gate', company: 'Asha Paper', branch: 'Chennai', note: 'Access refused', contact: '2026-12-28T07:00:00Z',
+  batch: { at: '2026-12-28T06:55:00Z', accepted: 3, received: 6, duplicates: 2, rejected: 1, sourceCount: 6, setAside: 0 } };
+const readers = (version, branch = 'Chennai') => ({ integrations: [{ key: 'readers', label: 'Readers', status: 'attention',
+  parts: [{ name: report.name, status: 'attention', help: { deviceId: 'gate1', version, report: { ...report, branch } } }] }] });
+async function openReader() {
+  const openScreen = vi.fn();
+  http.apiFetch.mockResolvedValueOnce(readers('original'));
+  render(<Integrations openScreen={openScreen} navItems={[{ key: 'support' }]} />);
+  fireEvent.click(await screen.findByText(/Connection details/));
+  fireEvent.click(screen.getByRole('button', { name: 'Report missing punches for Front gate' }));
+  await screen.findByText(/Reporting branch · Chennai/);
+  return openScreen;
+}
+it('shares only after review and keeps the same receipt if the ticket response is lost', async () => {
+  const openScreen = await openReader();
+  const send = screen.getByRole('button', { name: 'Send to Support' });
+  expect(send).toBeDisabled();
+  expect(screen.getByText(/6 punch lines · 3 new/)).toBeVisible();
+  const share = screen.getByRole('checkbox', { name: /Share the reader/ });
+  fireEvent.click(share);
+  http.apiFetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ticket: { id: 'case', code: 'T-305' } });
+  fireEvent.click(send);
+  const retry = await screen.findByRole('button', { name: 'Retry same request' });
+  expect(share).toBeDisabled();
+  fireEvent.click(retry);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open ticket T-305' }));
+  expect(openScreen).toHaveBeenCalledWith('support', { ticket: 'case' });
+  const calls = http.apiFetch.mock.calls.filter(([path]) => path === '/support/reader-ticket');
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
+  expect(calls[0][1].body).toEqual({ share: true, engineeringConsent: false, orgId: 'org1', deviceId: 'gate1', version: 'original',
+    submissionId: expect.any(String), body: expect.any(String) });
+});
+
+it('keeps the note but discards both consents when totals or reporting branch change', async () => {
+  await openReader();
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Missing the morning batch.' } });
+  screen.getAllByRole('checkbox').forEach(box => fireEvent.click(box));
+  http.apiFetch.mockRejectedValueOnce({ status: 409 }).mockResolvedValueOnce(readers('new', 'Mumbai'));
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Support' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh reader details' }));
+  expect(await screen.findByText(/Reporting branch · Mumbai/)).toBeVisible();
+  expect(screen.getByRole('textbox')).toHaveValue('Missing the morning batch.');
+  screen.getAllByRole('checkbox').forEach(box => expect(box).not.toBeChecked());
+  expect(screen.getByRole('button', { name: 'Send to Support' })).toBeDisabled();
+  expect(http.apiFetch.mock.calls.filter(([path]) => path === '/support/reader-ticket')).toHaveLength(1);
+});
+
+it('offers the existing conversation instead of sending a second report', async () => {
+  const openScreen = await openReader();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Share the reader/ }));
+  http.apiFetch.mockRejectedValueOnce({ status: 409, code: 'READER_TICKET_EXISTS', data: { ticket: { id: 'old', code: 'T-20' } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Support' }));
+  const existing = await screen.findByRole('button', { name: 'Open ticket T-20' });
+  expect(existing).toHaveFocus();
+  fireEvent.click(existing);
+  expect(openScreen).toHaveBeenCalledWith('support', { ticket: 'old' });
+});

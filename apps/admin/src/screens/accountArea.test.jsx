@@ -144,9 +144,18 @@ describe('billing', () => {
     render(<BillingPreview />);
     expect(await screen.findByText('Books Starter')).toBeInTheDocument();
     expect(screen.queryByText('Full')).toBeNull();
-    expect(screen.getByText(/trial/i)).toBeInTheDocument();
+    expect(screen.getByText('Free trial')).toBeInTheDocument();
     expect(screen.getByText('3 / 12')).toBeInTheDocument();
     expect(screen.getByText('2 / 4')).toBeInTheDocument();
+  });
+
+  it('shows an ended trial and labels the price as an estimate even with working app access', async () => {
+    overview.mockResolvedValueOnce({ ...OVERVIEW, renewal: { status: 'trialing', daysLeft: 0, endsAt: '2030-01-01T20:30:00Z' },
+      runRate: { monthly: 4500, status: 'trialing' } });
+    render(<BillingPreview />);
+    expect(await screen.findByText(/Trial ended .* IST/i)).toBeVisible();
+    expect(screen.queryByText(/Free trial/i)).toBeNull();
+    expect(screen.getByText('Monthly estimate after trial')).toBeVisible();
   });
 
   it('offers nothing that would take money', async () => {

@@ -53,6 +53,22 @@ describe('Customers', () => {
     expect(open).toHaveBeenCalledWith('a1');
   });
 
+  it('keeps the onboarding review in scope on retry and shows the India date and contact choice', async () => {
+    api.opsAccounts.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+      total: 1, page: 0, pageSize: 25, accounts: [{ ...row, createdAt: '2026-12-25T18:30:00Z', trialDeclined: true }],
+    }).mockResolvedValueOnce({ total: 0, page: 0, pageSize: 25, accounts: [] });
+    render(<Customers initialStatus="new-week" />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('No accounts match these filters.')).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText('Joined 26 Dec 2026')).toBeVisible();
+    expect(screen.getByText('Follow-ups stopped for this trial')).toBeVisible();
+    expect(api.opsAccounts).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'new-week' }));
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'legacy' } });
+    expect(screen.queryByText('Rao Textiles')).toBeNull();
+    expect(await screen.findByText('No accounts match these filters.')).toBeVisible();
+  });
+
   it('keeps the quiet list scoped while searching and returns to every account on clear', async () => {
     api.opsAccounts.mockResolvedValue({ total: 1, page: 0, pageSize: 25, accounts: [row] });
     render(<Customers initialStatus="quiet" />);
@@ -381,6 +397,21 @@ describe('a customer’s page', () => {
     expect(await screen.findByText(/No invoices yet\. One shows here when/)).toBeInTheDocument();
     expect(await screen.findByText(/No payment events yet/)).toBeInTheDocument();
     expect(screen.queryByText(/unpaid/)).toBeNull();
+  });
+
+  it('distinguishes a failed attempt from a paid invoice even when an older response says applied', async () => {
+    api.opsAccount.mockResolvedValue(detail());
+    const base = { gateway: 'razorpay', applied: true, at: '2026-12-10T19:00:00Z' };
+    api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [
+      { ...base, id: 'failed', type: 'payment.failed' },
+      { ...base, id: 'paid', type: 'payment_link.paid', what: 'Invoice paid online', result: 'Invoice paid' },
+    ] });
+    render(<CustomerPage id="a1" tab="money" role="READ_ONLY" back={() => {}} setTab={() => {}} />);
+    const table = within(await screen.findByRole('table', { name: 'Payment events' }));
+    expect(table.getByText('Attempt only')).toBeVisible();
+    expect(table.getByText('Invoice paid')).toBeVisible();
+    expect(table.queryByText('Applied')).toBeNull();
+    expect(table.getAllByText(/11 Dec 2026.*IST/)).toHaveLength(2);
   });
 
   it('lists the account’s invoices from the filtered call, says what is unpaid, and opens one', async () => {
@@ -730,4 +761,43 @@ it('removes the previous invitation and address filter when Support loses access
   await waitFor(() => expect(screen.queryByText('ravi@rao.in')).toBeNull());
   expect(screen.queryByLabelText('Find invitation by email')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Resend invite' })).toBeNull();
+});
+
+it('distinguishes reader contact from saved attendance for a read-only staff member', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerConnections.mockResolvedValue({
+    items: [{ kind: 'Attendance reader', id: 'd1', name: 'Gate', state: 'ok', lastAt: '2026-12-27T01:00:00Z', error: null }],
+    credentials: [], emailsFailedThisWeek: 0, webhooksFailedThisWeek: 0, openReaderAlerts: 1,
+    attendanceAlerts: { total: 1, items: [{ id: 'w', kind: 'clock', reader: 'Gate', company: 'West depot', openedAt: '2026-12-24T19:00:00Z' }] },
+  });
+  render(<CustomerPage id="a1" tab="connections" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+  expect(await screen.findByText('West depot')).toBeVisible();
+  expect(screen.getByText('In contact')).toBeVisible();
+  expect(screen.queryByText(/no issues reported/i)).toBeNull();
+  fireEvent.click(screen.getByText('Reader time may be wrong'));
+  expect(screen.getByText(/verify recorded shifts/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Send failed emails again' })).toBeNull();
+});
+
+it('isolates unexpired invitation delivery problems and rechecks them without resending', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  const invitations = ['sent', 'waiting', 'unknown', 'stopped', 'stopped'].map((delivery, i) => ({
+    id: 'mail-' + i, email: 'person' + i + '@example.test', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1,
+    delivery, expired: i === 4, expiresAt: '2099-01-01', lastSentAt: '2026-11-01',
+  }));
+  api.opsCustomerUsers.mockResolvedValueOnce({ users: [], invitations })
+    .mockResolvedValue({ users: [], invitations: invitations.map(i => ({ ...i, delivery: 'sent' })) });
+  render(<CustomerPage id="a1" tab="users" role="READ_ONLY" back={() => {}} setTab={() => {}} />);
+  const filter = await screen.findByLabelText('Invitation status');
+  expect(screen.getByRole('option', { name: 'Check email delivery (3)' })).toBeVisible();
+  fireEvent.change(filter, { target: { value: 'delivery' } });
+  expect(screen.getAllByText(/person\d@example.test/).map(n => n.textContent)).toEqual([
+    'person3@example.test', 'person2@example.test', 'person1@example.test',
+  ]);
+  fireEvent.change(screen.getByLabelText('Find invitation by email'), { target: { value: 'person1' } });
+  expect(screen.queryByText('person3@example.test')).toBeNull();
+  expect(screen.queryByText('Resend invite')).toBeNull();
+  fireEvent.click(screen.getByText('Refresh invitations'));
+  expect(await screen.findByText(/No active invitations need a delivery check/)).toBeVisible();
+  expect(api.opsResendInvitation).not.toHaveBeenCalled();
 });

@@ -87,16 +87,49 @@ export async function offlineReaders(now = Date.now()) {
   return { at: new Date(now), total, items, customers: new Set(items.map((r) => r.accountId)).size, kinds: {} };
 }
 
+// createdAt is when CLOR queued the original update. The final attempt may be later.
+export const failedUpdateWhere = (now: number) => ({
+  status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: new Date(now - DAY), lte: new Date(now) },
+});
+
+export async function failedUpdates(now = Date.now()) {
+  const where = failedUpdateWhere(now);
+  const [total, groups] = await Promise.all([
+    peoplePrisma.webhookDelivery.count({ where }),
+    peoplePrisma.webhookDelivery.groupBy({
+      by: ['accountId'], where, _count: { _all: true }, _min: { createdAt: true },
+      orderBy: [{ _min: { createdAt: 'asc' } }, { accountId: 'asc' }], take: BROKEN_SHOWN + 1,
+    }),
+  ]);
+  const page = groups.slice(0, BROKEN_SHOWN);
+  const accounts = await platformPrisma.account.findMany({
+    where: { id: { in: page.map(g => g.accountId) }, suspendedAt: null }, select: { id: true, name: true },
+  });
+  const names = new Map(accounts.map(a => [a.id, a.name]));
+  // Preserve the health count, but never send identifying details for unavailable accounts.
+  let unavailable = 0;
+  const items = page.flatMap(g => {
+    const failed = g._count._all;
+    if (!names.has(g.accountId)) {
+      unavailable += failed;
+      return [];
+    }
+    return [{ accountId: g.accountId, customer: names.get(g.accountId), failed, oldestAt: g._min.createdAt }];
+  });
+  return { view: 'webhooks-failed', at: new Date(now), total, items, unavailable, truncated: groups.length > page.length };
+}
+
 /** Everything the System health page shows. */
 export async function systemHealth(now = Date.now()) {
   const since = new Date(now - DAY);
+  const readerWhere = await offlineReaderWhere(now);
   const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors, eventsParked, lateReports] = await Promise.all([
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: new Date(now - 7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: new Date(now - HOUR) } } }),
-    peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: since } } }),
-    offlineReaderWhere(now).then((where) => peoplePrisma.attendanceDevice.count({ where })),
-    peoplePrisma.readerAlert.count({ where: { resolvedAt: null } }),
+    peoplePrisma.webhookDelivery.count({ where: failedUpdateWhere(now) }),
+    peoplePrisma.attendanceDevice.count({ where: readerWhere }),
+    peoplePrisma.readerAlert.count({ where: { resolvedAt: null, accountId: readerWhere.accountId } }),
     prisma.eInvoiceSetting.count({ where: { lastError: { not: null } } }),
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
     peoplePrisma.hrConnection.count({ where: { enabled: true, lastError: { not: null } } }),
@@ -109,9 +142,9 @@ export async function systemHealth(now = Date.now()) {
     { key: 'activity-delayed', label: 'Company activity checks at least 30 minutes late', count: lateReports, screen: null },
     { key: 'emails-failed', label: 'Emails that failed in the last day', count: emailsFailed, screen: 'emails' },
     { key: 'emails-stuck', label: 'Emails waiting more than an hour', count: emailsStuck, screen: 'emails' },
-    { key: 'webhooks-failed', label: 'Webhook deliveries that failed in the last day', count: webhooksFailed, screen: null },
+    { key: 'webhooks-failed', label: 'Failed app updates (webhooks) created in the last 24 hours', count: webhooksFailed, screen: 'connections' },
     { key: 'readers-offline', label: 'Attendance readers offline', count: readersOffline, screen: 'connections' },
-    { key: 'reader-alerts', label: 'Open reader alerts', count: readerAlerts, screen: null },
+    { key: 'reader-alerts', label: 'Open attendance alerts', count: readerAlerts, screen: 'connections' },
     { key: 'einvoice-errors', label: 'Companies whose e-invoice connection reports an error', count: einvoiceErrors, screen: 'connections' },
     { key: 'hr-errors', label: 'HR connections reporting an error', count: hrErrors, screen: 'connections' },
     { key: 'sso-errors', label: 'Single sign-on setups reporting an error', count: ssoErrors, screen: 'connections' },
@@ -128,6 +161,42 @@ export async function systemHealth(now = Date.now()) {
 /** A reader or agent silent for this long is listed as broken; a shorter gap is a shop shut for the night. */
 export const BROKEN_AFTER_MS = DAY;
 const BROKEN_SHOWN = 300;
+
+// A reader can keep checking in even when no punches arrive. Never expose raw
+// alert messages, connector errors, log entries or unrecognised vendor codes.
+const alertKinds = new Set(['no-punches', 'connector', 'connector-error', 'never', 'delayed', 'offline', 'clock', 'full', 'commands', 'stuck']);
+async function openAttendanceAlerts(accountId: string | { notIn: string[] }) {
+  const where = { accountId, resolvedAt: null };
+  const results = await peoplePrisma.readerAlert.findMany({
+    where, orderBy: [{ openedAt: 'asc' }, { id: 'asc' }], take: BROKEN_SHOWN + 1,
+    select: { id: true, accountId: true, orgId: true, kind: true, openedAt: true, deviceId: true },
+  });
+  const rows = results.slice(0, BROKEN_SHOWN);
+  const total = results.length > BROKEN_SHOWN ? Math.max(results.length, await peoplePrisma.readerAlert.count({ where })) : rows.length;
+  const deviceIds = rows.flatMap(r => r.deviceId ? [r.deviceId] : []);
+  const [companies, devices] = await Promise.all([
+    rows.length ? platformPrisma.org.findMany({
+      where: { id: { in: [...new Set(rows.map(r => r.orgId))] } },
+      select: { id: true, accountId: true, name: true, account: { select: { name: true } } },
+    }) : [],
+    deviceIds.length ? peoplePrisma.attendanceDevice.findMany({
+      where: { accountId, id: { in: deviceIds } }, select: { id: true, name: true, orgId: true, accountId: true },
+    }) : [],
+  ]);
+  const orgById = new Map(companies.map(o => [o.id, o]));
+  const deviceById = new Map(devices.map(d => [d.id, d]));
+  const items = rows.map(r => {
+    const org = orgById.get(r.orgId);
+    const company = org?.accountId === r.accountId ? org : null;
+    const device = r.deviceId ? deviceById.get(r.deviceId) : null;
+    return {
+      id: r.id, accountId: r.accountId, openedAt: r.openedAt, kind: alertKinds.has(r.kind) ? r.kind : 'reader',
+      company: company?.name ?? null, customer: company?.account.name ?? null,
+      reader: company && device?.accountId === r.accountId && device.orgId === r.orgId ? device.name : null,
+    };
+  });
+  return { total, items };
+}
 
 export type BrokenConnection = { kind: string; id: string; name: string; accountId: string; customer: string | null; state: 'error' | 'offline' | 'waiting' | 'review' | 'unknown'; reader?: ReaderStatus; queue?: ReturnType<typeof connectorQueue>; since: Date | null; error: string | null };
 
@@ -150,7 +219,7 @@ export async function brokenConnections(now = Date.now()) {
   });
   const review = { id: { in: rejected.flatMap(r => r.deviceId ? [r.deviceId] : []) } };
   const oldest = { lastSeenAt: { sort: 'asc', nulls: 'first' } } as const;
-  const [readers, agents, hr, sso, einv] = await Promise.all([
+  const [readers, agents, hr, sso, einv, attendanceAlerts] = await Promise.all([
     peoplePrisma.attendanceDevice.findMany({
       where: { accountId, isActive: true, OR: [failed, { ...silent, vendor: { not: 'FILE' } }, review] },
       select: { id: true, ...readerFields, name: true, vendor: true, lastSeenAt: true, lastError: true }, orderBy: [oldest, { id: 'asc' }], take: BROKEN_SHOWN + 1,
@@ -166,6 +235,7 @@ export async function brokenConnections(now = Date.now()) {
     peoplePrisma.hrConnection.findMany({ where: { accountId, enabled: true, lastError: { not: null } }, select: { id: true, accountId: true, name: true, adapter: true, lastRunAt: true, lastError: true }, orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }], take: BROKEN_SHOWN + 1 }),
     platformPrisma.authProvider.findMany({ where: { accountId, enabled: true, lastError: { not: null } }, select: { id: true, accountId: true, name: true, kind: true, lastUsedAt: true, lastError: true }, orderBy: [{ lastUsedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }], take: BROKEN_SHOWN + 1 }),
     prisma.eInvoiceSetting.findMany({ where: { accountId, lastError: { not: null } }, select: { id: true, accountId: true, provider: true, mode: true, verifiedAt: true, lastError: true }, orderBy: [{ verifiedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }], take: BROKEN_SHOWN + 1 }),
+    openAttendanceAlerts(accountId),
   ]);
   const receipts = await readerStatuses(readers, new Date(now));
   const rows: Omit<BrokenConnection, 'customer'>[] = [
@@ -190,7 +260,7 @@ export async function brokenConnections(now = Date.now()) {
     .slice(0, BROKEN_SHOWN);
   const kinds: Record<string, number> = {};
   for (const i of items) kinds[i.kind] = (kinds[i.kind] || 0) + 1;
-  return { at: new Date(now), truncated: rows.length > BROKEN_SHOWN, items, kinds, customers: new Set(items.map((i) => i.accountId)).size };
+  return { at: new Date(now), attendanceAlerts, truncated: rows.length > BROKEN_SHOWN, items, kinds, customers: new Set(items.map((i) => i.accountId)).size };
 }
 
 /**
@@ -208,7 +278,7 @@ export async function accountConnections(accountId: string, now = Date.now()) {
     platformPrisma.credential.groupBy({ by: ['kind', 'status'], where: { accountId }, _count: true }),
     failedEmailReview(accountId, now),
     peoplePrisma.webhookDelivery.count({ where: { accountId, status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: new Date(now - 7 * DAY) } } }),
-    peoplePrisma.readerAlert.count({ where: { accountId, resolvedAt: null } }),
+    openAttendanceAlerts(accountId),
   ]);
   const receipts = await readerStatuses(readers, new Date(now));
   const line = (kind: string, id: string, name: string, state: 'ok' | 'off' | 'error' | 'offline' | 'waiting' | 'review' | 'unknown' | 'import', lastAt: Date | null, error: string | null) => ({ kind, id, name, state, lastAt, error: connectionProblem(error) });
@@ -234,6 +304,7 @@ export async function accountConnections(accountId: string, now = Date.now()) {
     emailsFailedThisWeek: emailsFailed.count,
     emailReview: emailsFailed.count ? emailsFailed.review : null,
     webhooksFailedThisWeek: webhooksFailed,
-    openReaderAlerts: alerts,
+    openReaderAlerts: alerts.total,
+    attendanceAlerts: alerts,
   };
 }

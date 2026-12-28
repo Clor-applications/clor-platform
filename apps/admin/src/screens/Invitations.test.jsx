@@ -104,7 +104,10 @@ describe('Workspace → Invitations', () => {
     expect(screen.getByText('Invited')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Resend/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));
-    await waitFor(() => expect(api.revokeInvitation).toHaveBeenCalledWith('a'));
+    await waitFor(() => expect(api.revokeInvitation).toHaveBeenCalledWith('a', 1));
+    expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringMatching(/Anand Exports.*Member.*Request 1.*IST.*link stops working/i),
+    }));
   });
 
   /* Round 60 pendinginvites A: one list of who has not joined, sent again one by one or all at once. */
@@ -162,8 +165,99 @@ describe('Workspace → Invitations', () => {
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));
-    await waitFor(() => expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the invitation to open@x.in?', message: 'Their link stops working. You can invite them again.', tone: 'danger' })));
+    await waitFor(() => expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the invitation to open@x.in?', message: expect.stringMatching(/link stops working/i), tone: 'danger' })));
     expect(api.revokeInvitation).not.toHaveBeenCalled();
+  });
+
+  it('requires a new review after Support replaced a link while the withdrawal dialog was open', async () => {
+    const row = { id: 'a', email: 'check@example.org', accountRole: 'MEMBER', status: 'PENDING',
+      sendCount: 1, lastSentAt: '2026-12-01T09:00:00Z' };
+    api.listInvitations.mockResolvedValueOnce({ invitations: [row] })
+      .mockResolvedValue({ invitations: [{ ...row, sendCount: 2 }] });
+    api.revokeInvitation.mockRejectedValueOnce({ status: 409, code: 'INVITATION_CHANGED' })
+      .mockResolvedValueOnce({ revoked: true, id: 'a', sendCount: 2 });
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed.*latest request/i);
+    expect(api.revokeInvitation).toHaveBeenCalledExactlyOnceWith('a', 1);
+    expect(api.resendInvitation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    await screen.findByText(/Withdrew the invitation/);
+    expect(ask.confirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringMatching(/Request 2/) }));
+    expect(api.revokeInvitation).toHaveBeenLastCalledWith('a', 2);
+  });
+
+  it('reads history after a lost reply without repeating the withdrawal or guessing about a new invitation', async () => {
+    const row = { id: 'a', email: 'check@example.org', status: 'PENDING', sendCount: 2 };
+    api.listInvitations.mockResolvedValueOnce({ invitations: [row] }).mockResolvedValue({ invitations: [
+      { ...row, id: 'b', sendCount: 1 }, { ...row, status: 'REVOKED' },
+    ] });
+    api.revokeInvitation.mockRejectedValueOnce(new Error('reply lost'));
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    expect(await screen.findByText(/reviewed link is withdrawn/i)).toHaveTextContent(/separate invitation/i);
+    expect(screen.getAllByRole('button', { name: 'Withdraw' })).toHaveLength(1);
+    expect(api.revokeInvitation).toHaveBeenCalledExactlyOnceWith('a', 2);
+    expect(api.listInvitations).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains that the administrator must check existing access when a person joined during review', async () => {
+    const row = { id: 'a', email: 'check@example.org', status: 'PENDING', sendCount: 2 };
+    api.listInvitations.mockResolvedValueOnce({ invitations: [row] })
+      .mockResolvedValue({ invitations: [{ ...row, status: 'ACCEPTED' }] });
+    api.revokeInvitation.mockRejectedValue({ status: 409, code: 'ALREADY_ACCEPTED' });
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/joined.*Members/);
+    expect(screen.queryByRole('button', { name: 'Withdraw' })).toBeNull();
+  });
+
+  it('gives a way back to history if the pending list no longer contains the reviewed request', async () => {
+    const row = { id: 'a', email: 'check@example.org', status: 'PENDING', sendCount: 2 };
+    api.listInvitations.mockResolvedValueOnce({ invitations: [row] }).mockResolvedValueOnce({ invitations: [] })
+      .mockResolvedValue({ invitations: [{ ...row, status: 'REVOKED' }] });
+    api.revokeInvitation.mockResolvedValueOnce({ revoked: true, id: 'a', sendCount: 1 });
+    render(<Invitations tenant={tenant} params={{ status: 'PENDING' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/show all invitations.*search by email/i);
+    expect(screen.queryByText(/Withdrew the invitation/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all invitations' }));
+    expect(await screen.findByRole('row', { name: /check@example.org/ })).toHaveTextContent('Withdrawn');
+    expect(api.revokeInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides addresses and actions immediately when withdrawal reports lost access', async () => {
+    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'check@example.org', status: 'PENDING', sendCount: 1 }] });
+    api.revokeInvitation.mockRejectedValueOnce({ status: 403 });
+    render(<Invitations tenant={tenant} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    await screen.findByText(/Access changed/);
+    expect(screen.queryByText('check@example.org')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
+    expect(api.listInvitations).toHaveBeenCalledTimes(1);
+  });
+
+  it('never submits a review from an account the administrator has left', async () => {
+    let finish;
+    ask.confirmDialog.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    api.listInvitations.mockResolvedValueOnce({ invitations: [{ id: 'a', email: 'check@example.org', status: 'PENDING', sendCount: 1 }] });
+    const { rerender } = render(<Invitations tenant={tenant} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    rerender(<Invitations tenant={{ ...tenant, accountId: 'B', id: 'c3' }} />);
+    finish(true);
+    await screen.findByRole('button', { name: 'Refresh invitations' });
+    expect(api.revokeInvitation).not.toHaveBeenCalled();
+  });
+
+  it('keeps stale actions disabled if a lost reply cannot be checked', async () => {
+    api.listInvitations.mockResolvedValueOnce({ invitations: [{ id: 'a', email: 'check@example.org', status: 'PENDING', sendCount: 1 }] })
+      .mockRejectedValueOnce(Error());
+    api.revokeInvitation.mockRejectedValueOnce(Error());
+    render(<Invitations tenant={tenant} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    await screen.findByText(/list may be out of date/i);
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+    expect(api.revokeInvitation).toHaveBeenCalledTimes(1);
   });
 
   it('holds a row while its resend is out', async () => {
@@ -422,4 +516,23 @@ it('keeps focus on an invitation search started while a page is arriving', async
   expect(search).toHaveFocus();
   expect(search).toHaveValue('first');
   expect(screen.getByRole('button', { name: 'Resend' })).toBeDisabled();
+});
+
+it('rechecks the current company email queue without sending and can return to account history', async () => {
+  api.listInvitations.mockResolvedValueOnce({ invitations: [{ id: 'one', email: 'new@example.test', status: 'PENDING', delivery: 'stopped',
+    companies: [{ orgId: tenant.id, name: tenant.name }] },
+    { id: 'two', email: 'queued@example.test', status: 'PENDING', delivery: 'waiting', companies: [{ orgId: tenant.id, name: tenant.name }] },
+    { id: 'three', email: 'other@example.test', status: 'PENDING', delivery: 'stopped', companies: [{ orgId: 'c2', name: 'Other' }] }] });
+  render(<Invitations tenant={tenant} params={{ status: 'DELIVERY' }} />);
+  expect(await screen.findByText(/Email stopped/)).toBeVisible();
+  expect(screen.getByText('queued@example.test')).toBeVisible();
+  expect(screen.queryByText('other@example.test')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Resend' })).toHaveLength(1);
+  expect(api.listInvitations).toHaveBeenCalledWith(expect.objectContaining({ view: 'delivery' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  expect(await screen.findByText(/No invitation emails need checking/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show all invitations' }));
+  await waitFor(() => expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'all' })));
+  expect(api.createInvitation).not.toHaveBeenCalled();
+  expect(api.resendInvitation).not.toHaveBeenCalled();
 });

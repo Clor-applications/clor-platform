@@ -196,7 +196,8 @@ describe('one list of people', () => {
     const suspended = await person(o, 'suspended');
     const leaver = await person(o, 'leaver');
     await request(app).post(`/api/account/members/${suspended.userId}/suspend`).set(at(o)).expect(200);
-    await request(app).post(`/api/orgs/${o.orgId}/users/${leaver.userId}/leave`).set(at(o)).send({ reason: 'RESIGNED', lastWorkingDay: '2026-10-31' }).expect(200);
+    const preview = await request(app).get(`/api/orgs/${o.orgId}/users/${leaver.userId}/leaving`).set(at(o)).expect(200);
+    await request(app).post(`/api/orgs/${o.orgId}/users/${leaver.userId}/leave`).set(at(o)).send({ review: preview.body.review, reason: 'RESIGNED', lastWorkingDay: '2026-10-31' }).expect(200);
 
     for (const body of [await list(o), await list(viewer)]) {
       expect(rowOf(body, suspended.userId)).toMatchObject({ status: 'SUSPENDED', left: null });

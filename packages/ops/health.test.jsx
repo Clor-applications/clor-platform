@@ -117,6 +117,23 @@ describe('System health', () => {
   });
 });
 
+it('keeps a staff rule separate from the general job status and returns to its latest results', async () => {
+  const go = vi.fn();
+  api.opsHealth.mockResolvedValueOnce({ ...health, overall: 'ok', workers: [{ ...health.workers[1], worker: 'ops.alerts' }] })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(health);
+  render(<Health fromChecks go={go} role="READ_ONLY" />);
+  expect(await screen.findByText(/A rule can still fail/)).toBeVisible();
+  expect(screen.getByLabelText('Find a background job')).toHaveValue('ops.alerts');
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.queryByText(/A rule can still fail/)).toBeNull());
+  expect(screen.getByText('Return to staff checks')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/No recent Ops alerts job/)).toBeVisible();
+  fireEvent.click(screen.getByText('Return to staff checks'));
+  expect(go).toHaveBeenCalledWith('alerts', { section: 'automations' });
+});
+
 describe('the search box', () => {
   it('finds customers, people, invoices and request IDs, and opens the one picked', async () => {
     api.opsSearch.mockResolvedValue({
@@ -197,11 +214,21 @@ it('explains a delayed activity check even without a recent worker record and re
   expect(screen.getByText(/Tell the engineer on duty/)).toBeVisible();
   fireEvent.click(screen.getByText('Help someone find a missing report'));
   expect(screen.getByText(/Security → Audit log → This company/)).toBeVisible();
+  expect(screen.getByText(/Remind me tomorrow/)).toHaveTextContent(/report dates/);
+  expect(screen.getByText(/Earlier links keep their original filters/)).toBeVisible();
   fireEvent.click(screen.getByText('Check again'));
   await screen.findByText('No checks are 30 minutes late.');
   fireEvent.change(screen.getByLabelText('Find a background job'), { target: { value: 'report' } });
   expect(screen.getByText('Company activity reports')).toBeVisible();
   expect(screen.queryByText(/Tell the engineer on duty/)).toBeNull();
+});
+
+it('distinguishes a zero late count from an unconfirmed report worker', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, workers: [], signals: [{ key: 'activity-delayed', count: 0 }] });
+  render(<Health go={vi.fn()} />);
+  await screen.findByText('No checks are 30 minutes late.');
+  expect(screen.getByText(/cannot confirm the report job/i)).toHaveTextContent(/Check again/);
+  expect(screen.queryByText(/confirm their own link/)).toBeNull();
 });
 
 it('never turns an absent activity count into zero or lets an older check replace a refresh', async () => {
@@ -213,4 +240,20 @@ it('never turns an absent activity count into zero or lets an older check replac
   finish({ ...health, signals: [{ key: 'activity-delayed', count: 0 }] });
   await waitFor(() => expect(screen.getByText('Delay count unavailable.')).toBeVisible());
   expect(screen.queryByText('No checks are 30 minutes late.')).toBeNull();
+});
+
+it('opens the full connection list for attendance alerts even when all readers are online', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'reader-alerts', label: 'Open attendance alerts', count: 1, screen: 'connections' }] });
+  const go = vi.fn();
+  render(<Health go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+  expect(go).toHaveBeenCalledWith('connections');
+});
+
+it('takes the webhook failure count to the matching 24-hour list', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'webhooks-failed', label: 'Failed app updates', count: 2, screen: 'connections' }] });
+  const go = vi.fn();
+  render(<Health go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+  expect(go).toHaveBeenCalledWith('connections', { view: 'webhooks-failed' });
 });

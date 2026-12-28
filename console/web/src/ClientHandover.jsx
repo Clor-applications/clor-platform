@@ -5,8 +5,9 @@ import { CopyHandover } from './IncidentBrief';
 
 const invoiceAdvice = {
   'Payment under review': 'Finance is checking a possible payment. Leave this invoice out of reminders. Ask the client to open the invoice and choose Check payment status. If it stays under review, ask Billing for an update.',
-  'Check payment': 'A payment link was created. That alone does not prove that money moved. Ask the client to open the invoice and choose Check payment status. If it is unclear, wait for Billing.',
+  'Check payment': 'A payment link was created. That alone does not prove that money moved. Ask the client to open the invoice in Admin Centre → Billing → Invoices or the renewal invoice in Plan & seats. Choose Check payment status. If money left the account or the result is unclear, ask Billing to check the same invoice before another request.',
   'Paid': 'CLOR recorded a payment. Ask the client to check the receipt. If they see a second charge, keep the case open for Billing to check both charges.',
+  'Paid but an attempt failed': 'Do not ask for another payment. A failed attempt can appear after a successful one. Ask Billing to open Payments log → Failed attempts, refresh the log and compare the same invoice and receipt with the provider. If there are two debits, keep the ticket open until Billing checks both.',
   'Due, unpaid or overdue': 'CLOR still shows an amount due. A bank update may be late. If the client says they paid, ask Billing to check the original payment before sending a reminder.',
   'Cancelled': 'Do not pay a cancelled invoice. Ask Billing whether a replacement exists and what happened to any money already taken.',
   'Cannot find it': 'Check the company and invoice number with the account owner without asking for a screenshot. Ask the owner to open the full Invoices list. If it is still missing, contact Billing.',
@@ -46,6 +47,7 @@ export function CallerExample({ question }) {
   return <div className="con-caller-example">
     <strong>What you can say</strong>
     <p>{question.caller}</p>
+    {question.advice && <StatusAdvice key={question.id} {...question.advice} />}
     {question.id === 'client-payment' && <StatusAdvice label="What does the CLOR invoice say?" choices={invoiceAdvice}
       hint="Ask the account owner to open Admin Centre → Invoices. Choosing here only shows advice." />}
     {(question.id === 'client-ticket' || question.id === 'client-check') && <StatusAdvice key={question.id}

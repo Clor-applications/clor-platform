@@ -1,3 +1,4 @@
+import { invitationDelivery } from '../services/invitationDelivery.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -6,7 +7,7 @@ import { requireOperator, requireOperatorRole } from '../middleware/operator.js'
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
-import { SENDER_PURPOSES, deliver, resolveTransport, sendTemplate, senderPurposeFor } from '../services/mailer.js';
+import { SENDER_PURPOSES, deliver, deliverReviewedFailure, resolveTransport, sendTemplate, senderPurposeFor } from '../services/mailer.js';
 import { plainMailFailure } from '../services/mailWords.js';
 import { EMAIL_TEMPLATES, TEMPLATE_BY_KEY, render } from '../constants/emailTemplates.js';
 import { audit } from './ops.js';
@@ -254,7 +255,7 @@ opsEmailRouter.get('/ops/email/log', (req, res) =>
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: page * LOG_PAGE,
         take: LOG_PAGE,
-        select: { id: true, accountId: true, orgId: true, templateKey: true, toEmail: true, subject: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true },
+        select: { id: true, accountId: true, orgId: true, templateKey: true, toEmail: true, subject: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true, nextAttemptAt: true },
       }),
       platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } } }),
     ]);
@@ -278,6 +279,7 @@ opsEmailRouter.get('/ops/email/log', (req, res) =>
         id: r.id,
         to: r.toEmail,
         template: r.templateKey,
+        ...(r.templateKey === 'company_start.invite' ? { setupDelivery: invitationDelivery(r) } : {}),
         templateLabel: TEMPLATE_BY_KEY.get(r.templateKey)?.label || r.templateKey,
         subject: r.subject,
         status: r.status,
@@ -299,11 +301,15 @@ opsEmailRouter.post('/ops/email/log/:id/resend', requireOperatorRole('SUPPORT', 
     const id = String(req.params.id);
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
     if (reason.length < 3) return res.status(400).json({ error: 'Say why, in a sentence.' });
-    const row = await platformPrisma.emailOutbox.findUnique({ where: { id }, select: { id: true, status: true, accountId: true, orgId: true, toEmail: true, templateKey: true } });
+    const row = await platformPrisma.emailOutbox.findUnique({ where: { id }, select: { id: true, status: true, accountId: true, orgId: true, toEmail: true, templateKey: true, nextAttemptAt: true, attempts: true, updatedAt: true } });
     if (!row) return res.status(404).json({ error: 'No such message.' });
     if (row.status === 'SENT') return res.status(409).json({ error: 'This one was sent. Its links were taken out after sending, so it cannot go again; send a fresh one from where it started.' });
     if (row.status === 'SUPPRESSED') return res.status(409).json({ error: 'This one was held back on purpose and is not sent.' });
-    const after = await deliver(row.id, row.accountId, row.orgId);
+    const setup = row.templateKey === 'company_start.invite';
+    if (setup && invitationDelivery(row) === 'waiting') return res.status(409).json({ error: 'Email waiting. Check the current delivery before trying again.' });
+    const after = setup ? await deliverReviewedFailure({
+      id: row.id, accountId: row.accountId, orgId: row.orgId, updatedAt: row.updatedAt, attempts: row.attempts,
+    }) : await deliver(row.id, row.accountId, row.orgId);
     await audit(req, 'EMAIL_RESENT', { accountId: row.accountId }, { messageId: row.id, to: row.toEmail, template: row.templateKey, status: after?.status, reason });
     res.json(outcome(after as any));
   }),

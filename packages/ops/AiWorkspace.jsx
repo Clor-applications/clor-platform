@@ -88,7 +88,8 @@ export function AiWorkspace({ me, go, initial }) {
     {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
     {active === 'Customer success' && settings && (settings.internal?.open
       ? <CustomerSuccess go={go} />
-      : <Panel title="Customer success"><p className="ws-card-blurb">An Ops owner can enable internal assistants in Overview.</p></Panel>)}
+      : <Panel title="Customer success"><p className="ws-card-blurb">Internal assistants are off. An Ops owner can enable internal assistants in My AI team → Overview. Check who is following up before contacting a client.</p>
+        <button type="button" className="ops-link" onClick={() => go('customers')}>Review Accounts</button></Panel>)}
     {active === 'Assistants' && <OpsAssistants me={me} setting={settings?.internal} go={go}
       onEnquiries={kind => { setDesk(kind); setSection('Enquiries'); }}
       expand={delegate ? () => setSection('Delegate work') : undefined}

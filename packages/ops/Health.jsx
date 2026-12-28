@@ -39,12 +39,15 @@ function ReportChecks({ signal, worker }) {
       : count === 1 ? '1 check is at least 30 minutes late.' : count + ' checks are at least 30 minutes late.'}</strong>
       {' '}{worker ? 'Report job · ' + (WORKER_STATE[worker.state]?.[0] || 'Unknown') + ' · last started ' + when(worker.lastStartedAt) + '.' : 'No recent run is shown for the report job.'}</p>
     {issue ? <p>Clients may be waiting for a link. Tell the engineer on duty the count and check time. Ask the client to open the period in Admin Centre while delivery is checked.</p>
+      : !reported || !worker ? <p>We cannot confirm the report job. Choose Check again. If a client is still waiting and the result stays unavailable, ask the engineer on duty to check delivery.</p>
       : <p>This check covers all companies. Ask the client to confirm their own link in Notifications.</p>}
     <details>
       <summary>Help someone find a missing report</summary>
       <ol>
         <li>In Admin Centre, open Security → Audit log → This company. Choose the branch, open Scheduled activity links and select Refresh schedules.</li>
         <li>Check for a pause, muted notifications or changed access. Only the recipient can turn on their notifications. A branch administrator can check access.</li>
+        <li>If the recipient chose “Remind me tomorrow”, they can check the return time and open the report now. If two links arrive together, compare the report dates. Their reminder choice is private.</li>
+        <li>Check the dates before relying on “Link posted”. Earlier links keep their original filters. If the schedule changed, confirm the next check with the recipient.</li>
         <li>Use Open report for the dates shown. Check that the branch and dates match. Avoid creating another schedule.</li>
         <li>After a delay, check again here and ask the client to confirm the next link arrives in the bell. No email is sent.</li>
       </ol>
@@ -52,7 +55,7 @@ function ReportChecks({ signal, worker }) {
   </section>;
 }
 
-export function Health({ go, role, request = '' }) {
+export function Health({ go, role, request = '', fromChecks = false }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const latest = React.useRef(null);
@@ -79,7 +82,8 @@ export function Health({ go, role, request = '' }) {
   };
   const status = d?.overall === 'ok' && !d.workers.length ? 'unknown' : d?.overall;
   const [word, cls, says] = OVERALL[status] || OVERALL.unknown;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(fromChecks ? 'ops.alerts' : '');
+  const scheduler = fromChecks && d?.workers.find(w => w.worker === 'ops.alerts');
   const [failuresOnly, setFailuresOnly] = useState(false);
   const needle = search.trim().toLowerCase();
   const matching = (d?.workers || []).filter(w =>
@@ -98,6 +102,15 @@ export function Health({ go, role, request = '' }) {
           </button>
         }
       />
+      {fromChecks && <section className="ws-notice grid gap-2" aria-label="Staff alert schedule">
+        <strong>Staff alert schedule</strong>
+        {d && <p>{scheduler?.state === 'ok'
+          ? 'The alert job is on time. A rule can still fail. Check for a new successful scheduled result on the rule itself.'
+          : scheduler ? 'The alert job is late or failing. Give the engineer on duty the job name and the last check time.'
+            : 'No recent Ops alerts job was found. Ask the engineer on duty to check the schedule.'}</p>}
+        <p>Check the original work with the responsible team. A manual retry only checks once.</p>
+        <button type="button" className="ws-btn ws-btn--quiet justify-self-start" onClick={() => go('alerts', { section: 'automations' })}>Return to staff checks</button>
+      </section>}
       <Err onRetry={refresh}>{error}</Err>
       {!d ? (
         error ? null : <Loading />
@@ -149,7 +162,7 @@ export function Health({ go, role, request = '' }) {
                       <td data-label="Count" className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
                       <td data-label="Open" className="num">
                         {s.screen === 'connections' && s.count ? (
-                          <button type="button" className="ops-link" onClick={() => s.key === 'readers-offline' ? go('connections', { view: s.key }) : go('connections')}>
+                          <button type="button" className="ops-link" onClick={() => ['readers-offline', 'webhooks-failed'].includes(s.key) ? go('connections', { view: s.key }) : go('connections')}>
                             See which customers
                           </button>
                         ) : s.screen && s.count ? (

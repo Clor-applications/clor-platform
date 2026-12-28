@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   books: vi.fn(),
   accounts: vi.fn(),
   settings: vi.fn(),
+  preview: vi.fn(),
   saveSettings: vi.fn(),
   choices: vi.fn(),
   link: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('./api', () => ({
   opsSendInvoiceToBooks: (id) => api.books(id),
   opsPaymentAccounts: (q) => api.accounts(q),
   opsInvoicing: () => api.settings(),
+  opsPreviewReminders: (b) => api.preview(b),
   opsSaveInvoicing: (b) => api.saveSettings(b),
   opsBooksChoices: (q) => api.choices(q),
   opsSaveBooksLink: (b) => api.link(b),
@@ -331,7 +333,8 @@ describe('emailing an invoice', () => {
     page();
     fireEvent.click(await screen.findByRole('button', { name: 'Send reminder' }));
     const check = await screen.findByRole('button', { name: 'Check email history' });
-    expect(check).toHaveFocus();
+    // The recovery button mounts before the effect moves keyboard focus.
+    await waitFor(() => expect(check).toHaveFocus());
     expect(screen.getByText(/Check the latest email attempt/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
     api.sends.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ sends: [{ id: 'mail', delivery: 'QUEUED', createdAt: issued.issueDate, toEmail: draft.emailTo, kind: 'REMINDER' }] });
@@ -483,7 +486,7 @@ describe('Invoice settings', () => {
     api.settings.mockResolvedValue({ ...settings, renewals: { on: true, daysBefore: 7 } });
     api.saveSettings.mockResolvedValue({ ok: true });
     render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
-    const box = await screen.findByLabelText('Issue renewal invoices on their own');
+    const box = await screen.findByLabelText('Issue renewal invoices automatically and email the account owner');
     expect(await screen.findByText('No paid subscription renews in the next 30 days.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save renewals' }).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Days before the period ends'), { target: { value: '10' } });
@@ -506,44 +509,92 @@ describe('Invoice settings', () => {
   });
   describe('reminders', () => {
     const reminders = { on: false, daysBefore: [3], onDueDate: true, daysAfter: [3, 7], cap: 4, since: null };
-    it('are off until turned on, say what turning them on would do today, and save the schedule', async () => {
-      api.settings.mockResolvedValue({ ...settings, reminders, wouldRemindToday: 0, wouldRemindIfOn: 4 });
+    const setup = { ...settings, reminders, reminderRevision: 'original', wouldRemindIfOn: 4 };
+    const checked = { count: 3, day: '2026-12-28', before: 1, due: 0, after: 2, limit: 2000, review: 'checked' };
+    const review = () => screen.getByRole('button', { name: 'Review schedule' });
+    const save = () => screen.findByRole('button', { name: 'Save reminders' });
+    it('shows the proposed days, invalidates an edited review and checks the saved schedule after confirmation', async () => {
+      api.settings.mockResolvedValueOnce(setup).mockResolvedValue({ ...setup, reminders: { ...reminders, on: true, onDueDate: false, daysBefore: [7, 3], daysAfter: [3, 7, 14], cap: 5 } });
+      api.preview.mockResolvedValue(checked);
       api.saveSettings.mockResolvedValue({ ok: true });
       const openTemplates = vi.fn();
       render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} openTemplates={openTemplates} />);
       const box = await screen.findByLabelText('Remind customers automatically');
       expect(box.checked).toBe(false);
       expect(screen.getByLabelText('Days before the due date').disabled).toBe(true);
-      expect(screen.queryByText(/would be reminded today/)).toBeNull();
-      expect(screen.getByRole('button', { name: 'Save reminders' }).disabled).toBe(true);
-
+      expect(review().disabled).toBe(true);
       fireEvent.click(box);
-      expect(screen.getByText('4 invoices would be reminded today. Invoices issued before today are never reminded automatically.')).toBeTruthy();
+      expect(screen.queryByText(/4 invoices/)).toBeNull();
       fireEvent.change(screen.getByLabelText('Days before the due date'), { target: { value: '7, 3' } });
       fireEvent.change(screen.getByLabelText('Days after the due date'), { target: { value: '3 7 14' } });
       fireEvent.click(screen.getByLabelText('On the due date'));
+      fireEvent.click(review());
+      expect(await screen.findByText(/3 invoices match the proposed schedule/)).toBeTruthy();
+      expect(api.saveSettings).not.toHaveBeenCalled();
       fireEvent.change(screen.getByLabelText('Stop after this many reminders'), { target: { value: '5' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save reminders' }));
-      await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({ remindersOn: true, reminderDaysBefore: [7, 3], reminderOnDueDate: false, reminderDaysAfter: [3, 7, 14], reminderCap: 5 }));
-
+      expect(screen.queryByText(/3 invoices match/)).toBeNull();
+      fireEvent.click(review());
+      const changes = { remindersOn: true, reminderDaysBefore: [7, 3], reminderOnDueDate: false, reminderDaysAfter: [3, 7, 14], reminderCap: 5 };
+      expect(api.preview).toHaveBeenLastCalledWith({ ...changes, revision: 'original' });
+      fireEvent.click(await save());
+      expect(await screen.findByText('Reminder schedule saved.')).toBeTruthy();
+      expect(api.saveSettings).toHaveBeenCalledWith({ ...changes, reminderReview: 'checked' });
       fireEvent.click(screen.getByRole('button', { name: 'See the wording' }));
       expect(openTemplates).toHaveBeenCalled();
     });
 
+    it('blocks stale reviews, checks an interrupted save without writing again and explains the original cutoff', async () => {
+      const paused = { ...setup, reminders: { ...reminders, since: '2026-11-17' } };
+      api.settings.mockResolvedValueOnce(paused).mockResolvedValueOnce(paused)
+        .mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ ...paused, reminders: { ...paused.reminders, on: true } });
+      api.preview.mockResolvedValue(checked);
+      api.saveSettings.mockRejectedValueOnce(Object.assign(new Error('Changed'), { status: 409 })).mockRejectedValueOnce(new Error('Offline'));
+      render(<InvoiceSettings role="BILLING" />);
+      fireEvent.click(await screen.findByLabelText('Remind customers automatically'));
+      expect(screen.getByText(/First enabled on 17 Nov 2026/)).toBeTruthy();
+      fireEvent.click(review());
+      fireEvent.click(await save());
+      fireEvent.click(await screen.findByRole('button', { name: 'Reload schedule' }));
+      await screen.findByText(/Latest schedule loaded/);
+      fireEvent.click(screen.getByLabelText('Remind customers automatically'));
+      fireEvent.click(review());
+      fireEvent.click(await save());
+      fireEvent.click(await screen.findByRole('button', { name: 'Check saved schedule' }));
+      await screen.findByText(/Could not check the saved schedule/);
+      fireEvent.click(screen.getByRole('button', { name: 'Check saved schedule' }));
+      expect(await screen.findByText(/saved schedule matches/)).toBeTruthy();
+      expect(api.saveSettings).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets Finance cancel a pause preview and keeps read-only users from reviewing or changing the schedule', async () => {
+      api.settings.mockResolvedValue({ ...setup, reminders: { ...reminders, on: true } });
+      api.preview.mockResolvedValue({ ...checked, before: 0, after: 0, count: 0 });
+      const { rerender } = render(<InvoiceSettings role="BILLING" />);
+      fireEvent.click(await screen.findByLabelText('Remind customers automatically'));
+      fireEvent.click(review());
+      expect(await screen.findByRole('button', { name: 'Pause reminders' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel review' }));
+      expect(screen.queryByText(/Pause automatic/)).toBeNull();
+      rerender(<InvoiceSettings role="READ_ONLY" />);
+      expect(screen.getByLabelText('Remind customers automatically').disabled).toBe(true);
+      expect(screen.queryByText('Review schedule')).toBeNull();
+      expect(api.saveSettings).not.toHaveBeenCalled();
+    });
+
     it('say what is wrong before saving, and show the server’s sentence when it refuses', async () => {
-      api.settings.mockResolvedValue({ ...settings, reminders, wouldRemindToday: 0 });
-      api.saveSettings.mockRejectedValue(new Error('Days after the due date must each be different.'));
+      api.settings.mockResolvedValue(setup);
+      api.preview.mockRejectedValue(new Error('Days after the due date must each be different.'));
       render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
       fireEvent.click(await screen.findByLabelText('Remind customers automatically'));
       fireEvent.change(screen.getByLabelText('Days before the due date'), { target: { value: '9, 7, 5, 3' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save reminders' }));
+      fireEvent.click(review());
       expect((await screen.findAllByText('Days before the due date: up to three numbers, each from 1 to 30.')).length).toBeGreaterThan(0);
       expect(screen.getByLabelText('Days before the due date').getAttribute('aria-invalid')).toBe('true');
       expect(api.saveSettings).not.toHaveBeenCalled();
 
       fireEvent.change(screen.getByLabelText('Days before the due date'), { target: { value: '3' } });
       fireEvent.change(screen.getByLabelText('Days after the due date'), { target: { value: '7, 7' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save reminders' }));
+      fireEvent.click(review());
       expect(await screen.findByText('Days after the due date must each be different.')).toBeTruthy();
     });
 
@@ -551,7 +602,7 @@ describe('Invoice settings', () => {
       api.settings.mockResolvedValue({ ...settings, reminders: { ...reminders, on: true, since: '2026-11-17' }, wouldRemindToday: 2 });
       render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} />);
       expect((await screen.findByLabelText('Remind customers automatically')).checked).toBe(true);
-      expect(screen.getByText(/On since 17 Nov 2026\./)).toBeTruthy();
+      expect(screen.getByText(/First enabled on 17 Nov 2026\./)).toBeTruthy();
       expect(screen.queryByText(/would be reminded today/)).toBeNull();
     });
   });

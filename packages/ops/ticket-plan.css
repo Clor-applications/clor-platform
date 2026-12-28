@@ -32,3 +32,30 @@
   }
   :is(.ops-ticket-page .ws-side, .ops-work) :is(.ui-input, .ui-select) { font-size: 16px !important; }
 }
+
+/* A long customer address or a native select must fit the ticket sidebar,
+   including when the two-column layout puts it on the right. */
+.ops-ticket-page .ws-side,
+.ops-ticket-page .ws-side :is(.ws-panel, .ws-rows, .grid) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ops-ticket-page .ws-side :is(.ws-panel, .grid, .ws-rows dd, .ui-select) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ops-ticket-page .ws-side .ui-select { width: 100%; }
+.ops-ticket-page .ws-side .ws-rows > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.ops-ticket-page .ws-side .ws-rows dt { width: auto; }
+.ops-ticket-page .ws-side .ws-rows .ws-pill {
+  white-space: normal !important;
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+}
+/* Make the retry readable immediately when the original button disappears. */
+.ops-ticket-send [aria-describedby="ticket-retry-help"] {
+  transition-property: background-color, box-shadow !important;
+}

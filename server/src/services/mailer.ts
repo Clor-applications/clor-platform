@@ -245,6 +245,8 @@ export type SendOptions = {
   reminderAt?: Date;
   /** Initial send only. A retry reads the recorded invoice send instead. */
   invoiceReminderSource?: 'manual' | 'automatic';
+  /** Schedule step selected by the invoice job. Retries use the saved send record. */
+  invoiceReminderStep?: string;
   /** An HTML rendering to send alongside the text (a report table); the text stays the fallback. */
   html?: string;
   /** Small files to send with it (a report CSV). Stored with the message so a retry carries them. */
@@ -368,6 +370,9 @@ export async function sendTemplate(opts: SendOptions) {
         : null,
       status: 'QUEUED',
       reminderKey: opts.relatedType === 'TrialReminder' ? opts.relatedId : null,
+      // Preserve the exact time used to render the countdown, including when
+      // a long scheduler pass crosses the next 24-hour boundary.
+      ...(opts.relatedType === 'TrialReminder' && opts.reminderAt && { createdAt: opts.reminderAt }),
       /* In hand from the start: the retry job leaves it alone while this send is under way. */
       claimedAt: new Date(),
       relatedType: opts.relatedType ?? null,
@@ -472,7 +477,7 @@ export async function deliver(outboxId: string, accountId?: string | null, orgId
 export async function deliverReviewedFailure(expected: Pick<OutboxRow, 'id' | 'accountId' | 'orgId' | 'updatedAt' | 'attempts'>) {
   const now = new Date();
   const { count } = await platformPrisma.emailOutbox.updateMany({
-    where: { ...expected, status: 'FAILED', ...unclaimed(now) },
+    where: { ...expected, status: 'FAILED', ...unclaimed(now), NOT: { templateKey: 'company_start.invite', nextAttemptAt: { not: null } } },
     data: { claimedAt: now },
   });
   if (!count) return null;
@@ -483,20 +488,20 @@ export async function deliverReviewedFailure(expected: Pick<OutboxRow, 'id' | 'a
 type OutboxRow = NonNullable<Awaited<ReturnType<typeof platformPrisma.emailOutbox.findUnique>>>;
 
 /** One try of a row the caller has claimed. Never throws for a send that failed: the outcome is on the row. */
-async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string | null, initial?: Pick<SendOptions, 'reminderAt' | 'invoiceReminderSource'>) {
+async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string | null, initial?: Pick<SendOptions, 'reminderAt' | 'invoiceReminderSource' | 'invoiceReminderStep'>) {
 
   const resolved = await resolveTransport(accountId ?? row.accountId, orgId ?? row.orgId);
   const transport = resolved.source === 'system' ? { ...resolved, ...(await platformSender(row, resolved.from)) } : resolved;
 
   try {
-    const gate = await beforeInvitation(row) ?? await beforeReminder(row, initial?.reminderAt ?? new Date(), initial?.invoiceReminderSource);
+    const gate = await beforeInvitation(row) ?? await beforeReminder(row, initial?.reminderAt ?? new Date(), initial?.invoiceReminderSource, initial?.invoiceReminderStep);
     if (gate) {
       const deferred = gate instanceof Date;
       return await platformPrisma.emailOutbox.update({ where: { id: row.id }, data: {
         status: deferred ? 'FAILED' : 'SUPPRESSED', claimedAt: null,
         nextAttemptAt: deferred ? gate : null,
         lastError: deferred ? 'Waiting for the account’s reminder hours.' : gate,
-        ...(!deferred && row.templateKey === 'account.invited' ? { bodyText: withoutLinkTokens(row.bodyText) } : {}),
+        ...(!deferred && ['account.invited', 'company_start.invite'].includes(row.templateKey) ? { bodyText: withoutLinkTokens(row.bodyText) } : {}),
       } });
     }
     if (transport.kind === 'smtp') {

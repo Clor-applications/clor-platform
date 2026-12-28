@@ -1,9 +1,12 @@
+import { nextPlanAmount, estimateFields } from '../services/ops/planEstimate.js';
+import { trialContacts } from '../services/ops/trialContacts.js';
 import { demoPricingStatus } from '../services/ops/demoPricing.js';
+import { homeStaffChecks } from '../services/ops/staffChecks.js';
 import { switchState } from '../services/platformSwitches.js';
 import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
 import { Router } from 'express';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import bcrypt from 'bcrypt';
 
@@ -27,7 +30,7 @@ import { sendTemplate } from '../services/mailer.js';
 import { consoleGrantUrl } from '../services/consoleGrant.js';
 import { operatorActionLabel } from '../constants/operatorActions.js';
 import { noteDenials } from '../services/ops/denials.js';
-import { KIND_WORDS } from '../services/ops/approvals.js';
+import { approvalReview, KIND_WORDS } from '../services/ops/approvals.js';
 import { ticketCode } from '../services/support/tickets.js';
 import { describe as paymentEventWords } from '../billing/events.js';
 import { istDate } from '../utils/istDate.js';
@@ -194,43 +197,58 @@ opsRouter.post('/ops/step-up', ...codeLimiter, async (req, res) => {
   res.json(issueOperatorStepUp(u.id, req.auth!.sessionId));
 });
 
+// A week for the onboarding review is seven completed India dates. Today
+// stays separate so a morning shift never compares a partial day to a full one.
+function signupWeek(now: number) {
+  const lt = new Date(istDate(new Date(now)) + 'T00:00:00+05:30');
+  return { gte: new Date(+lt - 7 * DAY), lt };
+}
+
+// Subscription has no Account relation in Prisma. Join before taking the
+// preview so a suspended trial cannot displace a customer from today's list.
+function endingTrials(now: number, limit: number) {
+  return platformPrisma.$queryRaw<{ accountId: string; trialEndsAt: Date; total: number }[]>`
+    SELECT s."accountId", s."trialEndsAt", count(*) OVER ()::int AS total
+    FROM "Subscription" s JOIN "Account" a ON a.id = s."accountId"
+    WHERE a."suspendedAt" IS NULL AND s.status = 'trialing'
+      AND s."trialEndsAt" BETWEEN (${new Date(now).toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND (${new Date(now + 7 * DAY).toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    ORDER BY s."trialEndsAt", a."createdAt" DESC, a.id
+    LIMIT ${limit}`;
+}
+
 /** The numbers on the console's first page. */
 opsRouter.get('/ops/overview', (_req, res) =>
   outsideTenant('ops: overview', async () => {
     const now = Date.now();
-    const since30 = new Date(now - 30 * DAY);
-    const [accounts, companies, users, active7, suspended, recent, trialsEnding] = await Promise.all([
-      platformPrisma.account.count(),
+    const week = signupWeek(now);
+    const since30 = new Date(+week.lt - 29 * DAY);
+    const [[counts], companies, users, active7, recent, trials] = await Promise.all([
+      platformPrisma.$queryRaw<{ accounts: number; suspended: number; paying: number; legacy: number }[]>`
+        SELECT count(*)::int AS accounts,
+          count(*) FILTER (WHERE a."suspendedAt" IS NOT NULL)::int AS suspended,
+          count(*) FILTER (WHERE a."suspendedAt" IS NULL AND s.status = 'active')::int AS paying,
+          count(*) FILTER (WHERE a."suspendedAt" IS NULL AND a."legacyUnrestrictedAt" IS NOT NULL AND s.id IS NULL)::int AS legacy
+        FROM "Account" a LEFT JOIN "Subscription" s ON a.id = s."accountId"`,
       platformPrisma.org.count(),
       platformPrisma.user.count({ where: { isActive: true } }),
       platformPrisma.user.count({ where: { lastLoginAt: { gte: new Date(now - 7 * DAY) } } }),
-      platformPrisma.account.count({ where: { suspendedAt: { not: null } } }),
-      platformPrisma.account.findMany({ where: { createdAt: { gte: since30 } }, select: { createdAt: true } }),
-      platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
+      platformPrisma.account.findMany({ where: { createdAt: { gte: since30, lte: new Date(now) } }, select: { createdAt: true } }),
+      endingTrials(now, 1),
     ]);
-    /* Paying: a subscription that is active. Legacy: an older account on the fail-open rule (every app, no subscription yet). */
-    const [paying, legacyAccounts] = await Promise.all([
-      platformPrisma.subscription.count({ where: { status: 'active' } }),
-      platformPrisma.account.findMany({ where: { legacyUnrestrictedAt: { not: null }, suspendedAt: null }, select: { id: true } }),
-    ]);
-    const legacyWithPlan = legacyAccounts.length ? await platformPrisma.subscription.count({ where: { accountId: { in: legacyAccounts.map((a) => a.id) } } }) : 0;
-    const newThisWeek = recent.filter((a) => a.createdAt.getTime() >= now - 7 * DAY).length;
-    /* Signups per day for the last 30 days, oldest first, every day present. */
+    const newThisWeek = recent.filter(a => a.createdAt >= week.gte && a.createdAt < week.lt).length;
     const byDay = new Map<string, number>();
-    for (let i = 29; i >= 0; i--) byDay.set(new Date(now - i * DAY).toISOString().slice(0, 10), 0);
+    for (let i = 29; i >= 0; i--) byDay.set(istDate(new Date(now - i * DAY)), 0);
     for (const a of recent) {
-      const k = a.createdAt.toISOString().slice(0, 10);
-      if (byDay.has(k)) byDay.set(k, (byDay.get(k) || 0) + 1);
+      const k = istDate(a.createdAt);
+      byDay.set(k, (byDay.get(k) || 0) + 1);
     }
     res.json({
-      accounts,
+      ...counts,
       companies,
       users,
       activeUsers7d: active7,
-      suspended,
-      trialsEndingIn7d: trialsEnding,
-      paying,
-      legacy: legacyAccounts.length - legacyWithPlan,
+      trialsEndingIn7d: trials[0]?.total ?? 0,
       newThisWeek,
       signups: [...byDay.entries()].map(([day, count]) => ({ day, count })),
     });
@@ -296,16 +314,16 @@ async function declinedTrials(trials: { accountId: string; trialEndsAt: Date | n
 const listQuery = z.object({
   queue: z.literal('customerSuccess').optional(),
   q: z.string().trim().max(120).optional(),
-  status: z.enum(['all', 'active', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end', 'quiet', 'stalled']).optional(),
+  status: z.enum(['all', 'active', 'subscribed', 'legacy', 'new-week', 'ending', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end', 'quiet', 'stalled']).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
   /* Only customers carrying this staff tag (routes/opsNotes.ts). */
   tag: z.string().trim().max(40).optional(),
   /* Trials works its list by the date each trial ends, soonest first; every other caller keeps newest first. */
   /* 'health': the customers doing worst first (services/opsAccountHealth.ts). */
-  sort: z.enum(['created', 'trialEnd', 'health']).optional(),
+  sort: z.enum(['created', 'trialEnd', 'decisionEnd', 'health']).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   /* Only trials that end in the next so many days: where Overview's "See all" lands. */
-  trialQuote: z.enum(['all', 'saved', 'expired', 'pending', 'none']).optional(),
+  trialQuote: z.enum(['all', 'saved', 'expired', 'pending', 'blocked', 'none']).optional(),
   endingWithin: z.coerce.number().int().min(1).max(90).optional(),
 });
 const PAGE = 25;
@@ -324,8 +342,12 @@ opsRouter.get('/ops/accounts', (req, res) =>
       if (!['all', 'quiet', 'stalled'].includes(status)) return res.status(400).json({ error: 'Choose a customer success view.' });
     }
     if (trialQuote && !canReviewTrialQuote(res.locals.operatorRole)) return res.status(403).json({ error: 'Ask Sales or Billing to review trial quotes.' });
-    const trialList = status === 'trialing' || status === 'stalled';
-    if (trialQuote && !trialList) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
+    const trialsOnly = status === 'trialing' || status === 'stalled' || status === 'ending';
+    const trialList = trialsOnly || status === 'new-week';
+    if (trialQuote && !trialsOnly) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
+    if (sort === 'decisionEnd' && trialQuote !== 'blocked' && trialQuote !== 'pending') {
+      return res.status(400).json({ error: 'Choose a pending quote or another plan change to sort by decision deadline.' });
+    }
     const where: any = {};
     if (tag) {
       const tagged = await platformPrisma.accountTag.findMany({ where: { tag: { equals: tag, mode: 'insensitive' } }, select: { accountId: true } });
@@ -347,10 +369,11 @@ opsRouter.get('/ops/accounts', (req, res) =>
       const byPhone = await accountsByPhone(q);
       if (byPhone.length) where.OR.push({ id: { in: byPhone } });
     }
+    if (status === 'new-week') where.createdAt = signupWeek(Date.now());
     if (status === 'suspended') where.suspendedAt = { not: null };
     const accountsAll = await platformPrisma.account.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       select: { id: true, name: true, code: true, createdAt: true, suspendedAt: true, legacyUnrestrictedAt: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 }, _count: { select: { orgs: true, users: true } } },
     });
     const ids = accountsAll.map((a) => a.id);
@@ -410,6 +433,8 @@ opsRouter.get('/ops/accounts', (req, res) =>
         }),
       };
     });
+    if (status === 'subscribed') rows = rows.filter(r => r.plan === 'active');
+    if (status === 'legacy') rows = rows.filter(r => r.plan === 'legacy');
     if (status === 'active') rows = rows.filter((r) => r.plan === 'active' || r.plan === 'legacy');
     if (status === 'trialing') rows = rows.filter((r) => r.plan === 'trialing');
     if (status === 'no-plan') rows = rows.filter((r) => r.plan === 'no-plan');
@@ -433,7 +458,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
       const t = new Date(r.trialEndsAt).getTime();
       return t >= now && t <= now + days * DAY;
     };
-    const quotes = trialQuote ? await trialQuotes(rows.map(r => r.id)) : null;
+    const quotes = trialQuote ? await trialQuotes(rows.map(r => r.id), req.auth!.userId, res.locals.operatorRole) : null;
     if (quotes && trialQuote !== 'all') rows = rows.filter(r => (quotes.get(r.id)?.state ?? 'none') === trialQuote);
     // Apply contact refusals and health filters before counting and paging the follow-up queue.
     if (queue) {
@@ -442,19 +467,25 @@ opsRouter.get('/ops/accounts', (req, res) =>
       rows = rows.filter(r => !declined.has(r.id));
     }
     const trialsEndingIn7d = rows.filter((r) => endsWithin(r, 7)).length;
+    if (status === 'ending') rows = rows.filter(r => endsWithin(r, 7));
     if (endingWithin) rows = rows.filter((r) => endsWithin(r, endingWithin));
     if (sort === 'trialEnd') {
       const ends = (r: (typeof rows)[number]) => (r.trialEndsAt ? new Date(r.trialEndsAt).getTime() : Number.POSITIVE_INFINITY);
       rows = [...rows].sort((a, b) => ends(a) - ends(b));
     }
+    if (sort === 'decisionEnd' && quotes) {
+      const deadline = (id: string) => quotes.get(id)?.decision?.expiresAt.getTime() ?? Number.POSITIVE_INFINITY;
+      rows.sort((a, b) => deadline(a.id) - deadline(b.id) || a.id.localeCompare(b.id));
+    }
     /* Worst first; among equals the list's own order (newest first) stays. */
     if (sort === 'health') rows = [...rows].sort((a, b) => healthRank(b.health) - healthRank(a.health));
     const accounts = rows.slice(page * limit, page * limit + limit);
-    const declined = trialList && !queue ? await declinedTrials(accounts.map(r => ({ accountId: r.id, trialEndsAt: r.trialEndsAt }))) : null;
+    // Customer success already excluded refusals before pagination. Keep callback details in trial lists.
+    const contacts = trialList && !queue ? await trialContacts(accounts.map(r => r.id)) : null;
     res.json({ total: rows.length, page, pageSize: limit, trialsEndingIn7d,
       accounts: accounts.map(r => ({
         ...r,
-        ...(declined && { trialDeclined: declined.has(r.id) }),
+        ...(contacts && { trialDeclined: Boolean(contacts.get(r.id)?.declined), trialContact: contacts.get(r.id) }),
         ...(quotes && { trialQuote: quotes.get(r.id) ?? null }),
       })) });
   }),
@@ -516,7 +547,7 @@ opsRouter.get('/ops/accounts/:id', (req, res) =>
     const handlers = handlerIds.length ? await platformPrisma.user.findMany({ where: { id: { in: handlerIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const handlerName = new Map(handlers.map((u) => [u.id, u.fullName || u.email]));
     const quote = sub?.status === 'trialing' && !account.suspendedAt && canReviewTrialQuote(res.locals.operatorRole)
-      ? (await trialQuotes([id])).get(id) : undefined;
+      ? (await trialQuotes([id], req.auth!.userId, res.locals.operatorRole)).get(id) : undefined;
     res.json({
       trialQuote: quote,
       incidents: hitBy.map((i) => ({ id: i.id, title: i.title, kind: i.kind, impact: i.impact, state: i.state, startsAt: i.startsAt, owner: i.ownerUserId ? handlerName.get(i.ownerUserId) || null : null })),
@@ -717,10 +748,20 @@ const AUDIT_LABELS: Record<string, string> = {
 };
 
 /** The other fields of a change, as short plain-word phrases instead of raw key: value pairs. */
-export function auditDetails(detail: any): string {
+export function auditDetails(detail: any, action?: string): string {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return '';
   const parts: string[] = [];
+  const download = action === 'DEMO_LIST_EXPORTED' || action === 'SUBSCRIPTION_LIST_EXPORTED' || action === 'USER_LIST_EXPORTED';
+  // Download routes store the zero-based page used by the list query.
+  if (action === 'USER_LIST_EXPORTED' && detail.scope === 'selected' && Number.isSafeInteger(detail.page)) {
+    parts.push('Selected people on page ' + (detail.page + 1));
+  } else if (download && detail.scope === 'page' && Number.isSafeInteger(detail.page) && detail.page >= 0) {
+    parts.push('Page ' + (detail.page + 1) + ' only');
+  } else if (download && detail.scope === 'all') {
+    parts.push('All matching rows');
+  }
   for (const [key, value] of Object.entries(detail)) {
+    if (download && (key === 'page' || key === 'scope')) continue;
     if (key === 'reason' || key === 'note' || AUDIT_HIDDEN.test(key) || value == null || typeof value === 'object') continue;
     const label = AUDIT_LABELS[key] || key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
     const word = typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value).toLowerCase();
@@ -743,7 +784,7 @@ opsRouter.get('/ops/audit', (req, res) =>
         ...r,
         label: operatorActionLabel(r.action),
         summary: auditSummary(r.detail),
-        details: auditDetails(r.detail),
+        details: auditDetails(r.detail, r.action),
         operator: who.get(r.operatorUserId) || null,
         targetUser: r.targetUserId ? who.get(r.targetUserId) || null : null,
         accountName: r.targetAccountId ? acct.get(r.targetAccountId) || null : null,
@@ -787,7 +828,7 @@ opsRouter.get('/ops/audit/export', (req, res) =>
       const op = who.get(r.operatorUserId);
       const target = r.targetUserId ? who.get(r.targetUserId) : null;
       lines.push(
-        [r.at.toISOString(), op?.fullName || '', op?.email || r.operatorUserId, operatorActionLabel(r.action), r.action, r.targetAccountId ? acct.get(r.targetAccountId) || '' : '', r.targetAccountId || '', target?.email || '', auditSummary(r.detail), auditDetails(r.detail), r.ip || '']
+        [r.at.toISOString(), op?.fullName || '', op?.email || r.operatorUserId, operatorActionLabel(r.action), r.action, r.targetAccountId ? acct.get(r.targetAccountId) || '' : '', r.targetAccountId || '', target?.email || '', auditSummary(r.detail), auditDetails(r.detail, r.action), r.ip || '']
           .map(csvCell)
           .join(','),
       );
@@ -843,16 +884,22 @@ const HOME_ITEMS = 5;
 opsRouter.get('/ops/home', (req, res) =>
   outsideTenant('ops: home', async () => {
     const now = Date.now();
-    const marks = await queueMarks(req.auth!.userId, now);
+    const [marks, staffChecks] = await Promise.all([
+      queueMarks(req.auth!.userId, now),
+      homeStaffChecks().catch(() => {
+        console.error('[ops.home] staff check results unavailable');
+        return null;
+      }),
+    ]);
     const startOfDay = new Date(`${new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`);
     const weekAgo = new Date(now - 7 * DAY);
     const endOfDay = new Date(startOfDay.getTime() + DAY);
-    const [newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, pricing] = await Promise.all([
+    const [newDemos, demosToday, followUpsDue, trialRows, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, pricing] = await Promise.all([
       platformPrisma.demoRequest.count({ where: { status: 'NEW' } }),
       platformPrisma.demoRequest.count({ where: { createdAt: { gte: startOfDay } } }),
       /* Promised calls stay due when the demo becomes a trial. */
       platformPrisma.demoRequest.count({ where: { followUpAt: { lt: endOfDay }, status: { in: ['NEW', 'CONTACTED', 'DEMO_DONE', 'ACCOUNT_CREATED'] } } }),
-      platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
+      endingTrials(now, HOME_ITEMS),
       /* A payment the gateway told us about that could not be applied, this week. */
       platformPrisma.paymentEvent.count({ where: { status: 'FAILED', receivedAt: { gte: weekAgo } } }),
       platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gte: weekAgo } } }),
@@ -864,24 +911,23 @@ opsRouter.get('/ops/home', (req, res) =>
       canReviewTrialQuote(res.locals.operatorRole) ? demoPricingStatus() : undefined,
     ]);
     const at = new Date(now);
-    const trialsWhere = { status: 'trialing', trialEndsAt: { gte: at, lte: new Date(now + 7 * DAY) } };
+    const trialsEnding = trialRows[0]?.total ?? 0;
     const invoicesWhere = { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: at } };
     /* A ticket with CLOR that is urgent, or that nobody has taken. */
     const ticketsWhere = { status: 'OPEN', OR: [{ priority: 'URGENT' }, { assignedOperatorId: null }] };
     const approvalsWhere = { status: 'PENDING', expiresAt: { gt: at } };
     /* FAILED is a payment that could not be applied and can be tried again (billing/events.ts). */
     const paymentsWhere = { status: 'FAILED', receivedAt: { gte: weekAgo } };
-    const [trialRows, invoiceRows, invoicesOverdue, urgentTickets, unassignedTickets, ticketsWaiting, approvalRows, approvalsWaiting, paymentRows, paymentsFailed] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: trialsWhere, orderBy: { trialEndsAt: 'asc' }, take: HOME_ITEMS, select: { accountId: true, trialEndsAt: true } }),
+    const [invoiceRows, invoicesOverdue, urgentTickets, unassignedTickets, ticketsWaiting, approvalRows, approvalsWaiting, paymentRows, paymentsFailed] = await Promise.all([
       /* Longest overdue first. */
-      platformPrisma.billingInvoice.findMany({ where: invoicesWhere, orderBy: { dueDate: 'asc' }, take: HOME_ITEMS, select: { id: true, number: true, accountId: true, total: true, dueDate: true } }),
+      platformPrisma.billingInvoice.findMany({ where: invoicesWhere, orderBy: { dueDate: 'asc' }, take: HOME_ITEMS, select: { id: true, number: true, accountId: true, total: true, dueDate: true, payLinkId: true } }),
       platformPrisma.billingInvoice.count({ where: invoicesWhere }),
       /* Urgent ones first, then the unassigned, each longest waiting first (the Tickets list's own order). */
       platformPrisma.supportTicket.findMany({ where: { status: 'OPEN', priority: 'URGENT' }, orderBy: { updatedAt: 'asc' }, take: HOME_ITEMS }),
       platformPrisma.supportTicket.findMany({ where: { status: 'OPEN', assignedOperatorId: null, priority: { not: 'URGENT' } }, orderBy: { updatedAt: 'asc' }, take: HOME_ITEMS }),
       platformPrisma.supportTicket.count({ where: ticketsWhere }),
       /* The one that runs out soonest first. */
-      platformPrisma.opsApproval.findMany({ where: approvalsWhere, orderBy: { expiresAt: 'asc' }, take: HOME_ITEMS, select: { id: true, kind: true, accountId: true, summary: true, requestedBy: true, createdAt: true, expiresAt: true } }),
+      platformPrisma.opsApproval.findMany({ where: approvalsWhere, orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }], take: HOME_ITEMS, select: { id: true, kind: true, accountId: true, summary: true, requestedBy: true, createdAt: true, expiresAt: true } }),
       platformPrisma.opsApproval.count({ where: approvalsWhere }),
       platformPrisma.paymentEvent.findMany({ where: paymentsWhere, orderBy: { receivedAt: 'desc' }, take: HOME_ITEMS, select: { id: true, type: true, accountId: true, amount: true, detail: true, receivedAt: true } }),
       platformPrisma.paymentEvent.count({ where: paymentsWhere }),
@@ -890,7 +936,7 @@ opsRouter.get('/ops/home', (req, res) =>
     /* Round 55 (renewals B): paid periods ending in the next 30 days that will renew, soonest first, with the amount and when the customer last signed in. */
     const renewalsWhere = { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: { gte: at, lte: new Date(now + 30 * DAY) } };
     const [renewalRows, renewalsDue] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: renewalsWhere, orderBy: { currentPeriodEnd: 'asc' }, take: HOME_ITEMS, select: { accountId: true, currentPeriodEnd: true, billingInterval: true, periodAmount: true, listAmount: true, offerEndsAt: true } }),
+      platformPrisma.subscription.findMany({ where: renewalsWhere, orderBy: [{ currentPeriodEnd: 'asc' }, { accountId: 'asc' }], take: HOME_ITEMS, select: estimateFields }),
       platformPrisma.subscription.count({ where: renewalsWhere }),
     ]);
     const lastSeen = renewalRows.length
@@ -934,23 +980,29 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.subscription.count({ where: { status: 'cancelled', updatedAt: yesterdayIs } }),
     ]);
     const yesterday = { signUps, demos: demosYesterday, collected: collected.reduce((total, invoice) => total + (invoice.paidAmount ?? 0), 0), invoicesPaid: collected.length, lost };
-    const [titles, declined, askers] = await Promise.all([
+    const [titles, declined, askers, suspendedRenewals] = await Promise.all([
       customerTitles([...trialRows, ...invoiceRows, ...ticketRows, ...approvalRows, ...paymentRows, ...renewalRows, ...quietRows, ...stalledRows].map((r) => r.accountId)),
       declinedTrials([...trialRows, ...stalledRows]),
       approvalRows.length ? platformPrisma.user.findMany({ where: { id: { in: [...new Set(approvalRows.map((a) => a.requestedBy))] } }, select: { id: true, fullName: true, email: true } }) : [],
+      renewalRows.length ? platformPrisma.account.findMany({ where: { id: { in: renewalRows.map(r => r.accountId) }, suspendedAt: { not: null } }, select: { id: true } }) : [],
     ]);
     const asker = new Map(askers.map((u) => [u.id, u.fullName || u.email]));
     const customer = (accountId: string | null) => (accountId ? titles.get(accountId) || 'A customer' : null);
     const work = {
       trials: { total: trialsEnding, items: trialRows.map((s) => ({ trialDeclined: declined.has(s.accountId), accountId: s.accountId, customer: customer(s.accountId), trialEndsAt: s.trialEndsAt })) },
-      invoices: { total: invoicesOverdue, items: invoiceRows.map((i) => ({ id: i.id, number: i.number, accountId: i.accountId, customer: customer(i.accountId), total: i.total, dueDate: i.dueDate })) },
+      invoices: { total: invoicesOverdue, items: invoiceRows.map((i) => ({ id: i.id, number: i.number, accountId: i.accountId, customer: customer(i.accountId), total: i.total, dueDate: i.dueDate, paymentStarted: Boolean(i.payLinkId) })) },
       tickets: {
         total: ticketsWaiting,
         items: ticketRows.map((t) => ({ id: t.id, code: ticketCode(t.number), subject: t.subject, accountId: t.accountId, customer: customer(t.accountId), priority: t.priority, assigned: Boolean(t.assignedOperatorId), createdAt: t.createdAt })),
       },
       approvals: {
         total: approvalsWaiting,
-        items: approvalRows.map((a) => ({ id: a.id, kindWord: KIND_WORDS[a.kind] || a.kind, summary: a.summary, accountId: a.accountId, customer: customer(a.accountId), askedBy: asker.get(a.requestedBy) || 'A colleague', createdAt: a.createdAt, expiresAt: a.expiresAt })),
+        items: approvalRows.map((a) => ({
+          id: a.id, kindWord: KIND_WORDS[a.kind] || a.kind, summary: a.summary,
+          accountId: a.accountId, customer: customer(a.accountId), askedBy: asker.get(a.requestedBy) || 'A colleague',
+          createdAt: a.createdAt, expiresAt: a.expiresAt,
+          ...approvalReview(a.requestedBy, req.auth!.userId, res.locals.operatorRole, 'PENDING'),
+        })),
       },
       payments: {
         total: paymentsFailed,
@@ -964,7 +1016,7 @@ opsRouter.get('/ops/home', (req, res) =>
           renewsAt: r.currentPeriodEnd,
           interval: r.billingInterval,
           /* What the next period costs before GST: the list price once the offer has run out by then. */
-          amount: r.periodAmount == null ? null : r.offerEndsAt && r.currentPeriodEnd && r.offerEndsAt <= r.currentPeriodEnd ? (r.listAmount ?? r.periodAmount) : r.periodAmount,
+          amount: suspendedRenewals.some(a => a.id === r.accountId) ? null : nextPlanAmount(r, at),
           lastActiveAt: lastSeen.get(r.accountId) || null,
         })),
       },
@@ -983,7 +1035,7 @@ opsRouter.get('/ops/home', (req, res) =>
         items: stalledRows.map((x) => ({ trialDeclined: declined.has(x.accountId), accountId: x.accountId, customer: customer(x.accountId), signedUpAt: x.createdAt, trialEndsAt: x.trialEndsAt, lastActiveAt: x.lastActiveAt })),
       },
     };
-    res.json({ marks, demoPricingStatus: pricing, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });
+    res.json({ marks, staffChecks, demoPricingStatus: pricing, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });
   }),
 );
 
@@ -996,60 +1048,82 @@ opsRouter.get('/ops/home', (req, res) =>
  * or the work itself, so neither is in the staff audit log.
  */
 const QUEUE_KEY = /^(trials|invoices|tickets|approvals|payments|renewals|quiet|stalled):[A-Za-z0-9_-]{1,64}$/;
-const markBody = z.object({ key: z.string().regex(QUEUE_KEY, 'That is not a row of the queue.'), kind: z.enum(['MINE', 'LATER']) });
+const markBody = z.object({ key: z.string().regex(QUEUE_KEY, 'That is not a row of the queue.'), kind: z.enum(['MINE', 'LATER']), reviewedMark: z.string().min(1).max(100).optional() });
 /** A "Mine" nobody released is forgotten after two weeks: the row it was on is long gone. */
 const MINE_KEPT = 14 * DAY;
 
 async function queueMarks(userId: string, now: number) {
   const rows = await platformPrisma.opsQueueMark.findMany({
     where: { OR: [{ kind: 'MINE', createdAt: { gte: new Date(now - MINE_KEPT) } }, { kind: 'LATER', operatorUserId: userId, until: { gt: new Date(now) } }] },
-    select: { key: true, kind: true, operatorUserId: true },
+    // For any duplicates left by an earlier concurrent write, show the newest holder.
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, key: true, kind: true, operatorUserId: true },
   });
   const holders = [...new Set(rows.filter((r) => r.kind === 'MINE').map((r) => r.operatorUserId))];
   const names = new Map((holders.length ? await platformPrisma.user.findMany({ where: { id: { in: holders } }, select: { id: true, fullName: true, email: true } }) : []).map((u) => [u.id, u.fullName || u.email]));
-  const mine: Record<string, { name: string; me: boolean }> = {};
-  for (const r of rows) if (r.kind === 'MINE') mine[r.key] = { name: names.get(r.operatorUserId) || 'A colleague', me: r.operatorUserId === userId };
+  const mine: Record<string, { name: string; me: boolean; markId: string }> = {};
+  for (const r of rows) if (r.kind === 'MINE') mine[r.key] = { markId: r.id, name: names.get(r.operatorUserId) || 'A colleague', me: r.operatorUserId === userId };
   return { mine, later: rows.filter((r) => r.kind === 'LATER').map((r) => r.key) };
 }
 
 /** Tomorrow at midnight in India: when a row put away today comes back. */
 const nextMorning = (now: number) => new Date(new Date(`${new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`).getTime() + DAY);
 
-/** Take a row, or put it away until tomorrow. Any staff member but Read-only. Taking a row somebody else has takes it over. */
-opsRouter.post('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), (req, res) =>
-  outsideTenant('ops: mark a queue row', async () => {
+// A mark is a coordination hint, never a change to the underlying assignment.
+function changeQueueMark(req: Request, res: Response) {
+  return outsideTenant('ops: update a queue row', async () => {
     const parsed = markBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields.', code: 'INVALID' });
-    const { key, kind } = parsed.data;
+    const { key, kind, reviewedMark } = parsed.data;
     const userId = req.auth!.userId;
-    const now = Date.now();
-    await platformPrisma.$transaction([
-      /* Old marks go as new ones come: lapsed "Not today" rows, and forgotten "Mine" ones. */
-      platformPrisma.opsQueueMark.deleteMany({ where: { OR: [{ kind: 'LATER', until: { lte: new Date(now) } }, { kind: 'MINE', createdAt: { lt: new Date(now - MINE_KEPT) } }] } }),
-      /* One holder per row: whoever takes it now is the holder. */
-      ...(kind === 'MINE' ? [platformPrisma.opsQueueMark.deleteMany({ where: { key, kind: 'MINE' } })] : []),
-      platformPrisma.opsQueueMark.upsert({
-        where: { key_kind_operatorUserId: { key, kind, operatorUserId: userId } },
-        create: { key, kind, operatorUserId: userId, until: kind === 'LATER' ? nextMorning(now) : null },
-        update: { until: kind === 'LATER' ? nextMorning(now) : null, createdAt: new Date(now) },
-      }),
-    ]);
-    res.json({ marks: await queueMarks(userId, now) });
-  }),
-);
+    const role = res.locals.operatorRole;
+    const release = req.method === 'DELETE';
+    const result = await platformPrisma.$transaction(async (tx) => {
+      // Lock even when the row does not exist yet. Different private snoozes do not transfer ownership.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'ops-home:' + key}, 0))`;
+      const now = Date.now();
+      if (kind === 'LATER') {
+        const identity = { key, kind, operatorUserId: userId };
+        if (release) await tx.opsQueueMark.deleteMany({ where: identity });
+        else await tx.opsQueueMark.upsert({
+          where: { key_kind_operatorUserId: identity },
+          create: { ...identity, until: nextMorning(now) },
+          update: { until: nextMorning(now), createdAt: new Date(now) },
+        });
+        return 'ok';
+      }
 
-/** Let a row go, or bring one back today. "Mine" is released by whoever holds it; an owner can release anybody's. */
-opsRouter.delete('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), (req, res) =>
-  outsideTenant('ops: unmark a queue row', async () => {
-    const parsed = markBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields.', code: 'INVALID' });
-    const { key, kind } = parsed.data;
-    const userId = req.auth!.userId;
-    const anybodys = kind === 'MINE' && res.locals.operatorRole === 'SUPER_ADMIN';
-    await platformPrisma.opsQueueMark.deleteMany({ where: { key, kind, ...(anybodys ? {} : { operatorUserId: userId }) } });
-    res.json({ marks: await queueMarks(userId, Date.now()) });
-  }),
-);
+      if (!release && key.startsWith('approvals:')) {
+        const approval = await tx.opsApproval.findUnique({
+          where: { id: key.slice('approvals:'.length) }, select: { requestedBy: true, status: true, expiresAt: true },
+        });
+        if (!approval || approval.status !== 'PENDING' || approval.expiresAt.getTime() <= now) return 'changed';
+        if (!approvalReview(approval.requestedBy, userId, role, approval.status).canDecide) return 'denied';
+      }
+
+      // No mark supplied means the operator saw an unclaimed row. A release
+      // and re-claim by the same person is still a different decision.
+      const current = await tx.opsQueueMark.findFirst({
+        where: { key, kind, createdAt: { gte: new Date(now - MINE_KEPT) } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, operatorUserId: true },
+      });
+      if (reviewedMark !== current?.id || (release && !current)) return 'changed';
+      if (release && role !== 'SUPER_ADMIN' && current?.operatorUserId !== userId) return 'denied';
+      await tx.opsQueueMark.deleteMany({ where: { key, kind } });
+      if (!release) await tx.opsQueueMark.create({ data: { key, kind, operatorUserId: userId } });
+      return 'ok';
+    });
+    if (result === 'changed') return res.status(409).json({ code: 'QUEUE_CHANGED', error: 'This row changed. Refresh Overview before taking it.' });
+    if (result === 'denied') return res.status(403).json({ code: 'QUEUE_DENIED', error: 'You cannot take or release this row.' });
+    const now = Date.now();
+    await platformPrisma.opsQueueMark.deleteMany({ where: { OR: [{ kind: 'LATER', until: { lte: new Date(now) } }, { kind: 'MINE', createdAt: { lt: new Date(now - MINE_KEPT) } }] } });
+    res.json({ marks: await queueMarks(userId, now) });
+  });
+}
+
+opsRouter.post('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), changeQueueMark);
+opsRouter.delete('/ops/home/marks', requireOperatorRole('SUPPORT', 'SALES', 'BILLING'), changeQueueMark);
 
 /* -------------------------------------------------------------- handover */
 
