@@ -32,8 +32,40 @@ const last = (name) => {
 beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
 
 describe('operator console: offers', () => {
+  const checkedAt = '2026-12-28T09:30:00.000Z';
+  const offer = { id: '1', code: 'WINTER', name: 'Winter sale', kind: 'PERCENT', value: 15, periods: [], planCodes: [], status: 'active',
+    redemptions: 9, maxRedemptions: 10, updatedAt: checkedAt, endsAt: '2026-12-28T23:59:59.999Z' };
+  const page = { offers: [offer], checkedAt, total: 26, page: 0, pageSize: 25, counts: { active: 26, paused: 1, scheduled: 0, archived: 0, ended: 2, 'used-up': 3 }, plans: [] };
+
+  it('checks remaining places and India cutoff, uses full totals and removes stale actions on a failed page', async () => {
+    api.opsOffers.mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce({ ...page, page: 1, offers: [{ ...offer, code: 'OLDER' }] });
+    render(<Offers role="SALES" quote={vi.fn()} />);
+    expect(await screen.findByText('In force (26)')).toBeVisible();
+    expect(screen.getByText('Over (5)')).toBeVisible();
+    expect(screen.getByText(/1 place left/)).toHaveTextContent(/29 Dec 2026.*5:30 am IST/i);
+    fireEvent.click(screen.getByText('Next'));
+    expect(screen.queryByText('Preview price')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    expect(await screen.findByLabelText('Preview price with OLDER')).toBeVisible();
+    expect(api.opsOffers).toHaveBeenLastCalledWith({ tab: 'active', page: 1, q: '' });
+    expect(screen.getByText('Page 2 of 2')).toBeVisible();
+  });
+
+  it('checks the reviewed version on a pause and refreshes before allowing the next decision', async () => {
+    api.opsOffers.mockResolvedValueOnce(page).mockResolvedValueOnce({ ...page, offers: [{ ...offer, value: 25 }] });
+    api.opsOfferStep.mockRejectedValueOnce(new Error('This offer changed while you were reviewing it.'));
+    render(<Offers role="BILLING" />);
+    fireEvent.click(await screen.findByLabelText('Pause WINTER'));
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(api.opsOfferStep).toHaveBeenCalledWith('1', 'pause', '', checkedAt));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh offers' }));
+    expect(await screen.findByText(/25% off/)).toBeVisible();
+  });
+
   it('makes an offer: code in capitals, rupees sent as paise', async () => {
-    api.opsOffers.mockResolvedValue({ offers: [], counts: {}, plans: [{ code: 'books-growth', name: 'Books Growth' }] });
+    api.opsOffers.mockResolvedValue({ ...page, total: 0, offers: [], counts: { active: 0 }, plans: [{ code: 'books-growth', name: 'Books Growth' }] });
     api.opsOfferSave.mockResolvedValue({ offer: { code: 'FLAT500' } });
     render(<Offers role="BILLING" />);
     fireEvent.click(await screen.findByRole('button', { name: 'New offer' }));
@@ -51,8 +83,8 @@ describe('operator console: offers', () => {
   });
 
   it('an offer customers have taken keeps its price; only the name, last day and limit change', async () => {
-    const o = { id: 'o1', code: 'DIWALI25', name: 'Diwali', kind: 'PERCENT', value: 25, planCodes: [], periods: [], durationPeriods: 3, startsAt: '2026-11-01T00:00:00Z', endsAt: null, maxRedemptions: 10, redemptions: 4, status: 'active' };
-    api.opsOffers.mockResolvedValue({ offers: [o], counts: {}, plans: [] });
+    const o = { updatedAt: checkedAt, id: 'o1', code: 'DIWALI25', name: 'Diwali', kind: 'PERCENT', value: 25, planCodes: [], periods: [], durationPeriods: 3, startsAt: '2026-11-01T00:00:00Z', endsAt: null, maxRedemptions: 10, redemptions: 4, status: 'active' };
+    api.opsOffers.mockResolvedValue({ ...page, offers: [o], counts: { active: 1 }, total: 1 });
     api.opsOfferSave.mockResolvedValue({ offer: o });
     render(<Offers role="BILLING" />);
     const row = within(await screen.findByRole('list', { name: 'Offers' })).getAllByRole('listitem')[0];
@@ -63,28 +95,33 @@ describe('operator console: offers', () => {
     expect(screen.getByLabelText('Code')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Diwali 2026' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save offer' }));
-    await waitFor(() => expect(api.opsOfferSave).toHaveBeenCalledWith('o1', { name: 'Diwali 2026', description: null, endsOn: null, maxRedemptions: 10 }));
+    await waitFor(() => expect(api.opsOfferSave).toHaveBeenCalledWith('o1', { reviewedAt: checkedAt, name: 'Diwali 2026', description: null, endsOn: null, maxRedemptions: 10 }));
   });
 
   it('keeps scheduled offers out of active totals and previews only an active code', async () => {
     const active = { id: 'one', code: 'NOW', name: 'Summer', kind: 'PERCENT', value: 20, status: 'active', periods: [], planCodes: [], redemptions: 0 };
     const future = { ...active, id: 'two', code: 'LATER', name: 'Winter', status: 'scheduled', startsAt: '2028-12-10', endsAt: '2028-12-31T23:59:59.999Z' };
-    api.opsOffers.mockResolvedValue({ offers: [active, future], plans: [] });
+    api.opsOffers.mockImplementation(async ({ tab, q }) => ({
+      ...page, total: q ? 0 : 1, counts: { active: 1, scheduled: q ? 0 : 1 },
+      offers: tab === 'active' ? [active] : q ? [] : [future],
+    }));
     const quote = vi.fn();
     render(<Offers role="SALES" quote={quote} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Preview price with NOW' }));
     expect(quote).toHaveBeenCalledWith('NOW');
     expect(screen.getByText('In force (1)')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Scheduled (1)'));
-    expect(screen.getByText(/last day 31 Dec 2028/)).toBeInTheDocument();
+    expect(await screen.findByText(/last day 31 Dec 2028/)).toBeInTheDocument();
     expect(screen.queryByText('Preview price')).toBeNull();
     fireEvent.change(screen.getByLabelText('Search offers'), { target: { value: 'summer' } });
+    expect(await screen.findByText(/No offers match/)).toBeVisible();
+    expect(screen.getByText('In force (1)')).toBeVisible();
     fireEvent.click(screen.getByText('Clear search'));
-    expect(screen.getByText(/LATER/)).toBeInTheDocument();
+    expect(await screen.findByText(/LATER/)).toBeInTheDocument();
   });
 
   it('blocks reversed offer dates before submitting', async () => {
-    api.opsOffers.mockResolvedValue({ offers: [], plans: [] });
+    api.opsOffers.mockResolvedValue({ ...page, total: 0, offers: [], counts: { active: 0 } });
     render(<Offers role="BILLING" />);
     fireEvent.click(await screen.findByText('New offer'));
     fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2028-12-20' } });
@@ -95,7 +132,7 @@ describe('operator console: offers', () => {
   });
 
   it('read-only staff see offers but cannot make or change them', async () => {
-    api.opsOffers.mockResolvedValue({ offers: [], counts: {}, plans: [] });
+    api.opsOffers.mockResolvedValue({ ...page, total: 0, offers: [], counts: { active: 0 }, plans: [] });
     render(<Offers role="READ_ONLY" />);
     expect(await screen.findByText('No offers in force.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New offer' })).toBeNull();
