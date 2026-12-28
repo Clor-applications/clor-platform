@@ -9,4 +9,7 @@
  * many words, that this is development or a test.
  */
 export const isDevOrTest = () =>
-  ['development', 'test'].includes(String(process.env.NODE_ENV || '').trim()) || Boolean(process.env.VITEST);
+  process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+
+// Read both values per request. A test-runner flag alone must never weaken a running API.
+export const rateLimitsDisabled = () => isDevOrTest() && process.env.DISABLE_RATE_LIMIT === 'true';

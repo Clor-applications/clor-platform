@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /*
  * The ceiling on every /api call (FX-05). Lowered to 5 a minute here so the
@@ -16,6 +16,8 @@ beforeAll(async () => {
   app = buildApp();
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 afterAll(() => {
   process.env.DISABLE_RATE_LIMIT = saved.off;
   if (saved.perMin === undefined) delete process.env.API_RATE_LIMIT_PER_MIN;
@@ -23,7 +25,9 @@ afterAll(() => {
 });
 
 describe('the API ceiling', () => {
-  it('stops one session after its share, and leaves another session alone', async () => {
+  it('in production, stops one session after its share despite the bypass flag and leaves another alone', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('DISABLE_RATE_LIMIT', 'true');
     const call = (token: string) => request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     const first = [];
     for (let i = 0; i < 5; i++) first.push((await call('session-one-aaaaaaaaaaaa')).status);

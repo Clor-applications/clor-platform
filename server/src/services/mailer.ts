@@ -62,8 +62,6 @@ const APP_URL = process.env.APP_URL || 'http://localhost:5173';
  * move to the proper key the next time they are saved.
  */
 const currentSecret = () => process.env.MAIL_SECRET_KEY || (isDevOrTest() ? process.env.JWT_SECRET : '') || (isDevOrTest() ? 'dev-secret' : '');
-/** For the boot check (index.ts): whether stored credentials have their own key. */
-export const hasOwnSecretKey = () => Boolean(String(process.env.MAIL_SECRET_KEY || '').trim());
 const deriveKey = (secret: string) => createHash('sha256').update(String(secret)).digest();
 /** Which key made a secret, without saying anything about the key. */
 export const keyIdOf = (secret: string) => createHash('sha256').update(`clor-key-id:${secret}`).digest('hex').slice(0, 16);

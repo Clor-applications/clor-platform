@@ -1,5 +1,6 @@
 import { trialContacts } from '../services/ops/trialContacts.js';
 import { demoPricingStatus } from '../services/ops/demoPricing.js';
+import { switchState } from '../services/platformSwitches.js';
 import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
 import { Router } from 'express';
@@ -283,7 +284,7 @@ function neverReturned(last: Date | null, opened: Date) {
 function trialCycle(end: Date | null) {
   return 'trial:' + (end ? istDate(end) : 'undated');
 }
-// One lookup for the visible rows only. Never include the contact notes.
+// Match only the current trial cycle. Never include the contact notes.
 async function declinedTrials(trials: { accountId: string; trialEndsAt: Date | null }[]) {
   if (!trials.length) return new Set<string>();
   const rows = await platformPrisma.renewalFollowUp.findMany({
@@ -294,6 +295,7 @@ async function declinedTrials(trials: { accountId: string; trialEndsAt: Date | n
 }
 
 const listQuery = z.object({
+  queue: z.literal('customerSuccess').optional(),
   q: z.string().trim().max(120).optional(),
   status: z.enum(['all', 'active', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end', 'quiet', 'stalled']).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
@@ -315,7 +317,13 @@ opsRouter.get('/ops/accounts', (req, res) =>
     const parsed = listQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
     const { q = '', status = 'all', page = 0, tag, sort = 'created', limit = PAGE, endingWithin } = parsed.data;
-    const { trialQuote } = parsed.data;
+    const { trialQuote, queue } = parsed.data;
+    if (queue) {
+      if (!['SUPER_ADMIN', 'SUPPORT', 'SALES'].includes(res.locals.operatorRole) || !(await switchState('opsCopilots')).open) {
+        return res.status(403).json({ error: 'Customer success is unavailable.' });
+      }
+      if (!['all', 'quiet', 'stalled'].includes(status)) return res.status(400).json({ error: 'Choose a customer success view.' });
+    }
     if (trialQuote && !canReviewTrialQuote(res.locals.operatorRole)) return res.status(403).json({ error: 'Ask Sales or Billing to review trial quotes.' });
     const trialList = status === 'trialing' || status === 'stalled';
     if (trialQuote && !trialList) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
@@ -428,6 +436,12 @@ opsRouter.get('/ops/accounts', (req, res) =>
     };
     const quotes = trialQuote ? await trialQuotes(rows.map(r => r.id)) : null;
     if (quotes && trialQuote !== 'all') rows = rows.filter(r => (quotes.get(r.id)?.state ?? 'none') === trialQuote);
+    // Apply contact refusals and health filters before counting and paging the follow-up queue.
+    if (queue) {
+      rows = rows.filter(r => !r.suspended && (status !== 'all' || r.health?.level === 'risk' || r.health?.level === 'watch'));
+      const declined = await declinedTrials(rows.filter(r => r.plan === 'trialing').map(r => ({ accountId: r.id, trialEndsAt: r.trialEndsAt })));
+      rows = rows.filter(r => !declined.has(r.id));
+    }
     const trialsEndingIn7d = rows.filter((r) => endsWithin(r, 7)).length;
     if (endingWithin) rows = rows.filter((r) => endsWithin(r, endingWithin));
     if (sort === 'trialEnd') {
@@ -437,7 +451,8 @@ opsRouter.get('/ops/accounts', (req, res) =>
     /* Worst first; among equals the list's own order (newest first) stays. */
     if (sort === 'health') rows = [...rows].sort((a, b) => healthRank(b.health) - healthRank(a.health));
     const accounts = rows.slice(page * limit, page * limit + limit);
-    const contacts = trialList ? await trialContacts(accounts.map(r => r.id)) : null;
+    // Customer success already excluded refusals before pagination. Keep callback details in trial lists.
+    const contacts = trialList && !queue ? await trialContacts(accounts.map(r => r.id)) : null;
     res.json({ total: rows.length, page, pageSize: limit, trialsEndingIn7d,
       accounts: accounts.map(r => ({
         ...r,

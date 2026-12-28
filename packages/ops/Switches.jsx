@@ -95,7 +95,7 @@ export function Switches({ me }) {
           description={canChange ? 'Pause a form on the website for a while, for example during a big release or when the team is away.' : 'Only the owner pauses or opens these.'}
         />
         <Err onRetry={load}>{error}</Err>
-        {!rows ? (error ? null : <Loading />) : rows.map((s) => <SwitchCard key={`${s.name}-${s.open}`} s={s} canChange={canChange} onSaved={setRows} />)}
+        {!rows ? (error ? null : <Loading />) : rows.filter(s => ['signups', 'demoRequests'].includes(s.name)).map((s) => <SwitchCard key={`${s.name}-${s.open}`} s={s} canChange={canChange} onSaved={setRows} />)}
       </div>
     </div>
   );
