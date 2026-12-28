@@ -251,10 +251,13 @@ function GuideVersion({ data }) {
 }
 
 function PlatformView({ appId, go }) {
-  const guide = useLoad(api.explore);
   const app = PLATFORM_APPS.find(({ id }) => id === appId);
-  if (!app) return <PlatformGallery preview={guide.data?.preview} go={go} />;
-  const product = guide.data?.products.find(({ id }) => id === appId);
+  return app ? <ProductMap app={app} go={go} /> : <PlatformGallery go={go} />;
+}
+
+function ProductMap({ app, go }) {
+  const guide = useLoad(api.explore);
+  const product = guide.data?.products.find(({ id }) => id === app.id);
   return (
     <>
       <PlatformAppPreview app={app} go={go} />

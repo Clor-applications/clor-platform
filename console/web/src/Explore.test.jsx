@@ -29,7 +29,9 @@ beforeEach(() => {
       },
     ],
   });
+  vi.spyOn(api, 'incidents').mockResolvedValue({ preview: true, reachable: true, alarms: [], incidents: [] });
   vi.spyOn(api, 'overview').mockResolvedValue({
+    preview: true,
     rows: [{ key: 'api', name: 'API', tone: 'ok', state: 'Working' }],
   });
 });
@@ -52,9 +54,42 @@ describe('Explore platform', () => {
     expect(portals.getAllByRole('link')).toHaveLength(3);
     expect(await screen.findByRole('region', { name: 'Preview status' })).toBeTruthy();
 
+    expect(api.explore).not.toHaveBeenCalled();
+    expect(await screen.findByText('Responding')).toBeTruthy();
     fireEvent.click(apps.getByRole('link', { name: 'Explore Attendance' }));
     expect(go).toHaveBeenCalledWith('/explore?view=map&app=attendance');
     expect(portals.getByRole('link', { name: 'Explore Engineering Console' }).getAttribute('href')).toBe('/explore?view=map&app=console');
+  });
+
+  it('links to the active warning even when the service answers', async () => {
+    api.incidents.mockResolvedValueOnce({
+      reachable: true, alarms: [{ id: 'clor-api-errors', state: 'ALARM' }], incidents: [],
+    });
+    render(<Explore go={vi.fn()} />);
+    expect(await screen.findByText('Warning active')).toBeTruthy();
+    expect(screen.queryByText('Working')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Monitoring' }).getAttribute('href')).toBe('/monitoring?alarm=clor-api-errors');
+  });
+
+  it.each(['overview', 'incidents'])('keeps the gallery usable and retries both reads after a failed %s', async (source) => {
+    api[source].mockRejectedValueOnce(new Error('Unavailable'));
+    render(<Explore go={vi.fn()} />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByText('Preview status')).toBeTruthy();
+    if (source === 'overview') expect(screen.queryByText('Responding')).toBeNull();
+    else expect(screen.getByText('Alerts unavailable')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Explore Attendance' })).toBeTruthy();
+    fireEvent.click(retry);
+    expect(await screen.findByText('Responding')).toBeTruthy();
+    expect(api.overview).toHaveBeenCalledTimes(2);
+    expect(api.incidents).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not give an all-clear when the warning source cannot be reached', async () => {
+    api.incidents.mockResolvedValueOnce({ reachable: false, alarms: [], incidents: [] });
+    render(<Explore go={vi.fn()} />);
+    expect(await screen.findByText('Alerts unavailable')).toBeTruthy();
+    expect(screen.queryByText('Working')).toBeNull();
   });
 
   it('opens a shared Payroll link with workflow, app entry point, and source map', async () => {

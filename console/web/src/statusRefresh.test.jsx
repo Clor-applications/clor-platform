@@ -7,6 +7,7 @@ import { GuardProvider } from './kit';
 import DeveloperHome from './DeveloperHome';
 import Integrations from './Integrations';
 import Overview from './Overview';
+import Explore from './Explore';
 import Monitoring from './Monitoring';
 import Releases from './Releases';
 import ReleaseHealth from './ReleaseHealth';
@@ -182,6 +183,20 @@ it('keeps the symptom choice while an old issue brief is unavailable for copying
   await click('Check status');
   expect(choice()).toHaveValue('result');
   expect(screen.getByRole('button', { name: 'Copy issue brief' })).toBeEnabled();
+});
+
+it('expires the Explore status and warning link together and rechecks both in place', async () => {
+  api.incidents.mockResolvedValueOnce(warning);
+  await show(<Explore go={go} />);
+  const panel = within(screen.getByRole('region', { name: 'Platform status' }));
+  expect(panel.getByText('Warning active')).toBeVisible();
+  await advance(300000);
+  expect(panel.queryByText('Warning active')).toBeNull();
+  expect(panel.getByRole('link', { name: 'Monitoring' })).toHaveAttribute('href', '/monitoring');
+  await click('Refresh old results');
+  expect(panel.getByText('Responding')).toBeVisible();
+  expect(api.incidents).toHaveBeenCalledTimes(2);
+  expect(api.overview).toHaveBeenCalledTimes(2);
 });
 
 it('rechecks warnings together with the service response in Monitoring', async () => {
