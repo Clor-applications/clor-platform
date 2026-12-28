@@ -204,7 +204,12 @@ image store, the serving one and the last migration from `/opt/clor/state`
   `clor_console`. Run the [read-only check](../../console/api/scripts/check-database.sql)
   as `clor_console_app`. Keep the existing service running on any failure.
   Check signed-in coverage separately before publishing the new page.
-- New Console API image: build `console/api` for the live server's processor
+- Build the Console API from a clean checkout of the approved commit. Check
+  `git status --porcelain` is empty. Pass `--build-arg CONSOLE_REVISION="$(git rev-parse HEAD)"`
+  when building `console/api` with Docker. Compare the full version in
+  `dist/console-revision` inside the image with the approved commit. A build
+  without this value reports an unknown service version. A page match cannot
+  substitute for it. Build for the live server's processor
   (the stack's `ApiArchitecture` output), push it to
   the `clor/console` repository, then on the server
   `./clor-server.sh console <image>`. Use the reviewed server script and

@@ -1025,7 +1025,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const review = front?.ok ? front.value : null;
     const releaseRun = s.runs.ok ? s.runs.value.find(r => r.workflow === config.workflows.release && r.headSha === target) : null;
     return releaseEvidence({
-      target, service: s.svc.ok ? s.svc.value : null, tags: s.t.ok ? s.t.value : [], ready: ready.ok ? ready.value : null,
+      consoleRevision: config.consoleRevision, target, service: s.svc.ok ? s.svc.value : null, tags: s.t.ok ? s.t.value : [], ready: ready.ok ? ready.value : null,
       checkedAt: Math.min(checks.checkedAt ?? now(), ready.checkedAt ?? now(), s.svc.checkedAt ?? now()),
       hosts: checks.ok ? checks.value : PLATFORM_SURFACES.map(host => ({ ...host, sha: null, status: 'UNAVAILABLE' as const })),
       webRun: review?.run ?? null, platformBuilt: Boolean(review?.platformBuilt), releaseRun: releaseRun ?? null, history, preview: config.devFakes,
@@ -1057,7 +1057,13 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const handover = req.query.handover === '1';
     const s = await releaseState(sess(res).tok, handover ? 0 : undefined);
     const testsAvailable = ghOn && s.h.ok && s.ci.ok;
-    const evidence = await publication(s, handover).catch(() => null);
+    const observed = await publication(s, handover).catch(() => null);
+    // Previously published pages have a fixed row directory. Report the new
+    // service separately while including it in the overall status above.
+    const evidence = observed && { ...observed,
+      rows: observed.rows.filter(row => row.id !== 'consoleService'),
+      consoleService: observed.rows.find(row => row.id === 'consoleService'),
+    };
     const active = s.svc.ok && s.serving ? s.svc.value.serving[0] : null;
     const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({

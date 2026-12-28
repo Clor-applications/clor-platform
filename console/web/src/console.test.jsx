@@ -140,6 +140,30 @@ describe('Releases', () => {
     expect(screen.queryByText('Record a pass')).toBeNull();
     expect(screen.queryByText('Leave unchanged')).toBeNull();
   });
+  it('keeps the Console service separate when the page matches but the older service cannot identify itself', async () => {
+    const user = userEvent.setup();
+    const page = { id: 'console', status: 'CHECKED', live: evidence.target, matched: true, history: [], hosts: [] };
+    const oldResponse = releases({ next: 'NOTHING', evidence: { ...evidence, rows: [page], status: 'CHECKED' } });
+    const real = await vi.importActual('./api');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => oldResponse })));
+    try {
+      const updated = await real.api.releases();
+      expect(updated.evidence.status).toBe('PARTIAL');
+      api.releases.mockResolvedValue(updated);
+      show(<Releases me={{ role: 'VIEWER' }} />);
+      expect(await screen.findByText('Console page', { selector: 'span' })).toBeVisible();
+      await user.click(screen.getByText('Console service', { selector: 'span.con-proof-name' }));
+      expect(screen.getAllByText(/service version is unknown/).length).toBeGreaterThan(0);
+      expect(screen.getByText(/whether recovery succeeded/)).toBeVisible();
+      expect(screen.queryByText('Record a pass')).toBeNull();
+      const service = { id: 'consoleService', status: 'DIFFERENT', live: 'b'.repeat(40), matched: false, history: [], hosts: [] };
+      const current = { ...oldResponse, evidence: { ...oldResponse.evidence, status: 'PARTIAL', consoleService: service } };
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => current });
+      expect((await real.api.releases({ handover: true })).evidence.rows).toEqual([page, service]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('focuses customer checks and shows a mismatched app before a separate waiting review', async () => {
     window.history.replaceState({}, '', '/releases?focus=publication');
     try {

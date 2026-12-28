@@ -1,7 +1,7 @@
 // Keep handovers free of names, URLs and notes supplied by the release history.
 const destinations = {
   api: 'Shared service', platform: 'Platform apps', books: 'Standalone Books',
-  website: 'Public website', console: 'Console', connector: 'On-site connectors',
+  website: 'Public website', console: 'Console page', consoleService: 'Console service', connector: 'On-site connectors',
 };
 const apps = { admin: 'Admin Centre', people: 'People', payroll: 'Payroll', attendance: 'Attendance', ops: 'Ops Portal' };
 

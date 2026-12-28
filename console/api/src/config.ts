@@ -24,6 +24,8 @@ export interface Config {
   /** CLOR staff logins that are owners from their first CLOR sign-in, by address. Bound to the CLOR user id then. */
   ownerClorEmails: string[];
   databaseUrl: string;
+  /** Full source commit baked into the Console service image, independent of the web page. */
+  consoleRevision?: string;
   github: { owner: string; repo: string; appId: string; privateKey: string; installationId: string; clientId: string; clientSecret: string };
   /** Where the API runs: `aws` since 23 Nov 2026 (deploy/aws); `gcp` is Cloud Run, as before. */
   cloud: 'aws' | 'gcp';

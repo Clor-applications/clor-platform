@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { generateKeyPairSync } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 
 import pg from 'pg';
 
@@ -48,6 +49,8 @@ if (config.devFakes) {
   });
   createApp({ config, store, github, cloud: fakeCloud(), publicFetch: async () => new Response(null, { status: 200 }) }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
 } else {
+  const marker = new URL('./console-revision', import.meta.url);
+  if (existsSync(marker)) config.consoleRevision = readFileSync(marker, 'utf8').trim();
   const missing = missingSettings(config);
   if (missing.length) {
     console.error(`The Console cannot start. Missing or too short: ${missing.join(', ')}`);

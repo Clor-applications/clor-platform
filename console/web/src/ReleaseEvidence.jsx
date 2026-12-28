@@ -9,7 +9,8 @@ const AREAS = {
   api: ['Shared service (API)', 'Sign in to the approved test company. Open the changed task and confirm it loads the expected data.', 'An engineer can request an API rollback below. It affects all customers and leaves database changes in place.'],
   platform: ['Platform apps', 'Check Ops and Admin Centre with the intended roles. Repeat the changed task in every affected app. Stop before sending, charging or saving live records.', 'Ask the web team to restore the previous approved platform build only if a task fails and the owner agrees. Admin Centre uses a separate publication step at app.clor.in. Recheck every app address.'],
   books: ['Standalone Books', 'Sign in to the test company on Books. Open the changed document or report and check its totals without posting anything.', 'Ask the Books team to restore the previous approved Books build. Leave the other apps alone.'],
-  console: ['Console', 'Sign in as a Viewer and open the changed page. Ask an engineer to check Console service compatibility and confirm restricted actions stay hidden.', 'Ask Engineering to check the Console page and its service separately. Keep a working owner session open.'],
+  console: ['Console page', 'Sign in as a Viewer and open the changed page. Confirm restricted actions stay hidden. Check the separate Console service row too.', 'Ask the web team to check the staff page. Keep a working owner session open.'],
+  consoleService: ['Console service', 'Open Monitoring & fixes as a Viewer. Check the duty schedule against the agreed contacts. Ask an engineer to confirm the private service check and the Audit log before recording a pass.', 'Keep a working owner session open. Use the shift lead if coverage is unknown. Ask Engineering to verify which service is running and whether recovery succeeded.'],
   website: ['Public website', 'Open the changed public page in a private window. Check its links and pricing without submitting a form.', 'Ask the website team to restore its previous published build. This does not change customer accounts.'],
   connector: ['On-site connectors', 'Ask the office administrator for the installed version and the last successful sync. A download alone cannot confirm an installation.', 'Ask Engineering to verify the signed installer and preserve queued records before changing an office installation. Never replay a payment or voucher.'],
 };
@@ -59,6 +60,8 @@ function nextStep(row, target) {
   if (row.status === 'UNCHANGED') return 'An owner left this out of the plan. Its installed version may still be unknown.';
   if (row.status === 'FAILED' || row.status === 'FAULT') return 'Keep the issue open. Give the time and affected task to the engineer on duty. Retest after the fix.';
   if (row.status === 'CHECKED') return 'A team member recorded the task result. Check the time and notes below before relying on it.';
+  if (row.id === 'consoleService' && row.status === 'UNKNOWN') return 'The Console page can load while the service version is unknown. Ask Engineering to confirm the running version before announcing the update.';
+  if (row.id === 'consoleService' && row.status === 'DIFFERENT') return 'The staff service is on a different version. Ask the release owner whether only the page should change. Verify sign-in and the duty schedule before announcing the update.';
   if (row.id === 'connector') return AREAS.connector[1];
   if (row.status === 'CHECK') return AREAS[row.id][1];
   if (row.status === 'MIXED') return mixedAdvice(row, target);
@@ -104,9 +107,10 @@ export default function ReleaseEvidence({ evidence, me, act, loading }) {
       return <details key={row.id} className="con-proof-row">
         <summary><span className="con-proof-columns">
           <span className="con-proof-name"><ChevronDown size={16} aria-hidden="true" />{name}</span>
-          <span className="con-proof-live">Live · {row.status === 'MIXED' ? 'Multiple' : <Version sha={row.live} />}</span>
+          <span className="con-proof-live">{row.id === 'consoleService' && !row.live
+            ? 'Sign-in and schedules' : <>Live · {row.status === 'MIXED' ? 'Multiple' : <Version sha={row.live} />}</>}</span>
           <Badge status={row.status} />
-          <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : row.status === 'UNCHANGED' ? 'Outside this release' : row.id === 'connector' ? 'Office check needed' : 'Check time unknown'}</span>
+          <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : row.status === 'UNCHANGED' ? 'Outside this release' : row.id === 'connector' ? 'Office check needed' : row.id === 'consoleService' ? 'Ask Engineering to verify' : 'Check time unknown'}</span>
         </span></summary>
         <div className="con-proof-body">
           <p>{nextStep(row, target)}</p>

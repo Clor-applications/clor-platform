@@ -29,6 +29,7 @@ async function setup() {
   w.github.runs = async (workflow, opts) => workflow === 'release-books-frontend.yml'
     ? [sampleRun({ headSha: old, url: 'https://github.com/wrong' }), sampleRun({ id: 210, workflow, status: 'waiting', conclusion: null, url: review })] : runs(workflow, opts);
   w.github.runSteps = async () => [{ name: 'Build platform frontend', job: 'build', status: 'completed', conclusion: 'success' }];
+  w.config.consoleRevision = target;
   w.cloud.state.service.serving = [{ revision: target.slice(0, 7), percent: 100 }];
   w.github.releaseTags = async () => [{ sha: target, name: 'rel-' + target.slice(0, 7), date: new Date().toISOString(), message: '', by: 'owner' }];
   return { w, versions, scripts, bodies };
@@ -122,6 +123,42 @@ describe('release evidence', () => {
     expect(w.github.calls).toEqual([]);
   });
 
+  it('checks the Console page and service independently and invalidates a pass after a replacement', async () => {
+    const { w, versions } = await setup();
+    versions['ops.clor.in'] = target;
+    const { agent } = await w.as('ENGINEER');
+    const first = await read(agent);
+    const service = first.consoleService;
+    expect(service).toMatchObject({ id: 'consoleService', live: target, matched: true, status: 'CHECK' });
+    // Older web builds only understand the original destinations.
+    expect(row(first, 'consoleService')).toBeUndefined();
+    const pass = (entry: any) => w.post(agent, '/releases/evidence', {
+      destination: entry.id, target, observation: entry.observation, check: 'SIGNED_IN',
+      result: 'PASSED', note: 'Opened the current staff schedule as a Viewer.',
+    });
+    await pass(row(first, 'console')).expect(201);
+    await pass(service).expect(201);
+    expect((await read(agent)).consoleService.status).toBe('CHECKED');
+    versions['console.clor.in'] = old;
+    w.clock.at += 21_000;
+    expect((await read(agent)).consoleService.status).toBe('CHECK');
+    await pass(service).expect(409);
+    versions['console.clor.in'] = target;
+    w.clock.at += 21_000;
+    w.config.consoleRevision = old;
+    const changed = await read(agent);
+    expect(changed.status).toBe('PARTIAL');
+    expect(changed.consoleService).toMatchObject({ live: old, matched: false, status: 'DIFFERENT', canLeave: true });
+    expect(row(changed, 'console').status).toBe('CHECK');
+    await pass(service).expect(409);
+    await pass(row(first, 'console')).expect(409);
+    w.config.consoleRevision = target.slice(0, 7);
+    const unknown = await read(agent);
+    expect(unknown.consoleService).toMatchObject({ status: 'UNKNOWN', live: null, canLeave: false });
+    expect(unknown.status).toBe('PARTIAL');
+    expect(w.github.calls).toEqual([]);
+  });
+
   it('stops a release when a tag disagrees with the actual service', async () => {
     const { w } = await setup();
     w.cloud.state.service.serving = [{ revision: old, percent: 100 }];
@@ -137,7 +174,7 @@ describe('release evidence', () => {
     versions['ops.clor.in'] = target;
     const { agent } = await w.as('OWNER');
     const data = await read(agent);
-    for (const item of data.rows) {
+    for (const item of [...data.rows, data.consoleService]) {
       const connector = item.id === 'connector';
       await w.post(agent, '/releases/evidence', {
         destination: item.id, target, observation: item.observation,

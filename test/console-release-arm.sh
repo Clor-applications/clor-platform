@@ -12,6 +12,7 @@ CREATE ROLE clor_console_owner LOGIN PASSWORD 'test-owner';
 CREATE ROLE clor_console_app LOGIN PASSWORD 'test-app';
 CREATE DATABASE clor_console OWNER clor_console_owner;
 SQL
+test "$(docker run --rm clor-console:arm cat dist/console-revision)" = "$(git rev-parse HEAD)"
 docker run --rm --network proof-db \
   -e CONSOLE_DATABASE_URL=postgresql://clor_console_owner:test-owner@clor-pg/clor_console \
   clor-console:arm node dist/migrate.js

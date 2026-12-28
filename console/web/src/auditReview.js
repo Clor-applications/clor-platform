@@ -20,7 +20,7 @@ const actions = {
   PR_MERGED: 'Accept a proposed change',
   PR_CLOSED: 'Close a proposed change',
 };
-const destinations = { api: 'Shared service', platform: 'Platform apps', website: 'Website', books: 'Books', console: 'Console', connector: 'On-site connectors' };
+const destinations = { api: 'Shared service', platform: 'Platform apps', website: 'Website', books: 'Books', console: 'Console page', consoleService: 'Console service', connector: 'On-site connectors' };
 const results = { FAILED: 'Task failed', PASSED: 'Task passed', UNCHANGED: 'Left unchanged', INCLUDE: 'Included again' };
 const base = e => e.action.replace(/_FAILED$/, '');
 const request = key => key !== 'RELEASE_CHECK' && /^(RELEASE_|PR_|FULL_TESTS_|ROLLED_BACK)/.test(key);
