@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
 import { switchState } from '../platformSwitches.js';
 import { salesDue } from './brief.js';
-import { requireEnabled } from './opsDrafts.js';
+import { requireEnabled } from './internalAccess.js';
 import { DraftError, draftAvailable } from './support.js';
 import { decisions, changed } from './team.js';
 import { products } from './replyContext.js';

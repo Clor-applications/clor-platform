@@ -63,3 +63,50 @@ it('restricts creation, scopes reports, respects pauses and protects concurrent 
     await db.platformSetting.deleteMany({ where: { key: { in: ['ops.ai.agents', 'ops.ai.agentReports', 'ops.ai.team', 'switch.opsCopilots'] } } });
   }
 }, 90000);
+
+it('keeps trial totals aligned with Delegate work and retires old reports', async () => {
+  const owner = await staff('SUPER_ADMIN');
+  const trial = await company('agent-check');
+  const accountId = trial.accountId;
+  const list = async () => (await request(app).get(path).set(owner.h).expect(200)).body;
+  const report = async () => (await request(app).get(path + '/sales/report').set(owner.h).expect(200)).body;
+  const check = async () => (await report()).results[0].rows.find((r: { check: string }) => r.check === 'trial');
+  const grants = { onboarding: false, trial: true, renewal: false };
+  const assign = async (revision: string | null, enabled = true) => (await request(app)
+    .post('/api/ops/assistants/assignments').set(owner.h)
+    .send({ action: 'delegate', grants: { ...grants, trial: enabled }, revision }).expect(200)).body;
+  const setting = (key: string, value: import('../generated/platform/index.js').Prisma.InputJsonValue) => db.platformSetting.update({ where: { key }, data: { value } });
+  const past = new Date(Date.now() - 31 * 60000).toISOString();
+  try {
+    await request(app).put('/api/ops/switches/opsCopilots').set(owner.h).send({ open: true }).expect(200);
+    await db.subscription.update({ where: { accountId }, data: { status: 'trialing',
+      createdAt: new Date(Date.now() - 10 * 86400000), trialEndsAt: new Date(Date.now() + 3 * 86400000) } });
+    const emails = await db.emailOutbox.count({ where: { accountId } });
+    expect(await check()).toMatchObject({ count: null });
+    const assigned = await assign(null);
+    const before = assigned.open.filter((t: { agent: string }) => t.agent === 'trial').length;
+    expect(before).toBeGreaterThan(0);
+    expect(await check()).toMatchObject({ count: before });
+    await db.billingReminderPreference.upsert({ where: { accountId }, create: { accountId, trials: false, updatedBy: owner.userId }, update: { trials: false } });
+    // Even before reconciliation, an opted-out customer cannot count as work.
+    expect(await check()).toMatchObject({ count: before - 1 });
+    await prepareTeam();
+    const latest = (await list()).latest;
+    expect(latest).toBeTruthy();
+    await setting('ops.ai.agentReports', { ...latest, at: past });
+    expect((await list()).latest).toBeNull();
+    await setting('ops.ai.agentReports', latest);
+    await assign(assigned.revision, false);
+    expect((await list()).latest).toBeNull();
+    expect(await check()).toMatchObject({ count: null });
+    const state = await request(app).get('/api/ops/assistants/assignments').set(owner.h).expect(200);
+    await assign(state.body.revision);
+    await setting('ops.ai.assignmentRun', past);
+    expect(await check()).toMatchObject({ count: null, delayed: true });
+    expect(JSON.stringify(await report())).not.toContain(accountId);
+    expect(await db.emailOutbox.count({ where: { accountId } })).toBe(emails);
+  } finally {
+    await db.platformSetting.deleteMany({ where: { key: { in: ['ops.ai.agents', 'ops.ai.agentReports', 'ops.ai.team',
+      'switch.opsCopilots', 'ops.ai.assignments', 'ops.ai.assignmentRun', 'ops.ai.responsibilities'] } } });
+  }
+}, 90000);
