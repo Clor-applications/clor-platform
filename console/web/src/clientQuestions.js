@@ -137,6 +137,48 @@ export const clientQuestions = [
     note: 'Please check the existing trial, included apps, end time in India and any extension already recorded. Keep the agreed callback and reminder choices. No subscription change is requested.',
   },
   {
+    title: 'Why is a suggested support reply unavailable?',
+    match: /\b(ai workspace|support reply assistant|suggest reply|suggested (?:support )?repl(?:y|ies)|support drafts?|draft limit|paused by clor|use in reply|discarded drafts?|chosen for editing|preview expired)\b/,
+    id: 'staff-workspace', label: 'Support reply suggestions', team: 'Support', workspace: 'AI Workspace', destination: 'aiWorkspace',
+    caller: 'Support can still write a reply. We’ll check the conversation before sending anything. Please keep the ticket and any private details in Support.',
+    first: 'In Ops → AI Workspace, check Support reply assistant. Ask a company administrator to check Apps → AI Workspace in Admin Centre for the same company. The staff setting and company permission are separate.',
+    contact: 'Only an Ops owner can pause suggestions for everyone. A company-wide editor controls that company’s choice and limits. A Console Viewer can explain the checks and pass on the question. Do not change settings to test them.',
+    verify: 'Ask Support to check the latest customer message and compare any suggestion with the facts. Use in reply fills the public editor. Only a separate send shares the answer.',
+    note: 'Please check the company preference, staff setting, draft allowance and latest ticket status. Confirm who will reply. No setting change or message is requested.',
+    advice: {
+      label: 'What does the support team see?',
+      hint: 'Choose the closest match. This checks no live tickets and changes nothing.',
+      choices: {
+        'Suggest reply is missing': 'Keep any typed reply. Support or an Ops owner needs an open company ticket. Look for an empty public reply box and a customer message as the latest public entry. Private notes do not use suggestions.',
+        'Off': 'The company has not enabled suggestions. Only a company-wide AI Workspace editor can change this. Saving invalidates pending previews and keeps today’s usage.',
+        'Paused by CLOR': 'Ask an Ops owner when suggestions will resume. The company preference stays in place. Support can write a reply manually.',
+        'Daily draft limit reached': 'Check today’s company and ticket limits. Discarded and expired previews still count. The daily allowance resets at midnight in India. Reply manually if the client is waiting.',
+        'Preview expired': 'A preview lasts 15 minutes. Read the latest messages before asking for a new suggestion. Keep any existing reply.',
+        'Chosen for editing': 'Check the public conversation before replying. This means a draft was selected. It may have been edited or left unsent.',
+      },
+    },
+  },
+  {
+    title: 'Who needs a customer success follow-up?',
+    match: /\b(customer success|at risk and watch|refresh accounts|inactive customers)\b/,
+    id: 'staff-success', label: 'Customer success', team: 'Sales', workspace: 'AI Workspace', destination: 'aiWorkspace',
+    caller: 'What were you trying to finish? I’ll check whether someone is already helping and when to expect an update.',
+    first: 'In Ops → AI Workspace → Customer success, choose Refresh accounts. The list suggests where to look. Choose Review account and check the latest ticket, payment or sign-in before contacting anyone.',
+    contact: 'Sales, Support and Ops owners can review this list when internal assistants are enabled. Ask an Ops owner about a missing section. A Console Viewer can hand the question to Sales without contacting the client.',
+    verify: 'Confirm the contact choice, who is helping and the next check time. Record follow-up opens account notes. Check what is already there before saving a note.',
+    note: 'Please review the account, current contact choices and any agreed callback. Confirm who is following up and when. No new call, payment or plan change is requested.',
+    advice: {
+      label: 'Which list is open?',
+      hint: 'Choose a list to see what to check. This does not log a call.',
+      choices: {
+        'At risk and watch': 'Check the reason on the account. Ask Support about open tickets and Billing about a possible payment before sending any reminder.',
+        'Stalled trials': 'Check whether an owner could sign in and finish setup. Skip regular follow-ups if the client declined. Check a separately requested callback with Sales first.',
+        'Inactive customers': 'Check the last sign-in and any access problem. Inactivity alone does not mean the customer wants to cancel.',
+        'No accounts listed': 'Choose Refresh accounts and check the selected list. An empty page cannot confirm that every customer is fine. If a check failed, ask the shift lead to check Accounts.',
+      },
+    },
+  },
+  {
     title: 'A client is missing the invoice email',
     match: /\b(invoice email|invoice delivery|email history|did not (?:get|receive) (?:the |my )?(?:clor )?invoice|invoice (?:not received|not emailed|did not arrive)|check invoice status|issue invoice)\b/,
     id: 'client-invoice-email', label: 'Invoice email', team: 'Billing', workspace: 'Invoices', destination: 'invoices',
@@ -380,6 +422,8 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
+    || matches.find(q => q.id === 'staff-success')
+    || matches.find(q => q.id === 'staff-workspace')
     || matches.find(q => q.id === 'client-invite-change')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
