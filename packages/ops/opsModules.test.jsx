@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import Papa from 'papaparse';
 
 const api = vi.hoisted(() =>
   Object.fromEntries(
@@ -247,6 +248,44 @@ describe('Insights supporting records', () => {
     const rows = within(await screen.findByRole('list', { name: 'Matching records' })).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Confirm regular price');
     expect(rows[1]).toHaveTextContent('₹0');
+  });
+
+  it('exports the unpriced People account on page two with a blank amount and keeps confirmed zeros', async ({ onTestFinished }) => {
+    const blob = vi.fn(() => 'blob:local-report');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = blob;
+      static revokeObjectURL = vi.fn();
+    });
+    onTestFinished(() => { click.mockRestore(); vi.unstubAllGlobals(); });
+
+    const current = { ...summary, needsPrice: 1, checks: { 'app.people': 'app' },
+      byApp: [{ app: 'people', customers: 101, mrr: 0, needsPrice: 1 }] };
+    const first = { version: 'app', amount: 0, count: 101, needsPrice: 1, offset: 0, next: 100,
+      rows: Array.from({ length: 100 }, (_, i) => ({ id: 's' + i, accountId: 'a' + i, customer: { name: 'Trial ' + i }, amount: 0 })) };
+    const last = { ...first, offset: 100, next: null,
+      rows: [{ id: 's100', accountId: 'a100', customer: { name: 'Hill Stores' }, amount: null, needsPrice: true }] };
+    api.opsInsights.mockResolvedValueOnce(current).mockResolvedValueOnce(first).mockResolvedValueOnce(last)
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(last);
+    render(<Insights />);
+    fireEvent.click(await screen.findByText('Check prices'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Hill Stores')).toBeVisible();
+    expect(screen.getByText('Confirm regular price')).toBeVisible();
+    fireEvent.click(screen.getByText('Download all records'));
+    await waitFor(() => expect(blob).toHaveBeenCalledOnce());
+    expect(api.opsInsights.mock.calls.slice(-2)).toEqual([[{ records: 'app', offset: 0 }], [{ records: 'app', offset: 100 }]]);
+    const csv = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob.mock.calls[0][0]);
+    });
+    const { data, errors } = Papa.parse(csv, { header: true });
+    expect(errors).toEqual([]);
+    expect(data).toHaveLength(101);
+    expect(data[0]).toMatchObject({ 'Amount (INR)': '0.00', 'Price check': '' });
+    expect(data[100]).toMatchObject({ Account: 'Hill Stores', 'Amount (INR)': '', 'Price check': 'Confirm regular price' });
   });
 
   it('opens the invoice behind the selected amount and rechecks its version before exporting', async () => {
