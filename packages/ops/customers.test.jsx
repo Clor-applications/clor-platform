@@ -749,3 +749,26 @@ it('distinguishes reader contact from saved attendance for a read-only staff mem
   expect(screen.getByText(/verify recorded shifts/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Send failed emails again' })).toBeNull();
 });
+
+it('isolates unexpired invitation delivery problems and rechecks them without resending', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  const invitations = ['sent', 'waiting', 'unknown', 'stopped', 'stopped'].map((delivery, i) => ({
+    id: 'mail-' + i, email: 'person' + i + '@example.test', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1,
+    delivery, expired: i === 4, expiresAt: '2099-01-01', lastSentAt: '2026-11-01',
+  }));
+  api.opsCustomerUsers.mockResolvedValueOnce({ users: [], invitations })
+    .mockResolvedValue({ users: [], invitations: invitations.map(i => ({ ...i, delivery: 'sent' })) });
+  render(<CustomerPage id="a1" tab="users" role="READ_ONLY" back={() => {}} setTab={() => {}} />);
+  const filter = await screen.findByLabelText('Invitation status');
+  expect(screen.getByRole('option', { name: 'Check email delivery (3)' })).toBeVisible();
+  fireEvent.change(filter, { target: { value: 'delivery' } });
+  expect(screen.getAllByText(/person\d@example.test/).map(n => n.textContent)).toEqual([
+    'person3@example.test', 'person2@example.test', 'person1@example.test',
+  ]);
+  fireEvent.change(screen.getByLabelText('Find invitation by email'), { target: { value: 'person1' } });
+  expect(screen.queryByText('person3@example.test')).toBeNull();
+  expect(screen.queryByText('Resend invite')).toBeNull();
+  fireEvent.click(screen.getByText('Refresh invitations'));
+  expect(await screen.findByText(/No active invitations need a delivery check/)).toBeVisible();
+  expect(api.opsResendInvitation).not.toHaveBeenCalled();
+});
