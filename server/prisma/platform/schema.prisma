@@ -1979,6 +1979,8 @@ model SupportTicket {
   openedByUserId     String
   /// Verified account invoice for a payment question. Subjects are editable.
   billingInvoiceId   String?
+  /// Client-approved reader totals at submission. No raw punches or device secrets.
+  readerReport       Json?
   subject            String
   /// QUESTION | PROBLEM | BILLING | DATA | OTHER
   category           String           @default("QUESTION")

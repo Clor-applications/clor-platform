@@ -11,6 +11,7 @@ import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
 import { useTicketSend } from '@ui/components/ui/useTicketSend';
 import { CallReplay } from './CallReplay';
+import { ReaderReport } from '@ui/components/ui/SyncReceipt';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
@@ -384,6 +385,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     ready({ code: result.handover, deadline: result.deadline, version: result.ticket.updatedAt });
     return '';
   });
+  const readerPending = t?.readerReport && t.checkState !== 'PASSED';
   const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
 
   /* Closing ends the conversation: the customer can no longer reply on it, so it asks first. */
@@ -512,7 +514,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                     {!internal && isOpen(t) && t.checkState !== 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy} onClick={askForCheck}>
                       Ask client to check
                     </button>}
-                    {!internal && !checking ? (
+                    {!internal && !checking && !readerPending ? (
                       <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={sendAndSolve}>
                         Send and mark solved
                       </button>
@@ -547,7 +549,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                   <div className="grid">
                     <label htmlFor="tk-status" className="text-sm">Status</label>
                     <select id="tk-status" className="ui-select" value={t.status} disabled={busy} onChange={(e) => changeStatus(e.target.value)}>
-                      {Object.entries(STATUS).filter(([k]) => !checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING')).map(([k, [l]]) => <option key={k} value={k}>{k === 'OPEN' ? 'With CLOR' : l}</option>)}
+                      {Object.entries(STATUS).filter(([k]) => (!readerPending || k === 'OPEN' || k === 'WAITING') && (!checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING'))).map(([k, [l]]) => <option key={k} value={k}>{k === 'OPEN' ? 'With CLOR' : l}</option>)}
                     </select>
                   </div>
                   {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || Boolean(mineNow && t.followUp)} onClick={changeOwner}>
@@ -557,6 +559,11 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
               ) : null}
               {isOpen(t) && <TicketPlan key={t.id + t.updatedAt} ticket={t} me={me} canAct={canAct} busy={busy} refreshing={working} run={run} />}
             </Panel>
+            {canAct && t.readerReport && <Panel title="Reader report at opening">
+              <ReaderReport report={t.readerReport} />
+              {readerPending && <p className="ws-card-blurb">Only the client can confirm recovery. {checking ? 'Keep this ticket open until they confirm.' : 'Use Ask client to check when the records are ready.'}</p>}
+              <p className="ws-card-blurb">Check this company in Connections. Ask the attendance administrator to match the reader log to the register before closing. Keep reader details out of Engineering reports.</p>
+            </Panel>}
             {canAct && isOpen(t) && <EngineeringReport ticket={t} app={appName(t.app)} busy={busy} prepare={prepare} />}
             {/\b(accountants?|auditors?|outside access|ca firm|ca access)\b/i.test(t.subject) && (
               <Panel title="Accountant access">

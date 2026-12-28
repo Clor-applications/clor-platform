@@ -85,3 +85,22 @@ export function SyncReceipt({ reader, queue, delivery }) {
     </>}
   </span>;
 }
+
+// Display the same limited snapshot in the consent preview and on both sides of a ticket.
+export function ReaderReport({ report }) {
+  const { name, company, branch, note, contact, fetched, added, batch, previous } = report;
+  return <div className="ui-sync-receipt">
+    <strong>{company} · {name}</strong>
+    <span>Reporting branch · {branch}</span>
+    {note && <span>{note}</span>}
+    <span>Last contact · <SyncTime value={contact} /></span>
+    <span>Last successful read · <SyncTime value={fetched} /></span>
+    <span>Last new punch saved · <SyncTime value={added} /></span>
+    {batch ? <>
+      <strong>{batch.replayed ? 'Resent batch' : 'Latest batch'} · <SyncTime value={batch.at} /></strong>
+      <span>{batch.replayed ? 'Queued' : 'Source total'} · {batch.sourceCount ?? 'Unknown'} · {batch.setAside ?? 'Unknown'} set aside</span>
+      <span>{batch.received} punch lines · {batch.accepted} new · {batch.duplicates} repeats · {batch.rejected} rejected</span>
+    </> : <span>No batch results available</span>}
+    {previous && <span>Earlier batch · <SyncTime value={previous.at} /> · {previous.rejected} rejected</span>}
+  </div>;
+}

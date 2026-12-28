@@ -9,6 +9,20 @@
 5. For the displayed batch, new plus repeats plus rejected must equal punch lines. Add records set aside to compare with the reported source total. Resent totals cover queued punch lines only. Do not sum retries. A saved punch may still need a person assigned or a clock correction before payroll.
 6. Ask the attendance administrator to check rejected records in the original log. Confirm a fresh punch appears once in attendance. If anything is missing, keep the case open and give Support the office, time and totals. Keep employee data out of Console.
 
+## Report missing punches from Integrations
+
+Use a disposable company, a second company, a test reader and captured mail. With the same reader name in both companies, check that only the selected company’s figures are visible. No physical disconnection is needed for the simulated exercise.
+
+1. In Admin Centre → Integrations → Attendance readers → Connection details, choose **Report missing punches**. Check the company, reporting branch, reader, contact and batch times in India. The reporting branch is the operator’s selected branch. It does not identify the physical location of the reader. A file import needs a different check.
+2. Compare a source total of 11 with 2 set aside and 9 punch lines. Check 6 new, 2 repeats and 1 rejection. Agree to share the displayed details with Support only after checking them. Keep employee names, device passwords and punch logs out of the message. An Engineering report needs its own permission.
+3. Change the totals or reporting branch before sending. Expect a fresh review, the original note and both sharing choices cleared. Another company, temporary support grant, unauthorised role or a browser-supplied replacement report must not create a case.
+4. Lose the reply after saving. **Retry same request** returns the same ticket even if new punches have arrived. A different submission by the same reporter for this reader should point to their active or solved ticket without attaching another report. Open it and follow the conversation there. A closed ticket permits a new request.
+5. In Ops → Support tickets, open the same ticket as Support. Compare **Reader report at opening** with current Connections and the original office log. Check the first report survives a reply. Sales and read-only staff must not see the report. Without permission, a request to prepare a handover must fail. With permission the usual short-lived Engineering report carries the reference, app, time, problem type and any error code. Keep the branch, reader, totals and customer conversation in the private ticket.
+6. As a Console Viewer, search for **reader sync stopped**. Check the guidance for a delayed queue. A zero count alone cannot prove that punches arrived. Ask Support to verify the whole affected period and one fresh punch exactly once. If multiple companies are affected, check for an incident before linking another ticket.
+7. In Ops, choose **Ask client to check**. Staff cannot mark a reader case solved or closed before confirmation. Report a failed check in Admin Centre. Confirm the same case remains open. Ask for another check and report success. Only after client confirmation should Support close the case. A later reply reopening the issue requires fresh confirmation.
+
+Apply platform migration `20270126090000_support_reader_report` before the service. Existing tickets have no attachment. Publish Ops and Admin Centre after the service and Console guidance separately. For rollback leave the nullable field in place, preserve the ticket reference and ask Support to keep reader tickets open for manual client verification. Never use an older service to bypass the check.
+
 ## Staff checks
 
 In **Ops → Broken connections**, select a connection type, expand the row and open the customer. Refresh Connections after the office checks. A rejection stays in the review list for seven days, including after a later successful batch. This history alone cannot say whether it has been corrected. A file import does not need a heartbeat.

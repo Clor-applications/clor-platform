@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/
 
 import { confirmDialog } from '@ui/components/ui/notify';
 import { closeTicketPrompt, useTicketSend } from '@ui/components/ui/useTicketSend';
+import { ReaderReport } from '@ui/components/ui/SyncReceipt';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import ScreenshotPicker from './ScreenshotPicker';
 import { getTicketScreenshot, removeTicketScreenshot, getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
@@ -585,6 +586,7 @@ function TicketView({ id, onBack, unsent }) {
             {t && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh ticket'}</button>}
             {t && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
               reviewSolve ? <div className="grid gap-2" role="group" aria-label="Mark this ticket solved?">
+                {t.readerReport && <p>Confirm only after a fresh punch appears once and the full register matches the reader log, including any rejected lines.</p>}
                 <p>Keep this ticket open if you still expect a call or other help. Marking it solved ends any planned follow-up on this ticket.</p>
                 <div className="flex flex-wrap gap-2">
                   <button ref={keepButton} type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)}
@@ -617,6 +619,11 @@ function TicketView({ id, onBack, unsent }) {
         )}
         {t ? (
           <>
+            {t.readerReport && <details className="ws-support-notice">
+              <summary>Reader details shared when you opened this ticket</summary>
+              <ReaderReport report={t.readerReport} />
+              <p>Check Integrations for the latest figures. Compare the register with the original log before confirming recovery.</p>
+            </details>}
             <ol className="ws-thread" aria-label="Conversation">
               {t.messages.map((m) => (
                 <li key={m.id} className={`ws-msg${m.fromStaff ? ' ws-msg--staff' : ''}`}>
@@ -671,6 +678,7 @@ function TicketView({ id, onBack, unsent }) {
                     ? 'We recorded the failure. Your ticket stays open with the same number. You can add details below.'
                     : 'Read the latest reply and check the result. Avoid repeating a payment or creating a record twice. If you’re unsure, send a question instead.'}</p>
                   {t.checkState === 'PENDING' && t.status === 'OPEN' && <p>Support has the next step. If you asked a question, wait for their reply before confirming.</p>}
+                  {t.readerReport && <p>Check that a fresh punch appears once and the full register matches the original log. If any entry is missing, tell Support.</p>}
                   <p className="ws-card-blurb">Your answer includes any text below. Confirming success marks the ticket solved.</p>
                 </div>}
                 <div className="grid">

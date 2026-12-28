@@ -11,7 +11,7 @@ import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { signSupportReport } from '../services/consoleGrant.js';
-import { clearConfirmation, clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
+import { clearConfirmation, clearFollowUp, nextTime, needsCheck, readerUnconfirmed, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -83,7 +83,7 @@ opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
         select: { id: true },
       })) calls = 'paused';
     }
-    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }), ...(calls && { calls, transcription: calls === 'enabled' && transcriptionConfigured() }) } });
+    res.json({ ticket: { ...await staffTicket(t, res.locals.operatorRole), ...(canDraft && { canDraft: true }), ...(calls && { calls, transcription: calls === 'enabled' && transcriptionConfigured() }) } });
   }),
 );
 
@@ -140,7 +140,7 @@ opsTicketsRouter.post('/ops/tickets', requireOperatorRole('SUPPORT'), requireOpe
       return { status: 201, ticket } as const;
     });
     if ('error' in made) return res.status(made.status).json({ error: made.error });
-    res.status(made.status).json({ ticket: await staffTicket(made.ticket) });
+    res.status(made.status).json({ ticket: await staffTicket(made.ticket, res.locals.operatorRole) });
   }),
 );
 
@@ -204,7 +204,7 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
     }
     if (!r.replayed) await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), keepWithSupport: Boolean(parsed.data.keepWithSupport), told: r.told }, { customerLog: false });
     const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: ticketDetails });
-    res.json({ ticket: await staffTicket(fresh), told: r.told, ...(r.replayed && { replayed: true }) });
+    res.json({ ticket: await staffTicket(fresh, res.locals.operatorRole), told: r.told, ...(r.replayed && { replayed: true }) });
   }),
 );
 
@@ -271,7 +271,7 @@ opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'
     });
     if (result === 'unavailable') return res.status(409).json({ error: 'That person cannot take this ticket. Refresh and choose another owner.' });
     if (!result) return res.status(409).json({ error: 'The ticket changed. Refresh and check the owner and deadline.' });
-    res.json({ ticket: await staffTicket(result) });
+    res.json({ ticket: await staffTicket(result, res.locals.operatorRole) });
   }),
 );
 
@@ -295,6 +295,8 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     const d = parsed.data;
     if (d.reviewedAt && Date.parse(d.reviewedAt) !== +t.updatedAt)
       return res.status(409).json({ error: 'Refresh the ticket to see the latest reply.' });
+    if (d.status && readerUnconfirmed(t) && ['SOLVED', 'CLOSED'].includes(d.status))
+      return res.status(409).json({ error: 'Ask the client to confirm the register matches the reader log before closing this ticket.' });
     if (d.status && needsCheck(t) && (['SOLVED', 'CLOSED'].includes(d.status) || (t.checkState === 'FAILED' && d.status === 'WAITING')))
       return res.status(409).json({ error: 'Keep this ticket active until the customer confirms that the task works.' });
     if (d.assignedOperatorId) {
@@ -323,6 +325,6 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     });
     if (!updated) return res.status(409).json({ error: 'The ticket changed. Refresh to see the current owner and status.' });
     await audit(req, 'TICKET_CHANGED', { accountId: t.accountId }, { ticket: ticketCode(t.number), from: { status: t.status, priority: t.priority, assigned: t.assignedOperatorId }, to: d }, { customerLog: false });
-    res.json({ ticket: await staffTicket(updated) });
+    res.json({ ticket: await staffTicket(updated, res.locals.operatorRole) });
   }),
 );
