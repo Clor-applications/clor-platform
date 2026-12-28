@@ -188,6 +188,10 @@ export const PERMISSION_CATALOG: ModuleDef[] = [
       { key: 'Users', label: 'Users', actions: MASTER },
       { key: 'Roles', label: 'Roles & Permissions', actions: MASTER },
       { key: 'Company Profile', label: 'Company Profile', actions: SETTING },
+      {
+        key: 'AI Workspace', label: 'AI Workspace', actions: SETTING,
+        description: 'Assign company-wide. View support draft activity and settings. Edit to manage consent and daily limits.',
+      },
       { key: 'Tax Settings', label: 'Tax Settings', actions: SETTING },
       { key: 'Document Numbering', label: 'Document Numbering', actions: SETTING },
       { key: 'Document Templates', label: 'Document Templates', actions: SETTING },

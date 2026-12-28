@@ -1,0 +1,234 @@
+# AI Workspace pilot
+
+Support drafts are off by default. The pilot runs inside the existing platform server. It uses local English template matching and needs no external model, network service or API key.
+
+## Enable for one test company
+
+1. Apply the pending platform migrations in order, through `20270125090000_ai_workspace_responsibilities`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
+2. An Ops owner opens **Platform → AI Workspace** and chooses **Allow support drafts**. The existing operator verification applies.
+3. A company Owner or AI Workspace editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. Leave the per-ticket limit blank for this test. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
+4. On an open company ticket whose last public message came from a customer, a Support operator opens **Suggest reply**. The reply field must be empty. Try **Discard**, then request a new suggestion and choose **Use in reply**. Confirm the reply is editable and no message has been sent.
+5. Review the activity counters in Ops and the draft outcomes and settings history in Admin Centre. Check another company without consent has no suggestion button.
+
+## Company permissions and history
+
+Under **Roles → Permissions → Settings → AI Workspace**, assign **View** to see company usage, draft outcomes and settings. Add **Edit** to manage consent and limits. Both must come from company-wide assignments. The Owner role receives both through the normal permission sync. Custom roles that previously relied on Company Profile need an explicit grant. Branch-only assignments, temporary support sessions and outside access restricted to selected apps cannot administer this company-wide feature.
+
+- **Daily limit per ticket** is optional. It applies to one ticket across all support operators and must be between 1 and the company limit. Leaving it blank keeps the company limit as the only cap. Existing companies retain their previous consent and limits on upgrade.
+- Saving changes invalidates pending previews. Usage remains counted until midnight IST, even after disabling and re-enabling suggestions. Lowering the daily limit below current usage leaves zero remaining. Manual replies stay available.
+- The settings API requires the revision from the latest read, including a null revision for the first save. If another editor saves first, discard the outdated edits and review the new settings. Each change and its audit record are written together.
+- **Draft history** covers today, seven days or 30 days by creation date in India. Use the outcome filter to check pending, expired, chosen and discarded drafts. **Settings history** shows up to ten recent changes. These views omit ticket content and operator identifiers. People with the appropriate audit permissions can review the actor in Company activity.
+- These controls cover support reply suggestions for this company. Internal Ops assistants and their costs remain under Ops control.
+
+## Limits and review
+
+- Matching reads only the latest public customer message. Unknown or ambiguous topics use a clarification prompt. The service has no tool for sending a reply or changing a customer record.
+- Only the requesting operator can use or discard the preview. It expires after 15 minutes. A change to the ticket or either setting invalidates it. A retry for the same pending preview does not spend another slot.
+- Usage counts new previews, including discarded ones. The Support activity counters count creation and decision events on their respective IST dates. Choosing a draft for editing does not establish delivery.
+- Agent history holds identifiers, timestamps, a template key and decisions. The audit log and platform events omit message text. Customer communications remain in the existing ticket system.
+
+## Pause and recover
+
+Use **Ops → Platform → AI Workspace → Turn off support drafts** to block further requests and reviews. A company can also withdraw consent independently. Already copied text stays in the normal reply editor. Staff can continue replying manually. Re-enable only after verifying opt-in, a fresh preview and the separate manual send step on a test ticket.
+
+## Founder, Sales and Finance pilot
+
+An Ops owner can enable **Internal Ops assistants** under **Platform → AI Workspace**. The control defaults to off and is independent of the company support assistant. These tools read CLOR's staff queues, demo requests and subscription invoices. They have no access to company accounting documents through these routes.
+
+| Role | Available in AI Workspace |
+| --- | --- |
+| Owner | My AI team, daily briefing, both queues and the enable or pause control |
+| Sales | Demo follow-ups and sales enquiries |
+| Support | Support enquiries and ticket follow-ups |
+| Billing | Overdue invoice reminders |
+
+The briefing compares live counts with the first successful scheduled snapshot on or after 08:30 IST. The existing job runner wakes `ops.morningBrief` on a five-minute interval when the server is active. On a sleeping instance the next scheduler wake can be later. Only the latest snapshot is retained. There is no outbound digest. Priority is determined by the first non-empty queue in the order shown on screen.
+
+Sales shows up to eight new or due enquiries without a booked demo, saved quote or provisioning activity. Drafts never include price terms. Finance shows up to eight overdue invoices without a payment review, a reminder hold or a reminder already recorded today. It checks the recipient, opt-outs and applicable renewal policies on preview and approval. The list can include records that become ineligible at review time. The founder count includes overdue invoices even if reminders are paused.
+
+Each staff member has 30 internal previews per IST day across both queues. A preview expires after 15 minutes. Approval rechecks the operator, source revision, switch and exact text. A decision can succeed only once. Copy approval records permission to copy, not delivery. Staff should confirm the recipient and latest payment status before contacting a customer. Neither assistant sends messages, marks invoices paid, records reminders or changes follow-up dates.
+
+### My AI team
+
+**Ops → Platform → AI Workspace → My AI team** is the owner's daily inbox. **Enable internal assistants** starts background preparation when the API job runner is active. Pausing the assistants blocks previews and approvals immediately. Support reply permissions and communication channels remain separate.
+
+- Every 15 minutes, `ops.ai.team` checks for critical alerts, urgent open tickets and subscription invoices awaiting payment review. The inbox links to current records and shows up to three exceptions per queue. The daily briefing contains the full counts.
+- Sales checks up to eight due leads and prepares a demo invitation or a post-demo question. Finance checks up to eight overdue invoices against payment state, recipient preferences and applicable renewal rules. Ineligible reminders go on hold. Open **All follow-ups** to inspect a source or recheck eligibility.
+- **Review next draft** opens the earliest prepared follow-up first. When the job has yet to run or a record has changed, an eligible draft can be prepared on demand. The server checks the current record before inserting invoice details. **Approve and copy** and **Discard** remove that record version from the owner's queue for the rest of the IST day. A source edit brings it back. The visible review count includes staff decisions and does not measure delivery.
+- The latest preparation stores record references, versions, generic questions and check results. The server ignores preparations older than 30 minutes, from another IST day or from an earlier switch revision. The next paused run removes the preparation. Background work uses no operator preview allowance. Local model attempts appear in Monitoring.
+- The team cannot send messages, change prices, record payment, resolve incidents or close tickets. These actions remain in the existing Ops workflows.
+
+### Sales and support enquiries
+
+When **Internal Ops assistants** is on, open **Ops → Platform → AI Workspace → Enquiries**. Owners can switch between Sales and Support. Each specialist sees their own queue. Both lists include work assigned to the signed-in operator and unassigned items. They refresh every minute while idle and show six items at a time. Opening a list does not spend a draft allowance.
+
+- **Sales** lists new leads and due callbacks, excluding closed, booked, quoted or provisioning requests. **Preview sales draft** uses the demo stage and recognised CLOR products. Free-text enquiries and contact details stay out of the wording. **Approve and copy** copies a draft for editing. A reviewed lead stays available for callback planning.
+- **Support** lists open tickets awaiting a reply and scheduled tasks that are due, urgent first. Tickets with future follow-ups stay in My work. **Suggest reply** requires company consent and the separate support switch. It uses the latest public customer message to select a template and includes the ticket number and recognised product. **Continue in ticket** opens the conversation. Select **Suggest reply** in the empty editor to reuse a current preview, then **Use in reply**. Sending remains a separate decision.
+- **Plan follow-up** or **Reschedule** proposes a time you can edit. Sales defaults to the next calendar day in India. Support suggests 30 minutes for urgent, two hours for high and four hours for normal priority. **Save in My work** assigns the item to you and updates its deadline using the existing reviewed record version. A due support task keeps its action. No contact is recorded. Check My work before retrying an unconfirmed save.
+
+The manager links to both queues. Its urgent ticket count covers the whole team. The Support list also includes ordinary tickets and due staff tasks, limited to your own and unassigned work.
+
+### Public knowledge and Ask CLOR
+
+Open **Ops → Platform → AI Workspace → Knowledge** with internal assistants enabled as an owner, Sales or Support. Search for a public topic or select a guide. The owner can also ask the AI manager a product question. Review the source and the suggested next question before replying. Search runs locally and does not read or send customer messages.
+
+The approved answers and follow-up prompts live in `packages/platform/clorKnowledge.js`. Keep this file public. Check every change against the linked page, run the website chat and journey tests and rebuild both the website and Ops. The website can also select passages from its own product pages. The model can return only a reference number.
+
+- For pricing, ask which product and approximately how many users. Keep the quote in Ops until terms are confirmed.
+- For migration, distinguish masters and opening balances from payroll journals and historical vouchers. Confirm any unsupported scope before promising it.
+- For support, establish which device or workflow is affected. Direct account issues to support. Keep passwords, identity numbers, staff records and financial files out of chat.
+- For an unknown answer, offer the editable enquiry form. Only the visitor can submit their name, company and one contact method. Existing chat enquiries reach Demo requests with a bounded transcript.
+
+### AI manager
+
+Open **Ops → Platform → AI Workspace → My AI team** as an owner with internal assistants enabled. The manager combines current queue counts, the morning comparison and today's task activity. It interprets English requests in the browser using a fixed set of topics. It does not send the question to a model, keep a transcript or search by customer name. The report shows which queues matched and when they were checked.
+
+| Request | What to expect |
+| --- | --- |
+| “What needs my attention?” | Look first at critical alerts, urgent tickets and payment reviews. Open the source from the report. |
+| “What changed since morning?” | Compare the five queue counts against the latest morning snapshot. Onboarding, trials and renewals show activity for the IST day. |
+| “Check trial follow-ups and renewals” | Review the selected categories. **Run selected checks** updates tasks for the listed, enabled agents only. Follow up with “check those again” to reuse the scope. |
+| “Prepare a draft for the next lead and check overdue invoices” | Preview the next eligible Sales or Finance draft using the existing review workflow and daily allowance. A held item has no preview shortcut here. |
+
+Asking a question only builds a report from the loaded workspace. **Run selected checks** requires owner step-up and checks both the internal switch and the permission revisions before writing. It records the selected checks in the operator audit log. A partial check leaves other agents' work and the last full check time unchanged. Use **Delegate work** to change recurring permissions. Previewing or copying a draft never sends it. Deploy the API before the Ops UI. Apply the platform migrations through the recurring responsibilities migration first.
+
+### Delegate work
+
+Apply the platform task migration before deploying the API and Ops. In **Ops → Platform → AI Workspace → My AI team**, an owner can enable internal assistants and choose **Delegate work**. Each permission starts off. Saving runs the selected checks immediately. The job `ops.ai.assignments` then checks every 15 minutes when the API is active or woken by the scheduler. Use **Run checks now** after downtime.
+
+| Permission | Work the team tracks |
+| --- | --- |
+| Onboarding | Current trials in the renewal queue opened 7–30 days ago without an active company or a sign-in at least 24 hours after the start |
+| Trial follow-up | Trials due within seven days, ended within the last week or with an agreed follow-up now due |
+| Renewals | Active subscriptions with renewals or offer deadlines due within seven days, overdue renewals and billing exceptions in the renewal queue |
+
+The team skips suspended accounts, cancellations, paid renewals, declined follow-ups, disabled reminder categories, future appointments and contacts recorded within the last 24 hours. It uses platform records only. No accounting documents or customer messages are read. Saving, running and marking reviewed require owner step-up and create an audit entry.
+
+**Daily report** shows open work now and today's creations, owner reviews and automatic closures in IST. **Ask the team** accepts fixed commands such as `show trials`, `show renewals`, `onboarding`, `all tasks`, `daily report` and `run checks`. Text stays in the browser. Only the last command requests a new check.
+
+**Mark reviewed** dismisses that reason for that account and subscription cycle. A trial ending and a trial that has ended are different reasons. No contact, payment or plan change is recorded. Unreviewed tasks close when no longer eligible and can reopen if eligibility returns. Active checks prune closed tasks after 90 days and older reviews once they no longer match. Disabling a category closes its outstanding work. Pausing internal assistants stops checks and hides the list while preserving the selections for the next enable.
+
+### Recurring responsibilities
+
+After saving assignments, choose which agents can take routine cases in **Delegate work → Recurring responsibilities** and select **Save responsibilities**. This requires owner verification. The default is off for every category, including existing assignments. You can remove a responsibility without removing the underlying queue. The next successful save immediately returns outstanding cases to your review. Removing the assignment also removes its approval.
+
+The same 15-minute worker remembers the start of supervision, escalation deadline, actual escalation time and verified outcome per task. It stores these in the platform database. It does not need an open browser or store chat transcripts. A pause stops the worker. Deadlines use elapsed time and the first successful check after a pause catches up.
+
+| Agent | What brings work back to the owner | What counts as verified |
+| --- | --- | --- |
+| Onboarding | 24 hours without progress, or one day before trial expiry if sooner | An active company appears for a setup task or a user signs in after monitoring starts for an access task |
+| Trial follow-up | One day before the trial ends, including any trial already inside that window | Subscription status becomes active |
+| Renewals | One day before the due date, or a billing exception at any time | A paid invoice matches the same account and renewal cycle |
+
+An agreed follow-up that is due goes directly to the owner. Escalations appear at the top of **My AI team** on the next check. There is no outbound notification. Use **Review tasks** to see the full queue. **Agent activity** lists cases under supervision and up to ten recent verified outcomes from the last seven days. Holds, cancellations and lost eligibility alone never count as verified progress. The team closes internal tasks only. It cannot change customer records, record contact or process payments.
+
+### Optional local generation
+
+The default is template wording. To use a model, run a local-only chat completion server in the API's network namespace. Set `OPS_AI_LOCAL_MODEL` to the installed model alias and `OPS_AI_LOCAL_PORT` to the loopback port (default 11434). Restart the API. The adapter uses POST to `http://127.0.0.1:<port>/v1/chat/completions`, refuses redirects and has a 6.5 second timeout. Keep cloud routing disabled on the model server. No provider token or model installation is bundled.
+
+Only a predefined writing instruction goes to inference. The model never receives raw messages, customer identifiers, amounts or queue totals. The server supplies the verified invoice details separately. Failed or rejected suggestions use a template. Generic phrases are cached per task and model for an hour, with a one-minute retry window after failure. The screen labels the wording source on each preview. Clear the model setting and restart to return to templates.
+
+### Acceptance checks
+
+- In a test environment, enable internal assistants and verify a Sales operator only has the Sales queue. Check the inverse for Billing. Verify Support cannot call the internal dashboard.
+- Preview a reminder and put the invoice under payment review. Approval must now fail. Repeat with a closed demo request and a paused switch.
+- Approve a fresh preview once. Confirm no email, payment or sales transition occurred. A second decision on the same preview must fail.
+- Check morning and current totals as owner. Refreshing the page should change only the live numbers. Verify the actual snapshot time after the scheduled wake.
+
+## Monitoring and local cost estimates
+
+An Ops owner (`SUPER_ADMIN`) can open **Ops → Platform → AI Workspace → Monitoring** for today, the last seven days or the last 30 days. Each period includes today in India. Select **Refresh report** for current figures.
+
+- Draft reviews group Support, Sales and Finance decisions by the draft's creation day. The chosen percentage divides drafts selected for editing or approved for copying by all reviewed drafts. Expired or undecided drafts are excluded from that percentage. Delivery is unverified.
+- The model report counts local text generation attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
+- Under **Cost settings**, enter an optional rupee rate per 1,000 combined input and output tokens and a daily warning budget. Saving requires operator verification. Both fields start blank. A zero rate explicitly records zero cost for measured tokens. Each attempt keeps its original rate. Missing rates or token counts leave estimates unknown or partial. Estimates exclude audio, hosting and other AI services. These settings have no effect on customer prices or invoices.
+- The `ops.ai.monitor` job checks about every five minutes while the server is awake. A configured budget enables warnings for reaching the threshold or missing estimates today. With internal assistants enabled, it flags a missing morning snapshot after 09:00 IST or 30 minutes after enabling, whichever is later. With a local model configured it also flags three or more failures or rejected responses in the past hour.
+- Warnings appear in the owner's AI Workspace and clear on a successful check once the condition resolves. A check from a previous IST day or older than 15 minutes is marked stale. Check **System health** if updates stop. These checks never contact customers or pause work.
+- The job removes attempt measurements older than 90 days. They contain no prompt, response text, operator or customer identifiers. Existing operator audit retention is unchanged.
+
+## Customer success and onboarding
+
+An owner enables **Internal Ops assistants** in **Ops → Platform → AI Workspace → Assistants**.
+Owners, Sales and Support can then open **Customer success**. The three views show at-risk and
+watch accounts, stalled trials and inactive paying accounts. Suspended accounts and trials with a
+recorded refusal for their current cycle are excluded before pagination. A refusal does not remove
+the account from the ordinary customer list.
+
+An urgent ticket takes precedence over a payment issue. **Review account** opens the relevant
+tab. **Record follow-up** opens Notes for a staff member to write and save a note. Verify contact
+preferences before reaching out. Import help is a checklist by issue. These rules use existing
+platform signals and do not read company records from Books, process import files or send messages.
+
+## Support channels pilot
+
+Apply the platform migrations `20270120090000_ops_communications`,
+`20270120090100_ops_replay_rls` and `20270121090000_ops_whatsapp_replies` in order before deploying the API. Production uses the existing
+`MAIL_SECRET_KEY` for storage. Keep previous keys available through the retention window when
+rotating. Only the optional local transcription service processes audio with a model. Each has an independent owner switch under
+**Ops → Platform → AI Workspace → Communications**, initially off. Only Support and owners
+can open these channels. Content access and changes require operator verification and are audited.
+
+### Calls Replay
+
+1. Enable **Calls Replay** and open a company ticket in **Ops → Tickets**. Confirm the account and
+   company before uploading. The pilot accepts staff uploads only. It has no telephony integration.
+2. Use **Attach a consented recording**. Choose a WAV, MP3 or Ogg audio file up to 4 MiB, enter
+   the call time in IST and a reference to the consent record, then attest to consent. The operator
+   verifies the consent record independently. Staff may supply a redacted transcript or generate a draft locally.
+3. Verify that opening the list returns only metadata. Use **Replay** to load the audio. The player
+   is removed on close. Pausing blocks new uploads and replay requests. Previously loaded copies
+   cannot be recalled. To withdraw consent, remove the recording from the ticket even if paused.
+
+### Optional local transcription
+
+Install FFmpeg and whisper.cpp on the API host. Set absolute paths in `OPS_FFMPEG_PATH`,
+`OPS_WHISPER_PATH` (whisper-cli) and `OPS_WHISPER_MODEL` (a trusted multilingual ggml model).
+Restart and test with a synthetic clip. Blank paths disable transcript generation. To exercise
+the full route in the server test suite, set `OPS_TEST_SPEECH` to a synthetic WAV containing
+the phrase “support call” along with those three paths and run the Ops communications tests.
+
+With Calls Replay enabled, select a recording of up to five minutes, enter the consent reference
+and confirm permission for both replay and transcription. Choose **Generate transcript**.
+Review and redact the editable text, then check the review box before attaching it.
+The preview records an audit event but saves no recording or text to the database.
+The server converts audio in a private temporary directory and removes it when the request
+finishes. Use protected ephemeral storage and clear abandoned temporary files after a crash.
+Each API process runs one conversion at a time. Changing the file clears consent and review.
+
+### WhatsApp inbox
+
+Configure the server with `OPS_WHATSAPP_APP_SECRET`, a separate `OPS_WHATSAPP_VERIFY_TOKEN`
+(each at least 16 characters), and the numeric `OPS_WHATSAPP_PHONE_ID` for one CLOR number.
+Configure the HTTPS callback at `/api/ops-whatsapp/webhook`. Exclude query strings and bodies
+from proxy logs. The GET challenge can run before activation. Enable **WhatsApp** for signed
+POST delivery. Pausing responds with HTTP 503, so previously attempted deliveries may arrive
+after reopening. Configuration status checks local values only.
+
+Use a test number to verify a signed text appears once, even after a retry. Non-text events and
+messages for other phone IDs are ignored. The inbox shows the oldest 30 unhandled texts. The list shows only
+the last four sender digits. With replies disabled, new texts retain no full routing number. Contact masking in text and transcripts is partial. Treat
+all content as sensitive. Never infer a customer identity from the suffix. **Mark handled** clears
+the stored body and reply destination and retains a duplicate check until expiry. There is no
+customer matching, attachment intake or automatic ticket creation.
+
+### Reviewed WhatsApp replies
+
+1. Keep **WhatsApp replies** off during inbox setup. Store a separate `OPS_WHATSAPP_ACCESS_TOKEN`
+   in the server secret store and set `OPS_WHATSAPP_GRAPH_VERSION` to the version configured for
+   your Meta app (format `vNN.0`). Restart the API. Test with a dedicated test number first.
+2. An owner enables replies separately. Eligible texts received while both switches are on store
+   the original sender number, business phone ID and message ID together in an encrypted field.
+   Earlier inbox-only texts cannot be upgraded. The reply window closes 24 hours after the
+   incoming message timestamp. The hourly cleanup removes expired routing data.
+3. Support opens the text and selects **Review reply**. Check the full wording and sender suffix
+   before **Send WhatsApp reply**. The server chooses the original destination and consumes the
+   reply attempt before calling Meta. There is no arbitrary recipient field or automatic retry.
+4. Acceptance does not establish delivery. For a rejected or uncertain result check the provider
+   before following up. Mark handled only after review. Audit entries contain the internal message
+   ID and outcome. The application does not save the outgoing text.
+5. Pause replies to stop new attempts. Pausing the inbox also stops replies. A request already
+   submitted to Meta cannot be recalled. Reopening can restore unused, unexpired reply windows.
+
+Both channels reject access to expired records after 30 days from the call or message timestamp.
+The hourly `ops.communications.expiry` job deletes expired rows, including handled message
+metadata, while the server runs. Operator audit entries follow the existing audit retention policy.

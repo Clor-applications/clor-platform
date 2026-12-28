@@ -1,3 +1,6 @@
+import { replyConfig } from '../services/aiWorkspace/whatsappReply.js';
+import { whatsappConfig } from '../services/aiWorkspace/communications.js';
+import { activityToday } from '../services/aiWorkspace/support.js';
 import { insightRecords } from '../services/ops/insightRecords.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { istDate } from '../utils/istDate.js';
@@ -29,6 +32,10 @@ import { audit } from './ops.js';
 export const opsInsightsRouter = Router();
 opsInsightsRouter.use('/ops/insights', requireAuth, requireOperator);
 opsInsightsRouter.use('/ops/switches', requireAuth, requireOperator);
+
+opsInsightsRouter.get('/ops/insights/ai-workspace', async (_req, res) => {
+  res.set('Cache-Control', 'private, no-store').json(await activityToday());
+});
 
 const MONTHS = 12;
 const monthKey = (d: Date) => istDate(d).slice(0, 7);
@@ -154,6 +161,12 @@ opsInsightsRouter.put('/ops/switches/:name', requireOperatorRole(), requireOpera
   if (!SWITCH_NAMES.includes(name)) return res.status(404).json({ error: 'No such switch.' });
   const parsed = switchBody.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the fields.', code: 'INVALID' });
+  if (name === 'opsWhatsApp' && parsed.data.open && !whatsappConfig()) {
+    return res.status(409).json({ error: 'Configure the WhatsApp number ID, app secret and verification token first.' });
+  }
+  if (name === 'opsWhatsAppReplies' && parsed.data.open && !replyConfig()) {
+    return res.status(409).json({ error: 'Configure the WhatsApp inbox, access token and Graph version first.' });
+  }
   await setSwitch(name, parsed.data.open, parsed.data.message ?? null, req.auth!.userId);
   await outsideTenant('ops: audit a switch', () => audit(req, parsed.data.open ? 'SWITCH_OPENED' : 'SWITCH_PAUSED', {}, { switch: name, message: parsed.data.message || null }));
   res.json({ switches: await allSwitches() });

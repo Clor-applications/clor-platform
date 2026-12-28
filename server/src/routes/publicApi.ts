@@ -2,6 +2,7 @@ import { assertEmployeeSeat } from '../services/entitlements.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { anyAppLive, closing } from '../services/principalAllowed.js';
 import rateLimit from 'express-rate-limit';
+import { rateLimitsDisabled } from '../utils/devMode.js';
 
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { isFeatureEnabled } from '../services/features.js';
@@ -102,7 +103,7 @@ publicApiRouter.use(
     max: 120,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: () => process.env.DISABLE_RATE_LIMIT === 'true',
+    skip: rateLimitsDisabled,
     keyGenerator: (req) => `key:${(req as Request).apiClient?.id || 'none'}`,
     message: { error: 'Too many requests for this key. Wait a minute.' },
   })

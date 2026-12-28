@@ -121,6 +121,9 @@ describe('a support grant', () => {
     await ask(op, c, { scope: 'READ_WRITE' }).expect(201);
     const [g] = await customerGrants(c);
     await request(app).post(`/api/orgs/${c.orgId}/support-grants/${g.id}/approve`).set(at(c)).send({ hours: 2 }).expect(200);
+    const workspace = '/api/orgs/' + c.orgId + '/ai-workspace';
+    await request(app).get(workspace).set(at(staff)).expect(403);
+    await request(app).put(workspace).set(at(staff)).send({ enabled: true, dailyLimit: 20, ticketDailyLimit: null, revision: null }).expect(403);
     const branch = await request(app).post(`/api/orgs/${c.orgId}/branches`).set(at(staff)).send({ name: `Fixed by support ${rnd()}`, state: 'Karnataka' });
     /* Past the grant and the permission check: whatever the route says next is the route's own answer. */
     expect(branch.status).not.toBe(403);

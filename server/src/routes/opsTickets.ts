@@ -1,3 +1,7 @@
+import { transcriptionConfigured } from '../services/aiWorkspace/transcribe.js';
+import { draftHandler } from './aiWorkspace.js';
+import { draftAvailable } from '../services/aiWorkspace/support.js';
+import { switchState } from '../services/platformSwitches.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -18,6 +22,9 @@ import { audit } from './ops.js';
  */
 export const opsTicketsRouter = Router();
 opsTicketsRouter.use('/ops/tickets', requireAuth, requireOperator);
+
+opsTicketsRouter.post('/ops/tickets/:id/ai-draft', requireOperatorRole('SUPPORT'), requireOperatorStepUp, draftHandler);
+opsTicketsRouter.post('/ops/tickets/:id/ai-draft/:runId', requireOperatorRole('SUPPORT'), requireOperatorStepUp, draftHandler);
 
 const listQuery = z.object({
   status: z.enum(['active', 'all', 'failed-checks', 'pending-checks', ...STATUSES]).optional(),
@@ -65,7 +72,18 @@ opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
   outsideTenant('ops: one ticket', async () => {
     const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) }, include: ticketDetails });
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
-    res.json({ ticket: await staffTicket(t) });
+    const canDraft = t.orgId && t.status === 'OPEN' && ['SUPPORT', 'SUPER_ADMIN'].includes(res.locals.operatorRole)
+      && (await switchState('aiWorkspace')).open
+      && await draftAvailable({ orgId: t.orgId, accountId: t.accountId });
+    let calls: 'enabled' | 'paused' | undefined;
+    if (t.orgId && ['SUPPORT', 'SUPER_ADMIN'].includes(res.locals.operatorRole)) {
+      if ((await switchState('opsCalls')).open) calls = 'enabled';
+      else if (await platformPrisma.opsCallReplay.findFirst({
+        where: { orgId: t.orgId, accountId: t.accountId, ticketId: t.id, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      })) calls = 'paused';
+    }
+    res.json({ ticket: { ...await staffTicket(t), ...(canDraft && { canDraft: true }), ...(calls && { calls, transcription: calls === 'enabled' && transcriptionConfigured() }) } });
   }),
 );
 
