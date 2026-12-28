@@ -1,0 +1,75 @@
+import { Router, type Request, type Response } from 'express';
+import { requireAuth } from '../middleware/auth.js';
+import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { requireOperatorStepUp } from '../services/stepUp.js';
+import { outsideTenant } from '../utils/tenantScope.js';
+import { enquiries, enquiryQuery } from '../services/aiWorkspace/enquiries.js';
+import { assignmentCommand, assignmentReport, runAssignmentCommand } from '../services/aiWorkspace/assignments.js';
+import { costsRequest, saveCosts } from '../services/aiWorkspace/meter.js';
+import { lastCheck, period, usageReport } from '../services/aiWorkspace/monitor.js';
+import { DraftError } from '../services/aiWorkspace/support.js';
+import { dashboard, draftRequest, preview, review, reviewRequest } from '../services/aiWorkspace/opsDrafts.js';
+
+export const opsAssistantsRouter = Router();
+opsAssistantsRouter.use('/ops/assistants', requireAuth, requireOperator);
+
+function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
+  return async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const result = await outsideTenant('ops: internal assistants for CLOR sales, support and billing', () => load(req, res.locals.operatorRole));
+      res.json(result);
+    } catch (error) {
+      if (error instanceof DraftError) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  };
+}
+
+opsAssistantsRouter.get('/ops/assistants/enquiries', requireOperatorRole('SALES', 'SUPPORT'), staffOnly((req, role) => {
+  const query = enquiryQuery.safeParse(req.query);
+  if (!query.success) throw new DraftError(400, 'Choose a valid enquiry queue and page.');
+  return enquiries(req.auth!.userId, role, query.data);
+}));
+
+opsAssistantsRouter.get('/ops/assistants/assignments', requireOperatorRole(), staffOnly(() => assignmentReport()));
+
+opsAssistantsRouter.post('/ops/assistants/assignments', requireOperatorRole(), requireOperatorStepUp, staffOnly(req => {
+  const input = assignmentCommand.safeParse(req.body);
+  if (!input.success) throw new DraftError(400, 'Check the assignment and try again.');
+  return runAssignmentCommand(req.auth!.userId, input.data);
+}));
+
+opsAssistantsRouter.get('/ops/assistants/health', requireOperatorRole(), staffOnly(() => lastCheck()));
+
+opsAssistantsRouter.get('/ops/assistants/usage', requireOperatorRole(), staffOnly(req => {
+  const parsed = period.safeParse(req.query);
+  if (!parsed.success) throw new DraftError(400, 'Choose today, seven days or thirty days.');
+  return usageReport(Number(parsed.data.days));
+}));
+
+opsAssistantsRouter.put('/ops/assistants/costs', requireOperatorRole(), requireOperatorStepUp, staffOnly(req => {
+  const parsed = costsRequest.safeParse(req.body);
+  if (!parsed.success) throw new DraftError(400, 'Check the rate and daily budget.');
+  return saveCosts(req.auth!.userId, parsed.data);
+}));
+
+opsAssistantsRouter.get('/ops/assistants', requireOperatorRole('SALES', 'BILLING'),
+  staffOnly((req, role) => dashboard(req.auth!.userId, role)));
+
+opsAssistantsRouter.post('/ops/assistants/preview', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp,
+  staffOnly(async (req, role) => {
+    const input = draftRequest.safeParse(req.body);
+    if (!input.success) throw new DraftError(400, 'Choose a record from the current list.');
+    if (role !== 'SUPER_ADMIN' && role !== (input.data.kind === 'sales' ? 'SALES' : 'BILLING')) {
+      throw new DraftError(403, 'Your role does not allow this draft.');
+    }
+    return preview(req.auth!.userId, input.data);
+  }));
+
+opsAssistantsRouter.post('/ops/assistants/:id/review', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp,
+  staffOnly(async (req, role) => {
+    const input = reviewRequest.safeParse(req.body);
+    if (!input.success) throw new DraftError(400, 'Choose whether to copy or discard the draft.');
+    return review(req.auth!.userId, role, String(req.params.id), input.data);
+  }));

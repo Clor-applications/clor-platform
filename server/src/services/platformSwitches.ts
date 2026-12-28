@@ -5,9 +5,34 @@ import { outsideTenant } from '../utils/tenantScope.js';
  * Switches for the whole of CLOR, set in the operator console (Settings,
  * OPS_PORTAL_GAPS #5): pause new trials or demo requests from clor.in for a
  * while, with the words visitors read meanwhile. Kept as PlatformSetting rows
- * under `switch.<name>`; no row means open.
+ * under `switch.<name>`; only public forms default to open.
  */
 export const SWITCHES = {
+  opsCalls: {
+    label: 'Calls Replay',
+    help: 'Allow Support to attach and replay consented recordings on company tickets.',
+    pausedDefault: 'Call recording uploads and playback are paused.',
+  },
+  opsWhatsAppReplies: {
+    label: 'WhatsApp support replies',
+    help: 'Let Support review and send one reply per eligible incoming text.',
+    pausedDefault: 'WhatsApp replies are paused.',
+  },
+  opsWhatsApp: {
+    label: 'WhatsApp inbox',
+    help: 'Receive signed text messages on the configured CLOR business number.',
+    pausedDefault: 'WhatsApp intake and inbox access are paused.',
+  },
+  opsCopilots: {
+    label: 'Internal Ops assistants',
+    help: 'Check priorities and prepare Sales and Finance wording every 15 minutes. Includes the founder briefing and customer success queue. No automatic sends.',
+    pausedDefault: 'Internal Ops assistants are off.',
+  },
+  aiWorkspace: {
+    label: 'AI Workspace',
+    help: 'Allow support drafts for companies that have opted in.',
+    pausedDefault: 'AI Workspace is off in Ops.',
+  },
   signups: {
     label: 'Free trials from clor.in',
     help: 'New visitors can start a free trial. Paused, the trial form shows your message instead; people who already have a link can still finish.',
@@ -29,7 +54,7 @@ const keyOf = (name: SwitchName) => `switch.${name}`;
 function read(name: SwitchName, row: { value: unknown; updatedAt: Date; updatedByUserId: string | null } | null): SwitchState {
   const v = (row?.value && typeof row.value === 'object' ? row.value : {}) as Record<string, unknown>;
   const message = typeof v.message === 'string' && v.message.trim() ? v.message.trim() : SWITCHES[name].pausedDefault;
-  return { open: v.open !== false, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
+  return { open: (name === 'signups' || name === 'demoRequests') ? v.open !== false : v.open === true, message, updatedAt: row?.updatedAt ?? null, updatedByUserId: row?.updatedByUserId ?? null };
 }
 
 export async function switchState(name: SwitchName): Promise<SwitchState> {

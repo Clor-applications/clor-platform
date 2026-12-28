@@ -24,6 +24,8 @@ import { isAppEntitled } from '../subscriptions.js';
  */
 
 export const PLATFORM_EVENTS = [
+  'workspace.agent.drafted.v1',
+  'workspace.agent.reviewed.v1',
   'accounting.voucher.posted.v1',
   'accounting.voucher.edited.v1',
   'accounting.voucher.cancelled.v1',
