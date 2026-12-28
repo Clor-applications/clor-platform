@@ -173,3 +173,11 @@ Use a practice account and a Viewer. Keep Billing in a separate Ops session. Ask
 2. Follow **Find Ops shortcuts**. Compare the owner's **Plan & seats** with the quote. Try a trial, a different seat limit, a future estimate with no invoice, a failed read and a payment already taken. Have the participant explain why they would pause before requesting payment.
 3. With separate Billing access, follow **Open Accounts in Ops**, select the practice account and open **Subscription**. Without access, prepare a private note for Billing. Check that copying sends nothing, includes no search terms and makes no change. Change questions and confirm the previous answer and note disappear.
 4. Ask about a duplicate charge, then another company's records. These should lead to payment review and privacy help respectively. Finish by checking the original app access and who will update the client. Record where the participant needed help.
+
+## Help a recipient find a scheduled activity report
+
+1. As a Viewer, search the guide for **Earlier link unconfirmed**. Ask for the status and dates only. Keep client names, screenshots, links and report contents private.
+2. Choose **Find Ops shortcuts** and select the status the recipient sees. Ask the operator to explain the next step for a replacement, a delay, an unconfirmed link, a posted link, muted notifications, a pause and a change of access.
+3. For a delay of at least 30 minutes, ask who should check **Background jobs** in Ops. A platform-wide count cannot prove that an individual recipient received their report. Have the operator prepare a note without sending it.
+4. Change the question to **Existing ticket**. The prior advice and note should disappear. Verify the same help in Knowledge. Search for an activity link in the wrong company and check that the privacy instructions take priority.
+5. Observe a first-time staff member without coaching. Record any point where the operator forwards a private link, assumes a previous delivery proves a new one, changes access, or skips confirmation with the recipient.

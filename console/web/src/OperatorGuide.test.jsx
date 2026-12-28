@@ -825,3 +825,28 @@ it('names the Ops Accounts screen for every account handover', () => {
   expect(questions.map(q => q.id)).toContain('client-first-invoice');
   for (const question of questions) expect(question.workspace).toBe('Accounts');
 });
+
+it('walks a Viewer through each missing activity link outcome without copying a client status', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-report" />);
+  const status = screen.getByLabelText('Which status does the recipient see?');
+  for (const [choice, text] of [
+    ['No checks yet', /original filters/], ['Due or delayed', /30 minutes/],
+    ['Earlier link unconfirmed', /next link/], ['Link posted', /previous result/],
+    ['No new link or muted', /Only the recipient/], ['Paused', /skips missed/],
+    ['Access changed', /creator and the recipient/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Background jobs in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/health');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toMatch(/number of delayed checks/);
+  expect(note).not.toMatch(/access changed|https:|creator and the recipient/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('Which status does the recipient see?')).toBeNull();
+});
