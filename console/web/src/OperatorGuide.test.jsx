@@ -200,6 +200,11 @@ it.each([
   ['not today', 'staff-queue', 'home'],
   ['duplicate call for the wrong company', 'client-privacy', 'tickets'],
   ['charged twice and called twice', 'client-payment', 'payments'],
+  ['withdraw a pending invitation', 'client-invite-withdraw', 'customers'],
+  ['cancel an invite', 'client-invite-withdraw', 'customers'],
+  ['invitation withdrawal failed', 'client-invite-withdraw', 'customers'],
+  ['invite withdrawn wrong company', 'client-privacy', 'tickets'],
+  ['withdraw invitation employee left', 'client-departure', 'tickets'],
   ['replace invitation', 'client-invite-change', 'customers'],
   ['change invitation access', 'client-invite-change', 'customers'],
   ['check latest invitation', 'client-invite-change', 'customers'],
@@ -926,6 +931,30 @@ it('walks a Viewer through each missing activity link outcome without copying a 
   await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
   expect(screen.queryByText(note)).toBeNull();
   expect(screen.queryByLabelText('Which status does the recipient see?')).toBeNull();
+});
+
+it('guides a Viewer through invitation withdrawal without putting the reported status into a handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-invite-withdraw" />);
+  const status = screen.getByLabelText('What happened when the administrator tried to withdraw?');
+  for (const [choice, text] of [
+    ['Invitation changed', /newest request/], ['No reply or missing row', /does not prove withdrawal/],
+    ['Withdrawn', /another invitation/], ['Already joined', /cannot remove a member/],
+    ['Access changed', /account owner/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('latest request time');
+  expect(note).not.toMatch(/joined|withdrawn|https:|@|changed|missing row/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('What happened when the administrator tried to withdraw?')).toBeNull();
 });
 
 it('guides a Viewer through invitation delivery without putting the reported status into a handover', async () => {

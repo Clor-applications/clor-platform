@@ -521,6 +521,27 @@ export const clientQuestions = [
     },
   },
   {
+    title: 'A client wants to withdraw an invitation',
+    match: /\b(?:(?:withdraw|withdrew|withdrawing|cancel|revoke) (?:an? |the |my |this )?(?:pending )?(?:invitation|invite)|(?:invitation|invite) (?:was |is )?(?:withdrawn|withdrawal|cancelled|revoked))\b/,
+    id: 'client-invite-withdraw', label: 'Withdraw an invitation', team: 'Support', workspace: 'Accounts', destination: 'customers',
+    caller: 'Has the person already joined, or are you trying to stop a link they have not used? Keep links and codes private.',
+    first: 'Ask the account owner or administrator to open Admin Centre → Members → Invited. Check the address, company, role and latest request time together. Only the client should decide which link to withdraw. Console cannot cancel a link.',
+    contact: 'If the link is still open, choose Withdraw and compare the request number and time before confirming. This stops that link only. It leaves existing member access unchanged.',
+    verify: 'If the address is wrong, tell the owner and Support immediately. Check Members for access and review any other open invitation. Do not send a replacement to test the result.',
+    note: 'Please ask the account administrator to check invitation history and existing access in Members. Confirm the latest request time and status. Keep addresses, links and codes private.',
+    advice: {
+      label: 'What happened when the administrator tried to withdraw?',
+      hint: 'Ask for the status only. This guide cannot see the invitation.',
+      choices: {
+        'Invitation changed': 'Someone may have replaced the link. Refresh invitations. Check the newest request with the owner before deciding again.',
+        'No reply or missing row': 'Open all invitations and search by email. If you see only pending invitations, choose Show all invitations or All first. A missing pending row does not prove withdrawal. Check the request time and status before trying again.',
+        'Withdrawn': 'That link has stopped working. Check for another invitation and confirm existing access in Members. If this was a mistake, the owner can invite the person again.',
+        'Already joined': 'Ask the owner to check access in Members now. Withdrawing a link cannot remove a member. Escalate unexpected access to Support immediately.',
+        'Access changed': 'Stop here. Ask the account owner to review the invitation. Do not ask for their password or sign-in code.',
+      },
+    },
+  },
+  {
     title: 'An invitation changed or the reply was lost',
     match: /\b(replace (?:an? |the )?(?:invite|invitation)|change (?:the )?(?:invite|invitation) (?:access|role|branch)|(?:invitation|invite) (?:changed|replacement|result unknown|wrong role)|check latest invitation)\b/,
     id: 'client-invite-change', label: 'Replace an invitation', team: 'Support', workspace: 'Accounts', destination: 'customers',
@@ -747,6 +768,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'staff-agent-reports')
     || matches.find(q => q.id === 'staff-success')
     || matches.find(q => q.id === 'staff-workspace')
+    || matches.find(q => q.id === 'client-invite-withdraw')
     || matches.find(q => q.id === 'client-invite-change')
     || matches.find(q => q.id === 'client-accountant')
     || matches.find(q => q.id === 'client-role')
