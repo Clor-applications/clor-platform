@@ -27,7 +27,7 @@ export const overdue = (now: Date) => ({
   paidAt: null, paymentReviewId: null,
 });
 
-async function snapshot(now: Date): Promise<Summary> {
+export async function snapshot(now: Date): Promise<Summary> {
   const [incidents, support, reviews, leads, invoices] = await db.$transaction([
     db.opsAlert.count({ where: { severity: 'critical', resolvedAt: null } }),
     db.supportTicket.count({ where: { priority: 'URGENT', status: 'OPEN' } }),

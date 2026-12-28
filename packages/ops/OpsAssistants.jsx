@@ -128,6 +128,18 @@ function TeamInbox({ data, go, disabled, preview }) {
   </>;
 }
 
+export function FinanceDesk({ go }) {
+  const { data, loading, refreshing, reload, error } = useRequest(opsAssistants, []);
+  if (error) return <Err onRetry={reload}>{errorWords(error, 'load finance reminders')}</Err>;
+  if (loading || !data) return <Loading />;
+  return <DraftReview data={data} refreshing={refreshing} reload={reload}>
+    {({ preview, disabled, panel }) => <>
+      <Queue kind="finance" rows={data.finance} go={go} disabled={disabled} preview={preview} />
+      {panel}
+    </>}
+  </DraftReview>;
+}
+
 function Assistants({ go, expand, onEnquiries }) {
   const { data, loading, refreshing, reload, error } = useRequest(opsAssistants, []);
   if (error) return <Err onRetry={reload}>{errorWords(error, 'load the assistants')}</Err>;
