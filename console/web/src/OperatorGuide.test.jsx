@@ -141,6 +141,9 @@ it.each([
   ['first contact due', 'client-automation', 'alerts?section=automations'],
   ['staff automations', 'client-automation', 'alerts?section=automations'],
   ['invitation reminder', 'client-reminder', 'tickets'],
+  ['invitation delivery pending', 'client-invitation', 'customers'],
+  ['invitation email stopped', 'client-invitation', 'customers'],
+  ['wrong company invitation email stopped', 'client-privacy', 'tickets'],
   ['check latest notice', 'client-reminder', 'tickets'],
   ['refresh notices', 'client-reminder', 'tickets'],
   ['notice retry', 'client-reminder', 'tickets'],
@@ -849,4 +852,28 @@ it('walks a Viewer through each missing activity link outcome without copying a 
   await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
   expect(screen.queryByText(note)).toBeNull();
   expect(screen.queryByLabelText('Which status does the recipient see?')).toBeNull();
+});
+
+it('guides a Viewer through invitation delivery without putting the reported status into a handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-invitation" />);
+  const status = screen.getByLabelText('Which invitation status can the administrator see?');
+  for (const [choice, text] of [
+    ['Email stopped', /Support ticket/], ['Delivery unconfirmed', /recipient first/],
+    ['Delivery pending', /Wait for the current attempt/], ['Sent to the email service', /check spam/],
+    ['Already joined', /sign-in and app access/], ['Expired or withdrawn', /confirm why access was removed/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('last email request');
+  expect(note).not.toMatch(/expired|withdrawn|https:|access was removed/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('Which invitation status can the administrator see?')).toBeNull();
 });

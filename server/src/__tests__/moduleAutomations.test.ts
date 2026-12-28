@@ -465,6 +465,49 @@ describe('Workspace reminder review', () => {
     expiresAt: new Date(Date.now() + 3 * DAY), lastSentAt: before(new Date(), 4), tokenHash: 'review-' + rnd() + rnd(),
   } });
 
+  it('bases preview and morning notices on the current invitation email without sending it again', async () => {
+    const c = await company();
+    const [sent, stopped, queued, retry, unconfirmed, replaced, elsewhere] = await Promise.all([
+      createInvitation(c), createInvitation(c), createInvitation(c), createInvitation(c), createInvitation(c), createInvitation(c), createInvitation(c, 'different-company'),
+    ]);
+    const mail = (row: typeof sent, status: string, nextAttemptAt: Date | null = null) => ({
+      accountId: c.accountId, templateKey: 'account.invited', relatedType: 'AccountInvitation', relatedId: row.id + ':1',
+      toEmail: row.email, subject: 'Invitation', bodyText: 'PRIVATE_MAIL', lastError: 'PRIVATE_ERROR', status, nextAttemptAt,
+    });
+    await platformPrisma.emailOutbox.createMany({ data: [
+      mail(sent, 'SENT'), mail(stopped, 'FAILED'), mail(queued, 'QUEUED'), mail(retry, 'FAILED', new Date(Date.now() + DAY)),
+      mail(replaced, 'SENT'), mail(elsewhere, 'FAILED'), { ...mail(unconfirmed, 'SENT'), templateKey: 'other' },
+    ] });
+    await platformPrisma.accountInvitation.update({ where: { id: replaced.id }, data: { sendCount: 2 } });
+    const before = await post(c, invite, 'preview', { n: 3 }).expect(200);
+    expect(before.body).toMatchObject({ total: 6, invitationDelivery: { sent: 1, stopped: 1, waiting: 2, unknown: 2 } });
+    const sample = (row: typeof sent) => before.body.sample.find((n: { title: string }) => n.title.includes(row.email)).body;
+    expect(before.body.sample[0].title).toContain(stopped.email);
+    expect(sample(sent)).toContain('Sent to the email service');
+    expect(sample(stopped)).toContain('Email stopped');
+    expect(sample(queued)).toContain('Delivery pending');
+    expect(sample(retry)).toContain('Delivery pending');
+    expect(sample(unconfirmed)).toContain('Delivery unconfirmed');
+    expect(sample(replaced)).toContain('Delivery unconfirmed');
+    expect(JSON.stringify(before.body)).not.toContain(elsewhere.email);
+    expect(JSON.stringify(before.body)).not.toContain('PRIVATE_');
+    expect(await bells(c, 'workspace.invitation_waiting')).toHaveLength(0);
+    await put(c, 'workspace', { [invite]: { version: 0, on: true, n: 3 } }).expect(200);
+    const { planReminders, deliverReminder } = await import('../services/workspace/reminderReview.js');
+    const plan = await runInTenant(c.orgId, () => planReminders(scope(c), invite, new Date()));
+    const target = plan.ready.find(n => n.subjectId === stopped.id)!;
+    await platformPrisma.emailOutbox.updateMany({ where: { accountId: c.accountId, relatedId: stopped.id + ':1' }, data: { status: 'SENT' } });
+    const deliver = () => runInTenant(c.orgId, () => deliverReminder(scope(c), invite, plan.version, target, new Date()));
+    expect((await deliver()).status).toBe('SENT');
+    expect((await deliver()).status).toBe('SKIPPED');
+    const notices = await bells(c, 'workspace.invitation_waiting');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].body).toContain('Sent to the email service');
+    expect(notices[0].body).not.toContain('Email stopped');
+    expect(notices[0].userId).toBe(c.userId);
+    expect(await platformPrisma.emailOutbox.count({ where: { accountId: c.accountId, relatedType: 'AccountInvitation' } })).toBe(7);
+  }, 60_000);
+
   it('previews without posting, checks permissions, and skips a queued invitation accepted before delivery', async () => {
     const c = await company(), viewer = await withRole(c, 'Viewer', 'Reader');
     const row = await createInvitation(c);

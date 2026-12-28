@@ -1185,6 +1185,8 @@ const DRAWER = {
 
 const ACCOUNT_ROLE = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing administrator', MEMBER: 'Member' };
 
+const deliveryPriority = i => i.delivery === 'stopped' ? 0 : i.delivery === 'waiting' ? 2 : 1;
+
 function Users({ id, role, name }) {
   const [receipt, setReceipt] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -1259,8 +1261,13 @@ function Users({ id, role, name }) {
 
   if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
   const who = act?.user ? act.user.name || act.user.email : act?.invitation?.email;
-  const inviteMatches = d.invitations.filter(i => i.email.toLowerCase().includes(inviteSearch.trim().toLowerCase())
-    && (inviteStatus === 'all' || (inviteStatus === 'expired' ? i.expired : !i.expired)));
+  const needsCheck = d.invitations.filter(i => !i.expired && i.delivery !== 'sent');
+  const checkingDelivery = inviteStatus === 'delivery';
+  const invitations = checkingDelivery
+    ? needsCheck.sort((a, b) => deliveryPriority(a) - deliveryPriority(b))
+    : d.invitations;
+  const inviteMatches = invitations.filter(i => i.email.toLowerCase().includes(inviteSearch.trim().toLowerCase())
+    && (checkingDelivery || inviteStatus === 'all' || (inviteStatus === 'expired' ? i.expired : !i.expired)));
   const invitePages = Math.ceil(inviteMatches.length / 10);
   const shownPage = Math.max(0, Math.min(invitePage, invitePages - 1));
   return (
@@ -1308,13 +1315,14 @@ function Users({ id, role, name }) {
       </div>
       <Panel title="Invitations not taken up">
         <div className="ops-invite-tools" role="search" aria-label="Open invitations">
-          {d.invitations.length > 0 && <>
+          {(d.invitations.length > 0 || inviteStatus !== 'all' || inviteSearch) && <>
             <input type="search" className="ui-input" value={inviteSearch} aria-label="Find invitation by email"
               placeholder="Find invitation by email" onChange={e => { setInviteSearch(e.target.value); setInvitePage(0); }} />
             <select className="ui-select" aria-label="Invitation status" value={inviteStatus}
               onChange={e => { setInviteStatus(e.target.value); setInvitePage(0); }}>
               <option value="all">Waiting and expired</option>
               <option value="waiting">Waiting to join</option>
+              <option value="delivery">Check email delivery ({needsCheck.length})</option>
               <option value="expired">Expired links</option>
             </select>
             {(inviteStatus !== 'all' || inviteSearch) && <button type="button" className="ws-btn ws-btn--quiet"
@@ -1326,8 +1334,11 @@ function Users({ id, role, name }) {
         </div>
         {receipt && <p role="status" className="ws-notice">{receipt}</p>}
         {error && <p role="alert">This list may be out of date. Refresh before resending.</p>}
+        {checkingDelivery && needsCheck.length > 0 && <p className="ws-card-blurb">
+          Check stopped emails first. Refresh before requesting another link. A reminder inside CLOR does not confirm the email arrived.
+        </p>}
         {inviteMatches.length > 0 ? <>
-          <p className="ws-card-blurb" role="status">{inviteMatches.length} {inviteMatches.length === 1 ? 'invitation' : 'invitations'} · Only waiting and expired links appear here.</p>
+          <p className="ws-card-blurb" role="status">{inviteMatches.length} {inviteMatches.length === 1 ? 'invitation' : 'invitations'} · {checkingDelivery ? 'Active links needing an email check.' : 'Only waiting and expired links appear here.'}</p>
           <ul className="ws-list ops-invite-rows">
             {inviteMatches.slice(shownPage * 10, (shownPage + 1) * 10).map((i) => (
               <li key={i.id}>
@@ -1347,7 +1358,8 @@ function Users({ id, role, name }) {
           </ul>
           <Pager page={shownPage} pages={invitePages} onPage={setInvitePage} />
         </> : !error && <p className="ws-card-blurb" role="status">
-          {d.invitations.length ? 'No matching invitations. Clear the filters or check the address.' : 'No invitation is waiting to be accepted.'}
+          {checkingDelivery && !needsCheck.length ? 'No active invitations need a delivery check.'
+            : d.invitations.length ? 'No matching invitations. Clear the filters or check the address.' : 'No invitation is waiting to be accepted.'}
           {' '}For joined or withdrawn invitations, ask the owner to check Admin Centre → Members → Invited.
         </p>}
       </Panel>
