@@ -16,6 +16,12 @@ const mail = {
   'billing.trial_ending': 'Trial ending', 'billing.trial_ended': 'Trial ended', 'billing.renewal_invoice': 'Renewal invoice',
   'billing.payment_failed': 'Payment failed notice', 'billing.invoice_reminder': 'Payment reminder', 'billing.invoice_overdue': 'Overdue reminder',
 };
+const trialStop = {
+  TRIAL_COUNTDOWN: 'The number of days left changed. Check the current trial date. Leave the old email stopped.',
+  TRIAL_CHANGED: 'The timing changed. Check the trial date and latest notice before following up.',
+  TRIAL_OWNER: 'The recipient changed. Ask the current account owner to check the trial in Admin Centre.',
+  TRIAL_PREFERENCE: 'A contact choice stopped this email. Respect the saved settings and check for any agreed callback.',
+};
 const states = { SENT: 'Sent', SUPPRESSED: 'Stopped', QUEUED: 'Queued', FAILED: 'Failed' };
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const date = v => v ? new Date(v).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—';
@@ -35,6 +41,7 @@ function instruction(item, transfer = false) {
   if (item.priceChanged || item.attention) return 'Compare the previous price with the next bill before contacting the customer.';
   if (transfer) return '';
   if (item.trial && item.trialContact?.demo) return 'Check Demo requests for the current owner and call result. Agree who will call before contacting the client.';
+  if (item.trial && !item.enabled) return 'Trial reminder emails are off. Check the agreed contact and any requested callback before calling.';
   if (item.trial) return 'Check whether the customer needs help getting started or choosing a plan.';
   if (!item.enabled) return 'Reminder emails are off. Respect the customer’s contact preferences.';
   return item.invoice ? 'Check the invoice and recent emails before calling.' : 'Confirm the next amount and renewal date with the customer.';
@@ -136,7 +143,8 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice, o
         <details className="mt-2">
           <summary className="cursor-pointer">Recent billing emails</summary>
           {item.delivery.length ? <ul className="grid gap-2 mt-2">{item.delivery.map((d, i) => <li key={i}>
-            {mail[d.templateKey]} · {d.nextAttemptAt ? 'Waiting' : states[d.status]} · {date(d.sentAt || d.createdAt)}
+            {mail[d.templateKey]} · {d.nextAttemptAt ? 'Waiting' : states[d.status]} · {!d.sentAt && 'Created '}{date(d.sentAt || d.createdAt)}
+            {d.status === 'SUPPRESSED' && Object.hasOwn(trialStop, d.stoppedBecause) && <p>{trialStop[d.stoppedBecause]}</p>}
             <div className="ws-item-sub">{d.attempts} {d.attempts === 1 ? 'attempt' : 'attempts'}{d.nextAttemptAt && ' · Next try ' + date(d.nextAttemptAt) + ' ' + time(d.nextAttemptAt) + ' IST'}</div>
           </li>)}</ul> : <p>No recent emails.</p>}
         </details>
@@ -239,7 +247,7 @@ export function RenewalWork({ role, views: savedViews, openCustomer, openInvoice
           <td data-label="Next step">
             {r.declined ? 'Declined' : r.attention || checkPayment(r) || r.invoice?.held ? <span className="ws-pill ws-pill--warn">
               {r.invoice?.held ? 'Payment under review' : checkPayment(r) ? 'Check payment' : 'Needs review'}
-            </span> : r.next ? (r.next < today() ? 'Overdue · ' : 'Follow up ') + date(r.next) : r.trialContact?.demo ? 'Check demo callback' : 'Check with customer'}
+            </span> : r.next ? (r.next < today() ? 'Overdue · ' : 'Follow up ') + date(r.next) : r.trialContact?.demo ? 'Check demo callback' : r.enabled === false ? 'Check contact choices' : 'Check with customer'}
             <div><button className="ws-link" onClick={() => setItem(r)}>View follow-up</button></div>
           </td>
         </tr>)}</tbody>

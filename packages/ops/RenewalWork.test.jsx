@@ -234,3 +234,19 @@ it.each(['READ_ONLY', 'SUPPORT', 'DECLINED'])('hides handover controls for %s', 
   expect(screen.queryByText('Hand over follow-up')).toBeNull();
   expect(api.team).not.toHaveBeenCalled();
 });
+
+it('explains a stopped trial countdown without exposing a provider failure or asking to send again', async () => {
+  const delivery = ['TRIAL_COUNTDOWN', 'TRIAL_PREFERENCE', 'unknown provider message'].map(stoppedBecause => ({
+    templateKey: 'billing.trial_ending', status: 'SUPPRESSED', attempts: 1, createdAt: item.date, stoppedBecause,
+  }));
+  api.get.mockResolvedValue({ items: [{ ...item, trial: true, enabled: false, total: null, delivery }] });
+  render(<RenewalWork role="READ_ONLY" />);
+  expect(await screen.findByText('Check contact choices')).toBeVisible();
+  fireEvent.click(screen.getByText('View follow-up'));
+  fireEvent.click(await screen.findByText('Recent billing emails'));
+  expect(screen.getByText(/The number of days left changed/)).toBeVisible();
+  expect(screen.getByText(/A contact choice stopped/)).toBeVisible();
+  expect(screen.queryByText(/unknown provider message/)).toBeNull();
+  expect(screen.getByText(/Trial reminder emails are off/)).toBeVisible();
+  expect(api.save).not.toHaveBeenCalled();
+});

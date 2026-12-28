@@ -61,6 +61,17 @@ Use a disposable account, captured email and simulated payments. Keep customer d
 
 Run the platform web tests for `packages/ops` and `apps/admin`. In the isolated server test environment run `renewalWork`, `trialReminders`, `invoiceReminders`, `invoiceEmail`, `billingAuto`, `emailRetry`, `selfServeApps`, `billingInvoices`, `opsWorkQueue`, `accountHealth`, `billingOperator` and `accountOverview`. Check server types, route inventory and the production web build.
 
+## When the trial countdown changes before delivery
+
+Use a disposable trial and captured test emails. Keep the account, the recipient's own delivery choices and the staff callback agreement separate.
+
+1. Set the end six days and 18 hours ahead of a test run in the permitted window. Capture the message showing seven days left. Make that delivery fail. One minute later the countdown is still accurate. After 24 hours the same seven-day schedule step applies, but the rendered countdown is wrong.
+2. Retry the old row. It should stop without another delivery attempt or retry date. A repeat must remain stopped. The next three-day step can still send once. An extension, cancellation, different owner or refusal must not revive that old email.
+3. In **Ops → Renewals**, find the account and open **View follow-up → Recent billing emails** as a read-only staff member. Confirm the reason for a stale countdown. The date marked Created is when the message was prepared. The history must not expose the recipient, raw delivery error or email content.
+4. In **Admin Centre → Billing → Plan & seats**, check the advance estimate. Stop advance notices for the test recipient while leaving the account preference enabled. Only the after-trial notice should remain. Stop that notice too. Confirm that delivery is unavailable and the end date stays visible. A different recipient's choices must have no effect. Confirm that an unavailable owner never produces a promised date.
+5. As a Console Viewer, search for “trial countdown”. Compare **Countdown changed** with **After trial ends**. Prepare a private note for Billing. Check that copying it sends nothing and excludes the original search. A reported debit or another company's records takes priority.
+6. After release, use an approved test inbox to verify the scheduled worker and the real retry interval. Compare the last email time, current trial end and contact choices before closing. A sent status alone cannot confirm receipt.
+
 ## Checking a trial conversion in two sessions
 
 1. As the account owner, keep **Plan & seats** open on a trial. In Ops, have Sales request a three-seat Books Starter plan for ₹900 per month with 40% off for two periods and no GST in the test fixture. A different authorised person approves it once.
