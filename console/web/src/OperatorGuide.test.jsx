@@ -484,7 +484,9 @@ it('separates the opener from the last progress update and keeps both out of cop
     { step: 'FIX_IN_PROGRESS', actor: 'Anu', note: 'private engineering note' },
     { kind: 'REQUEST', actor: 'Lee' },
   ] };
-  render(<IncidentBrief incident={incident} available alarm={{ state: 'ALARM' }} />);
+  const alarm = { id: incident.alarmId, state: 'ALARM' };
+  vi.spyOn(api, 'incidents').mockResolvedValue({ preview: false, reachable: true, alarms: [alarm], incidents: [incident] });
+  render(<IncidentBrief incident={incident} preview={false} validUntil={Date.now() + 300000} available alarm={alarm} />);
   expect(screen.getByText('Anu')).toBeVisible();
   expect(screen.queryByText('Lee')).toBeNull();
   await user.click(screen.getByText('Prepare an internal handover'));
@@ -529,7 +531,7 @@ it('keeps a repeated warning accessible without offering a duplicate tracking ac
 
 it('requires an actual later reading before describing a warning as cleared in a handover', () => {
   const show = changedAt => <IncidentBrief incident={{ id: 'earlier', alarmId: 'alert', detectedAt: 2000, events: [] }}
-    available alarm={{ id: 'alert', state: 'OK', changedAt }} />;
+    preview={false} validUntil={Date.now() + 300000} available alarm={{ id: 'alert', state: 'OK', changedAt }} />;
   const { rerender } = render(show(null));
   expect(screen.getByText(/Current status unknown/)).toBeInTheDocument();
   rerender(show(1000));

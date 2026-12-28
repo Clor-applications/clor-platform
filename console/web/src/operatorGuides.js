@@ -64,7 +64,7 @@ export const guides = {
     },
     impact: 'Closing an incident signals recovery to staff. Check every linked case with Support first. If one client still cannot finish, keep the incident open.',
     goal: 'Investigate a client problem',
-    purpose: 'Find an alert or an existing incident and collect enough detail for an engineer.',
+    purpose: 'Find the incident and choose Prepare an internal handover. Check the person handling it, the next update and the number of tickets.',
     steps: [
       'Match the time and affected service. An alarm is an automatic warning. An incident records the steps staff have taken.',
       'Open the existing incident first. Under Investigate an issue, choose the symptom and copy the issue brief for the internal support case.',
