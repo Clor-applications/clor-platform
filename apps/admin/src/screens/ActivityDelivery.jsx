@@ -70,7 +70,9 @@ function Settings({ report, filters, columns, disabled, describe }) {
   const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
   const feedback = React.useRef(null);
-  useEffect(() => {
+  // Move focus in the same render that replaces the review. A later effect
+  // leaves the keyboard on the document body until after the result paints.
+  React.useLayoutEffect(() => {
     if (busy || !(notice || error)) return;
     // Leave the keyboard where it is if the person moved on while waiting.
     if (document.activeElement === document.body || reviewPanel.current?.contains(document.activeElement)) {
@@ -80,7 +82,7 @@ function Settings({ report, filters, columns, disabled, describe }) {
   const addPerson = React.useRef(null);
   const reviewPanel = React.useRef(null);
   const restoreFocus = React.useRef(null);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (review) reviewPanel.current?.focus();
   }, [review]);
   function updateDirectory(result) {

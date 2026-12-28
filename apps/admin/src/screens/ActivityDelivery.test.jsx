@@ -248,6 +248,21 @@ it('separates a late link from an earlier success and keeps the due report avail
   expect(screen.getByRole('link', { name: /Open report for 1 Dec 2026/ })).toBeVisible();
 });
 
+it('leaves focus alone if the operator moved on during a slow confirmation', async () => {
+  let finish;
+  api.scheduleActivity.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  render(<button type="button">Next task</button>);
+  start();
+  fireEvent.click(await screen.findByText('Review schedule'));
+  fireEvent.click(screen.getByText('Confirm schedule'));
+  const next = screen.getByText('Next task');
+  next.focus();
+  finish({ scheduled: true, nextAt });
+  expect(await screen.findByText(/Saved. Next check/)).toBeVisible();
+  expect(next).toHaveFocus();
+  expect(api.scheduleActivity).toHaveBeenCalledTimes(1);
+});
+
 it('confirms a replacement from a fresh read after a lost response without a second write', async () => {
   const earlier = { ...row, lastAt: row.updatedAt, outcome: 'delivered', filters: { ...filters, columns: ['action', 'by'] } };
   const changed = { ...row, updatedAt: '2026-12-03T03:30:00.000Z', filters: { ...filters, columns: ['action'] } };
