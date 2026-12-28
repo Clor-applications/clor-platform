@@ -191,6 +191,52 @@ describe('saved replies', () => {
 });
 
 describe('insights', () => {
+  it('keeps an expired offer without a regular price out of confirmed revenue without reporting it as free', async () => {
+    const viewer = await staff('READ_ONLY');
+    const { accountId } = await company('check-price');
+    const path = '/api/ops/insights';
+    const report = async () => (await request(app).get(path).set(viewer.h).expect(200)).body;
+    const subscriptions = async () => (await request(app).get('/api/ops/subscriptions').set(viewer.h).expect(200)).body.summary;
+    const rows = (records: string) => request(app).get(path).set(viewer.h).query({ records });
+    await db(() => platformPrisma.subscription.deleteMany({ where: { accountId } }));
+    const before = await report();
+    const initial = await subscriptions();
+    const expired = new Date(Date.now() - 86400000);
+    await db(() => platformPrisma.subscription.create({ data: {
+      accountId, status: 'active', planName: 'Growth', periodAmount: 90001, billingInterval: 'month',
+      offerEndsAt: expired, listAmount: null, items: { create: [{ appCode: 'people' }] },
+    } }));
+    const report1 = await report();
+    const match = async (key: string) => (await rows(report1.checks[key]).expect(200)).body.rows.find((r: { accountId: string }) => r.accountId === accountId);
+    expect(await match('state.active')).toMatchObject({ amount: null, needsPrice: true });
+    expect(await match('app.people')).toMatchObject({ amount: null, needsPrice: true });
+    expect(report1.mrr).toBe(before.mrr);
+    expect(report1.paying).toBe(before.paying);
+    expect(report1.needsPrice).toBe(before.needsPrice + 1);
+    expect(await match('prices')).toMatchObject({ amount: null, status: 'active', plan: 'Growth', at: expired.toISOString() });
+    expect((await subscriptions()).activeNeedsPrice).toBe(initial.activeNeedsPrice + 1);
+
+    const update = (data: { status?: string; listAmount?: number | null; offerEndsAt?: Date }) =>
+      db(() => platformPrisma.subscription.update({ where: { accountId }, data }));
+    await update({ listAmount: 0 });
+    await rows(report1.checks.prices).expect(409);
+    await rows(report1.checks['app.people']).expect(409);
+    const free = await report();
+    expect(free.needsPrice).toBe(before.needsPrice);
+    expect((await rows(free.checks['state.active']).expect(200)).body.rows.find((r: { accountId: string }) => r.accountId === accountId).amount).toBe(0);
+    await update({ listAmount: 120001 });
+    expect((await report()).mrr).toBe(before.mrr + 120001);
+    await update({ listAmount: null, offerEndsAt: new Date(Date.now() + 86400000) });
+    expect((await report()).mrr).toBe(before.mrr + 90001);
+    await update({ offerEndsAt: expired, status: 'past_due' });
+    const late = await report();
+    expect(late.needsPrice).toBe(before.needsPrice + 1);
+    expect((await subscriptions()).pastDueNeedsPrice).toBe(initial.pastDueNeedsPrice + 1);
+    await update({ status: 'cancelled' });
+    await rows(late.checks.prices).expect(409);
+    expect((await report()).needsPrice).toBe(before.needsPrice);
+  }, 90_000);
+
   it('counts recurring revenue from priced subscriptions, a yearly price spread over twelve', async () => {
     expect(lastMonths(new Date('2026-12-31T18:30:00Z'), 2)).toEqual(['2026-12', '2027-01']);
     expect(lastMonths(new Date('2026-11-14T00:00:00Z'), 3)).toEqual(['2026-09', '2026-10', '2026-11']);

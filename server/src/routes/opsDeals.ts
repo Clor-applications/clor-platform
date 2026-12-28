@@ -22,7 +22,7 @@ import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type Price
 import { DealError, fromBookPlan, fromCustom, offerProblem, offerWords, periodEnd, priceDeal, unitWord, type DealOffer, type DealPlan } from '../services/pricing/deals.js';
 import { ALREADY_WAITING, approvalSettings, askApproval, lockApprovalAccount, saveApprovalDecision, type ApprovalDecision, waitingFor } from '../services/ops/approvals.js';
 import { expectPlanUnchanged } from '../services/ops/grants.js';
-import { buyerFor, createDraft } from '../billing/invoices.js';
+import { buyerFor, createDraft, missingRegularPrice } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
 import { isPlugin, pluginHostIn } from '../constants/pluginCatalog.js';
 import { audit, customerTitle } from './ops.js';
@@ -1064,7 +1064,9 @@ async function subscriptionSummary(now: Date, db: PlatformDb) {
   return {
     mrr: active.reduce((n, r) => n + perMonth(r), 0),
     activeCount: active.length,
+    activeNeedsPrice: active.filter(r => missingRegularPrice(r, now)).length,
     pastDue: late.length,
+    pastDueNeedsPrice: late.filter(r => missingRegularPrice(r, now)).length,
     pastDueAtRisk: late.reduce((n, r) => n + (charged(r) ?? 0), 0),
     trialsEndingThisWeek: trialsEnding,
     legacyFailOpen: legacy.length - legacyWithPlan,

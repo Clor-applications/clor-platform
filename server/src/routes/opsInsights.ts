@@ -4,7 +4,7 @@ import { activityToday } from '../services/aiWorkspace/support.js';
 import { insightRecords } from '../services/ops/insightRecords.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { istDate } from '../utils/istDate.js';
-import { collectedInvoiceRows } from '../billing/invoices.js';
+import { collectedInvoiceRows, missingRegularPrice } from '../billing/invoices.js';
 import { graceFor } from '../billing/standing.js';
 import { inGoodStanding } from '../services/subscriptions.js';
 import { Router } from 'express';
@@ -65,12 +65,13 @@ opsInsightsRouter.get('/ops/insights', (req, res) =>
     ]);
 
     const byState: Record<string, number> = { trialing: 0, active: 0, past_due: 0, paused: 0, cancelled: 0 };
-    const byApp: Record<string, { customers: number; mrr: number }> = Object.create(null);
+    const byApp: Record<string, { customers: number; mrr: number; needsPrice: number }> = Object.create(null);
     const byPlan: Record<string, { customers: number; mrr: number }> = Object.create(null);
     /* A paid period that ended with nothing owed on a renewal is not revenue, whatever the stored status says. */
     const grace = await graceFor(subs, now);
     let mrr = 0;
     let paying = 0;
+    let needsPrice = 0;
     let trialsEndingSoon = 0;
     for (const s of subs) {
       byState[s.status] = (byState[s.status] || 0) + 1;
@@ -78,7 +79,14 @@ opsInsightsRouter.get('/ops/insights', (req, res) =>
       const live = s.status === 'active' && (inGoodStanding(s) || grace.has(s.accountId));
       const m = live ? monthlyPaise({ periodAmount: currentPrice(s, now), billingInterval: s.billingInterval }) : 0;
       const plan = s.planName || 'Priced by hand';
-      const subscription = { id: s.id, accountId: s.accountId, status: s.status, plan, amount: m };
+      // Keep a missing rate distinct from a confirmed zero even when both add nothing to totals.
+      const pending = (s.status === 'active' || s.status === 'past_due') && missingRegularPrice(s, now);
+      const subscription = { id: s.id, accountId: s.accountId, status: s.status, plan,
+        amount: pending ? null : m, ...(pending ? { needsPrice: true } : {}) };
+      if (pending) {
+        needsPrice += 1;
+        records.add('prices', { ...subscription, at: s.offerEndsAt! });
+      }
       records.add('state.' + s.status, subscription);
       if (m) {
         mrr += m;
@@ -94,8 +102,9 @@ opsInsightsRouter.get('/ops/insights', (req, res) =>
       // Give leftover paise to the first apps in a stable order so the breakdown reconciles.
       for (const [index, app] of apps.entries()) {
         const share = Math.floor(m / apps.length) + (index < m % apps.length ? 1 : 0);
-        records.add('app.' + app, { ...subscription, amount: share });
-        byApp[app] = { customers: (byApp[app]?.customers || 0) + 1, mrr: (byApp[app]?.mrr || 0) + share };
+        records.add('app.' + app, { ...subscription, amount: pending ? null : share });
+        byApp[app] = { customers: (byApp[app]?.customers || 0) + 1, mrr: (byApp[app]?.mrr || 0) + share,
+          needsPrice: (byApp[app]?.needsPrice || 0) + Number(pending) };
       }
     }
 
@@ -138,6 +147,7 @@ opsInsightsRouter.get('/ops/insights', (req, res) =>
       paying,
       averagePerCustomer: paying ? Math.round(mrr / paying) : 0,
       trialsEndingSoon,
+      needsPrice,
       byState,
       byApp: Object.entries(byApp).map(([app, v]) => ({ app, ...v })).sort((a, b) => b.customers - a.customers),
       byPlan: Object.entries(byPlan).map(([plan, v]) => ({ plan, ...v })).sort((a, b) => b.mrr - a.mrr),
