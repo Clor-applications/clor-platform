@@ -35,3 +35,11 @@ The administrator assigned to invitations checks Home after a handover and each 
 6. Open Console help for an expired invitation as a Viewer. Verify that the guidance covers the handover, what refresh does and when to involve Support. Never share a link or sign-in code.
 
 Release the server first. With an older summary, the new client should direct an administrator to pending invitations without claiming that mail was sent.
+
+## Completed checks with an outstanding reply
+
+1. Use a disposable company with an owner and a second member. Save a problem on the invitation step, share the reviewed description with Support and have Support reply. Finish every company setup check.
+2. In the desktop Workspace sidebar on Members, expect **Follow-up** with one item even when five out of five checks pass. On phones use the setup checklist on Home. Progress counts completed checks. Follow-up counts open decisions.
+3. Press Enter on the shortcut. Confirm the assigned person and the matching reply. Clearing the problem removes the internal note only. Interrupt the confirmation after saving. Verify the latest state is read back and there is only one save.
+4. Press Escape. Focus should return to the shortcut. Reopen it and choose **CLOR replied**. Check the exact conversation and verify the original task before marking it solved. Revisit Members. With no other issues, the shortcut should be gone.
+5. Confirm that a failed follow-up check offers a way to retry. Switch companies and check that no previous reply is visible. An ordinary member must never see a setup shortcut or ticket through this path.

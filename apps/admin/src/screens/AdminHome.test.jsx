@@ -688,3 +688,87 @@ it('opens the company delivery problems from Home and from the new administrator
   expect(openScreen.mock.calls).toEqual(Array(2).fill(['invitations', { status: 'DELIVERY' }]));
   expect(screen.getByText('20 pending')).toBeVisible();
 });
+
+describe('finished setup with a problem or support reply', () => {
+  const ready = { ...tenant, subscriptions: ['accounting'] };
+  const linked = { id: 's9', code: 'T-9', status: 'WAITING' };
+  const work = (step = {}) => ({
+    orgId: 'c1', me: 'o', members: [{ id: 'o', name: 'Neha' }], issues: { result: 'Check this result' },
+    steps: ['invite', 'company', 'access', 'accounting', 'secure'].map(key => ({
+      step: key, ownerId: 'o', version: 0, ...(key === 'accounting' && step),
+    })),
+  });
+  let read;
+  beforeEach(() => {
+    api.getAccountOverview.mockResolvedValue({ companies: [{ orgId: 'c1' }] });
+    api.memberDirectory.mockResolvedValue({ members: ['OWNER', 'MEMBER'].map(accountRole => ({
+      accountRole, authenticator: true, status: 'ACTIVE', companies: [{ orgId: 'c1', apps: ['accounting'] }],
+    })) });
+    api.listInvitations.mockResolvedValue({ invitations: [] });
+    read = vi.fn().mockResolvedValue(work());
+    http.apiFetch.mockImplementation(async (path, opts) => {
+      if (path.endsWith('/company-profile')) return { company: { pan: 'present', addressLine: 'Main Road' } };
+      if (path.endsWith('/customers/setup-check')) return { hasCustomer: true };
+      if (path.endsWith('/setup-work')) return read(opts);
+      throw Error('Unexpected request');
+    });
+  });
+
+  it('opens the exact reply even after all five checks pass without repeating an app action', async () => {
+    read.mockResolvedValue(work({ ticket: linked }));
+    const goTo = vi.fn(), openApp = vi.fn();
+    render(<SetupGuide tenant={ready} goTo={goTo} screen="members" openApp={openApp} />);
+    const shortcut = await screen.findByRole('button', { name: /Follow-up.*5 of 5 done/ });
+    fireEvent.click(shortcut);
+    expect(await screen.findByRole('button', { name: /Follow-up \(1\)/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Invite your team')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'CLOR replied · T-9' }));
+    expect(goTo).toHaveBeenCalledWith('support', { ticket: 's9' });
+    expect(openApp).not.toHaveBeenCalled();
+    expect(read.mock.calls.every(([opts]) => !opts.method)).toBe(true);
+  });
+
+  it('keeps the final confirmation and keyboard focus when a completed step leaves follow-up', async () => {
+    let cleared = false;
+    read.mockImplementation(({ method, body }) => {
+      if (method === 'POST') {
+        expect(body).toEqual({ action: 'clear', step: 'accounting', version: 0 });
+        cleared = true;
+        return { saved: true };
+      }
+      return work(cleared ? { version: 1 } : { issue: 'result' });
+    });
+    render(<SetupGuide tenant={ready} screen="members" />);
+    const shortcut = await screen.findByRole('button', { name: /Follow-up.*5 of 5 done/ });
+    shortcut.focus();
+    fireEvent.click(shortcut);
+    fireEvent.click(await screen.findByText(/Responsible · Neha/));
+    fireEvent.click(screen.getByText('Clear problem'));
+    expect(await screen.findByText('Problem cleared.')).toHaveFocus();
+    expect(screen.getByText(/No setup steps need follow-up/)).toBeVisible();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: /Follow-up/ })).toBeNull();
+    await waitFor(() => expect(shortcut).toHaveFocus());
+    expect(read.mock.calls.filter(([opts]) => opts.method === 'POST')).toHaveLength(1);
+  });
+
+  it('offers recovery on a failed assignment read and removes company details on a switch', async () => {
+    read.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(work({ ticket: linked }));
+    const ui = render(<SetupGuide tenant={ready} navItems={[]} screen="members" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Check setup/ }));
+    expect(await screen.findByText(/Ask an administrator to check T-9/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /CLOR replied/ })).toBeNull();
+    api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
+    ui.rerender(<SetupGuide tenant={{ ...ready, id: 'c2' }} screen="members" />);
+    expect(screen.queryByText(/Neha|T-9/)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('hides the shortcut when a fresh check confirms no follow-up remains', async () => {
+    read.mockResolvedValue(work({ ticket: { ...linked, status: 'SOLVED' } }));
+    render(<SetupGuide tenant={ready} screen="members" />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

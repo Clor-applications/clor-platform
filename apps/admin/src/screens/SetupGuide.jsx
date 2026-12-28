@@ -16,7 +16,7 @@ import './workspace.css';
  * admin centre, Zoho One's "Getting started"): how far this company is from
  * being set up, and the next thing to do. Every step is read from data the
  * server already holds; nothing is ticked by hand. Shown to account owners
- * and admins only, and gone once every step is done.
+ * and admins only. A completed check may still have a problem or a reply.
  */
 
 const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || (m.companies || []).some((c) => c.isAdmin);
@@ -85,12 +85,13 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
 export default function SetupGuide({ tenant, goTo, screen, navItems, openApp }) {
   // Home already renders the same checklist. Avoid a second set of reads on every visit.
   if (screen === 'home') return null;
-  return <CompanyGuide key={`${tenant?.id}:${tenant?.branchId}:${screen}`} tenant={tenant} goTo={goTo} navItems={navItems} openApp={openApp} />;
+  return <CompanyGuide key={JSON.stringify([tenant?.id, tenant?.branchId, tenant?.subscriptions, screen])} tenant={tenant} goTo={goTo} navItems={navItems} openApp={openApp} />;
 }
 
 function CompanyGuide({ tenant, goTo, navItems, openApp }) {
   const [steps, setSteps] = useState(null);
   const [open, setOpen] = useState(false);
+  const [visited, setVisited] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const orgId = tenant?.id;
@@ -101,7 +102,12 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
     let live = true;
     (async () => {
       const me = await getAccountMe();
-      if (!live || !['OWNER', 'ADMIN'].includes(me?.role)) return;
+      if (!live) return;
+      if (!['OWNER', 'ADMIN'].includes(me?.role)) {
+        setSteps(null);
+        setOpen(false);
+        return;
+      }
       const [overview, details, directory, summary, checks] = await Promise.all([
         getAccountOverview(),
         setupDetails(orgId),
@@ -114,27 +120,44 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
     return () => { live = false; };
   }, [orgId, subsKey, attempt]);
 
+  // Only check assignments in the closed rail when progress alone would
+  // hide it. Reuse that read in the drawer and refresh on opening.
+  const done = steps?.filter(s => s.done).length;
+  const complete = Boolean(steps && done === steps.length);
+  const work = useSetupWork(complete || open ? orgId : null);
   if (failed) return <button type="button" className="ui-split-mod ws-setup-ring" title="Setup progress unavailable. Try again."
     onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry setup check</button>;
   if (!steps) return null;
-  const done = steps.filter((s) => s.done).length;
-  if (done === steps.length) return null;
+  const canOpen = key => !navItems || navItems.some(item => item.key === key);
+  const count = complete ? setupFollowUp(steps, work.data, canOpen, openApp).follow.length : 0;
+  // Keep the trigger mounted until navigation so closing the last item
+  // still returns keyboard focus to the shortcut.
+  if (complete && !visited && !work.error && !count) return null;
+  const label = count ? 'Follow-up' : complete && work.error ? 'Check setup' : 'Setup';
+  function review() {
+    setVisited(true);
+    setOpen(true);
+    if (complete) work.reload();
+  }
   const pct = done / steps.length;
   const C = 2 * Math.PI * 15;
 
   return (
     <>
-      <button type="button" className="ui-split-mod ws-setup-ring" onClick={() => setOpen(true)} title="Set up your workspace">
+      <button type="button" className="ui-split-mod ws-setup-ring" aria-haspopup="dialog" onClick={review}
+        title={count ? 'Review setup problems and replies' : complete && work.error ? 'Retry setup follow-up' : 'Set up your workspace'}>
         <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
           <circle cx="18" cy="18" r="15" className="ws-setup-ring-track" />
           <circle cx="18" cy="18" r="15" className="ws-setup-ring-fill" strokeDasharray={`${C * pct} ${C}`} transform="rotate(-90 18 18)" />
-          <text x="18" y="22" textAnchor="middle" className="ws-setup-ring-text">{done}/{steps.length}</text>
+          <text x="18" y="22" textAnchor="middle" className="ws-setup-ring-text">{count || (complete && work.error ? '?' : done + '/' + steps.length)}</text>
         </svg>
         {/* Named by its visible word, then the count for a screen reader (axe label-content-name-mismatch). */}
-        <span>Setup</span><span className="sr-only">: {done} of {steps.length} done</span>
+        <span>{label}</span><span className="sr-only">{count ? ' · ' + count + ' to review · Setup' : ''}: {done} of {steps.length} done</span>
       </button>
 
-      <SetupChecklist orgId={orgId} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
+      <SetupChecklist orgId={orgId} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)}
+        open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={canOpen}
+        assignments={work} initialView={complete ? 'follow' : 'all'} />
     </>
   );
 }
