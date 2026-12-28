@@ -79,3 +79,23 @@ it('shows the correct counts per check and keeps open and edit separate', async 
   fireEvent.click(card.getByRole('button', { name: 'Edit' }));
   expect(go).toHaveBeenCalledWith('agents', {}, 'support', 'edit');
 });
+
+it('checks model-selected work against the agent assignment before loading a report', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce('{"queues":["sales"],"view":"current"}')
+    .mockResolvedValueOnce('{"queues":["support"],"view":"largest"}');
+  vi.stubGlobal('LanguageModel', { availability: async () => 'available', create: async () => ({ prompt, destroy: vi.fn() }) });
+  try {
+    opsAgentReport.mockResolvedValue({ at: new Date().toISOString(), revision: null, results: [{ id: basic.id, rows: [{ check: 'support', count: 3 }] }] });
+    render(<Agents go={vi.fn()} id="support" />);
+    await screen.findByLabelText('Agent question');
+    change('Agent question', 'How is our pipeline looking?');
+    fireEvent.click(button('Ask'));
+    expect(await screen.findByText(/Choose a check assigned/)).toBeVisible();
+    expect(opsAgentReport).not.toHaveBeenCalled();
+    change('Agent question', 'Who is still waiting for help?');
+    fireEvent.click(button('Ask'));
+    expect(await screen.findByText('Urgent tickets · 3 open')).toBeVisible();
+    expect(opsAgentReport).toHaveBeenCalledExactlyOnceWith('support');
+    expect(opsSaveAgent).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
