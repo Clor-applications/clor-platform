@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
+import { ArrowUp, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
 import { Reference } from './Knowledge';
 import { day, when } from './kit';
 import { interpretRequest, names } from './teamRequest';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const primary = 'ws-btn ws-btn--primary ws-btn--small';
-const examples = ['What needs my attention?', 'Check trials and renewals', 'Prepare a sales follow-up', 'What changed since morning?', 'What are agents monitoring?'];
+const examples = [
+  [ListChecks, 'Priorities', 'What needs my attention?'],
+  [CalendarClock, 'Trials & renewals', 'Check trials and renewals'],
+  [Mail, 'Sales follow-up', 'Prepare a sales follow-up'],
+  [ChartNoAxesCombined, 'Since morning', 'What changed since morning?'],
+  [ScanEye, 'Agent activity', 'What are agents monitoring?'],
+];
 const desks = {
   incidents: ['incidents', 'alerts', 'Check alerts'],
   support: ['support', 'tickets', 'Open oldest ticket'],
@@ -82,15 +89,16 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   }
 
   return <>
-    <p className="ws-card-blurb">Ask about current work or a CLOR product. I’ll show matching queues or a public reference. You choose which checks to run or drafts to preview.</p>
-    <form className="flex gap-2" onSubmit={e => { e.preventDefault(); ask(query); }}>
+    <form className="ai-question" onSubmit={e => { e.preventDefault(); ask(query); }}>
       <input aria-label="Ask your AI manager" autoComplete="off" maxLength={300} disabled={busy}
-        className="ui-input min-w-0 flex-1" placeholder="Which customers need onboarding help or a renewal check?"
+        className="ui-input ai-query" placeholder="Ask about work or products"
         value={query} onChange={e => setQuery(e.target.value)} />
-      <button className={primary} type="submit" disabled={!query.trim() || busy}>Ask manager</button>
+      <button className={primary} type="submit" disabled={!query.trim() || busy} aria-label="Ask manager"><ArrowUp size={18} aria-hidden="true" /></button>
     </form>
-    {!rows.length && <div className="flex flex-wrap gap-2">
-      {examples.map(words => <button type="button" key={words} className={quiet} disabled={busy} onClick={() => ask(words)}>{words}</button>)}
+    {!rows.length && <div className="ai-prompts">
+      {examples.map(([Icon, label, words]) => <button type="button" key={words} title={words} disabled={busy} onClick={() => ask(words)}>
+        <Icon size={15} aria-hidden="true" />{label}
+      </button>)}
     </div>}
     {plan?.article && <Reference article={plan.article} />}
     {plan?.error && <p role="status">{plan.error} No changes made.</p>}

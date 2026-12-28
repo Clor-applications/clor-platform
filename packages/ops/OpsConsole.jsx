@@ -11,6 +11,7 @@ import { AppLogo } from '@ui/components/brand';
 import Toaster from '@ui/components/ui/Toaster';
 import '../../apps/admin/src/screens/workspace.css';
 import './ops.css';
+import './ai.css';
 import { useSession } from '../shell/session';
 import ForgotPassword from '../shell/ForgotPassword';
 import LegalPage from '../shell/legal/LegalPage';
@@ -405,7 +406,7 @@ function StaffWorkspace({ me, signOut }) {
             </div>
             {groups.map((g, i) => (
               /* Only the open section's groups show beside the rail; the phone sheet, which has no rail, shows them all (ops.css). */
-              <div key={g.label || i} className="ops-group" data-here={g.rail === section || undefined}>
+              <div key={g.label || i} className="ops-group" data-rail={g.rail} data-here={g.rail === section || undefined}>
                 {g.label ? <span className="ops-group-label">{g.label}</span> : null}
                 {g.items.map(([k, label, Icon]) => (
                   <button key={k} type="button" className="ops-nav-item" aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}>

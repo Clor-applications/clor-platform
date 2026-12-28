@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
-import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { Panel } from '../../apps/admin/src/screens/wsKit';
+import { Users } from 'lucide-react';
+import { AiHeader } from './AiLayout';
 import { Knowledge } from './Knowledge';
 import { Enquiries } from './Enquiries';
 import { Assignments } from './Assignments';
@@ -13,7 +15,7 @@ import { Err, Loading, when, errorWords } from './kit';
 
 function workspace(result) {
   const setting = result.switches.find(item => item.name === 'aiWorkspace');
-  if (!setting) throw new Error('AI Workspace is unavailable on this server.');
+  if (!setting) throw new Error('AI settings are unavailable on this server.');
   return { support: setting, internal: result.switches.find(item => item.name === 'opsCopilots') };
 }
 
@@ -42,9 +44,10 @@ export function AiWorkspace({ me, go, initial }) {
   const delegate = owner && settings?.internal?.open;
   const sections = ['Assistants', ...(success && settings?.internal?.open ? ['Enquiries', 'Knowledge'] : []), ...(delegate ? ['Delegate work'] : []), ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
   const active = sections.includes(section) ? section : 'Assistants';
+  const sectionLabel = name => name === 'Assistants' ? 'Overview' : name;
   const load = useCallback(() => {
     setError('');
-    opsSwitches().then(result => setSetting(workspace(result))).catch(e => setError(errorWords(e, 'load AI Workspace')));
+    opsSwitches().then(result => setSetting(workspace(result))).catch(e => setError(errorWords(e, 'load AI settings')));
   }, []);
   useEffect(load, [load]);
 
@@ -56,24 +59,26 @@ export function AiWorkspace({ me, go, initial }) {
       setSetting(workspace(await opsSetSwitch('aiWorkspace', { open: !setting.open })));
     } catch (e) {
       setSetting(null);
-      setError(errorWords(e, 'change AI Workspace'));
+      setError(errorWords(e, 'change AI settings'));
     } finally {
       setBusy(false);
     }
   }
 
-  return <div className="ws"><div className="ws-inner ws-board">
-    <PageHead crumbs={['AI Workspace']} title="My AI team" description="Review daily priorities, follow-ups and support suggestions." />
-    {owner && <div className="flex flex-wrap gap-2">
-      <button type="button" className="ws-btn ws-btn--primary" onClick={() => go('createAgent')}>Create agent</button>
-      <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('agents')}>Manage agents</button>
-    </div>}
+  return <div className="ops-ai ai-team">
+    <AiHeader title="My AI team" create={owner && (() => go('createAgent'))}>
+      {owner && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('agents')}>
+        <Users size={16} aria-hidden="true" />Manage agents
+      </button>}
+    </AiHeader>
     <Err onRetry={load}>{error}</Err>
     {!setting && !error && <Loading />}
-    {sections.length > 1 && <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace sections">
+    {sections.length > 1 && <div className="ai-sections" role="group" aria-label="Workspace sections">
+      <select className="ui-input" aria-label="Team section" value={active} disabled={busy} onChange={e => setSection(e.target.value)}>
+        {sections.map(name => <option key={name} value={name}>{sectionLabel(name)}</option>)}
+      </select>
       {sections.map(name => <button key={name} type="button" aria-pressed={active === name}
-        className={'ws-btn ws-btn--small ' + (active === name ? 'ws-btn--primary' : 'ws-btn--quiet')}
-        disabled={busy} onClick={() => setSection(name)}>{owner && name === 'Assistants' ? 'My AI team' : name}</button>)}
+        disabled={busy} onClick={() => setSection(name)}>{sectionLabel(name)}</button>)}
     </div>}
     {owner && active === 'Monitoring' && <Monitoring />}
     {owner && active === 'Assistants' && <MonitorNotice open={() => setSection('Monitoring')} />}
@@ -83,25 +88,26 @@ export function AiWorkspace({ me, go, initial }) {
     {active === 'Communications' && <Communications owner={owner} onSaved={result => setSetting(workspace(result))} />}
     {active === 'Customer success' && settings && (settings.internal?.open
       ? <CustomerSuccess go={go} />
-      : <Panel title="Customer success"><p className="ws-card-blurb">Internal assistants are off. An Ops owner can enable internal assistants in My AI team. Check who is following up before contacting a client.</p>
+      : <Panel title="Customer success"><p className="ws-card-blurb">Internal assistants are off. An Ops owner can enable internal assistants in My AI team → Overview. Check who is following up before contacting a client.</p>
         <button type="button" className="ops-link" onClick={() => go('customers')}>Review Accounts</button></Panel>)}
-    {active === 'Assistants' && <>
-    <OpsAssistants me={me} setting={settings?.internal} go={go}
-      onEnquiries={kind => { setDesk(kind); setSection('Enquiries'); }} expand={delegate ? () => setSection('Delegate work') : undefined} onSaved={result => setSetting(workspace(result))} />
-    {setting && <Panel title="Support reply assistant">
-      <div className="grid gap-3">
-        <div role="status">
-          <span className={setting.open ? 'ws-pill ws-pill--ok' : 'ws-pill'}>{setting.open ? 'On for opted-in companies' : 'Off for all companies'}</span>
-          {setting.updatedAt && <span className="ws-item-sub"> · Changed {when(setting.updatedAt)}</span>}
+    {active === 'Assistants' && <OpsAssistants me={me} setting={settings?.internal} go={go}
+      onEnquiries={kind => { setDesk(kind); setSection('Enquiries'); }}
+      expand={delegate ? () => setSection('Delegate work') : undefined}
+      onSaved={result => setSetting(workspace(result))}>
+      {setting && <Panel title="Support reply assistant">
+        <div className="grid gap-3">
+          <div role="status">
+            <span className={setting.open ? 'ws-pill ws-pill--ok' : 'ws-pill'}>{setting.open ? 'On for opted-in companies' : 'Off for all companies'}</span>
+            {setting.updatedAt && <span className="ws-item-sub"> · Changed {when(setting.updatedAt)}</span>}
+          </div>
+          <p className="ws-card-blurb">Staff review each draft in Tickets before sending.</p>
+          <p className="ws-card-blurb">Set consent and limits in Accounts → Support draft settings. Turning drafts off also cancels pending previews.</p>
+          {owner ? <button type="button" className={'ws-btn justify-self-start ' + (setting.open ? 'ws-btn--danger' : 'ws-btn--primary')}
+            disabled={busy} onClick={toggle}>{busy ? 'Saving…' : setting.open ? 'Turn off support drafts' : 'Allow support drafts'}</button>
+            : <p className="ws-item-sub">Only an Ops owner can change this setting.</p>}
         </div>
-        <p className="ws-card-blurb">In Tickets, support staff can review a suggested reply before copying it into the editor. Sending is always a separate step.</p>
-        <p className="ws-card-blurb">Record verified consent and set limits in Ops → Customers → Accounts → Overview → Support draft settings. Turning this off blocks new suggestions and invalidates pending previews.</p>
-        {owner ? <button type="button" className={'ws-btn justify-self-start ' + (setting.open ? 'ws-btn--danger' : 'ws-btn--primary')}
-          disabled={busy} onClick={toggle}>{busy ? 'Saving…' : setting.open ? 'Turn off support drafts' : 'Allow support drafts'}</button>
-          : <p className="ws-item-sub">Only an Ops owner can change this setting.</p>}
-      </div>
-    </Panel>}
-    <DraftActivity />
-    </>}
-  </div></div>;
+      </Panel>}
+      <DraftActivity />
+    </OpsAssistants>}
+  </div>;
 }

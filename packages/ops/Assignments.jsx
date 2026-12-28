@@ -100,17 +100,17 @@ export function Assignments({ go, expanded, expand, inbox }) {
   const retry = conflict && <button type="button" className={quiet} onClick={() => {
     setEdits(null); setAutomation(null); setProblem(''); setConflict(false); reload();
   }}>Discard edits and reload</button>;
-  if (!expanded) return <Panel title="AI manager">
+  if (!expanded) return <div className="ai-manager"><Panel title="AI manager">
     <Escalations open={data.open} go={go} steps={steps} />
     {inbox?.data.team && <TeamManager key={data.switchRevision + ':' + data.revision}
       inbox={inbox} assignments={data} steps={steps} go={go} locked={locked} command={command} />}
     <Err>{problem}</Err>
     {retry}
-    <div className="flex flex-wrap gap-2 items-center justify-between">
-      <span className="ws-item-sub">{delayed ? 'Team checks are overdue. Review tasks to run a fresh check.' : active ? data.open.length + ' for your review · ' + (data.watching?.length || 0) + ' with agents' : 'Delegate onboarding, trial and renewal checks to your team.'}</span>
+    <div className="ai-task-summary">
+      <span>{delayed ? 'Team checks are overdue. Review tasks to run a fresh check.' : active ? data.open.length + ' for your review · ' + (data.watching?.length || 0) + ' with agents' : 'Delegate onboarding, trial and renewal checks to your team.'}</span>
       <button type="button" className={quiet} onClick={expand}>{active ? 'Review tasks' : 'Choose assignments'}</button>
     </div>
-  </Panel>;
+  </Panel></div>;
 
   return <>
     <Panel title="Delegate work">

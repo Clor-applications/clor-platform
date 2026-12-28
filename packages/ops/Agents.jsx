@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
-import { Bot } from '@ui/components/ui/navEmoji';
-import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
+import { ArrowLeft, ArrowRight, Clock3, Pencil, RefreshCw, ShieldCheck, WandSparkles } from 'lucide-react';
+import { AgentIcon, AiHeader } from './AiLayout';
+import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
 import { Err, Loading, errorWords, when } from './kit';
 import { EnquiryDesk } from './Enquiries';
@@ -35,9 +36,41 @@ function match(text, checks) {
   return { selected };
 }
 
-function Header({ title, description, children }) {
-  return <PageHead crumbs={['AI Workspace']} title={title} description={description}
-    actions={<div className="flex flex-wrap gap-2">{children}</div>} />;
+function Schedule({ agent }) {
+  return <span className="ai-time"><Clock3 size={14} aria-hidden="true" />{schedules[agent.schedule]}</span>;
+}
+
+function AgentCard({ agent, latest, go, enabled }) {
+  const rows = enabled && agent.schedule === 'every15m'
+    ? latest?.results.find(r => r.id === agent.id)?.rows : null;
+  return <section className="ai-agent" aria-labelledby={'agent-' + agent.id}>
+    <div className="ai-identity">
+      <AgentIcon id={agent.id} />
+      <div>
+        <h2 id={'agent-' + agent.id}>{agent.name}</h2>
+        <Schedule agent={agent} />
+      </div>
+      <button type="button" className="ai-edit" onClick={() => go('agents', {}, agent.id, 'edit')}>
+        <Pencil size={15} aria-hidden="true" />Edit
+      </button>
+    </div>
+    <p>{agent.description}</p>
+    <ul className="ai-checks">{agent.checks.map(key => {
+      const row = rows?.find(r => r.check === key);
+      return <li key={key}>
+        {labels[key]}
+        {row && <span className={row.count >= agent.threshold ? 'ws-pill ws-pill--warn' : ''}>
+          {row.count >= agent.threshold && <span className="sr-only">Flagged </span>}
+          {row.count ?? (row.delayed ? 'Check overdue' : 'Not delegated')}
+        </span>}
+      </li>;
+    })}</ul>
+    <Summary agent={agent} rows={rows} enabled={enabled} />
+    <footer>
+      {rows?.length > 0 && <span className="ai-time">Checked {when(latest.at)} IST</span>}
+      <button type="button" onClick={() => go('agents', {}, agent.id)}>Open agent<ArrowRight size={16} aria-hidden="true" /></button>
+    </footer>
+  </section>;
 }
 
 // A tab can stay open overnight. Recheck on wake as well as at the
@@ -59,15 +92,13 @@ function useCurrentReport(report) {
   return current ? report : null;
 }
 
-function Summary({ agent, report, enabled }) {
+function Summary({ agent, rows, enabled }) {
   if (!enabled || agent.schedule === 'paused') return null;
   if (agent.schedule === 'manual') return <p className="ws-item-sub">Open this agent to request a report.</p>;
-  const rows = report?.results.find(r => r.id === agent.id)?.rows;
   if (!rows?.length) return <p className="ws-notice">No current report. Open the agent to check now.</p>;
   const missing = rows.filter(r => r.count === null);
   const flagged = rows.filter(r => r.count >= agent.threshold);
   return <div className="grid gap-1">
-    <p className="ws-item-sub">Checked {when(report.at)} IST</p>
     {flagged.length ? <p><strong>{labels[flagged[0].check]} · {flagged[0].count}</strong> · {hints[flagged[0].check]}</p>
       : !missing.length && <p>{rows.some(r => r.count > 0)
         ? 'Below the review threshold of ' + agent.threshold + '. ' + rows.map(r => labels[r.check] + ' · ' + r.count).join(', ')
@@ -151,36 +182,37 @@ function Builder({ team, original, go }) {
     } finally { setBusy(false); }
   }
   return <>
-    <Header title={original ? 'Edit agent' : 'Create agent'} description="Set up an internal teammate for CLOR. Only Ops owners can manage agents.">
-      <button className={quiet} type="button" onClick={() => go('agents')}>All agents</button>
-    </Header>
+    <AiHeader title={original ? 'Edit agent' : 'Create agent'}>
+      <button className={quiet} type="button" onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button>
+    </AiHeader>
     <div className="ops-agent-builder">
-      <form className="grid gap-4 min-w-0" onSubmit={save}>
-        <Panel title="Configure">
+      <form className="ai-form" onSubmit={save}>
+        <Panel title="Agent details">
           <fieldset className="grid min-w-0 gap-4" disabled={busy || Boolean(saved) || conflict}>
-            {!original && <div className="ops-agent-intro grid gap-2">
+            {!original && <div className="ops-agent-intro">
               <label className="grid gap-1">Describe the job
                 <textarea className="ui-input" rows={2} maxLength={300} value={brief} onChange={e => setBrief(e.target.value)}
                   placeholder="Watch urgent tickets and critical alerts" /></label>
-              <button type="button" className={quiet + ' justify-self-start'} disabled={!brief.trim()} onClick={propose}>Suggest setup</button>
-              <p className="ws-item-sub">Matches queue names locally. Review the suggested checks before saving.</p>
+              <button type="button" className={quiet + ' justify-self-start'} disabled={!brief.trim()} onClick={propose}><WandSparkles size={15} aria-hidden="true" />Suggest setup</button>
             </div>}
-            <label className="grid gap-1">Name<input className="ui-input" required minLength={2} maxLength={60}
-              value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="Customer care lead" /></label>
-            <label className="grid gap-1">Description<input className="ui-input" required minLength={3} maxLength={180}
-              value={draft.description} onChange={e => update({ description: e.target.value })} placeholder="What does this agent look after?" /></label>
+            <div className="ai-fields">
+              <label className="grid gap-1">Name<input className="ui-input" required minLength={2} maxLength={60}
+                value={draft.name} onChange={e => update({ name: e.target.value })} placeholder="Customer care lead" /></label>
+              <label className="grid gap-1">Description<input className="ui-input" required minLength={3} maxLength={180}
+                value={draft.description} onChange={e => update({ description: e.target.value })} placeholder="What does this agent look after?" /></label>
+            </div>
             <label className="grid gap-1">Review instructions<textarea rows={3} required minLength={3} maxLength={1500}
               className="ui-input" value={draft.instructions} onChange={e => update({ instructions: e.target.value })} placeholder="How should the team handle flagged items?" />
-              <span className="ws-item-sub">Shown with each report. Only the selected checks run. Leave out customer details and passwords.</span></label>
-            <fieldset><legend className="mb-2 font-semibold">Assigned checks</legend>
-              <div className="grid gap-2 sm:grid-cols-2">{list.map(key =>
+              <span className="ws-item-sub">Shown in reports. Omit customer details and passwords.</span></label>
+            <fieldset className="ai-choices"><legend>Assigned checks</legend>
+              <div className="ai-options">{list.map(key =>
                 <label key={key} className="flex items-center gap-2"><input type="checkbox" checked={draft.checks.includes(key)}
                   onChange={() => toggle(key)} />{labels[key]}</label>)}</div>
             </fieldset>
             {draft.checks.length > 1 && <label className="grid gap-1">Check first
               <select className="ui-input" value={draft.checks[0]} onChange={e => update({ checks: [e.target.value, ...draft.checks.filter(k => k !== e.target.value)] })}>
                 {draft.checks.map(k => <option key={k} value={k}>{labels[k]}</option>)}</select></label>}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="ai-fields">
               <label className="grid gap-1">Report schedule<select className="ui-input" value={draft.schedule} onChange={e => update({ schedule: e.target.value })}>
                 {Object.entries(schedules).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
               <label className="grid gap-1">Flag at this many items<input type="number" required min={1} max={999} className="ui-input"
@@ -191,29 +223,40 @@ function Builder({ team, original, go }) {
           </fieldset>
           <Err>{problem}</Err>
           {conflict && <button type="button" className={quiet} onClick={() => go('agents')}>Reload agents</button>}
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="ai-save">
             <button type="submit" className={primary} disabled={busy || conflict || !dirty || Boolean(saved)}>{busy ? 'Saving…' : original ? 'Save changes' : 'Create agent'}</button>
             <button type="button" className={quiet} onClick={() => go('agents')}>Cancel</button>
           </div>
         </Panel>
       </form>
-      <div className="grid gap-4 min-w-0">
-        <Panel title="Preview" action={<span className="ws-pill">Sample data</span>}>
-          <div className="grid gap-3 break-words">
-            <Bot size={36} aria-hidden="true" />
-            <h2 className="ops-h2">{draft.name || 'Your new agent'}</h2>
-            <p>{draft.description || 'Describe the job or choose your checks to begin.'}</p>
-            <div className="ws-item-sub">{schedules[draft.schedule]} · {draft.checks.length} checks</div>
-            <button type="button" className={quiet + ' whitespace-normal'} disabled={!draft.checks.length} onClick={() => setPreview(true)}>{prompt}</button>
-            {preview && (plan.error ? <p role="alert">{plan.error}</p> : <Report agent={draft}
-              rows={plan.selected.map((check, i) => ({ check, count: i ? 0 : 3 }))} />)}
+      <aside className="ai-preview">
+        <Panel title="Preview" action={<span className="ai-time">Sample data</span>}>
+          <div className="ai-identity">
+            <AgentIcon id={original?.id} />
+            <div>
+              <h3>{draft.name || 'New agent'}</h3>
+              <Schedule agent={draft} />
+            </div>
           </div>
+          {draft.description && <p>{draft.description}</p>}
+          {draft.checks.length > 0 && !preview && <ul className="ai-checks">
+            {draft.checks.map(key => <li key={key}>{labels[key]}</li>)}
+          </ul>}
+          {!draft.checks.length && <p className="ai-empty">Select a check to try this agent.</p>}
+          <button type="button" className={quiet} disabled={!draft.checks.length} onClick={() => setPreview(true)}>
+            {prompt}<ArrowRight size={16} aria-hidden="true" />
+          </button>
+          {preview && (plan.error ? <p role="alert">{plan.error}</p> : <Report agent={draft}
+            rows={plan.selected.map((check, i) => ({ check, count: i ? 0 : 3 }))} />)}
         </Panel>
-        <Panel title="Approval controls">
-          <p className="ws-card-blurb">Reports use internal queue totals. You review drafts and confirm follow-ups. Agents cannot send messages, change accounts or process payments. Delegated checks keep their own permissions.</p>
-          {!team.enabled && <p className="ws-item-sub">Internal assistants are off. You can save an agent now and enable the team later.</p>}
-        </Panel>
-      </div>
+        <div className="ai-approval">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <div><strong>Approval controls</strong>
+            <p>You approve follow-ups. Agents cannot send messages, change accounts or process payments.</p>
+            {!team.enabled && <p>Internal assistants are off.</p>}
+          </div>
+        </div>
+      </aside>
     </div>
   </>;
 }
@@ -249,10 +292,10 @@ function AgentChat({ team, agent, go, me }) {
     finally { setBusy(false); }
   }
   return <>
-    <Header title={agent.name} description={agent.description}>
-      <button className={quiet} onClick={() => go('agents')}>All agents</button>
+    <AiHeader title={agent.name} description={agent.description}>
+      <button className={quiet} onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button>
       <button className={quiet} onClick={() => go('agents', {}, agent.id, 'edit')}>Edit agent</button>
-    </Header>
+    </AiHeader>
     <Panel title="Ask this agent" action={<span className="ws-pill">{schedules[agent.schedule]}</span>}>
       <div className="grid gap-3">
         <div className="flex flex-wrap gap-2">{agent.checks.map(k => <span className="ws-pill" key={k}>{labels[k]}</span>)}</div>
@@ -290,33 +333,28 @@ function AgentChat({ team, agent, go, me }) {
   </>;
 }
 
-export function Agents({ go, id, create, editing, me }) {
+export function Agents(props) {
+  return <div className="ops-ai"><AgentPage {...props} /></div>;
+}
+
+function AgentPage({ go, id, create, editing, me }) {
   const { data, error, reload, refreshing } = useRequest(opsAgents, []);
   const current = useCurrentReport(data?.latest);
   if (error) return <Err onRetry={reload}>{errorWords(error, 'load agents')}</Err>;
   if (!data || refreshing) return <Loading />;
   const selected = data.agents.find(a => a.id === id);
-  if (id && !selected) return <p role="alert">Agent unavailable. <button className="ops-link" onClick={() => go('agents')}>All agents</button></p>;
+  if (id && !selected) return <p role="alert">Agent unavailable. <button className="ops-link" onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button></p>;
   if (create || editing) return <Builder team={data} original={selected} go={go} />;
   if (selected) return <AgentChat team={data} agent={selected} go={go} me={me} />;
   return <>
-    <Header title="Agents" description="Manage your CLOR team and review its latest reports.">
-      <button type="button" className={quiet} disabled={refreshing} onClick={reload}>Refresh</button>
-      <button type="button" className={primary} onClick={() => go('createAgent')}>Create agent</button>
-    </Header>
+    <AiHeader title="Agents" create={() => go('createAgent')}>
+      <button type="button" className={quiet} disabled={refreshing} onClick={reload}>
+        <RefreshCw size={15} aria-hidden="true" />Refresh
+      </button>
+    </AiHeader>
     {!data.enabled && <p className="ws-notice">Internal assistants are off. <button className="ops-link" onClick={() => go('aiWorkspace')}>Open My AI team</button></p>}
-    <div className="ops-agent-grid">{data.agents.map(agent => {
-      return <Panel key={agent.id} title={agent.name} action={<span className="ws-pill">{schedules[agent.schedule]}</span>}>
-        <div className="grid gap-3 break-words">
-          <p>{agent.description}</p>
-          <div className="flex flex-wrap gap-2">{agent.checks.map(k => <span key={k} className="ws-pill">{labels[k]}</span>)}</div>
-          <Summary agent={agent} report={current} enabled={data.enabled} />
-          <div className="flex gap-2">
-            <button className={primary} onClick={() => go('agents', {}, agent.id)}>Open agent</button>
-            <button className={quiet} onClick={() => go('agents', {}, agent.id, 'edit')}>Edit</button>
-          </div>
-        </div>
-      </Panel>;
-    })}</div>
+    <div className="ops-agent-grid">{data.agents.map(agent =>
+      <AgentCard key={agent.id} agent={agent} latest={current} enabled={data.enabled} go={go} />
+    )}</div>
   </>;
 }

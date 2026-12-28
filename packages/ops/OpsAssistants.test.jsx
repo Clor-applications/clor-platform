@@ -94,7 +94,7 @@ it('shows owner decisions first and skips held or changed records when choosing 
     .mockResolvedValue({ ...data, sales: [], team: { ...team, reviewed: 3 } });
   opsReviewDraft.mockResolvedValue({ decision: 'DISCARD' });
   show('SUPER_ADMIN');
-  expect(await screen.findByText('Your AI team')).toBeVisible();
+  expect(await screen.findByText('Today’s work')).toBeVisible();
   expect(screen.getByText('Next draft · Pilot company')).toBeVisible();
   click('Check alerts');
   expect(go).toHaveBeenCalledWith('alerts', {});

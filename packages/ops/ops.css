@@ -1866,17 +1866,3 @@ html[data-portal='ops'] #ops-main .ops-report-checks summary { min-height: 44px 
 .ops-attendance-alerts summary::-webkit-details-marker { display: none; }
 .ops-attendance-alerts summary svg { flex: none; }
 .ops-attendance-alerts details[open] summary svg { transform: rotate(180deg); }
-
-.ops-agent-grid, .ops-agent-builder {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  align-items: start;
-  overflow-wrap: anywhere;
-}
-.ops-agent-builder .ui-input { width: 100%; min-width: 0; }
-.ops-agent-builder textarea.ui-input { height: auto; resize: vertical; padding: 10px; }
-.ops-agent-intro { background: var(--ops-hover); padding: 14px; border-radius: 10px; }
-@media (min-width: 1150px) {
-  .ops-agent-builder { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-}

@@ -168,7 +168,7 @@ describe('the operator console', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Skip to main content' }));
     expect(window.location.hash).toBe(hash);
     expect(screen.getByRole('main')).toHaveFocus();
-    expect([...nav.querySelectorAll('.ops-group-label')].map((n) => n.textContent)).toEqual(['Customers', 'Sales', 'AI Workspace', 'Platform', 'Messages', 'Trust', 'Billing', 'Product']);
+    expect([...nav.querySelectorAll('.ops-group-label')].map((n) => n.textContent)).toEqual(['Customers', 'Sales', 'AI', 'Platform', 'Messages', 'Trust', 'Billing', 'Product']);
     expect([...nav.querySelectorAll('.ops-nav-label')].map((b) => b.textContent.trim())).toEqual([
       'Overview', 'My work', 'Workflows', 'Insights', 'Accounts', 'Companies', 'Users', 'Subscriptions', 'Renewals', 'Tickets', 'Saved replies', 'Trials', 'Demo requests', 'Demo pricing', 'Explore links', 'My AI team', 'Platform checks', 'Background jobs', 'Plugins and integrations', 'Broken connections', 'Access refused', 'Feature switches', 'Alerts', 'Status page', 'Announcements', 'Email addresses', 'Email templates', 'Email log', 'Text messages', 'Staff audit log', 'Access requests', 'Approvals', 'Data breaches', 'Pricing', 'Custom plans', 'Offers', 'Invoices', 'Proformas', 'TDS certificates', 'Vendor documents', 'Payments', 'Subscription credits', 'Tax', 'Invoice settings', 'App catalogue', 'Sample company', 'Forms on clor.in',
     ]);
@@ -184,7 +184,7 @@ describe('the operator console', () => {
     for (const name of [/^Accounts/, /^Companies/, /^Users/, /^Trials/]) expect(within(nav).getByRole('button', { name }).querySelector('.ops-nav-count')).toBeNull();
     /* The rail opens a section's first page and marks where you are. */
     const rail = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(rail).getByRole('button', { name: 'AI Workspace' })).toBeInTheDocument();
+    expect(within(rail).getByRole('button', { name: 'AI' })).toBeInTheDocument();
     expect(within(nav).queryByRole('button', { name: 'Create agent' })).toBeNull();
     fireEvent.click(within(rail).getByRole('button', { name: 'Trust' }));
     expect(screen.getByRole('heading', { name: 'Audit screen' })).toBeInTheDocument();

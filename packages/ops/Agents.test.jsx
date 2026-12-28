@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Agents } from './Agents';
 import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
@@ -127,4 +127,40 @@ it('shows actual work below the alert level and a true zero separately', async (
   render(<Agents go={vi.fn()} />);
   expect(await screen.findByText(/Below the review threshold/)).toHaveTextContent('Urgent tickets · 2');
   expect(screen.getByText('No items at the last check.')).toBeVisible();
+});
+
+it('shows the correct counts per check and keeps open and edit separate', async () => {
+  const go = vi.fn();
+  const agent = { ...basic, checks: ['trial', 'support', 'reviews'] };
+  opsAgents.mockResolvedValue({ ...team, agents: [agent], latest: { ...report([]),
+    results: [{ id: agent.id, rows: [{ check: 'support', count: 2 }, { check: 'reviews', count: 0 }, { check: 'trial', count: null }] }] } });
+  render(<Agents go={go} />);
+  const card = within(await screen.findByRole('region', { name: 'Support' }));
+  const rows = card.getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('Not delegated');
+  expect(rows[1]).toHaveTextContent('Flagged 2');
+  expect(rows[2]).toHaveTextContent('0');
+  fireEvent.click(card.getByRole('button', { name: 'Open agent' }));
+  expect(go).toHaveBeenCalledWith('agents', {}, 'support');
+  fireEvent.click(card.getByRole('button', { name: 'Edit' }));
+  expect(go).toHaveBeenCalledWith('agents', {}, 'support', 'edit');
+});
+
+it('clears the directory count on expiry and distinguishes late checks from unassigned ones', async () => {
+  const agent = { ...basic, checks: ['support', 'trial'] };
+  const latest = report([{ check: 'support', count: 6 }, { check: 'trial', count: null, delayed: true }]);
+  opsAgents.mockResolvedValue({ ...team, agents: [agent], latest });
+  render(<Agents go={vi.fn()} />);
+  const card = within(await screen.findByRole('region', { name: 'Support' }));
+  expect(card.getByText('Check overdue')).toBeVisible();
+  expect(card.queryByText('Not delegated')).toBeNull();
+  expect(card.getAllByRole('listitem')[0]).toHaveTextContent('Flagged 6');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(latest.expiresAt));
+  try {
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(card.getByText(/No current report/)).toBeVisible();
+    expect(card.getAllByRole('listitem')[0]).not.toHaveTextContent('6');
+    expect(card.queryByText('Check overdue')).toBeNull();
+    expect(card.queryByText(/Urgent tickets · 6/)).toBeNull();
+  } finally { clock.mockRestore(); }
 });
