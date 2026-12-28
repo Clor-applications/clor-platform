@@ -63,6 +63,21 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 - [x] Locally reproduced a suspended subscription inflating the Overview count. Verified the account lists, trial preview, completed India dates, trial contact choice and retry with disposable records and simulated screens.
 - [ ] Run the [weekly onboarding and daily trial checks](../qa/ops-overview-accounts.md) with authorised staff after publishing the service and then the platform web app. Observe a new operator explaining who needs help before acting.
 
+### Combined portal review, 28 December 2026 UTC
+
+The integrated review on top of bea4460c includes #752 through #771 and #775 through #777. The proposals overlap. Review the combined behaviour before choosing what to merge. The additional setup check is in 47f9c0b0.
+
+| Decision | Who and when | What to check before acting |
+| --- | --- | --- |
+| Does a finished setup need an answer? | Assigned account administrator, daily during setup | [Read the matching reply](../qa/setup-responsibility.md#completed-checks-with-an-outstanding-reply), check the task and mark it solved only when it works. |
+| Is a quiet queue trustworthy? | Sales or Support lead, at the start of each shift | [Check the last scheduled run](../qa/staff-alert-automations.md) and check the underlying enquiries if the result is late. |
+| Can the next operator rely on the shift note? | Outgoing Console operator, before handover | [Refresh the decision and ticket list](../qa/console-first-shift.md#hand-over-a-shift) before copying. Keep private customer details out. |
+
+- [x] A local browser opened a reply with five simulated checks complete. With a real local company, Ops reply and database, one save survived a lost response. Escape returned focus. The destination matched the original ticket. A fresh visit after resolution hid the shortcut. The isolated component ran at 320, 390, 768, 1024 and 1440 pixels. At phone widths the full shell uses Home for setup.
+- [x] The web suite passed 5,331 tests. The Console service passed 149 tests. The isolated support handover passed. Both services and both front ends built, the web builds stayed separate and the route inventory reported no violations.
+- [ ] Check the integrated GitHub results and owner review. Verify the nine platform migrations already on main since fa60063f, snapshot and release controls before switching traffic. Release the server before the platform. Verify Console independently.
+- [ ] Repeat the three decisions with approved accounts on the published versions. Check a first-time Console operator and the actual scheduled worker. Keep external messages and payments confined to approved test destinations.
+
 ## Acceptance checklist
 
 For every row, verify role restrictions, keyboard and mobile layouts, empty results, loading, unavailable data and recovery. Respect company and branch scope on every read, action and export. Use disposable data for actions with side effects.
