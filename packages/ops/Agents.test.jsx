@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Agents } from './Agents';
 import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
@@ -61,4 +61,21 @@ it('can pause a report and preserves the revision reviewed', async () => {
   expect(opsSaveAgent).toHaveBeenCalledWith(expect.objectContaining({
     id: 'support', revision: null, agent: expect.objectContaining({ schedule: 'paused' }),
   }));
+});
+
+it('shows the correct counts per check and keeps open and edit separate', async () => {
+  const go = vi.fn();
+  const agent = { ...basic, checks: ['trial', 'support', 'reviews'] };
+  opsAgents.mockResolvedValue({ ...team, agents: [agent], latest: { at: new Date().toISOString(),
+    results: [{ id: agent.id, rows: [{ check: 'support', count: 2 }, { check: 'reviews', count: 0 }, { check: 'trial', count: null }] }] } });
+  render(<Agents go={go} />);
+  const card = within(await screen.findByRole('region', { name: 'Support' }));
+  const rows = card.getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('Not delegated');
+  expect(rows[1]).toHaveTextContent('Flagged 2');
+  expect(rows[2]).toHaveTextContent('0');
+  fireEvent.click(card.getByRole('button', { name: 'Open agent' }));
+  expect(go).toHaveBeenCalledWith('agents', {}, 'support');
+  fireEvent.click(card.getByRole('button', { name: 'Edit' }));
+  expect(go).toHaveBeenCalledWith('agents', {}, 'support', 'edit');
 });

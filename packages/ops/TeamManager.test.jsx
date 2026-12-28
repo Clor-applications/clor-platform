@@ -92,7 +92,7 @@ it('shows a combined report with source links and delegates enabled checks only 
 it('compares morning counts, links to the oldest ticket and routes eligible drafts through review', async () => {
   opsPreviewDraft.mockResolvedValue({ id: 'one', text: 'What time would work for a demo?', source: 'template' });
   render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
-  fireEvent.click(await screen.findByText('What changed since morning?'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Since morning' }));
   expect(report().getByText(/Down 2 since morning/)).toBeVisible();
   expect(report().getByText(/Start with Urgent tickets/)).toBeVisible();
   click('Open oldest ticket', report());
@@ -121,7 +121,7 @@ it('requires a fresh plan after a conflict and never executes the disabled categ
   expect(screen.getByText('Run selected checks')).toBeDisabled();
   opsAssignments.mockResolvedValue({ ...assignments, revision: 'new' });
   click('Discard edits and reload');
-  await screen.findByText('What needs my attention?');
+  await screen.findByRole('button', { name: 'Priorities' });
   expect(opsAssignmentCommand).toHaveBeenCalledTimes(1);
 });
 
@@ -131,7 +131,7 @@ it('distinguishes cases with agents from the owner queue and reports verified wo
     report: assignments.report.map(r => ({ ...r, open: 0, watching: r.agent === 'trial' ? 1 : 0, completed: 1 })),
   });
   render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
-  fireEvent.click(await screen.findByText('What are agents monitoring?'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Agent activity' }));
   expect(report().getByText(/1 with agents. Nothing for you/)).toBeVisible();
   expect(report().getByText(/1 with the agent · 1 verified today/)).toBeVisible();
   expect(report().queryByText('Open customer')).toBeNull();
@@ -169,6 +169,17 @@ it('offers staff a searchable public guide with a safe no-match state', async ()
 it('keeps Knowledge out of the workspace when internal assistants are off', async () => {
   opsSwitches.mockResolvedValue({ switches: [{ name: 'opsCopilots', open: false }, { name: 'aiWorkspace', open: false }] });
   render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
-  await screen.findByRole('button', { name: 'My AI team' });
+  await screen.findByRole('button', { name: 'Overview' });
   expect(screen.queryByRole('button', { name: 'Knowledge' })).toBeNull();
+});
+
+it('keeps the compact section picker and the desktop tabs in sync', async () => {
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByLabelText('Ask your AI manager');
+  const picker = screen.getByRole('combobox', { name: 'Team section' });
+  fireEvent.change(picker, { target: { value: 'Knowledge' } });
+  expect(screen.getByRole('button', { name: 'Knowledge' })).toHaveAttribute('aria-pressed', 'true');
+  click('Overview');
+  expect(picker).toHaveValue('Assistants');
+  expect(await screen.findByLabelText('Ask your AI manager')).toBeVisible();
 });

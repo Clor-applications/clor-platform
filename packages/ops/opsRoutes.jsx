@@ -143,7 +143,7 @@ const NI = {
 export const RAIL = [
   ['overview', 'Overview', NI.overview],
   ['customers', 'Customers and sales', NI.users, 'Customers'],
-  ['ai', 'AI Workspace', Bot],
+  ['ai', 'AI', Bot],
   ['platform', 'Platform', NI.platform],
   ['trust', 'Trust', NI.trust],
   ['setup', 'Billing and setup', NI.setup, 'Billing'],
@@ -181,7 +181,7 @@ export const NAV = [
     ],
   },
   {
-    label: 'AI Workspace',
+    label: 'AI',
     rail: 'ai',
     items: [
       ['aiWorkspace', 'My AI team', Bot],
