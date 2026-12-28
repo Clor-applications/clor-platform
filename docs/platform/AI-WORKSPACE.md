@@ -13,6 +13,17 @@ Open **Ops → AI Workspace** from the main rail. **My AI team** is the staff in
 
 The team job refreshes scheduled reports every 15 minutes when enabled. It stores the latest counts, never a ticket or customer record. Edits invalidate cached reports. Limits, scope and schedules are validated on the server. Simultaneous edits require reloading. Changes are recorded in the staff audit log without free text.
 
+## Check agent reports
+
+With a disposable workspace, open **Ops → AI Workspace → Agents** as the Ops owner. Review the time in India before relying on a number. Sales and Support use **My AI team → Customer success**. They cannot create agents.
+
+1. Open an agent before the first scheduled report. Request a summary. A missing result must never read as zero. For a threshold of three and two tickets, verify that both tickets are counted even though the alert threshold was not reached.
+2. Compare the trial count with **Delegate work**. A trial that just opted out must leave a newly requested report before the next automated run. A refused trial must also disappear from Customer success before pagination. Keep it in Accounts. A past snapshot describes only its check time. Check the current work list, owner and contact preferences before any call.
+3. Leave one responsibility unassigned. Confirm the report marks it **Not delegated**. Keep intentional limits. If **Check overdue** appears, the owner can run **Delegate work → Run checks now**, then request another summary. A partial dispatch cannot refresh the entire list.
+4. Keep a report open across two missed 15-minute checks or India midnight. Return to the tab. Expired totals should disappear, including an on-demand answer. A report based on an older delegated check may expire sooner. Change a delegation and reload Agents. Previous settings must not supply the scheduled totals.
+5. Simulate a failed request. Confirm the old scheduled result stays hidden. Retry the read and compare it with the current queue. Check that no reminder, reply or change to an account was produced.
+6. Repeat [the Viewer handover](../qa/console-first-shift.md#an-incomplete-agent-report). Check scheduled operation separately from a manually requested report.
+
 ## Staff access and company consent
 
 AI Workspace is for CLOR staff in Ops. Customer accounts, including owners and administrators, have no workspace page, assignable permission or settings API. Staff access follows the Ops roles below. The public Ask CLOR chatbot runs separately.

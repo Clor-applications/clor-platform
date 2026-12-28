@@ -182,11 +182,33 @@ export const clientQuestions = [
     note: 'Please check the existing trial, included apps, end time in India and any extension already recorded. Keep the agreed callback and reminder choices. No subscription change is requested.',
   },
   {
+    title: 'Can we rely on this agent report?',
+    match: /\b(ops agents?|ai agents?|my ai team|manage agents|create agent|agent builder|agent reports?|agent checks?|scheduled agent|delegate work|not delegated|checks? flagged|check overdue|incomplete report|no current report)\b/,
+    id: 'staff-agent-reports', label: 'Agent reports', team: 'the Ops owner', workspace: 'AI Workspace', destination: 'aiWorkspace',
+    first: 'An agent counts work for staff to review. Only an Ops owner can open AI Workspace → Agents. Ask them to check the schedule, last check time in India and the work list before anyone contacts a client.',
+    caller: 'I’ll ask the Ops owner to check the latest list and confirm who is handling it. The report itself sends nothing.',
+    contact: 'A Console Viewer can explain the result and prepare a note. The Ops owner controls reports and delegated work separately. If two scheduled checks are missed, ask Engineering to check the background service. Leave client consent and support drafts unchanged.',
+    verify: 'Ask the owner to confirm a new check time, compare the count with the same work list and agree who will follow up. Check contact preferences first.',
+    note: 'Please compare the agent schedule and last check time with the current work list. Confirm any missing checks, the person responsible and the next review time. No permission change or client contact is requested.',
+    advice: {
+      label: 'What does the agent show?',
+      hint: 'Choose the closest result. This guide cannot read live reports or run checks.',
+      choices: {
+        'No current report': 'Ask the owner to open the agent and request a summary. Scheduled reports run every 15 minutes. After 30 minutes or midnight in India, check again. On demand means someone has to ask.',
+        'Check overdue': 'The delegated list may be out of date. Ask the owner to open Delegate work, choose Run checks now and ask the agent again. Review urgent work directly in the meantime.',
+        'Not delegated': 'The owner has not assigned this check. It may be intentional. Leave access unchanged and review the original list with the responsible team.',
+        'Below threshold': 'There may still be work. A threshold of three can hide two urgent tickets from the flagged count. Ask the owner to check the actual number and oldest due item.',
+        'Paused or off': 'One paused report affects that agent. Turning off internal assistants stops the team. Confirm the intended setting with the owner. Continue checking the work list manually.',
+        'Create agent': 'Only the owner can create an agent. Confirm the job, checks, first priority and threshold. Preview with sample data. Start on demand and verify the real totals before scheduling.',
+      },
+    },
+  },
+  {
     title: 'Why is a suggested support reply unavailable?',
     match: /\b(ai workspace|support draft settings|support reply assistant|suggest reply|suggested (?:support )?repl(?:y|ies)|support drafts?|draft limit|paused by clor|use in reply|discarded drafts?|chosen for editing|preview expired)\b/,
     id: 'staff-workspace', label: 'Support reply suggestions', team: 'Support', workspace: 'AI Workspace', destination: 'aiWorkspace',
     caller: 'Support can still write a reply. We’ll check the conversation before sending anything. Please keep the ticket and any private details in Support.',
-    first: 'AI Workspace is for CLOR staff in Ops. Clients have no setting to change in Admin Centre. Check Ops → AI Workspace → Support reply assistant. Ask an Ops owner to check Customers → Accounts → Overview → Support draft settings for the right company.',
+    first: 'AI Workspace is for CLOR staff in Ops. Clients have no setting to change in Admin Centre. Check Ops → AI Workspace → My AI team → Support reply assistant. Ask an Ops owner to check Customers → Accounts → Overview → Support draft settings for the right company.',
     contact: 'Only an Ops owner can change the staff switch, company consent record or daily limits. The owner must verify the company’s agreement and record the ticket or agreement reference before enabling suggestions or changing active limits. A Console Viewer can explain and hand over the issue. Leave settings unchanged during checks.',
     verify: 'Ask Support to check the latest customer message and compare any suggestion with the facts. Use in reply fills the public editor. Only a separate send shares the answer.',
     note: 'Please ask the Ops owner to check consent, the staff switch and draft allowance. Check the latest ticket status. Confirm who will reply. No setting change or message is requested.',
@@ -208,7 +230,7 @@ export const clientQuestions = [
     match: /\b(customer success|at risk and watch|refresh accounts|inactive customers)\b/,
     id: 'staff-success', label: 'Customer success', team: 'Sales', workspace: 'AI Workspace', destination: 'aiWorkspace',
     caller: 'What were you trying to finish? I’ll check whether someone is already helping and when to expect an update.',
-    first: 'In Ops → AI Workspace → Customer success, choose Refresh accounts. The list suggests where to look. Choose Review account and check the latest ticket, payment or sign-in before contacting anyone.',
+    first: 'In Ops → AI Workspace → My AI team → Customer success, choose Refresh accounts. The list suggests where to look. Choose Review account and check the latest ticket, payment or sign-in before contacting anyone.',
     contact: 'Sales, Support and Ops owners can review this list when internal assistants are enabled. Ask an Ops owner about a missing section. A Console Viewer can hand the question to Sales without contacting the client.',
     verify: 'Confirm the contact choice, who is helping and the next check time. Record follow-up opens account notes. Check what is already there before saving a note.',
     note: 'Please review the account, current contact choices and any agreed callback. Confirm who is following up and when. No new call, payment or plan change is requested.',
@@ -678,6 +700,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-plan-request')
     || matches.find(q => q.id === 'client-setup-step')
     || matches.find(q => q.id === 'client-reminder' || q.id === 'client-automation')
+    || matches.find(q => q.id === 'staff-agent-reports')
     || matches.find(q => q.id === 'staff-success')
     || matches.find(q => q.id === 'staff-workspace')
     || matches.find(q => q.id === 'client-invite-change')
