@@ -1,16 +1,22 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
-// Both screens use the deadline read from the issued report. A background
-// tab may not run its timer until it is visible again.
+// A sleeping tab may miss its timer. Listen for wake events from the first
+// visible frame of a preview, including when a new deadline replaces one.
 export function useHandoverExpiry(deadline, expire) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!deadline) return;
     let timer;
+    let expired = false;
     const check = () => {
+      if (expired) return;
       clearTimeout(timer);
       const remaining = deadline - Date.now();
-      if (remaining <= 0) expire();
-      else timer = setTimeout(check, remaining);
+      if (remaining > 0) {
+        timer = setTimeout(check, remaining);
+        return;
+      }
+      expired = true;
+      expire();
     };
     check();
     document.addEventListener('visibilitychange', check);
