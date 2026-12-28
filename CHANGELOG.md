@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-8a650c6 - 2026-12-28
+
+API revision `aws:8a650c6`. Previous release `rel-fa60063` (roll back there).
+
+- #779 Keep AI Workspace exclusive to CLOR staff in Ops
+- #773 Release the staff AI Workspace in Ops with gated support and Admin controls
+- #751 Guide Admin Centre from weekly sign-in exceptions to the selected member
+- #750 Flag missing quote prices in Ops and keep client requests out of practice mode
+- #749 Open requested Ops staff automations on the first render
+- #747 Check Console database access without dropping tables or editing audit history
+- #748 Guide Ask CLOR with verified answers and optional enquiries
+- #746 Show open attendance collection and connector alerts in Admin Centre
+- #745 Check staff access before booking demos or handing over callbacks
+- #744 Review disabled sign-ins and missing app roles from Admin Centre setup
+- #743 Notify Console when another support ticket joins an open incident
+- #742 Protect Ops alert settings from stale saves and verify uncertain changes
+- #741 Confirm trial link replacements and reject stale or competing Ops requests
+- #739 Recover unconfirmed Console incident links without repeating changes
+- #740 Record the approved server and shared web release for fa60063f
+
 ## rel-fa60063 - 2026-12-28
 
 API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
