@@ -237,6 +237,29 @@ it('filters a long directory without changing the recipients or report filters',
   expect(api.scheduleActivity).not.toHaveBeenCalled();
 });
 
+it('shows only my reminder time and opens the exact period without sending anything', async () => {
+  const period = { from: '2026-11-01', to: '2026-11-30' };
+  const posted = { ...row, outcome: 'delivered', lastAt: row.updatedAt, period, reminderAt: '2026-12-02T03:30:00.000Z' };
+  api.activityDeliveries.mockResolvedValue({ ...data, schedules: [posted, { ...posted, id: 'id2', recipientId: 'other' }] });
+  start();
+  expect((await screen.findByText(/Remind me tomorrow/)).closest('p')).toHaveTextContent(/2 Dec 2026.*9:00 am IST/i);
+  expect(screen.queryByText(/Look for/)).toBeNull();
+  const link = screen.getByRole('link', { name: /Open report for 1 Nov 2026 to 30 Nov 2026/ });
+  expect(JSON.parse(new URL(link.href).searchParams.get('s.activity'))).toMatchObject(period);
+  expect(api.scheduleActivity).not.toHaveBeenCalled();
+  expect(setMute).not.toHaveBeenCalled();
+});
+
+it('keeps an old reminder separate from the current delayed period', async () => {
+  api.activityDeliveries.mockResolvedValue({ ...data, schedules: [
+    { ...row, outcome: 'delivered', lastAt: row.updatedAt, due: true, delayed: true, reminderAt: nextAt, period: { from: '2026-12-01', to: '2026-12-31' } },
+  ] });
+  start();
+  expect(await screen.findByText(/Check delayed/)).toBeVisible();
+  expect(screen.queryByText(/Remind me tomorrow/)).toBeNull();
+  expect(screen.getByRole('link', { name: /1 Dec 2026 to 31 Dec 2026/ })).toBeVisible();
+});
+
 it('separates a late link from an earlier success and keeps the due report available', async () => {
   api.activityDeliveries.mockResolvedValue({ ...data, schedules: [
     { ...row, due: true, delayed: true, lastAt: row.updatedAt, outcome: 'delivered', period: { from: '2026-12-01', to: '2026-12-31' } },

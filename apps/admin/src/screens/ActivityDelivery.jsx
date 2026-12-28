@@ -18,6 +18,7 @@ function checkScope(result, orgId, branchId, viewerId) {
 
 function ScheduleResult({ row, report, branchId, disabled, mine, muted }) {
   const { period } = row;
+  const reminder = mine && !row.due && row.outcome === 'delivered' && row.reminderAt;
   const link = mine && period && report.orgId && !disabled && activityUrl({
     ...row.filters, org: report.orgId, branchId, span: 'custom', from: period.from, to: period.to,
   });
@@ -30,7 +31,11 @@ function ScheduleResult({ row, report, branchId, disabled, mine, muted }) {
     {row.outcome === 'unverified' && <p>We could not match the previous link to these settings. Check the dates and filters before using an older report.</p>}
     {!row.due && row.outcome === 'skipped' && <p>Notifications were muted or the link was already posted.</p>}
     {row.outcome === 'access_changed' && !row.enabled && <p>Ask a company administrator to check branch access for both people before restarting.</p>}
-    {mine && row.enabled && !row.due && !muted && row.outcome === 'delivered' && <p>Look for “Review company activity” under Notifications.</p>}
+    {reminder ? <p><strong>Remind me tomorrow.</strong> You set this link to return to Notifications on{' '}
+      <time dateTime={reminder}>{new Date(reminder).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} IST</time>.
+      {link && ' You can open the report below without waiting.'}</p>
+      : mine && row.enabled && !row.due && !muted && row.outcome === 'delivered' &&
+        <p>Look for “Review company activity” under Notifications. Match the report dates, even if two links arrived together.</p>}
     {link && <p><a className="ws-link" href={link}>Open report for {date(period.from)}{period.to !== period.from && ' to ' + date(period.to)}</a>
       <span className="block ui-caption">Uses the saved filters and your current access. No new notification is sent.</span></p>}
   </>;
