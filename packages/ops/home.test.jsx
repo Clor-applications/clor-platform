@@ -92,6 +92,24 @@ describe('Overview', () => {
     expect(go).toHaveBeenCalledWith('announcements');
   });
 
+  it('counts overdue days by India date and flags an existing payment link before staff follow up', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2030-04-11T18:31:00Z'));
+    api.opsHome.mockResolvedValue({ ...quiet, work: { invoices: { total: 2, items: [
+      { id: 'pay', number: 'I-1', customer: 'River Mill', total: 4500, paymentStarted: true, dueDate: '2030-04-11T18:29:00Z' },
+      { id: 'due', number: 'I-2', customer: 'Valley Mill', total: 2300, dueDate: '2030-04-11T18:30:00Z' },
+    ] } } });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} me={{ role: 'BILLING' }} />);
+    const list = within(await screen.findByRole('list', { name: 'Overdue invoices' }));
+    expect(list.getByText(/1 day overdue/)).toBeVisible();
+    expect(list.getByText(/due time passed today/i)).toBeVisible();
+    expect(list.getByText('Check payment')).toBeVisible();
+    expect(list.getByText(/before asking the client to pay again/i)).toBeVisible();
+    fireEvent.click(list.getByRole('button', { name: 'River Mill' }));
+    expect(go).toHaveBeenCalledWith('invoices', {}, 'pay');
+  });
+
   it('lists the work itself, each row opening the thing and each "See all" its list already filtered', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-30T09:00:00Z'));
