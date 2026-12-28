@@ -296,6 +296,16 @@ export const clientQuestions = [
     note: 'Please check the existing billing ticket and agree one call with the client. Confirm the time in the ticket. Keep regular follow-ups stopped and leave reminder settings unchanged.',
   },
   {
+    title: 'Billing needs to check automatic invoice reminders',
+    match: /\b(review schedule|check saved schedule|reload schedule|invoice settings|automatic invoice reminders?|invoice reminder schedule|matching invoices|reminder days)\b/,
+    id: 'staff-invoice-schedule', label: 'Check the invoice reminder schedule', team: 'Billing', workspace: 'Invoice settings', destination: 'invoicing',
+    caller: 'Is this about one customer or the automatic emails for all CLOR customers? Has anyone already paid or reported a second charge?',
+    first: 'For one customer, leave the shared schedule alone. Ask Billing to check the invoice and Email history. Account owners can check their own choices in Admin Centre → Billing → Plan & seats. Keep disputed payments with Finance.',
+    contact: 'For a change across CLOR, only Billing or the owner can confirm it in Ops → Invoice settings → Reminders. Review schedule shows matching invoices for the day in India. It sends nothing. Restarting can include unpaid invoices issued since the first switch-on, even during a pause.',
+    verify: 'If the list changed, choose Reload schedule and review it again. If a save was interrupted, choose Check saved schedule before trying again. Check the saved days and first start date. Matching invoices do not prove delivery. Ask Billing to check the email history after the next run.',
+    note: 'Please check the saved invoice reminder schedule, first start date and affected invoices before any change. Confirm whether this concerns one account or all customers. Check for payment before any contact. No new email is requested.',
+  },
+  {
     title: 'A client wants to pause reminders or resume a follow-up',
     match: /\b((?:trial|renewal|billing|payment|invoice|trial ending|renewal payment) reminders?|reminder emails?|reminder settings|check saved (?:choices|follow up)|(?:stop|pause|resume|restart|reopen|declined|decline|no more) (?:a |my |the )?(?:(?:trial|renewal) )?(?:follow ?ups?|callbacks?|calls?|reminders?)|follow ?ups? (?:have )?(?:stopped|declined)|customer asked to resume)\b/,
     id: 'client-followup', label: 'Calls and reminder emails', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
@@ -543,6 +553,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'client-webhook')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'staff-invoice-schedule' && !booksWords.test(words))
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')

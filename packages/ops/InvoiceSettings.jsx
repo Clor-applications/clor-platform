@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
-import { opsBooksChoices, opsInvoicing, opsRenewals, opsRunRenewals, opsSaveBooksLink, opsSaveInvoicing, opsSaveSelfServe, opsTestBooks } from './api';
+import { opsBooksChoices, opsInvoicing, opsPreviewReminders, opsRenewals, opsRunRenewals, opsSaveBooksLink, opsSaveInvoicing, opsSaveSelfServe, opsTestBooks } from './api';
 import { PageFeedback, Pager, Err, ErrorSummary, FieldMsg, Loading, day, fieldErr, may, errorWords } from './kit';
 import { Button } from '@ui/components/ui/Primitives';
 
@@ -45,7 +45,7 @@ export function InvoiceSettings({ role, openTax, openPayments, openTemplates }) 
       <div className="ops-invoice-settings">
         <Numbering s={s} mayChange={mayChange} onSaved={load} />
         <Renewals s={s} mayChange={mayChange} onSaved={load} />
-        <Reminders s={s} mayChange={mayChange} onSaved={load} openTemplates={openTemplates} />
+        <Reminders s={s} mayChange={mayChange} openTemplates={openTemplates} />
         <SelfServeSeats s={s} mayChange={mayChange} onSaved={load} />
         <Panel title="Seller and how customers pay">
           <dl className="ops-seller-details">
@@ -296,8 +296,13 @@ const daysIn = (text) => {
   return parts.every((p) => /^\d{1,3}$/.test(p)) ? parts.map(Number) : null;
 };
 
-function Reminders({ s: settings, mayChange, onSaved, openTemplates }) {
-  const saved = { ...NO_REMINDERS, ...(settings.reminders || {}) };
+function Reminders({ s: settings, mayChange, openTemplates }) {
+  // Keep the basis of unsaved edits even if another panel reloads its settings.
+  const [source, setSource] = useState(settings);
+  const saved = { ...NO_REMINDERS, ...source.reminders };
+  const [preview, setPreview] = useState(null);
+  const [recheck, setRecheck] = useState('');
+  const [outcome, setOutcome] = useState('');
   const [on, setOn] = useState(saved.on);
   const [before, setBefore] = useState(daysText(saved.daysBefore));
   const [onDue, setOnDue] = useState(saved.onDueDate);
@@ -308,43 +313,87 @@ function Reminders({ s: settings, mayChange, onSaved, openTemplates }) {
   const b = daysIn(before);
   const a = daysIn(after);
   const changed = on !== saved.on || onDue !== saved.onDueDate || Number(cap) !== saved.cap || !b || !a || !sameDays(b, saved.daysBefore) || !sameDays(a, saved.daysAfter);
-  /* While reminders are off the server's wouldRemindToday is 0; wouldRemindIfOn is the count turning them on would mail. */
-  const would = settings.wouldRemindIfOn ?? settings.wouldRemindToday ?? 0;
+  const locked = busy || Boolean(recheck);
+  const changedElsewhere = recheck === 'conflict';
+  const reload = async (reason) => {
+    setBusy(true);
+    try {
+      const current = await opsInvoicing();
+      const rules = current?.reminders;
+      if (!rules || !current.reminderRevision) throw new Error('Missing schedule');
+      const matches = rules.on === on && rules.onDueDate === onDue && rules.cap === Number(cap)
+        && b && a && sameDays([...b].sort((x, y) => y - x), rules.daysBefore) && sameDays([...a].sort((x, y) => x - y), rules.daysAfter);
+      setSource(current);
+      setOn(rules.on);
+      setOnDue(rules.onDueDate);
+      setBefore(daysText(rules.daysBefore));
+      setAfter(daysText(rules.daysAfter));
+      setCap(String(rules.cap));
+      setRecheck('');
+      setProblems([]);
+      setPreview(null);
+      setOutcome(reason === 'conflict' ? 'Latest schedule loaded. Review any changes before saving.' :
+        !matches ? 'The saved schedule differs from your changes. Check the current rules below.' :
+          reason === 'saved' ? 'Reminder schedule saved.' : 'The saved schedule matches your changes.');
+    } catch {
+      setRecheck(reason);
+      setProblems(['Could not check the saved schedule. Check it again before making another change.']);
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async (e) => {
     e.preventDefault();
+    if (locked || !changed || !mayChange) return;
     const wrong = {};
     if (!b || b.length > 3 || b.some((d) => d < 1 || d > 30)) wrong.before = 'Days before the due date: up to three numbers, each from 1 to 30.';
     if (!a || a.length > 4 || a.some((d) => d < 1 || d > 60)) wrong.after = 'Days after the due date: up to four numbers, each from 1 to 60.';
     if (!/^[1-6]$/.test(cap)) wrong.cap = 'Stop after this many reminders: a number from 1 to 6.';
     setProblems(wrong);
     if (Object.keys(wrong).length) return;
-    /* Turning them on emails customers: say how many today before it goes. */
-    if (on && !saved.on) {
-      const ok = await confirmDialog({
-        title: 'Turn on automatic reminders?',
-        message: `${would === 1 ? '1 invoice is' : `${would} invoices are`} reminded today, by email to the customer. Invoices issued before today are never reminded automatically, and a paid or cancelled invoice never is.`,
-        confirmLabel: 'Turn on reminders',
-        tone: 'primary',
-      });
-      if (!ok) return;
-    }
+    const rules = { remindersOn: on, reminderDaysBefore: b, reminderOnDueDate: onDue, reminderDaysAfter: a, reminderCap: Number(cap) };
     setBusy(true);
+    setOutcome('');
     try {
-      await opsSaveInvoicing({ remindersOn: on, reminderDaysBefore: b, reminderOnDueDate: onDue, reminderDaysAfter: a, reminderCap: Number(cap) });
-      notify.success(on ? 'Reminders go out by themselves on the days you chose.' : 'Automatic reminders are off. Send reminder on an invoice still works.');
-      onSaved();
+      if (!source.reminderRevision) {
+        setRecheck('conflict');
+        setProblems(['Reload the schedule to check the current settings.']);
+        return;
+      }
+      if (!preview) {
+        const result = await opsPreviewReminders({ ...rules, revision: source.reminderRevision });
+        if (!result?.review || !result.day || ![result.before, result.due, result.after, result.count].every(n => Number.isInteger(n) && n >= 0)
+          || result.before + result.due + result.after !== result.count) throw new Error('Could not verify the schedule.');
+        setPreview(result);
+        return;
+      }
+      const response = await opsSaveInvoicing({ ...rules, reminderReview: preview.review });
+      if (response?.ok !== true) throw new Error('Missing confirmation');
+      await reload('saved');
     } catch (err) {
-      setProblems(err?.data?.problems?.length ? err.data.problems : [errorWords(err, 'save the reminders')]);
+      setPreview(null);
+      if (err.status === 409) {
+        setRecheck('conflict');
+        setProblems(['The schedule or matching invoices changed. Reload the schedule before deciding. This replaces your edits.']);
+      } else if (preview && (!err.status || err.status === 408 || err.status >= 500)) {
+        setRecheck('uncertain');
+        setProblems(['The save was interrupted. Check the saved schedule before trying again. This replaces your edits.']);
+      } else setProblems(err?.data?.problems?.length ? err.data.problems : [errorWords(err, preview ? 'save the reminders' : 'review the schedule')]);
     } finally {
       setBusy(false);
     }
   };
-  const off = !mayChange || !on;
+  const off = !mayChange || !on || locked;
   return (
     <Panel title="Reminders">
-      <form className="grid gap-5" onSubmit={save}>
+      <form aria-label="Automatic invoice reminders" className="grid gap-5" onSubmit={save}
+        onChange={() => { setPreview(null); setOutcome(''); setProblems([]); }}>
+        <p className="ws-notice">Saved schedule · {saved.on ? 'On' : 'Off'}. {saved.since
+          ? `First enabled on ${day(saved.since)}. Restarting can include unpaid invoices issued during a pause.`
+          : 'The first switch-on excludes invoices already issued.'}</p>
+        {outcome && <p role="status">{outcome}</p>}
         <p className="ws-card-blurb">
-          CLOR can email a customer about an unpaid invoice before it is due, on the day, and after. A paid or cancelled invoice is never reminded, and reminders can be stopped for one invoice on its page.{' '}
+          To stop reminders for one customer invoice, open that invoice. This schedule affects every CLOR customer.{' '}
           {openTemplates ? (
             <button type="button" className="ws-link" onClick={openTemplates}>
               See the wording
@@ -352,10 +401,10 @@ function Reminders({ s: settings, mayChange, onSaved, openTemplates }) {
           ) : null}
         </p>
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={on} disabled={!mayChange} onChange={(e) => setOn(e.target.checked)} />
+          <input type="checkbox" checked={on} disabled={!mayChange || locked} onChange={(e) => setOn(e.target.checked)} />
           Remind customers automatically
         </label>
-        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))' }}>
+        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(12rem, 100%), 1fr))' }}>
           <Field id="remind-before" label="Days before the due date" hint="Up to three, with commas: 7, 3. Leave empty for none.">
             <input id="remind-before" className="ui-input ui-num" inputMode="numeric" disabled={off} value={before} onChange={(e) => setBefore(e.target.value)} {...fieldErr(problems, 'before', 'remind')} />
             <FieldMsg errors={problems} k="before" idBase="remind" />
@@ -373,21 +422,35 @@ function Reminders({ s: settings, mayChange, onSaved, openTemplates }) {
           <input type="checkbox" checked={onDue} disabled={off} onChange={(e) => setOnDue(e.target.checked)} />
           On the due date
         </label>
-        {saved.on ? (
-          <p className="ws-card-blurb">{saved.since ? `On since ${day(saved.since)}.` : 'On.'} Invoices issued before that day are never reminded automatically.</p>
-        ) : on ? (
-          <p className="ws-notice" role="status">
-            {would === 1 ? '1 invoice would be reminded today.' : `${would} invoices would be reminded today.`} Invoices issued before today are never reminded automatically.
-          </p>
-        ) : null}
+        {preview && <div className="ws-notice grid gap-2" role="status">
+          {on ? <>
+            <strong>{preview.count === preview.limit ? 'At least ' : ''}{preview.count} {preview.count === 1 ? 'invoice matches' : 'invoices match'} the proposed schedule for {day(preview.day)} (India)</strong>
+            {preview.count > 0 && <dl className="grid grid-cols-3 gap-2">
+              {[['Before due', preview.before], ['On due date', preview.due], ['After due', preview.after]].map(([label, value]) =>
+                <div key={label} className="flex flex-col-reverse justify-end">
+                  <dt>{label}</dt><dd className="text-lg font-semibold tabular-nums">{value}</dd>
+                </div>)}
+            </dl>}
+            {!onDue && !b.length && !a.length && <p>No days selected. This schedule has no automatic reminders.</p>}
+            {preview.count === preview.limit && <p>Showing the first {preview.limit} matches. Later runs may reach more customers.</p>}
+            <p>Includes reminders still due from yesterday. CLOR checks payment and contact choices again before emailing between 9 am and 7 pm India time.</p>
+            <p>This preview sends nothing. Saving applies the schedule across CLOR.</p>
+          </> : <>
+            <strong>Pause automatic invoice reminders across CLOR?</strong>
+            <p>Unsent automatic reminders will be checked before delivery. Invoice copies and manual reminders are separate. Emails already sent cannot be recalled.</p>
+          </>}
+        </div>}
         <Problems list={problems} />
-        {mayChange ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button plain className="ws-btn" loading={busy} disabled={!changed} type="submit">
-              Save reminders
+        {mayChange && <div className="flex flex-wrap items-center gap-3">
+          {recheck ? <Button plain className="ws-btn" loading={busy} type="button" onClick={() => reload(recheck)}>
+            {changedElsewhere ? 'Reload schedule' : 'Check saved schedule'}
+          </Button> : <>
+            <Button plain className="ws-btn" loading={busy} disabled={!changed || busy} type="submit">
+              {preview ? on ? 'Save reminders' : 'Pause reminders' : 'Review schedule'}
             </Button>
-          </div>
-        ) : null}
+            {preview && <button type="button" className="ws-link" disabled={busy} onClick={() => setPreview(null)}>Cancel review</button>}
+          </>}
+        </div>}
       </form>
     </Panel>
   );

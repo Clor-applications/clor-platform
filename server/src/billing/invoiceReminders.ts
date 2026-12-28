@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import type { Prisma } from '../generated/platform/index.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { LeaseLost, currentLease, exclusive, leaseFor } from '../services/jobLease.js';
@@ -81,46 +83,81 @@ export function dueStep(inv: { dueDate: Date | null; issueDate: Date | null }, s
 
 type Due = { id: string; accountId: string; step: Step };
 
-/**
- * The invoices a run would mail now, each with its step, whatever the hour and
- * whether or not reminders are on (the caller decides those). Three small
- * reads: the invoices near a step, their suspended accounts, and the automatic
- * reminders they have had.
- */
-export async function dueReminders(settings: Reminders, now = new Date(), only?: string[]): Promise<Due[]> {
-  /* Never switched on: nothing issued so far may be reminded, whatever else is set. */
+type ReminderDb = Pick<Prisma.TransactionClient, 'billingInvoice' | 'account' | 'billingInvoiceSend' | 'subscription' | 'renewalFollowUp' | 'billingReminderPreference'>;
+
+// Read past already processed or excluded invoices. Apply the job limit to
+// actionable rows, in the same deterministic order for preview and delivery.
+export async function dueReminders(settings: Reminders, now = new Date(), only?: string[], db: ReminderDb = platformPrisma): Promise<Due[]> {
   if (!settings.since) return [];
   const since = new Date(settings.since);
   if (!Number.isFinite(since.getTime())) return [];
   const furthestBefore = Math.max(0, ...settings.daysBefore);
   const furthestAfter = Math.max(0, ...settings.daysAfter);
   return outsideTenant('billing: invoices to remind', async () => {
-    const rows = await platformPrisma.billingInvoice.findMany({
-      where: {
-        ...(only ? { accountId: { in: only } } : {}),
-        status: 'ISSUED',
-        remindersOff: false, paymentReviewId: null,
-        issueDate: { gte: since },
-        reminderCount: { lt: settings.cap },
-        /* A day wider on each side than the furthest step: the day keys below decide exactly. */
-        dueDate: { not: null, gte: new Date(now.getTime() - (furthestAfter + LATE_DAYS + 1) * DAY), lte: new Date(now.getTime() + (furthestBefore + 1) * DAY) },
-      },
-      orderBy: { dueDate: 'asc' },
-      take: MOST_AT_ONCE,
-      select: { id: true, accountId: true, issueDate: true, dueDate: true },
-    });
-    const stepped = rows.map((r) => ({ id: r.id, accountId: r.accountId, step: dueStep(r, settings, now) })).filter((r): r is Due => r.step !== null);
-    if (!stepped.length) return [];
-    const [suspended, had] = await Promise.all([
-      platformPrisma.account.findMany({ where: { id: { in: [...new Set(stepped.map((r) => r.accountId))] }, suspendedAt: { not: null } }, select: { id: true } }),
-      platformPrisma.billingInvoiceSend.findMany({ where: { invoiceId: { in: stepped.map((r) => r.id) }, auto: true, kind: 'REMINDER' }, select: { invoiceId: true, step: true } }),
-    ]);
-    const stopped = new Set(suspended.map((a) => a.id));
-    /* The latest automatic step each invoice has had. One the code cannot read counts as the latest of all: nothing more goes. */
-    const latest = new Map<string, number>();
-    for (const s of had) latest.set(s.invoiceId, Math.max(latest.get(s.invoiceId) ?? -Infinity, stepOffset(s.step) ?? Infinity));
-    return stepped.filter((r) => !stopped.has(r.accountId) && (latest.get(r.id) ?? -Infinity) < stepOffset(r.step)!);
+    const due: Due[] = [];
+    const size = 500;
+    let after: { dueDate: Date; id: string } | undefined;
+    while (due.length < MOST_AT_ONCE) {
+      const rows: Array<{ id: string; accountId: string; issueDate: Date | null; dueDate: Date | null; renewalFor: string | null }> = await db.billingInvoice.findMany({
+        where: {
+          ...(only ? { accountId: { in: only } } : {}),
+          ...(after && { OR: [{ dueDate: { gt: after.dueDate } }, { dueDate: after.dueDate, id: { gt: after.id } }] }),
+          status: 'ISSUED', remindersOff: false, paymentReviewId: null,
+          issueDate: { gte: since }, reminderCount: { lt: settings.cap },
+          dueDate: { gte: new Date(+now - (furthestAfter + LATE_DAYS + 1) * DAY), lte: new Date(+now + (furthestBefore + 1) * DAY) },
+        },
+        orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], take: size,
+        select: { id: true, accountId: true, issueDate: true, dueDate: true, renewalFor: true },
+      });
+      if (!rows.length) break;
+      const last = rows[rows.length - 1];
+      after = { dueDate: last.dueDate!, id: last.id };
+      const stepped = rows.flatMap(r => {
+        const step = dueStep(r, settings, now);
+        return step ? [{ id: r.id, accountId: r.accountId, renewalFor: r.renewalFor, step }] : [];
+      });
+      if (stepped.length) {
+        const accounts = [...new Set(stepped.map(r => r.accountId))];
+        const renewals = [...new Set(stepped.filter(r => r.renewalFor).map(r => r.accountId))];
+        const [paused, had, active, off, declined] = await Promise.all([
+          db.account.findMany({ where: { id: { in: accounts }, suspendedAt: { not: null } }, select: { id: true } }),
+          db.billingInvoiceSend.findMany({ where: { invoiceId: { in: stepped.map(r => r.id) }, auto: true, kind: 'REMINDER' }, select: { invoiceId: true, step: true } }),
+          renewals.length ? db.subscription.findMany({ where: { accountId: { in: renewals }, status: 'active', cancelAtPeriodEnd: false }, select: { accountId: true, currentPeriodEnd: true } }) : [],
+          renewals.length ? db.billingReminderPreference.findMany({ where: { accountId: { in: renewals }, renewals: false }, select: { accountId: true } }) : [],
+          renewals.length ? db.renewalFollowUp.findMany({ where: { accountId: { in: renewals }, cycle: { in: stepped.map(r => 'renewal:' + r.renewalFor) }, refusedAt: { not: null } }, select: { accountId: true, cycle: true } }) : [],
+        ]);
+        const stopped = new Set(paused.map(a => a.id));
+        const ends = new Map(active.map(s => [s.accountId, s.currentPeriodEnd && istDay(s.currentPeriodEnd)]));
+        for (const p of off) ends.delete(p.accountId);
+        for (const f of declined) if ('renewal:' + ends.get(f.accountId) === f.cycle) ends.delete(f.accountId);
+        const latest = new Map<string, number>();
+        for (const s of had) latest.set(s.invoiceId, Math.max(latest.get(s.invoiceId) ?? -Infinity, stepOffset(s.step) ?? Infinity));
+        for (const r of stepped) {
+          if (stopped.has(r.accountId) || (r.renewalFor && ends.get(r.accountId) !== r.renewalFor)) continue;
+          if ((latest.get(r.id) ?? -Infinity) < stepOffset(r.step)!) due.push({ id: r.id, accountId: r.accountId, step: r.step });
+          if (due.length === MOST_AT_ONCE) break;
+        }
+      }
+      if (rows.length < size) break;
+    }
+    return due;
   });
+}
+
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const reminderRevision = (current: Reminders) => digest(current);
+
+// Return totals only. A different invoice at the same count must invalidate the review.
+export async function reviewReminders(current: Reminders, proposed: Reminders, now = new Date(), db: ReminderDb = platformPrisma) {
+  const day = istDay(now);
+  const rows = proposed.on ? await dueReminders(proposed, now, undefined, db) : [];
+  return {
+    day, count: rows.length, limit: MOST_AT_ONCE,
+    before: rows.filter(r => r.step.startsWith('before:')).length,
+    due: rows.filter(r => r.step === 'due').length,
+    after: rows.filter(r => r.step.startsWith('after:')).length,
+    review: digest([current, proposed, day, rows]),
+  };
 }
 
 /** For Invoice settings: how many invoices the job would mail today as things are saved, and how many it would if it were on. */
@@ -132,7 +169,8 @@ export async function reminderForecast(settings: Reminders, now = new Date()): P
 export type InvoiceReminderRun = { sent: number; skipped: number; failed: number; why?: 'OFF' | 'OUTSIDE_HOURS' | 'STOPPED' };
 
 /** One pass (`only`: just these accounts, for tests). */
-export async function runInvoiceReminders(now = new Date(), only?: string[]): Promise<InvoiceReminderRun> {
+export async function runInvoiceReminders(at?: Date, only?: string[]): Promise<InvoiceReminderRun> {
+  const now = at ?? new Date();
   const out: InvoiceReminderRun = { sent: 0, skipped: 0, failed: 0 };
   const { reminders } = await invoicing();
   /* Exactly `true`, and a first-switched-on time on record: anything else is off. */
@@ -148,7 +186,9 @@ export async function runInvoiceReminders(now = new Date(), only?: string[]): Pr
     }
     try {
       /* Reads the invoice again and refuses unless it is still issued and its reminders still on. */
-      const r = await sendInvoiceEmail(inv.id, { kind: 'REMINDER', step: inv.step, auto: true, userId: null, reminderAt: now });
+      const reminderAt = at ?? new Date();
+      if (!inSendingHours(reminderAt) || istDay(reminderAt) !== istDay(now)) break;
+      const r = await sendInvoiceEmail(inv.id, { kind: 'REMINDER', step: inv.step, auto: true, userId: null, reminderAt });
       if (r.sent) out.sent += 1;
       else out.skipped += 1;
     } catch (e) {

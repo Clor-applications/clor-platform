@@ -91,14 +91,8 @@ export const formatNumber = (prefix: string, fy: string, n: number) => `${prefix
 
 export type InvoicingInput = { prefix?: string; dueDays?: number; footer?: string | null; address?: string | null; nextNumber?: number | null; renewalsOn?: boolean; renewalDaysBefore?: number; remindersOn?: boolean; reminderDaysBefore?: number[]; reminderOnDueDate?: boolean; reminderDaysAfter?: number[]; reminderCap?: number };
 
-/** Save the numbering and wording. `nextNumber` sets where this year's series carries on (never backwards past an issued one). */
-export async function saveInvoicing(input: InvoicingInput, userId: string) {
+export function reminderProblems(input: InvoicingInput) {
   const problems: string[] = [];
-  const prefix = input.prefix == null ? undefined : String(input.prefix).trim().toUpperCase();
-  if (prefix !== undefined && !/^[A-Z0-9]{1,6}$/.test(prefix)) problems.push('The prefix is 1 to 6 capital letters or digits, like CLOR.');
-  if (input.dueDays != null && !(Number.isInteger(input.dueDays) && input.dueDays >= 0 && input.dueDays <= 90)) problems.push('Payment is due within 0 to 90 days.');
-  if (input.nextNumber != null && !(Number.isInteger(input.nextNumber) && input.nextNumber >= 1 && input.nextNumber <= 99999)) problems.push('The next number is a whole number from 1.');
-  if (input.renewalDaysBefore != null && !(Number.isInteger(input.renewalDaysBefore) && input.renewalDaysBefore >= 0 && input.renewalDaysBefore <= 30)) problems.push('Renewal invoices go out 0 to 30 days before the period ends.');
   const L = REMINDER_LIMITS;
   if (input.remindersOn != null && typeof input.remindersOn !== 'boolean') problems.push('Say whether reminders are on: yes or no.');
   if (input.reminderOnDueDate != null && typeof input.reminderOnDueDate !== 'boolean') problems.push('Say whether to remind on the due date: yes or no.');
@@ -108,6 +102,30 @@ export async function saveInvoicing(input: InvoicingInput, userId: string) {
     problems.push(`Reminders after the due date: at most ${L.after.entries}, each a whole number of days from 1 to ${L.after.max}, no day twice.`);
   if (input.reminderCap != null && !(Number.isInteger(input.reminderCap) && input.reminderCap >= L.cap.min && input.reminderCap <= L.cap.max))
     problems.push(`One invoice gets at most ${L.cap.min} to ${L.cap.max} reminders.`);
+  return problems;
+}
+
+// Preserve the original start time when paused. First activation is stamped only on save.
+export function proposedReminders(current: Reminders, input: InvoicingInput): Reminders {
+  return {
+    on: input.remindersOn ?? current.on,
+    daysBefore: input.reminderDaysBefore != null ? [...input.reminderDaysBefore].sort((a, b) => b - a) : current.daysBefore,
+    onDueDate: input.reminderOnDueDate ?? current.onDueDate,
+    daysAfter: input.reminderDaysAfter != null ? [...input.reminderDaysAfter].sort((a, b) => a - b) : current.daysAfter,
+    cap: input.reminderCap ?? current.cap,
+    since: current.since,
+  };
+}
+
+/** Save the numbering and wording. `nextNumber` sets where this year's series carries on (never backwards past an issued one). */
+export async function saveInvoicing(input: InvoicingInput, userId: string, review?: string) {
+  const problems: string[] = [];
+  const prefix = input.prefix == null ? undefined : String(input.prefix).trim().toUpperCase();
+  if (prefix !== undefined && !/^[A-Z0-9]{1,6}$/.test(prefix)) problems.push('The prefix is 1 to 6 capital letters or digits, like CLOR.');
+  if (input.dueDays != null && !(Number.isInteger(input.dueDays) && input.dueDays >= 0 && input.dueDays <= 90)) problems.push('Payment is due within 0 to 90 days.');
+  if (input.nextNumber != null && !(Number.isInteger(input.nextNumber) && input.nextNumber >= 1 && input.nextNumber <= 99999)) problems.push('The next number is a whole number from 1.');
+  if (input.renewalDaysBefore != null && !(Number.isInteger(input.renewalDaysBefore) && input.renewalDaysBefore >= 0 && input.renewalDaysBefore <= 30)) problems.push('Renewal invoices go out 0 to 30 days before the period ends.');
+  problems.push(...reminderProblems(input));
   if (problems.length) throw new PaymentsError('Check the invoice settings.', 400, problems);
   return outsideTenant('billing: save invoice settings', () =>
     platformPrisma.$transaction(async (tx) => {
@@ -123,16 +141,15 @@ export async function saveInvoicing(input: InvoicingInput, userId: string) {
       if (input.address !== undefined) next.address = str(input.address, 400);
       if (input.renewalsOn !== undefined || input.renewalDaysBefore != null) next.renewals = { on: input.renewalsOn ?? cur.renewals.on, daysBefore: input.renewalDaysBefore ?? cur.renewals.daysBefore };
       if (input.remindersOn != null || input.reminderDaysBefore != null || input.reminderOnDueDate != null || input.reminderDaysAfter != null || input.reminderCap != null) {
-        const on = input.remindersOn ?? cur.reminders.on;
-        next.reminders = {
-          on,
-          daysBefore: input.reminderDaysBefore != null ? [...input.reminderDaysBefore].sort((a, b) => b - a) : cur.reminders.daysBefore,
-          onDueDate: input.reminderOnDueDate ?? cur.reminders.onDueDate,
-          daysAfter: input.reminderDaysAfter != null ? [...input.reminderDaysAfter].sort((a, b) => a - b) : cur.reminders.daysAfter,
-          cap: input.reminderCap ?? cur.reminders.cap,
-          /* Stamped the first time it is switched on, and never moved: switching off and on again does not reach back. */
-          since: cur.reminders.since ?? (on ? new Date().toISOString() : null),
-        };
+        const nextRules = proposedReminders(cur.reminders, input);
+        // HTTP changes must match the schedule and invoices reviewed by Billing.
+        // Check under the same settings lock used by every settings writer.
+        if (review !== undefined) {
+          const { reviewReminders } = await import('./invoiceReminders.js');
+          if (!review || (await reviewReminders(cur.reminders, nextRules, new Date(), tx)).review !== review)
+            throw new PaymentsError('The settings or matching invoices changed. Reload the schedule and review it again.', 409);
+        }
+        next.reminders = { ...nextRules, since: nextRules.since ?? (nextRules.on ? new Date().toISOString() : null) };
       }
       if (input.nextNumber != null) {
         const used = cur.counters[fy] || 0;

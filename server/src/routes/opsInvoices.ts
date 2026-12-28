@@ -11,14 +11,14 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { PaymentsError } from '../billing/providers.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { createDraft, deleteDraft, getInvoice, invoiceSettlement, isOverdue, issueInvoice, listInvoices, markInvoicePaid, payToFor, suggestedLines, buyerFor, updateDraft, voidInvoice, INVOICE_STATUSES } from '../billing/invoices.js';
-import { financialYear, formatNumber, invoicing, saveBooksLink, saveInvoicing } from '../billing/invoicing.js';
+import { financialYear, formatNumber, invoicing, proposedReminders, reminderProblems, saveBooksLink, saveInvoicing } from '../billing/invoicing.js';
 import { autoSend, booksChoices, sendToBooks, testBooks } from '../billing/booksConnector.js';
 import { onlinePayment } from '../billing/payLinks.js';
 import { invoiceSends, lastSends, recipientFor, sendInvoiceEmail, type SendKind, type SendResult } from '../billing/invoiceEmail.js';
 import { followUps, recordFollowUp, querySchema as followUpQuery, updateSchema as followUpUpdate } from '../billing/renewalWork.js';
 import { renewalPrices } from '../billing/renewalPricing.js';
 import { dueRenewals, RENEWAL_PAGE_SIZE, runRenewals } from '../billing/renewals.js';
-import { reminderForecast } from '../billing/invoiceReminders.js';
+import { reminderForecast, reminderRevision, reviewReminders } from '../billing/invoiceReminders.js';
 import { changesFor, saveSelfServe, selfServeSettings, takeBack } from '../billing/selfServe.js';
 import { activeAddOns } from '../billing/addOns.js';
 import { endAddOn } from '../billing/selfServeApps.js';
@@ -378,7 +378,7 @@ opsInvoicesRouter.get('/ops/invoicing', (_req, res) =>
     const booksOrg = s.books.orgId ? await platformPrisma.org.findUnique({ where: { id: s.books.orgId }, select: { name: true } }) : null;
     const booksAccount = s.books.accountId ? await platformPrisma.account.findUnique({ where: { id: s.books.accountId }, select: { name: true, code: true } }) : null;
     const booksBranch = s.books.branchId ? await platformPrisma.branch.findUnique({ where: { id: s.books.branchId }, select: { branchName: true } }) : null;
-    res.json({
+    res.set('Cache-Control', 'private, no-store').json({
       prefix: s.prefix,
       dueDays: s.dueDays,
       footer: s.footer,
@@ -390,7 +390,7 @@ opsInvoicesRouter.get('/ops/invoicing', (_req, res) =>
       manualPayments: Boolean(manual?.enabled),
       renewals: s.renewals,
       /* Automatic reminders, and how many invoices they would mail today: as saved, and if they were on. */
-      reminders: s.reminders,
+      reminders: s.reminders, reminderRevision: reminderRevision(s.reminders),
       /* Seats customers add themselves (billing/selfServe.ts): off until switched on here. */
       selfServe: await selfServeSettings(),
       ...(await reminderForecast(s.reminders)),
@@ -408,15 +408,35 @@ const settingsBody = z.object({ prefix: z.string().max(10).optional(), dueDays: 
   reminderOnDueDate: z.boolean().optional(),
   reminderDaysAfter: z.array(z.number()).max(50).optional(),
   reminderCap: z.number().optional(),
+  reminderReview: z.string().length(64).optional(),
 });
+const previewBody = settingsBody.pick({
+  remindersOn: true, reminderDaysBefore: true, reminderOnDueDate: true, reminderDaysAfter: true, reminderCap: true,
+}).extend({ revision: z.string().length(64) }).strict();
+
+opsInvoicesRouter.post('/ops/invoicing/reminders/preview', ...BILLING, (req: Request, res) =>
+  outsideTenant('ops: review the invoice reminder schedule', async () => {
+    const parsed = previewBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the reminder settings.' });
+    const problems = reminderProblems(parsed.data);
+    if (problems.length) return res.status(400).json({ error: 'Check the invoice settings.', problems });
+    const { reminders } = await invoicing();
+    if (reminderRevision(reminders) !== parsed.data.revision)
+      return res.status(409).json({ error: 'Another person changed the reminder settings. Reload the schedule before continuing.' });
+    const proposed = proposedReminders(reminders, parsed.data);
+    res.set('Cache-Control', 'private, no-store').json(await reviewReminders(reminders, proposed));
+  }),
+);
+
 opsInvoicesRouter.put('/ops/invoicing', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: save invoice settings', async () => {
     const parsed = settingsBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Check the invoice settings.' });
     try {
-      const saved = await saveInvoicing(parsed.data, req.auth!.userId);
+      const { reminderReview, ...input } = parsed.data;
+      const saved = await saveInvoicing(input, req.auth!.userId, reminderReview ?? '');
       /* Switching the automatic reminders on or off is on the log in so many words: it decides whether customers are written to. */
-      await audit(req, 'INVOICE_SETTINGS_CHANGED', {}, { changed: Object.keys(parsed.data), ...(parsed.data.remindersOn !== undefined ? { remindersOn: saved.reminders.on, remindersSince: saved.reminders.since } : {}) });
+      await audit(req, 'INVOICE_SETTINGS_CHANGED', {}, { changed: Object.keys(input), ...(parsed.data.remindersOn !== undefined ? { remindersOn: saved.reminders.on, remindersSince: saved.reminders.since } : {}) });
       res.json({ ok: true });
     } catch (e) {
       return refused(res, e);
