@@ -84,7 +84,7 @@ describe('the lists across every account', () => {
       total: 1,
       page: 0,
       pageSize: 50,
-      users: [{ id: 'u1', name: 'Rahul Iyer', email: 'rahul@riyerca.in', accounts: [{ id: 'a1', name: 'A' }, { id: 'a2', name: 'B' }, { id: 'a3', name: 'C' }], companies: 4, role: 'ADMIN', signIn: { method: 'password', twoFactor: true }, lastLoginAt: null, status: 'never' }],
+      users: [{ id: 'u1', name: 'Rahul Iyer', email: 'rahul@riyerca.in', accounts: [{ id: 'a1', name: 'A' }, { id: 'a2', name: 'B' }, { id: 'a3', name: 'C' }], companies: 4, role: 'ADMIN', signIn: { method: 'password', twoFactor: true, authenticator: true }, lastLoginAt: null, status: 'never' }],
     });
     render(<Users openAccount={() => {}} />);
     const row = (await screen.findByText('Rahul Iyer')).closest('tr');
@@ -94,6 +94,39 @@ describe('the lists across every account', () => {
     expect(row).toHaveTextContent('Never signed in');
     fireEvent.change(screen.getByLabelText('Sign-in'), { target: { value: 'twofactor' } });
     await waitFor(() => expect(api.opsUsers).toHaveBeenLastCalledWith(expect.objectContaining({ signIn: 'twofactor', page: 0 })));
+  });
+
+  it('uses just the checked directory rows and asks for a fresh review after a change', async () => {
+    const users = ['Anita', 'Bina', 'Chitra'].map((name, i) => ({
+      id: 'u' + i, name, email: name + '@example.test', accounts: [{ id: 'a1', name: 'Practice' }], companies: 1,
+      role: 'ADMIN', signIn: { method: 'password', sms: true, twoFactor: true, authenticator: false }, status: 'active',
+    }));
+    const data = { users, total: 53, page: 0, pageSize: 50, checkedAt: '2026-12-01T18:31:00Z', exportReview: { all: 'list', page: 'first' } };
+    api.opsUsers.mockResolvedValueOnce(data).mockRejectedValueOnce({ status: 409 }).mockResolvedValue({ ...data, users: [...users] });
+    render(<Users openAccount={vi.fn()} />);
+    const first = await screen.findByRole('checkbox', { name: 'Select Anita' });
+    expect(first.closest('tr')).toHaveTextContent(/SMS/);
+    expect(first.closest('tr')).not.toHaveTextContent(/authenticator/);
+    expect(screen.getByText(/Checked.*2 Dec 2026.*IST/)).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Chitra' }));
+    fireEvent.click(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    const dialog = screen.getByRole('dialog', { name: 'Export 2 selected users?' });
+    expect(dialog).not.toHaveTextContent(/every page/);
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download CSV' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh results' }));
+    expect(api.opsUsers).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      exportScope: 'selected', page: 0, exportCount: 53, reviewedVersion: 'first', positions: '0,2',
+    }));
+    expect(await screen.findByRole('checkbox', { name: 'Select Anita' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(screen.getByLabelText(/This page only/)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/All matching rows/));
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await waitFor(() => expect(api.opsUsers).toHaveBeenLastCalledWith(expect.objectContaining({
+      exportScope: 'all', exportCount: 53, reviewedVersion: 'list',
+    })));
   });
 
   it('Access refused: today’s counts, the plain reason with its app and the request ID', async () => {
