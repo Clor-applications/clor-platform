@@ -1,3 +1,4 @@
+import { activityKind, describeActivityLink } from './workspace/activityNotice.js';
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { exclusive, leaseFor } from './jobLease.js';
 import { registerJob } from './jobRegistry.js';
@@ -37,7 +38,10 @@ export async function notificationInbox(orgId: string, userId: string, take: num
     if (!latest.has(key)) latest.set(key, unread.has(key) ? { ...row, readAt: null } : row);
     if (latest.size === take) break;
   }
-  return { rows: [...latest.values()], unread: unread.size };
+  // Preserve stored identities for deduplication and read receipts in both inboxes.
+  const items = [...latest.values()].map(row => row.kind === activityKind
+    ? { ...row, ...describeActivityLink(orgId, row.linkJson) } : row);
+  return { rows: items, unread: unread.size };
 }
 
 /** Users of the organisation holding this permission (MODULE::Resource::ACTION), or any ADMIN role. */
