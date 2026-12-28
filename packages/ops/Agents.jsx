@@ -9,6 +9,7 @@ import { Err, Loading, errorWords, when } from './kit';
 import { EnquiryDesk } from './Enquiries';
 import { FinanceDesk } from './OpsAssistants';
 import { interpretRequest, names } from './teamRequest';
+import { largestQueue, planReport } from './teamModel';
 
 const primary = 'ws-btn ws-btn--primary';
 const quiet = 'ws-btn ws-btn--quiet';
@@ -26,8 +27,7 @@ const hints = {
 const list = Object.keys(labels);
 const defaultQuestion = empty.starter;
 
-function match(text, checks) {
-  const intent = interpretRequest(text);
+function match(intent, checks) {
   if (!intent.queues) return { error: intent.error || 'Ask about the work assigned to this agent.' };
   const selected = checks.filter(k => intent.queues.includes(k));
   if (!selected.length || (intent.queues.length !== list.length && selected.length !== intent.queues.length)) {
@@ -107,12 +107,14 @@ function Summary({ agent, rows, enabled }) {
   </div>;
 }
 
-function Report({ agent, rows, go }) {
+function Report({ agent, rows, go, view }) {
+  const largest = view === 'largest' && largestQueue(rows.map(row => ({ key: row.check, count: row.count })));
   const focus = rows.find(r => r.count >= agent.threshold);
   const delayed = rows.some(r => r.delayed);
   const unassigned = rows.some(r => r.count === null && !r.delayed);
   return <div className="grid gap-3">
     <div className="ws-card-blurb" role="status">
+      {largest && <p>{(delayed || unassigned) && 'Among current checks only · '}{largest}</p>}
       {focus && <p>{hints[focus.check]}</p>}
       {delayed && <p>Check overdue. In Delegate work, choose Run checks now. Then ask again.</p>}
       {unassigned && <p>Not delegated. Confirm with the Ops owner whether these checks should run. Leave intentional limits in place.</p>}
@@ -165,7 +167,7 @@ function Builder({ team, original, go }) {
     update({ checks: draft.checks.includes(check) ? draft.checks.filter(k => k !== check) : [...draft.checks, check] });
   }
   const prompt = draft.starter.trim() || defaultQuestion;
-  const plan = match(prompt, draft.checks);
+  const plan = match(interpretRequest(prompt), draft.checks);
   async function save(e) {
     e.preventDefault();
     if (busy || saved || conflict) return;
@@ -266,28 +268,34 @@ function AgentChat({ team, agent, go, me }) {
   const tools = { sales: 'Prepare sales follow-ups', support: 'Review support enquiries', finance: 'Prepare reminders' };
   const [question, setQuestion] = useState('');
   const [reply, setReply] = useState(null);
-  const [retry, setRetry] = useState('');
+  const [retry, setRetry] = useState(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const current = useCurrentReport(reply || team.latest);
   const scheduled = agent.schedule === 'every15m' && !reply && current?.results.find(r => r.id === agent.id);
   const enabled = team.enabled && agent.schedule !== 'paused';
-  async function ask(text) {
+  async function ask(text, previousIntent) {
     if (!enabled || busy) return;
-    const plan = match(text, agent.checks);
+    const next = previousIntent || planReport(text, reply?.rows.map(row => row.check));
     setReply(null);
-    setRetry('');
-    if (plan.error) return setProblem(plan.error);
-    setBusy(true);
+    setRetry(null);
+    let intent;
     setProblem('');
     try {
+      if (next instanceof Promise) setBusy(true);
+      intent = next instanceof Promise ? await next : next;
+      const plan = match(intent, agent.checks);
+      if (plan.error) return setProblem(plan.error);
+      if (intent.compare) return setProblem('Use My AI team to compare with this morning.');
+      setBusy(true);
       const result = await opsAgentReport(agent.id);
       if (team.revision !== result.revision) return setProblem('Settings changed. Reopen the agent for the latest instructions.');
-      setReply({ text, at: result.at, expiresAt: result.expiresAt, rows: result.results[0].rows.filter(r => plan.selected.includes(r.check)) });
+      setReply({ text, view: intent.view, source: intent.source, at: result.at, expiresAt: result.expiresAt,
+        rows: result.results[0].rows.filter(r => plan.selected.includes(r.check)) });
       setQuestion('');
     } catch (e) {
       setProblem(errorWords(e, 'check this queue'));
-      if (![403, 404, 409].includes(e?.status)) setRetry(text);
+      if (![403, 404, 409].includes(e?.status)) setRetry({ text, intent });
     }
     finally { setBusy(false); }
   }
@@ -303,11 +311,11 @@ function AgentChat({ team, agent, go, me }) {
           <button className={quiet + ' justify-self-start'} disabled={busy} onClick={() => ask(agent.starter || defaultQuestion)}>{agent.starter || defaultQuestion}</button>
           <form className="flex gap-2" onSubmit={e => { e.preventDefault(); ask(question); }}>
             <input className="ui-input min-w-0 flex-1" aria-label="Agent question" disabled={busy} value={question} maxLength={300}
-              onChange={e => { setQuestion(e.target.value); setRetry(''); }} placeholder="Ask about a queue or request a summary" />
+              onChange={e => { setQuestion(e.target.value); setRetry(null); }} placeholder="Ask about a queue or request a summary" />
             <button className={primary} disabled={busy || !question.trim()}>{busy ? 'Checking…' : 'Ask'}</button>
           </form>
         </> : <p>{team.enabled ? 'This report is paused. Edit the agent to resume.' : 'Enable internal assistants in My AI team to run checks.'}</p>}
-        <Err onRetry={retry ? () => ask(retry) : null}>{problem}</Err>
+        <Err onRetry={retry ? () => ask(retry.text, retry.intent) : null}>{problem}</Err>
       </div>
     </Panel>
     {enabled && agent.checks.some(k => tools[k]) && <>
@@ -320,8 +328,8 @@ function AgentChat({ team, agent, go, me }) {
       {(work === 'support' || work === 'sales') && <EnquiryDesk kind={work} go={go} me={me} />}
     </>}
     {enabled && !busy && !problem && <>
-      {reply && current && <Panel title={reply.text} action={<span className="ws-item-sub">{when(reply.at)} IST</span>}>
-        <Report agent={agent} rows={reply.rows} go={go} />
+      {reply && current && <Panel title={reply.text} action={<span className="ws-item-sub">{reply.source && reply.source + ' · '}{when(reply.at)} IST</span>}>
+        <Report agent={agent} view={reply.view} rows={reply.rows} go={go} />
       </Panel>}
       {scheduled && <Panel title="Last scheduled report" action={<span className="ws-item-sub">{when(current.at)} IST</span>}>
         <Report agent={agent} rows={scheduled.rows} go={go} />
@@ -345,7 +353,7 @@ function AgentPage({ go, id, create, editing, me }) {
   const selected = data.agents.find(a => a.id === id);
   if (id && !selected) return <p role="alert">Agent unavailable. <button className="ops-link" onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button></p>;
   if (create || editing) return <Builder team={data} original={selected} go={go} />;
-  if (selected) return <AgentChat team={data} agent={selected} go={go} me={me} />;
+  if (selected) return <AgentChat key={selected.id} team={data} agent={selected} go={go} me={me} />;
   return <>
     <AiHeader title="Agents" create={() => go('createAgent')}>
       <button type="button" className={quiet} disabled={refreshing} onClick={reload}>

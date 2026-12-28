@@ -97,7 +97,9 @@ The approved answers and follow-up prompts live in `packages/platform/clorKnowle
 
 ### AI manager
 
-Open **Ops → AI Workspace → My AI team** as an owner with internal assistants enabled. The manager combines current queue counts, the morning comparison and today's task activity. It interprets English requests in the browser using a fixed set of topics. It does not send the question to a model, keep a transcript or search by customer name. The report shows which queues matched and when they were checked.
+Open **Ops → AI → My AI team** as an owner with internal assistants enabled. Ask which queues are busiest, then ask “Why that first?” to see the priority rule for the selected queues. Counts come from the Ops report. Agent conversations stay within the agent’s assigned checks.
+
+Direct requests, product answers and refusals use local rules. For unmatched questions, the manager and agent chat can use an installed browser language model. Only the question and previous queue keys go to the on-device session. The model selects queues and a report view. Ops validates both and discards the session. Invalid or slow responses lead to a clarification. On devices without a ready model, a small local example matcher handles common phrases without a download. The report labels these two paths **On-device AI** and **Local match**. Neither path sends a question to a server, saves a transcript or authorises actions.
 
 | Request | What to expect |
 | --- | --- |

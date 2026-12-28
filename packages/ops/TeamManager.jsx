@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { ArrowUp, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
 import { Reference } from './Knowledge';
 import { day, when } from './kit';
-import { interpretRequest, names } from './teamRequest';
+import { names } from './teamRequest';
+import { largestQueue, planReport } from './teamModel';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const primary = 'ws-btn ws-btn--primary ws-btn--small';
@@ -13,6 +14,16 @@ const examples = [
   [ChartNoAxesCombined, 'Since morning', 'What changed since morning?'],
   [ScanEye, 'Agent activity', 'What are agents monitoring?'],
 ];
+const reasons = {
+  incidents: 'A critical alert may affect several customers. Check its impact first.',
+  support: 'An urgent ticket is waiting. Check the oldest one first.',
+  reviews: 'Verify payment evidence before asking for payment again.',
+  onboarding: 'A setup issue can block a customer’s first sign-in.',
+  trial: 'Check the trial deadline and any promised follow-up.',
+  renewal: 'Check the expiry date before access is interrupted.',
+  sales: 'A sales follow-up is due. Check the last contact first.',
+  finance: 'Check payment status and holds before preparing a reminder.',
+};
 const desks = {
   incidents: ['incidents', 'alerts', 'Check alerts'],
   support: ['support', 'tickets', 'Open oldest ticket'],
@@ -60,17 +71,25 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   const [plan, setPlan] = useState(null);
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState('');
-  const busy = running || locked;
+  const [thinking, setThinking] = useState(false);
+  const busy = thinking || running || locked;
   const rows = (plan?.queues || []).map(key => ({ key, ...managerRow(key, inbox, assignments, steps, go) }));
   const selected = rows.filter(r => r.delegated).map(r => r.key);
   const monitoring = rows.reduce((n, r) => n + (assignments.report.find(a => a.agent === r.key)?.watching || 0), 0);
   const first = rows.find(r => r.count > 0 && r.action) || rows.find(r => r.count > 0);
   const { brief } = inbox.data;
   const hasMetrics = rows.some(r => r.count !== undefined && !r.delegated);
-  function ask(words) {
+  const largest = plan?.view === 'largest' && largestQueue(rows);
+  async function ask(words) {
     if (busy || !words.trim()) return;
     setDone('');
-    setPlan(interpretRequest(words, plan?.queues));
+    const next = planReport(words, plan?.queues);
+    if (next instanceof Promise) {
+      setThinking(true);
+      setPlan(null);
+      try { setPlan(await next); }
+      finally { setThinking(false); }
+    } else setPlan(next);
     setQuery('');
   }
   async function dispatch() {
@@ -95,7 +114,8 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
         value={query} onChange={e => setQuery(e.target.value)} />
       <button className={primary} type="submit" disabled={!query.trim() || busy} aria-label="Ask manager"><ArrowUp size={18} aria-hidden="true" /></button>
     </form>
-    {!rows.length && <div className="ai-prompts">
+    {thinking && <p role="status">Checking your question…</p>}
+    {!thinking && !rows.length && <div className="ai-prompts">
       {examples.map(([Icon, label, words]) => <button type="button" key={words} title={words} disabled={busy} onClick={() => ask(words)}>
         <Icon size={15} aria-hidden="true" />{label}
       </button>)}
@@ -104,10 +124,12 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
     {plan?.error && <p role="status">{plan.error} No changes made.</p>}
     {rows.length > 0 && <div className="grid gap-2" aria-label="Manager report" role="region">
       <div className="flex flex-wrap gap-2 justify-between items-center">
-        <strong role="status">{first ? 'Start with ' + names[first.key] + ' · ' + first.count + ' open' :
-          rows.every(r => r.count === undefined) ? 'These checks are off.' : selected.length && assignments.delayed ? 'Team checks overdue. Run a fresh check.' : monitoring ? monitoring + ' with agents. Nothing for you to review.' : 'No open items in the enabled queues shown.'}</strong>
+        <strong role="status">{largest || (first ? 'Start with ' + names[first.key] + ' · ' + first.count + ' open' :
+          rows.every(r => r.count === undefined) ? 'These checks are off.' : selected.length && assignments.delayed ? 'Team checks overdue. Run a fresh check.' : monitoring ? monitoring + ' with agents. Nothing for you to review.' : 'No open items in the enabled queues shown.')}</strong>
         <button className={quiet} type="button" disabled={busy} onClick={() => { setPlan(null); setDone(''); setQuery(''); }}>Clear report</button>
       </div>
+      {plan.source && <span className="ws-item-sub">{plan.source}</span>}
+      {first && plan.view === 'reason' && <p>{reasons[first.key]}</p>}
       {hasMetrics && <p className="ws-item-sub">Queue counts at {when(brief.current.at)} IST
         {plan.compare && (brief.morning ? ' · Compared with ' + when(brief.morning.at) : ' · Morning snapshot pending')}</p>}
       {selected.length > 0 && <p className="ws-item-sub">Task activity today · IST · {assignments.delayed ? 'Team checks overdue' : 'Last full check ' + when(assignments.lastRun)}</p>}

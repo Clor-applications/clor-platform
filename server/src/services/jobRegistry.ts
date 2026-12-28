@@ -58,6 +58,16 @@ export function noteWorker(worker: string, leaseMs: number) {
 /** Every worker a wake on this instance has seen a registered job ask for, with its period (its lease). */
 export const knownWorkers = () => [...workers].map(([worker, w]) => ({ worker, ...w }));
 
+/**
+ * Extra starts from timers, deploys or a scheduler wake can be close together.
+ * A lease may run less often than its parent job. Use the longer interval.
+ * Same-name jobs are known even before this instance's first wake.
+ */
+export function workerIntervalMs(worker: string) {
+  const observed = workers.get(worker);
+  return Math.max(observed?.periodMs ?? 0, jobs.get(observed?.job ?? worker)?.everyMs ?? 0);
+}
+
 export type JobRun = { name: string; ok: boolean; ms: number; error?: string; timedOut?: boolean; skipped?: boolean };
 
 /** How many ticks run at once in one wake. JOBS_CONCURRENCY overrides (1 to 16). */

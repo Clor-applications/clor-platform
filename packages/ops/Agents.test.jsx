@@ -164,3 +164,52 @@ it('clears the directory count on expiry and distinguishes late checks from unas
     expect(card.queryByText(/Urgent tickets · 6/)).toBeNull();
   } finally { clock.mockRestore(); }
 });
+
+it('checks model-selected work against the agent assignment before loading a report', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce('{"queues":["sales"],"view":"current"}')
+    .mockResolvedValueOnce('{"queues":["support"],"view":"largest"}');
+  vi.stubGlobal('LanguageModel', { availability: async () => 'available', create: async () => ({ prompt, destroy: vi.fn() }) });
+  try {
+    opsAgentReport.mockResolvedValue(report([{ check: 'support', count: 3 }]));
+    render(<Agents go={vi.fn()} id="support" />);
+    await screen.findByLabelText('Agent question');
+    change('Agent question', 'How is our pipeline looking?');
+    fireEvent.click(button('Ask'));
+    expect(await screen.findByText(/Choose a check assigned/)).toBeVisible();
+    expect(opsAgentReport).not.toHaveBeenCalled();
+    change('Agent question', 'Who is still waiting for help?');
+    fireEvent.click(button('Ask'));
+    expect(await screen.findByText('Urgent tickets · 3 open')).toBeVisible();
+    expect(screen.getByText(/On-device AI/)).toBeVisible();
+    expect(opsAgentReport).toHaveBeenCalledExactlyOnceWith('support');
+    expect(opsSaveAgent).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('keeps the selected queues on a follow-up retry and removes expired rankings', async () => {
+  const agent = { ...basic, checks: ['support', 'trial', 'finance'] };
+  opsAgents.mockResolvedValue({ ...team, agents: [agent] });
+  const fresh = report([{ check: 'support', count: 3 }, { check: 'trial', count: null, delayed: true },
+    { check: 'finance', count: 9 }]);
+  opsAgentReport.mockResolvedValueOnce(fresh).mockRejectedValueOnce(new Error('Temporary failure')).mockResolvedValueOnce(fresh);
+  render(<Agents go={vi.fn()} id="support" />);
+  await screen.findByLabelText('Agent question');
+  change('Agent question', 'Show urgent tickets and trials');
+  fireEvent.click(button('Ask'));
+  await screen.findByText('3');
+  change('Agent question', 'Which of those is largest?');
+  fireEvent.click(button('Ask'));
+  await screen.findByRole('alert');
+  fireEvent.click(button('Try again'));
+  expect(await screen.findByText('Among current checks only · Urgent tickets · 3 open')).toBeVisible();
+  expect(screen.getByText('Check overdue')).toBeVisible();
+  expect(screen.queryByText('9')).toBeNull();
+  expect(opsAgentReport).toHaveBeenCalledTimes(3);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(fresh.expiresAt));
+  try {
+    act(() => window.dispatchEvent(new Event('pageshow')));
+    expect(screen.queryByText(/3 open/)).toBeNull();
+    expect(screen.getByText(/No current report/)).toBeVisible();
+    expect(opsSaveAgent).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});
