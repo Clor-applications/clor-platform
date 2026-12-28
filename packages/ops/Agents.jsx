@@ -9,6 +9,7 @@ import { Err, Loading, errorWords, when } from './kit';
 import { EnquiryDesk } from './Enquiries';
 import { FinanceDesk } from './OpsAssistants';
 import { interpretRequest, names } from './teamRequest';
+import { largestQueue, planReport } from './teamModel';
 
 const primary = 'ws-btn ws-btn--primary';
 const quiet = 'ws-btn ws-btn--quiet';
@@ -26,8 +27,7 @@ const hints = {
 const list = Object.keys(labels);
 const defaultQuestion = empty.starter;
 
-function match(text, checks) {
-  const intent = interpretRequest(text);
+function match(intent, checks) {
   if (!intent.queues) return { error: intent.error || 'Ask about the work assigned to this agent.' };
   const selected = checks.filter(k => intent.queues.includes(k));
   if (!selected.length || (intent.queues.length !== list.length && selected.length !== intent.queues.length)) {
@@ -71,11 +71,12 @@ function AgentCard({ agent, latest, go }) {
   </section>;
 }
 
-function Report({ agent, rows, go }) {
+function Report({ agent, rows, go, view }) {
+  const largest = view === 'largest' && largestQueue(rows.map(row => ({ key: row.check, count: row.count })));
   const focus = rows.find(r => r.count >= agent.threshold);
   return <div className="grid gap-3">
-    <p className="ws-card-blurb" role="status">{focus ? hints[focus.check] :
-      rows.every(r => r.count === null) ? 'Enable these checks in Delegate work.' : 'No active check reached your review threshold.'}</p>
+    <p className="ws-card-blurb" role="status">{largest || (focus ? hints[focus.check] :
+      rows.every(r => r.count === null) ? 'Enable these checks in Delegate work.' : 'No active check reached your review threshold.')}</p>
     <ul className="ws-list">{rows.map(({ check, count }) =>
       <li className="ws-item flex-wrap justify-between gap-2" key={check}>
         <span>{labels[check]}</span>
@@ -122,7 +123,7 @@ function Builder({ team, original, go }) {
     update({ checks: draft.checks.includes(check) ? draft.checks.filter(k => k !== check) : [...draft.checks, check] });
   }
   const prompt = draft.starter.trim() || defaultQuestion;
-  const plan = match(prompt, draft.checks);
+  const plan = match(interpretRequest(prompt), draft.checks);
   async function save(e) {
     e.preventDefault();
     if (busy || saved || conflict) return;
@@ -229,15 +230,19 @@ function AgentChat({ team, agent, go, me }) {
   const enabled = team.enabled && agent.schedule !== 'paused';
   async function ask(text) {
     if (!enabled || busy) return;
-    const plan = match(text, agent.checks);
+    const next = planReport(text, reply?.rows.map(row => row.check));
     setReply(null);
-    if (plan.error) return setProblem(plan.error);
-    setBusy(true);
     setProblem('');
     try {
+      if (next instanceof Promise) setBusy(true);
+      const intent = next instanceof Promise ? await next : next;
+      const plan = match(intent, agent.checks);
+      if (plan.error) return setProblem(plan.error);
+      if (intent.compare) return setProblem('Use My AI team to compare with this morning.');
+      setBusy(true);
       const result = await opsAgentReport(agent.id);
       if (team.revision !== result.revision) return setProblem('Settings changed. Reopen the agent for the latest instructions.');
-      setReply({ text, at: result.at, rows: result.results[0].rows.filter(r => plan.selected.includes(r.check)) });
+      setReply({ text, view: intent.view, source: intent.source, at: result.at, rows: result.results[0].rows.filter(r => plan.selected.includes(r.check)) });
       setQuestion('');
     } catch (e) { setProblem(errorWords(e, 'check this queue')); }
     finally { setBusy(false); }
@@ -270,7 +275,7 @@ function AgentChat({ team, agent, go, me }) {
       {work === 'finance' && <FinanceDesk go={go} />}
       {(work === 'support' || work === 'sales') && <EnquiryDesk kind={work} go={go} me={me} />}
     </>}
-    {reply && <Panel title={reply.text} action={<span className="ws-item-sub">{when(reply.at)}</span>}><Report agent={agent} rows={reply.rows} go={go} /></Panel>}
+    {enabled && reply && <Panel title={reply.text} action={<span className="ws-item-sub">{reply.source && reply.source + ' · '}{when(reply.at)}</span>}><Report agent={agent} view={reply.view} rows={reply.rows} go={go} /></Panel>}
     {enabled && !reply && scheduled && <Panel title="Last scheduled report" action={<span className="ws-item-sub">{when(team.latest.at)}</span>}>
       <Report agent={agent} rows={scheduled.rows} go={go} />
     </Panel>}
@@ -288,7 +293,7 @@ function AgentPage({ go, id, create, editing, me }) {
   const selected = data.agents.find(a => a.id === id);
   if (id && !selected) return <p role="alert">Agent unavailable. <button className="ops-link" onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button></p>;
   if (create || editing) return <Builder team={data} original={selected} go={go} />;
-  if (selected) return <AgentChat team={data} agent={selected} go={go} me={me} />;
+  if (selected) return <AgentChat key={selected.id} team={data} agent={selected} go={go} me={me} />;
   return <>
     <AiHeader title="Agents" create={() => go('createAgent')}>
       <button type="button" className={quiet} disabled={refreshing} onClick={reload}>

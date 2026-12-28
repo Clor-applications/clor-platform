@@ -1,3 +1,4 @@
+import { workerIntervalMs } from '../jobRegistry.js';
 import { activityDelayMs } from '../workspace/activityDelivery.js';
 import { failedEmailReview } from './emailReview.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
@@ -19,9 +20,9 @@ export const READER_OFFLINE_MS = 30 * 60_000;
 type Run = { worker: string; startedAt: Date; finishedAt: Date | null; outcome: string; error: string | null };
 
 /**
- * One line per background worker. A worker's usual gap is the median gap
- * between its recent starts; it is late when its last start is more than
- * twice that ago (and at least 30 minutes). One run alone has no usual gap.
+ * Use the schedule as a floor for the median gap between recent starts.
+ * A conditional worker can have a longer natural gap. Unregistered one-off
+ * runs with no history have no expected interval.
  */
 export function workerLines(runs: Run[], now = Date.now()) {
   const by = new Map<string, Run[]>();
@@ -36,7 +37,8 @@ export function workerLines(runs: Run[], now = Date.now()) {
     const gaps: number[] = [];
     for (let i = 0; i + 1 < Math.min(list.length, 8); i += 1) gaps.push(list[i].startedAt.getTime() - list[i + 1].startedAt.getTime());
     gaps.sort((a, b) => a - b);
-    const usualGapMs = gaps.length ? gaps[Math.floor(gaps.length / 2)] : null;
+    const medianMs = gaps[Math.floor(gaps.length / 2)] ?? 0;
+    const usualGapMs = Math.max(workerIntervalMs(worker), medianMs) || null;
     const sinceMs = now - last.startedAt.getTime();
     const late = usualGapMs != null && sinceMs > Math.max(2 * usualGapMs, 30 * 60_000);
     const failedToday = list.filter((r) => r.outcome === 'FAILED' && now - r.startedAt.getTime() < DAY).length;

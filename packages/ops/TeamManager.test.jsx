@@ -183,3 +183,19 @@ it('keeps the compact section picker and the desktop tabs in sync', async () => 
   expect(picker).toHaveValue('Assistants');
   expect(await screen.findByLabelText('Ask your AI manager')).toBeVisible();
 });
+
+it('answers follow-ups from the visible counts without dispatching or drafting', async () => {
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByLabelText('Ask your AI manager');
+  ask('Show support and sales');
+  ask('Which of those is busiest?');
+  expect(report().getByRole('status')).toHaveTextContent('Urgent tickets · 2 open');
+  ask('Why that first?');
+  expect(report().getByText(/An urgent ticket is waiting/)).toBeVisible();
+  expect(report().queryByText('Finance')).toBeNull();
+  ask('Any new business opportunities?');
+  expect(await screen.findByText('Local match')).toBeVisible();
+  expect(report().getByRole('status')).toHaveTextContent('Sales · 1 open');
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+});

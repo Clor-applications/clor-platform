@@ -93,6 +93,33 @@ describe('the search box', () => {
 });
 
 describe('system health', () => {
+  it('keeps clustered starts from shortening an hourly schedule and still flags missed runs', async () => {
+    const { registerJob, noteWorker, runRegisteredJobs, clearRegisteredJobs } = await import('../services/jobRegistry.js');
+    const now = Date.now();
+    const min = 60_000;
+    const line = (worker: string, ages: number[], outcome = 'OK') => workerLines(ages.map(age => ({
+      worker, startedAt: new Date(now - age * min), finishedAt: null, outcome, error: null,
+    })), now)[0];
+    try {
+      registerJob('direct', () => {}, 60 * min);
+      expect(line('direct', [50, 54, 110, 114, 170, 174, 230, 234])).toMatchObject({ state: 'ok', usualGapMinutes: 60 });
+      expect(line('direct', [121])).toMatchObject({ state: 'late' });
+      registerJob('startExample', () => {
+        noteWorker('hourly', 54 * min);
+        noteWorker('daily', 24 * 60 * min);
+      }, 60 * min);
+      await runRegisteredJobs({ only: ['startExample'] });
+      expect(line('hourly', [50, 55, 110, 115])).toMatchObject({ state: 'ok', usualGapMinutes: 60 });
+      expect(line('hourly', [121, 126, 181, 186]).state).toBe('late');
+      expect(line('hourly', [5, 10], 'FAILED').state).toBe('failing');
+      expect(line('hourly', [121, 126], 'RUNNING').state).toBe('failing');
+      expect(line('daily', [150, 155])).toMatchObject({ state: 'ok', usualGapMinutes: 1440 });
+      expect(line('hourly', [150, 330])).toMatchObject({ state: 'ok', usualGapMinutes: 180 });
+    } finally {
+      clearRegisteredJobs();
+    }
+  });
+
   it('marks a worker late when it has gone quiet for twice its usual gap, failing when its last run failed', () => {
     const now = Date.parse('2026-11-11T12:00:00Z');
     const min = 60_000;

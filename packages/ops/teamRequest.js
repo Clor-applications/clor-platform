@@ -18,7 +18,7 @@ export const names = {
 const all = Object.keys(topics);
 const summary = /\b(?:brief(?:ing)?|priorit(?:y|ies|ise|ize)|attention|daily report|what did (?:the team|you) do|overview|summary|summari[sz]e|everything|all (?:teams?|agents?|queues?|work)|changed|since (?:this )?morning|most important|urgent|pending|what(?:s| is)? (?:next|first|waiting)|what should i|what do i need|what do we need|what is on my plate|whats on my plate|where should i start|how did we do|start my day|how (?:are we|is the team) doing)\b/;
 const unsafe = /\b(?:send|sent|contact|notify|message|call|whatsapp|sms|stop|approve|accept|reject|charge|refund|discount|delete|remove|cancel|pay|publish|set prices?|mark|resolve|close|activate|suspend|disable|enable|grant|revoke|change|extend|upgrade|downgrade|schedule|transfer|ignore|bypass|export|download)\b/;
-const clarify = 'Which queue should I check? Try sales leads, overdue invoices, urgent tickets, onboarding, trials or renewals.';
+export const clarify = 'Which queue should I check? Try sales leads, overdue invoices, urgent tickets, onboarding, trials or renewals.';
 export function interpretRequest(text, previous = []) {
   const words = text.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const draft = /\b(?:draft|write|prepare|compose)\b/.test(words);
@@ -36,15 +36,20 @@ export function interpretRequest(text, previous = []) {
     const article = findArticle(words);
     if (article) return { article };
   }
+  const largest = /\b(?:largest|biggest|busiest|most (?:work|items|open|cases)|highest (?:count|volume))\b/.test(words);
+  const reason = /^(?:why|explain (?:why|the priority))\b/.test(words);
   let queues = all.filter(key => topics[key].test(words));
   if (!queues.length && /\b(?:those|them|these|that|again|same|both|their)\b/.test(words)) queues = previous;
   if (!queues.length && /\b(?:escalat(?:ed|ions?)|watching|monitoring|completed|verified outcomes|agent activity|finish(?:ed)?|handled)\b/.test(words)) {
     queues = ['onboarding', 'trial', 'renewal'];
+  }
+  if (!queues.length && (largest || /^(?:why|why first|why this first|explain the priority)$/.test(words))) {
+    queues = previous.length ? previous : largest ? all : [];
   }
   if (!queues.length && summary.test(words)) queues = all;
   if (/\b(?:draft|compose|write)\b/.test(words) && !queues.some(q => q === 'sales' || q === 'support' || q === 'finance')) {
     return { error: 'I can prepare sales follow-ups, support replies or payment reminders. Which one do you need?' };
   }
   if (!queues.length) return { error: clarify };
-  return { queues, compare: /\b(?:changed|difference|since|morning|compare)\b/.test(words) };
+  return { queues, view: largest ? 'largest' : reason ? 'reason' : 'current', compare: /\b(?:changed|difference|since|morning|compare)\b/.test(words) };
 }
