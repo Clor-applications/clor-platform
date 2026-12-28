@@ -158,11 +158,13 @@ export function reviewNotifications(feed, release, inbox) {
   let ticketsDiffer = false;
   for (const event of notices) {
     const item = open.find(row => incidentFor(event, row));
-    const reading = item && incidentReading(item, readings.find(alarm => alarm.id === item.alarmId));
+    const alarm = item && readings.find(row => row.id === item.alarmId);
+    const reading = incidentReading(item, alarm);
     // An older service may omit the count. Use the incident record then.
     const mismatch = item && event.supportCount !== undefined && event.supportCount !== linkedTickets(item);
     if (mismatch) ticketsDiffer = true;
     if (item && !mismatch && event.alarmId === item.alarmId && event.alarmState === reading
+      && (event.clearedAt === undefined || event.clearedAt === alarm?.changedAt)
       && (event.step === undefined || event.step === item.step)
       && (event.detectedAt === undefined || event.detectedAt === item.detectedAt)
       && ['at', 'nextAt', 'available', 'name'].every(key => event.contact?.[key] === item.contact?.[key])) continue;
@@ -235,6 +237,11 @@ export function shiftAdvice(overview, alarms, releases, role, notifications, rev
     contact && (!contact.available || contact.overdue || Date.now() >= contact.nextAt));
   if (followUp) return advice('Follow up on an open incident', contactSummary(followUp.contact) + ' ' + contactAdvice(followUp.contact),
     '/monitoring?incident=' + encodeURIComponent(followUp.id), 'Open incident');
+  const cleared = feed?.reachable && !preview && incidents.find(item =>
+    incidentReading(item, feed.alarms?.find(alarm => alarm.id === item.alarmId)) === 'OK');
+  if (cleared) return advice('Check recovery with Support', checkTitle(null, cleared.alarmId) + ' · ' +
+    alertImpact(cleared.alarmId, 'OK') + ' Check for an existing payment or saved record before any retry.',
+    '/monitoring?incident=' + encodeURIComponent(cleared.id), 'Review recovery');
   if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
   const alert = publicationAlerts(release?.evidence)[0];
   if (alert) return advice(alert.title, alert.detail, publicationPath, 'See release checks', alert.tone);
