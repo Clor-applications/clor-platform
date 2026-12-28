@@ -177,6 +177,7 @@ export const opsMarkInvoicePaid = (id, body) => apiFetch(`/ops/invoices/${encode
 export const opsVoidInvoice = (id, reason) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/void`, { ...o, method: 'POST', body: { reason } });
 export const opsSendInvoiceToBooks = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}/books`, { ...o, method: 'POST', body: {} });
 export const opsInvoicing = () => apiFetch('/ops/invoicing', o);
+export const opsPreviewReminders = (body) => apiFetch('/ops/invoicing/reminders/preview', { ...o, method: 'POST', body });
 export const opsSaveInvoicing = (body) => apiFetch('/ops/invoicing', { ...o, method: 'PUT', body });
 export const opsBooksChoices = (search) => apiFetch(`/ops/invoicing/books/choices${q({ q: search })}`, o);
 export const opsSaveBooksLink = (body) => apiFetch('/ops/invoicing/books', { ...o, method: 'PUT', body });

@@ -14,7 +14,7 @@ const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { outsideTenant } = await import('../utils/tenantScope.js');
 const { clearProviderCache } = await import('../billing/providers.js');
 const { INVOICING_KEY, readInvoicing, readReminders } = await import('../billing/invoicing.js');
-const { dueStep, inSendingHours, runInvoiceReminders, reminderForecast } = await import('../billing/invoiceReminders.js');
+const { dueReminders, dueStep, inSendingHours, runInvoiceReminders, reminderForecast } = await import('../billing/invoiceReminders.js');
 const { renewalForCustomer } = await import('../billing/renewalWork.js');
 const { sendInvoiceEmail } = await import('../billing/invoiceEmail.js');
 const { deliver } = await import('../services/mailer.js');
@@ -47,6 +47,14 @@ const saved = async () => readInvoicing((await db(() => platformPrisma.platformS
 const on = (over: Record<string, unknown> = {}) => setReminders({ on: true, daysBefore: [3], onDueDate: true, daysAfter: [7], cap: 3, since: new Date(NOON.getTime() - 90 * DAY).toISOString(), ...over });
 const put = (body: Record<string, unknown>, who = fin) => request(app).put('/api/ops/invoicing').set(who.h).send(body);
 const settings = async () => (await request(app).get('/api/ops/invoicing').set(fin.h).expect(200)).body;
+
+const previewUrl = '/api/ops/invoicing/reminders/preview';
+const preview = (body: Record<string, unknown>, revision: string) =>
+  request(app).post(previewUrl).set(fin.h).send({ ...body, revision });
+async function reviewed(body: Record<string, unknown>) {
+  const result = (await preview(body, (await settings()).reminderRevision).expect(200)).body;
+  return put({ ...body, reminderReview: result.review }).expect(200);
+}
 
 beforeAll(async () => {
   await db(() => platformPrisma.paymentProvider.deleteMany({}));
@@ -163,21 +171,21 @@ describe('off until a person switches it on', () => {
     await setReminders(null);
 
     /* Changing the schedule while off stamps nothing. */
-    await put({ reminderDaysAfter: [7, 14] }).expect(200);
+    await reviewed({ reminderDaysAfter: [7, 14] });
     expect(await saved()).toMatchObject({ on: false, daysAfter: [7, 14], since: null });
 
     const before = Date.now();
-    await put({ remindersOn: true }).expect(200);
+    await reviewed({ remindersOn: true });
     const first = (await saved()).since!;
     expect(Date.parse(first)).toBeGreaterThanOrEqual(before - 1000);
     expect(Date.parse(first)).toBeLessThanOrEqual(Date.now() + 1000);
     expect((await lastAudit(fin.userId, 'INVOICE_SETTINGS_CHANGED'))?.detail).toMatchObject({ remindersOn: true, remindersSince: first });
 
     /* Off, on again, and other changes: the time does not move. */
-    await put({ remindersOn: false }).expect(200);
+    await reviewed({ remindersOn: false });
     expect(await saved()).toMatchObject({ on: false, since: first });
-    await put({ remindersOn: true, reminderCap: 4 }).expect(200);
-    await put({ reminderDaysAfter: [7] }).expect(200);
+    await reviewed({ remindersOn: true, reminderCap: 4 });
+    await reviewed({ reminderDaysAfter: [7] });
     expect(await saved()).toEqual({ on: true, daysBefore: [3], onDueDate: true, daysAfter: [7], cap: 4, since: first });
     /* Saving something else leaves reminders as they are. */
     await put({ dueDays: 15 }).expect(200);
@@ -356,6 +364,90 @@ describe('a run', () => {
 });
 
 describe('invoice settings', () => {
+  it('reads past 2,000 earlier invoices with no applicable step and keeps a tied due date in order', async () => {
+    await on();
+    const { accountId } = await company('rempages');
+    const older = { accountId, status: 'ISSUED', issueDate: new Date(+NOON - 30 * DAY), dueDate: new Date(+NOON - 4 * DAY) };
+    await db(() => platformPrisma.billingInvoice.createMany({ data: Array.from({ length: 2000 }, () => older) }));
+    const a = await issued(accountId, 0), b = await issued(accountId, 0);
+    const due = await dueReminders(await saved(), NOON, [accountId]);
+    expect(due.map(r => r.id)).toEqual([a, b].sort());
+    await db(() => platformPrisma.billingInvoice.deleteMany({ where: { accountId, number: null } }));
+  });
+
+  it('checks again if a scheduled day is removed between selection and the first delivery', async () => {
+    await on();
+    const { accountId } = await company('remstep');
+    const id = await issued(accountId, 0);
+    const [chosen] = await dueReminders(await saved(), NOON, [accountId]);
+    await on({ onDueDate: false });
+    expect(await sendInvoiceEmail(id, { kind: 'REMINDER', step: chosen.step, auto: true, reminderAt: NOON })).toMatchObject({ sent: false });
+    expect(await mails(id)).toMatchObject([{ status: 'SUPPRESSED', attempts: 0 }]);
+    expect((await invoice(id)).reminderCount).toBe(0);
+  });
+
+  it('reviews the proposed days, rejects stale settings and catches an invoice swap at the same count', async () => {
+    await on({ on: false });
+    const cust = await company('rempreview');
+    const previous = await settings();
+    const { reminderRevision: revision } = previous;
+    const body = { remindersOn: true, reminderDaysBefore: [5], reminderOnDueDate: false, reminderDaysAfter: [] };
+    const baseline = (await preview(body, revision).expect(200)).body;
+    const old = await issued(cust.accountId, 5);
+    const fresh = await issued(cust.accountId, 3);
+    const active = await preview(body, revision).expect(200);
+    expect(active.headers['cache-control']).toContain('no-store');
+    expect(active.body).toMatchObject({ day: istDay(NOON), count: baseline.count + 1, before: baseline.before + 1, due: 0, after: 0 });
+    expect(JSON.stringify(active.body)).not.toContain(cust.email);
+    expect(await saved()).toEqual(previous.reminders);
+    expect(await mails(old)).toEqual([]);
+    await put(body).expect(409);
+    await put({ ...body, reminderCap: 2, reminderReview: active.body.review }).expect(409);
+    await place(old, 3);
+    await place(fresh, 5);
+    const swapped = (await preview(body, revision).expect(200)).body;
+    expect(swapped.count).toBe(active.body.count);
+    expect(swapped.review).not.toBe(active.body.review);
+    await put({ ...body, reminderReview: active.body.review }).expect(409);
+    expect((await saved()).on).toBe(false);
+    await put({ ...body, reminderReview: swapped.review }).expect(200);
+    await preview(body, revision).expect(409);
+    await put({ ...body, reminderReview: swapped.review }).expect(409);
+    expect(await saved()).toMatchObject({ on: true, daysBefore: [5], since: previous.reminders.since });
+    expect(await mails(fresh)).toEqual([]);
+    const support = await staff('SUPPORT');
+    await request(app).post(previewUrl).set(support.h).send({ ...body, revision }).expect(403);
+    await request(app).post(previewUrl).set(bearer(fin)).send({ ...body, revision }).expect(403);
+    await preview({ ...body, reminderDaysBefore: [3, 3] }, revision).expect(400);
+    await setReminders(null);
+  });
+
+  it('excludes declined renewals, account opt-outs and cancelled subscriptions before preview and delivery', async () => {
+    await on({ on: false });
+    const cust = await company('remquiet');
+    const { accountId } = cust;
+    const { reminderRevision: revision } = await settings();
+    const count = async () => (await preview({ remindersOn: true }, revision).expect(200)).body.count;
+    const base = await count();
+    const id = await issued(accountId, 0);
+    const date = istDay(NOON);
+    await db(() => platformPrisma.billingInvoice.update({ where: { id }, data: { source: 'RENEWAL', renewalFor: date } }));
+    await db(() => platformPrisma.subscription.update({ where: { accountId }, data: { status: 'active', currentPeriodEnd: NOON } }));
+    expect(await count()).toBe(base + 1);
+    await db(() => platformPrisma.renewalFollowUp.create({ data: { accountId, cycle: 'renewal:' + date, ownerId: fin.userId, refusedAt: NOON } }));
+    expect(await count()).toBe(base);
+    await db(() => platformPrisma.renewalFollowUp.deleteMany({ where: { accountId } }));
+    await db(() => platformPrisma.billingReminderPreference.create({ data: { accountId, renewals: false, updatedBy: cust.userId } }));
+    expect(await count()).toBe(base);
+    await db(() => platformPrisma.billingReminderPreference.deleteMany({ where: { accountId } }));
+    await db(() => platformPrisma.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: true } }));
+    expect(await count()).toBe(base);
+    await on();
+    expect(await runInvoiceReminders(NOON, [accountId])).toMatchObject({ sent: 0 });
+    expect(await mails(id)).toEqual([]);
+    await setReminders(null);
+  });
+
   it('refuses values out of range with a sentence, and changes nothing', async () => {
     await setReminders(null);
     const was = await saved();
@@ -385,9 +477,9 @@ describe('invoice settings', () => {
     expect(await saved()).toEqual(was);
     expect(was.on).toBe(false);
 
-    await put({ reminderDaysBefore: [1, 7, 3], reminderOnDueDate: false, reminderDaysAfter: [30, 3, 14, 7], reminderCap: 6 }).expect(200);
+    await reviewed({ reminderDaysBefore: [1, 7, 3], reminderOnDueDate: false, reminderDaysAfter: [30, 3, 14, 7], reminderCap: 6 });
     expect(await saved()).toEqual({ on: false, daysBefore: [7, 3, 1], onDueDate: false, daysAfter: [3, 7, 14, 30], cap: 6, since: null });
-    await put({ reminderDaysBefore: [], reminderDaysAfter: [] }).expect(200);
+    await reviewed({ reminderDaysBefore: [], reminderDaysAfter: [] });
     expect(await saved()).toMatchObject({ daysBefore: [], daysAfter: [] });
     /* What is stored wrongly reads as the default, never as more mail. */
     expect(readReminders({ on: true, daysBefore: [99], daysAfter: 'x', cap: 50, since: 'never' })).toEqual({ on: true, daysBefore: [3], onDueDate: true, daysAfter: [7], cap: 3, since: null });
@@ -470,6 +562,19 @@ describe('a reminder the mail server refused', () => {
     return { id, outboxId: r.outboxId! };
   }
   const outbox = (id: string) => db(() => platformPrisma.emailOutbox.findUniqueOrThrow({ where: { id } }));
+
+  it('stops an old automatic reminder when Finance removes that step, but keeps a current retry', async () => {
+    await on();
+    const cust = await company('remrecheck');
+    const old = await refusedReminder(cust.accountId);
+    const current = await refusedReminder(cust.accountId);
+    await on({ daysAfter: [14] });
+    expect(await db(() => deliver(old.outboxId))).toMatchObject({ status: 'SUPPRESSED', nextAttemptAt: null, attempts: 1, sentAt: null });
+    await on();
+    const { beforeReminder } = await import('../billing/reminderPolicy.js');
+    expect(await beforeReminder(await outbox(current.outboxId), NOON)).toBeNull();
+    expect(await beforeReminder(await outbox(current.outboxId), new Date(+NOON + 2 * DAY))).toMatch(/schedule|date/);
+  });
 
   it('is not tried again once the invoice is paid or cancelled; one already sent is left as it was', async () => {
     await on();

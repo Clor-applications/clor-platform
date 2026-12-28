@@ -208,6 +208,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
     template = kind === 'REMINDER' ? (overdue ? 'billing.invoice_overdue' : 'billing.invoice_reminder') : 'billing.invoice_issued';
     return sendTemplate({
       reminderAt: opts.reminderAt,
+      invoiceReminderStep: kind === 'REMINDER' && auto && opts.reminderAt ? step : undefined,
       invoiceReminderSource: kind === 'REMINDER' ? (auto ? 'automatic' : 'manual') : undefined,
       templateKey: template,
       to: to.email,
