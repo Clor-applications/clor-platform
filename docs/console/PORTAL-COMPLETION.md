@@ -12,6 +12,21 @@ Source inventory at 8f3998961 on 28 December 2026 UTC. The 94 entries (16 Consol
 | Ops | Overview, My work, Workflows, Insights, Accounts, Companies, Users, Subscriptions, Renewals, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, My AI team, Agents, Create agent, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, App catalogue, Sample company, Forms on clor.in. |
 | Admin Centre | Home, Company activity, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Plan & seats, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Keys & tokens, Account settings, Data & closing, Close company. |
 
+### Combined portal review through #802, 28 December 2026 UTC
+
+Review [#778](https://github.com/Clor-applications/clor-platform/pull/778) once. The following changes and their tests are in this branch.
+
+| Decision | Who checks and when | How to verify the outcome |
+| --- | --- | --- |
+| Can I withdraw this invitation? (#798) | Company owner, before cancelling access | [Compare the exact request](../qa/admin-access-changes.md). If the link changed or the reply was lost, check history and Members before trying again. |
+| Which demo requests or people belong in this file? (#799 and #800) | Ops, before each download | [Match the selected records](../qa/ops-filtered-exports.md). Check that a changed selection needs another review and that a refusal still stops trial contact. |
+| What should the client expect to pay? (#801 and #802) | Billing, before quoting or issuing a renewal | [Check the offer end date and regular rate](../qa/renewal-follow-up.md). Hold an unknown estimate and any prior draft. Confirm the rate before refreshing. Check existing support requests before preparing a new one. |
+
+- [x] [Full checks at 176d1ebe8](https://github.com/Clor-applications/clor-platform/actions/runs/52300287289) and [follow-up checks at cdc348c39](https://github.com/Clor-applications/clor-platform/actions/runs/52311473948) passed separately. All five follow-ups are descendants of the earlier combined change.
+- [x] **Local verification at cdc348c39.** The platform and Console builds identified the same revision. All 155 Console service tests passed with a disposable PostgreSQL server. The database rehearsal and 11 simulated release tests passed. At five widths, a Viewer could read 15 guides and could not fetch Members. The Owner opened its guide. With service reads failing after sign-in, help remained available at 320, 390 and 1440 pixels.
+- [ ] **Before release.** Check the full run for this combined revision and obtain owner review. Verify the platform service and database before publishing the platform web app. Check the Console migration and permissions separately before its service and web releases.
+- [ ] **After release.** Verify both services and web versions. Repeat the linked checks with authorised roles and test data. Observe a first-time Viewer handling an unknown price and a possible duplicate charge without coaching or customer contact.
+
 ### Combined review with the mobile Ops changes, 28 December 2026 UTC
 
 - [x] **Source reconciliation.** The tree at 7839eddc3 includes the source changes from #795, #796 and #797, then the latest Ops layout from #794 at 7cf8c7282. It matches the locally tested merge at fdb9253d5. Use #778 for combined review. Do not apply the overlapping follow-ups a second time.
