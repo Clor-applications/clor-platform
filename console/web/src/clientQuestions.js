@@ -295,6 +295,26 @@ export const clientQuestions = [
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
+    title: 'A support ticket needs a new owner',
+    match: /\b(needs handover|hand ?over (?:a |the )?(?:support )?ticket|assign (?:a |the )?(?:support )?ticket|ticket (?:owner|handover|needs a new owner)|reassign (?:a |the )?(?:support )?ticket|support handover|change ticket owner)\b/,
+    id: 'staff-ticket-owner', label: 'Change ticket owner', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Which ticket needs attention? Has anyone already replied or agreed a call time? Keep the same ticket so the next person can see what was promised.',
+    first: 'A call can still be due while you wait for a client reply. Ask Support to open Ops → My work → Needs handover and check the latest reply and time in India.',
+    contact: 'In Ops, Support can open the ticket and choose Hand over ticket, or Assign ticket if nobody owns it. Choose a colleague, then Review owner and Confirm owner. This keeps the original deadline. No message is sent. Console cannot change the owner.',
+    verify: 'Ask the new owner to confirm the ticket, action and time in My work → Assigned to me. If the save was interrupted, choose Check latest ticket first. If nobody is available, contact the Support lead. Never move a deadline just to clear an alert.',
+    advice: {
+      label: 'What does My work show?',
+      hint: 'Ask Support to check the original record. Choosing here only shows guidance.',
+      choices: {
+        'Overdue call': 'Check the latest reply before calling. Ask the new owner to confirm the original time and respond now.',
+        'No deadline': 'Assign the existing ticket. Agree the next check separately with the new owner.',
+        'Demo or renewal': 'Ask Sales to check the demo or renewal, including callback dates and any request to stop calls. Keep the same record.',
+        'Nobody available': 'Contact the Support lead now. Ask an Ops owner to check who has access. Keep the original deadline visible.',
+      },
+    },
+    note: 'Please check the current ticket owner and any promised time. Confirm who will take over and when they will respond. Keep the existing ticket and deadline. No client message requested.',
+  },
+  {
     title: 'A client wants one billing callback',
     match: /\b((?:billing|support|one time|single|one|ticket) call ?back|(?:one|single) call|call me back|plan one callback|overdue (?:support )?call|missed support call ?back)\b/,
     id: 'client-callback', label: 'One billing callback', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -586,6 +606,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
     || matches.find(q => q.id === 'client-departure')
     || matches.find(q => q.id === 'staff-invoice-schedule' && !booksWords.test(words))
+    || matches.find(q => q.id === 'staff-ticket-owner')
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')

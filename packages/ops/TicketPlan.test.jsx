@@ -196,3 +196,85 @@ it('shows one name for an unchanged owner and avoids asking staff to hand it ove
   expect(screen.getByText(/Stays with/)).toHaveTextContent('Dev');
   expect(screen.queryByText(/Tell the new owner|Next owner/)).toBeNull();
 });
+
+const overdue = { ...ticket, status: 'WAITING', followUp: { action: 'CALL', dueAt: '2026-12-01T03:15:32.123Z' } };
+const moved = { ...overdue, assignedTo: saved.assignedTo, updatedAt: saved.updatedAt };
+
+async function transfer(row = overdue) {
+  api.opsTicket.mockResolvedValueOnce(row);
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button(row.assignedTo ? 'Hand over ticket' : 'Assign ticket'));
+  const owner = await screen.findByLabelText('Who will take this ticket?');
+  expect(owner).toHaveFocus();
+  expect(await button('Review owner')).toBeDisabled();
+  expect(screen.queryByLabelText('Due in India (IST)')).toBeNull();
+  if (row.assignedTo) expect(screen.queryByRole('option', { name: /Meena/ })).toBeNull();
+  fireEvent.change(owner, { target: { value: 's2' } });
+  fireEvent.click(await button('Review owner'));
+  expect(await screen.findByRole('heading', { name: 'Change owner for T-1002?' })).toHaveFocus();
+  expect(screen.getByText(/Next owner/)).toHaveTextContent('Dev');
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+}
+
+it('reviews an overdue promise without rescheduling and confirms the transfer by keyboard', async () => {
+  api.opsPlanTicket.mockResolvedValue({ ticket: moved });
+  await transfer();
+  expect(screen.getByText(/Overdue/).parentElement).toHaveTextContent(/8:45.*IST/);
+  expect(screen.getByText(/action and deadline stay/)).toHaveTextContent(/with the client/);
+  fireEvent.click(await button('Keep editing'));
+  expect(await button('Review owner')).toHaveFocus();
+  fireEvent.click(await button('Review owner'));
+  fireEvent.click(await button('Confirm owner'));
+  const confirmation = await screen.findByText(/Dev now owns T-1002/);
+  expect(confirmation).toHaveFocus();
+  expect(api.opsPlanTicket).toHaveBeenCalledWith('a', { action: 'transfer', previousOwnerId: 's1', assignedOperatorId: 's2', reviewedAt: ticket.updatedAt });
+  expect(screen.getByText(/Overdue/)).toBeVisible();
+});
+
+it('assigns a ticket without creating a follow-up', async () => {
+  api.opsPlanTicket.mockResolvedValueOnce({ ticket: { ...saved, followUp: null } });
+  await transfer({ ...ticket, assignedTo: null, followUp: null });
+  expect(screen.getByText(/No follow-up will be added/)).toBeVisible();
+  fireEvent.click(await button('Confirm owner'));
+  expect(await screen.findByText(/No deadline was added/)).toBeVisible();
+  expect(api.opsPlanTicket).toHaveBeenCalledWith('a', { action: 'transfer', previousOwnerId: null, assignedOperatorId: 's2', reviewedAt: ticket.updatedAt });
+});
+
+it.each(['lost reply', 'wrong owner', 'changed time', 'changed action', 'changed status', 'unchanged version'])('checks the owner after a transfer with %s', async outcome => {
+  const fresh = { ...moved };
+  if (outcome === 'wrong owner') fresh.assignedTo = ticket.assignedTo;
+  if (outcome === 'changed time') fresh.followUp = plan;
+  if (outcome === 'changed action') fresh.followUp = { ...overdue.followUp, action: 'REPLY' };
+  if (outcome === 'changed status') fresh.status = 'OPEN';
+  if (outcome === 'unchanged version') fresh.updatedAt = ticket.updatedAt;
+  if (outcome === 'lost reply') api.opsPlanTicket.mockRejectedValueOnce(new Error('offline'));
+  else api.opsPlanTicket.mockResolvedValueOnce({ ticket: fresh });
+  await transfer();
+  fireEvent.click(await button('Confirm owner'));
+  const check = await button('Check latest ticket');
+  await waitFor(() => expect(check).toHaveFocus());
+  expect(screen.queryByText(/now owns/)).toBeNull();
+  expect(screen.queryByText('Confirm owner')).toBeNull();
+  api.opsTicket.mockResolvedValueOnce(fresh);
+  fireEvent.click(check);
+  expect(await screen.findByText(outcome === 'lost reply' ? /Dev is the owner/ : /does not match/)).toBeVisible();
+  expect(api.opsPlanTicket).toHaveBeenCalledTimes(1);
+});
+
+it('offers no transfer to a viewer and no silent selection if the current owner is the only option', async () => {
+  api.opsTicket.mockResolvedValue(overdue);
+  const view = render(<TicketPage me={{ ...me, role: 'READ_ONLY' }} id="a" />);
+  await screen.findByText('Call the client');
+  expect(screen.queryByText('Hand over ticket')).toBeNull();
+  expect(api.opsTicketOwners).not.toHaveBeenCalled();
+  view.unmount();
+  api.opsTicketOwners.mockResolvedValueOnce({ owners: [ticket.assignedTo] });
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Hand over ticket'));
+  expect(await screen.findByText(/No eligible staff/)).toBeVisible();
+  fireEvent.click(await button('Retry owner list'));
+  expect(await screen.findByLabelText('Who will take this ticket?')).toHaveValue('');
+  fireEvent.click(await button('Cancel'));
+  expect(await button('Hand over ticket')).toBeVisible();
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+});
