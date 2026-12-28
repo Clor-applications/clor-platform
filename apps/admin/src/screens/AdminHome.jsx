@@ -358,6 +358,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
   const areas = [...new Set(actions.map((a) => a.area))];
   const currentArea = areas.includes(area) ? area : null;
   const shownActions = currentArea ? actions.filter((action) => action.area === currentArea) : actions;
+  const actionLabel = [currentArea, `${plural(shownActions.length, 'item')} to review`].filter(Boolean).join(', ');
 
   const snapshots = new Map(todayLines(today).map((line) => [line.app, line]));
   const booksWaiting = (waiting?.sources || []).find((source) => source.key === 'books.approvals');
@@ -479,7 +480,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
                   ))}
                 </ul>
               ) : actions.length ? (
-                <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
+                <ul className="wsg-acts" aria-label={actionLabel}>
                   {shownActions.map((a) => (
                     <li key={a.key} className="wsg-act" data-setup={a.key === 'setup' || undefined} data-tone={a.tone || undefined}>
                       <span className="wsh-queue-icon" aria-hidden="true">{React.createElement(colourIcon(a.icon || ICON.inbox), { size: 18 })}</span>
