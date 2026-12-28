@@ -48,6 +48,35 @@ Use a Viewer with simulated results. Keep alarms clear and mark standalone Books
 3. Prepare a private shift handover. Replace the web review with another waiting review of the same version, then try copying immediately. Check that Console stops the copy and offers **Refresh handover**. A fresh note should identify Admin Centre and the responsible team without copying GitHub links, version numbers or staff names.
 4. Simulate approval without changing the page. Confirm Console still points to the web team. Once the page matches, check that the version warning clears. Verify a real sign-in and the changed task on the intended company before reporting success. Keep Books, Console and connectors separate.
 
+### Check the separate Admin Centre package
+
+The shared Pages upload serves ops.clor.in. The static Worker configured in
+`deploy/books/platform-worker.jsonc` serves app.clor.in, including its alternate
+Ops links. Check the approved **platform-frontend** archive for the intended
+main revision. A Books-only run cannot provide it. Compare the archive digest
+with GitHub and both page stamps with the requested revision. The archive
+contains `index.html`, `ops.html`, the release text file and the same hashed
+scripts. The Pages controls `_worker.js` and `_routes.json` must be absent.
+Keep the original archive and the previous Worker version for recovery.
+
+With a private local copy, open the addresses below with JavaScript disabled
+first. Then enable it and repeat with a fresh signed-out browser.
+
+| Path on app.clor.in | Expected result |
+| --- | --- |
+| `/` | Admin Centre title and preview, then the client sign-in |
+| `/ops` and `/ops/` | Ops title and preview with the same version, then staff sign-in |
+| `/ops/forgot-password` | Ops preview and the password recovery screen without submitting a request |
+| `/ops-info` | Admin Centre preview because the path is outside Ops |
+
+Confirm the original query and fragment survive. Check that preview URLs
+exclude both. Verify that the People invitation redirects still reach the
+intended service with synthetic links. Stop on a different version, a script
+returning HTML, or an incorrect sign-in page. The release owner reviews the
+files before the web team publishes to the approved address. Recheck the
+actual address and the signed-in task afterwards. The Books and Console
+destinations have separate checks.
+
 ## Local regression checks
 
 Run the Console API suite with an isolated test database, then the Console web suite. From a clean checkout build the platform, standalone Books, Console and the website. Check that the HTML head of each includes the corresponding clor-release marker with the full commit. A modified checkout or archive must not claim a verified commit.

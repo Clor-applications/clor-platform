@@ -39,7 +39,10 @@ jobs:
             deploy/books/package-lock.json
       - name: Build platform frontend
         if: inputs.books_only != true
-        run: npm ci && npm run build
+        run: |
+          npm ci
+          npm run build
+          node deploy/cloudflare/prepare-platform-archive.mjs
       - name: Build Books frontend
         working-directory: deploy/books
         run: npm ci && npm run build
@@ -55,7 +58,11 @@ jobs:
         if: inputs.books_only != true
         with:
           name: platform-frontend
-          path: dist/
+          # app.clor.in serves static assets. Pages control files stay on Pages.
+          path: |
+            dist/
+            !dist/_worker.js
+            !dist/_routes.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
