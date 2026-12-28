@@ -399,6 +399,21 @@ describe('a customer’s page', () => {
     expect(screen.queryByText(/unpaid/)).toBeNull();
   });
 
+  it('distinguishes a failed attempt from a paid invoice even when an older response says applied', async () => {
+    api.opsAccount.mockResolvedValue(detail());
+    const base = { gateway: 'razorpay', applied: true, at: '2026-12-10T19:00:00Z' };
+    api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [
+      { ...base, id: 'failed', type: 'payment.failed' },
+      { ...base, id: 'paid', type: 'payment_link.paid', what: 'Invoice paid online', result: 'Invoice paid' },
+    ] });
+    render(<CustomerPage id="a1" tab="money" role="READ_ONLY" back={() => {}} setTab={() => {}} />);
+    const table = within(await screen.findByRole('table', { name: 'Payment events' }));
+    expect(table.getByText('Attempt only')).toBeVisible();
+    expect(table.getByText('Invoice paid')).toBeVisible();
+    expect(table.queryByText('Applied')).toBeNull();
+    expect(table.getAllByText(/11 Dec 2026.*IST/)).toHaveLength(2);
+  });
+
   it('lists the account’s invoices from the filtered call, says what is unpaid, and opens one', async () => {
     api.opsAccount.mockResolvedValue(detail());
     api.opsCustomerPayments.mockResolvedValue({ invoices: [], payments: [{ id: 'p1', gateway: 'razorpay', type: 'payment.captured', applied: true, at: '2026-11-10T05:00:00Z' }] });

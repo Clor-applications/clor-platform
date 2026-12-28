@@ -68,7 +68,7 @@ export function Integrations({ go, has }) {
         {has('emailLog') && <button className="ws-name-link" onClick={() => go('emailLog', { status: 'FAILED' })}>Failed emails</button>}
         {has('connections') && <button className="ws-name-link" onClick={() => go('connections', { view: 'webhooks-failed' })}>Failed app updates</button>}
         {has('connections') && <button className="ws-name-link" onClick={() => go('connections', { view: 'readers-offline' })}>Offline readers</button>}
-        {has('payments') && <button className="ws-name-link" onClick={() => go('payments', { status: 'failed-week' })}>Failed payments this week</button>}
+        {has('payments') && <button className="ws-name-link" onClick={() => go('payments', { status: 'failed-week' })}>Payment updates to check this week</button>}
         {has('alerts') && <button className="ws-name-link" onClick={() => go('alerts')}>Review alerts</button>}
         {has('health') && <button className="ws-name-link" onClick={() => go('health')}>Background jobs</button>}
       </div>

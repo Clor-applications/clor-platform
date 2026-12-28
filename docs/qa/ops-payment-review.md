@@ -22,6 +22,21 @@ A paid invoice shows the receipt number, amount received, payment date and any t
 4. Use **Close without applying payment** only after independently resolving the funds and confirming the old payment link can no longer collect. This does not refund money or cancel the old link at the provider. Approval removes the hold on the linked invoice, clears its saved link and lets collection resume.
 5. A different billing operator reviews the evidence, records the result and approves or returns the proposal. Returning it leaves the hold in place. After approval, check the invoice and subscription. A paid invoice for extra seats keeps those seats. A paused or cancelled plan requires a separate access decision.
 
+## A failed attempt appears after payment
+
+1. **Support** asks the account owner to check the invoice number, status and receipt in Admin Centre. Ask whether there was a second debit. Keep the existing ticket open if any debit is unexplained. Never request a bank statement, a sign-in code or another payment.
+2. **Billing** opens the warning in Ops → Alerts. The Payments log opens for that account. The alert counts unresolved attempts received in the previous 24 hours. The log also shows older attempts and attempts for invoices that were later paid. Select **Refresh log** to recheck. Times are in India time.
+3. **Failed attempts** means the provider reported an unsuccessful try. **Attempt only** records that try. Change **Show** to **Everything** to compare other events on the account. Match the invoice number, amount and receipt. **Could not apply** means CLOR could not process an update. Money may still have moved. Never infer the current balance from either message alone.
+4. If the invoice says **Paid**, open it to confirm the receipt. Never collect again. For **Cancelled**, ask Billing about any debit. For **Finance review**, keep collection paused. If no invoice matches, investigate the original provider record. A missing or unclear reference requires a person to check it.
+5. **Console** operators can select **Payment problem → Paid but an attempt failed**. Prepare a private Billing note and agree a follow-up time with the client. Billing checks both debits if reported. A receipt alone cannot rule out a separate charge.
+6. At the next alert check, matching paid and cancelled invoices drop out. Unmatched attempts or a different open invoice can keep the account warning active. The payment history remains available. A cleared warning alone cannot confirm receipt.
+
+### Local replay and hosted acceptance
+
+In a disposable company with a simulated provider, submit an unsuccessful attempt, then the signed success twice, then an earlier failure for the same invoice. Recheck Alerts, account activity, Invoices and payments, the Payments log and the Admin Centre receipt. Expect one receipt, one paid period, no new collection and no active warning for this invoice. Check the same roles with an unmatched attempt, a different account, a cancelled invoice and a Finance hold. A read-only operator can inspect the records without recording or retrying a payment.
+
+Repeat after release only with approved test accounts and a test provider. Verify the real scheduled alert check, customer and staff permissions, and an unaided handover. Keep duplicate debits open until independently reconciled.
+
 ## When an invoice email might already be on its way
 
 1. In Ops → Invoices, open the invoice and confirm the company, amount and recipient. If a customer says they paid, check Payments with Finance before asking them to pay again.

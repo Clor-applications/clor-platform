@@ -6,9 +6,7 @@ import { rupees } from '../services/pricing/engine.js';
 import type { NormalizedEvent } from './gateway.js';
 import { recipientFor, recordedSend } from './invoiceEmail.js';
 import { invoicing } from './invoicing.js';
-
-/** A provider saying a payment did not go through. */
-export const FAILED_PAYMENTS = ['payment.failed', 'PAYMENT_FAILED_WEBHOOK'];
+import { failedInvoiceId } from './failedAttempts.js';
 
 /**
  * Tell the customer an online payment of a CLOR invoice failed, and where to
@@ -18,9 +16,7 @@ export const FAILED_PAYMENTS = ['payment.failed', 'PAYMENT_FAILED_WEBHOOK'];
  * invoice must belong to the account the event names and still be unpaid.
  */
 export async function tellPaymentFailed(ev: NormalizedEvent): Promise<boolean> {
-  if (!FAILED_PAYMENTS.includes(ev.type)) return false;
-  const raw = ev.raw as any;
-  const invoiceId = raw?.payload?.payment?.entity?.notes?.invoiceId || raw?.data?.order?.order_tags?.invoiceId;
+  const invoiceId = failedInvoiceId(ev.type, ev.raw);
   if (typeof invoiceId !== 'string' || !ev.accountId) return false;
   return outsideTenant('billing: failed payment email', async () => {
     if (!(await invoicing()).reminders.on) return false;

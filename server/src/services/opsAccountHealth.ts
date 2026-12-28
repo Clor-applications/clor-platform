@@ -8,7 +8,7 @@ import { platformPrisma } from '../utils/platformPrisma.js';
  * account's level is the worst of the three. A colour with its reasons can be argued with; a
  * number alone cannot.
  *
- *   payment  a plan that is overdue, an invoice past its due date, a payment that failed this week
+ *   payment  a plan that is overdue, an invoice past its due date, a payment update CLOR could not apply this week
  *   support  an urgent ticket, or any ticket still with CLOR
  *   usage    how long since anybody in the account signed in
  *
@@ -49,7 +49,7 @@ function paymentReason(f: HealthFacts, now: number): HealthReason {
   if (f.plan === 'past_due') return { key: 'payment', level: 'risk', text: 'Payment is overdue', action: 'Call the owner about the payment' };
   if (f.overdueInvoices) return { key: 'payment', level: 'risk', text: `${n(f.overdueInvoices, 'invoice is', 'invoices are')} past the due date`, action: 'Send the invoice again and call the owner' };
   if (trialRanOut) return { key: 'payment', level: 'risk', text: 'The trial has ended with no plan chosen', action: 'Ask whether to extend the trial or start a plan' };
-  if (f.failedPayments) return { key: 'payment', level: 'watch', text: `${n(f.failedPayments, 'payment', 'payments')} failed this week`, action: 'Check the payment in Payments' };
+  if (f.failedPayments) return { key: 'payment', level: 'watch', text: `CLOR could not apply ${n(f.failedPayments, 'payment update', 'payment updates')} this week`, action: 'Check the Payments log before asking for payment' };
   return { key: 'payment', level: 'good', text: f.plan === 'trialing' ? 'On trial, nothing due' : 'Nothing overdue', action: null };
 }
 
