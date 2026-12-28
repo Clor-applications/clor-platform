@@ -5,6 +5,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { z } from 'zod';
+import { dutyChange, dutyDirectory } from './duty.js';
 
 import type { Cloud, ReleaseAdviceEvidence } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
@@ -706,6 +707,44 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       return { id, alarmId, detectedAt, step, contact: contact?.available ? contact : null, tested };
     }));
     res.json({ code, preview: config.devFakes, matches, ...(matches.length === 50 && { limited: true }) });
+  }));
+
+  // Duty supplies a fallback. It never assigns, closes or acknowledges an incident.
+  guarded.get('/monitoring/duty', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const at = now();
+    const [members, shifts] = await Promise.all([store.listMembers(), store.listDuty(at)]);
+    const { people, ambiguous, describe } = dutyDirectory(members.map(effective));
+    const owner = me(res).role === 'OWNER';
+    const current = shifts.find(s => s.start <= at && at < s.end);
+    const next = shifts.find(s => s.start > at);
+    res.json({ checkedAt: at, preview: config.devFakes, current: current ? describe(current) : null,
+      nextAt: next?.start ?? null,
+      ...(owner && { people, ambiguous, shifts: shifts.map(s => ({ ...describe(s), id: s.id })) }) });
+  }));
+
+  guarded.post('/monitoring/duty', ...change('OWNER'), wrap(async (req, res) => {
+    const at = now();
+    const parsed = dutyChange(reason, at).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Review the people, reason and times. Use different contacts and a shift of 15 minutes to 24 hours starting now or within 90 days.' });
+    const c = parsed.data;
+    const owner = me(res);
+    const directory = dutyDirectory((await store.listMembers()).map(effective));
+    const conflict = () => res.status(409).json({ error: 'The shift overlaps another shift, or the schedule or access changed. Check the latest schedule before trying again.' });
+    const shift = c.action === 'add'
+      ? { id: randomUUID(), start: c.start, end: c.end, lead: c.lead.id, backup: c.backup?.id ?? null }
+      : (await store.listDuty(at)).find(s => s.id === c.id);
+    if (!shift) return conflict();
+    const detail = directory.describe(shift);
+    const event = { memberId: owner.id, actor: owner.name, reason: c.reason, ip: req.ip || null,
+      action: c.action === 'add' ? 'DUTY_ADDED' : 'DUTY_REMOVED', target: detail.lead ?? 'Unavailable contact',
+      detail: { ...detail, preview: config.devFakes } };
+    if (c.action === 'add') {
+      if (directory.byId.get(c.lead.id)?.revision !== c.lead.revision ||
+        (c.backup && directory.byId.get(c.backup.id)?.revision !== c.backup.revision)) return conflict();
+      if (!await store.addDuty(shift, c.lead.revision, c.backup?.revision ?? null, event)) return conflict();
+    } else if (!await store.removeDuty(shift.id, at, event)) return conflict();
+    res.json({ ok: true, action: c.action, id: shift.id, ...detail });
   }));
 
   guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
