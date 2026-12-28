@@ -64,7 +64,9 @@ function Schedule({ data, validUntil, reload, loading }) {
         || result.start !== shift.start || result.end !== shift.end || result.lead !== shift.lead || result.backup !== shift.backup) {
         throw new Error('Check the latest schedule.');
       }
-      setMessage({ text: remove ? 'Shift removed. Confirm replacement coverage with the shift lead.' : 'Shift saved. Confirm the handover with both contacts privately.', tone: 'ok' });
+      setMessage({ text: remove ? 'Shift removed. Confirm replacement coverage with the shift lead.' : shift.hasBackup
+        ? 'Shift saved. Confirm the handover with both contacts privately.'
+        : 'Shift saved. Confirm the handover with the engineer and your shift lead privately.', tone: 'ok' });
       if (!remove) { setLead(''); setBackup(''); setStart(''); }
     } catch (error) {
       if (error.cancelled) throw error;
@@ -150,7 +152,10 @@ export default function Duty({ owner, focus }) {
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={reload} disabled={loading}>Check schedule</button>
     </header>
     {loading ? <p role="status">Checking coverage…</p> : error || !valid
-      ? <Notice tone="bad">Could not check coverage. Ask your shift lead now. Try Check schedule again.</Notice>
+      ? <Notice tone="bad">Could not check coverage. Ask your shift lead now.
+        {' '}Try <strong>Check schedule</strong> again. {owner
+          ? 'If it still fails, ask the engineer responsible for Console to check the shift service. Review the schedule and Audit log before repeating a change.'
+          : 'If it still fails, tell a Console owner the time of the failed check. Coverage is still unknown.'}</Notice>
       : <Contacts data={data} />}
     {owner && valid && !error && <Schedule data={data} validUntil={validUntil} loading={loading} reload={reload} />}
   </section>;

@@ -46,7 +46,31 @@ BEGIN
   IF NOT has_sequence_privilege('public.console_audit_event_id_seq', 'USAGE') THEN
     RAISE EXCEPTION 'The Console login cannot record audit events. Check access to the audit sequence.';
   END IF;
+  -- A shift can be added or cancelled, never overwritten. Cancellation
+  -- also writes an audit entry in the same statement in pgStore.removeDuty.
+  target := 'public.console_duty';
+  IF to_regclass(target) IS NULL OR NOT EXISTS (
+    -- ON CONFLICT requires an immediate constraint. A different exclusion
+    -- (or one covering only part of the table) cannot protect handovers.
+    SELECT 1 FROM pg_constraint c JOIN pg_index i ON i.indexrelid = c.conindid
+    WHERE c.conrelid = to_regclass(target) AND c.contype = 'x' AND c.convalidated
+      AND NOT c.condeferrable AND i.indisvalid AND i.indpred IS NULL
+      AND pg_get_constraintdef(c.oid) = $$EXCLUDE USING gist (int8range(starts_at, ends_at, '[)'::text) WITH &&)$$
+  ) THEN
+    RAISE EXCEPTION 'Shift coverage or its overlap protection is unavailable. Check Console migration 004.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_class WHERE oid = target::regclass AND relowner = current_user::regrole)
+     OR has_any_column_privilege(target, 'UPDATE') OR has_table_privilege(target, 'TRUNCATE, TRIGGER') THEN
+    RAISE EXCEPTION 'The Console login can edit or clear shifts. Ask the database owner to review access.';
+  END IF;
+  FOREACH permission IN ARRAY ARRAY['SELECT', 'INSERT', 'DELETE'] LOOP
+    IF NOT has_table_privilege(target, permission) THEN
+      RAISE EXCEPTION 'The Console login needs % on %. Ask the database owner to check its grants.', permission, target;
+    END IF;
+  END LOOP;
+  -- Resolve the exact fields the service reads without fetching any shifts.
+  PERFORM id, starts_at, ends_at, lead_id, backup_id FROM public.console_duty LIMIT 0;
 END
 $check$;
 ROLLBACK;
-\echo Console member review, incident and audit permissions checked. No records changed.
+\echo Console member review, incident, audit and shift permissions checked. No records changed.

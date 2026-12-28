@@ -1,13 +1,12 @@
 # Engineering Console: one-time setup
 
-The Console's code is in `console/`. Nothing below has been done yet: no
-GitHub App, no cloud resource, no DNS record exists. Until it is done the
-Console runs only on a laptop, with canned answers (`npm run console:dev`,
-then open http://127.0.0.1:5191 and go to `/api/auth/dev` to sign in).
+For an existing CLOR release, follow [the AWS Console guide](../../deploy/aws/README.md#the-engineering-console)
+and the [database upgrade and check](#upgrade-and-check-an-existing-console) below.
+Console has its own database, service and web release. The Google Cloud steps
+describe the original setup. Skip them for the AWS deployment.
 
-Every step is done once, by the owner or with the owner watching. The
-commands are written to be read before they are run. **None of them has been
-run against production; try the Google Cloud ones on staging first.**
+For local practice run `npm run console:dev`, then open
+http://127.0.0.1:5191/api/auth/dev. The practice service uses simulated data.
 
 Order matters: 1 to 4 make the Console itself work (read-only screens, pull
 requests, log, members). 5 to 7 switch on Release and Roll back.
@@ -101,15 +100,24 @@ REVOKE ALL ON DATABASE clor_console FROM PUBLIC;
 GRANT CONNECT ON DATABASE clor_console TO clor_console_app;
 ```
 
-Apply the migration as the owner (`console/api`, after `npm ci && npm run build`):
-`CONSOLE_DATABASE_URL=<owner url> npm run migrate`. Then, as the owner, in
-`clor_console`:
+### Upgrade and check an existing Console
 
-```sql
-GRANT SELECT, INSERT, UPDATE ON console_member TO clor_console_app;
-GRANT SELECT, INSERT, UPDATE ON console_incident TO clor_console_app;
-GRANT SELECT, INSERT ON console_audit_event TO clor_console_app;
-GRANT USAGE ON SEQUENCE console_audit_event_id_seq TO clor_console_app;
+Skip the role and database creation above for an existing installation.
+The database owner should verify a recoverable backup and the target
+`clor_console` before applying changes. From `console/api`, build the reviewed
+revision with `npm ci && npm run build`. Use the approved owner connection
+in `CONSOLE_DATABASE_URL` for `npm run migrate`. Check the migration list
+through `003_member_review.sql` and `004_duty.sql`. Keep the owner connection
+out of the running service.
+
+From the repository root, use the approved connection for each command.
+The owner applies the [runtime grants](../../console/api/scripts/grant-runtime.sql)
+after migrations. The service can read, add and cancel shifts. It cannot
+edit them in place or truncate the schedule. Console records each booking
+or cancellation and its audit entry together.
+
+```sh
+psql -X -d clor_console -U clor_console_owner -f console/api/scripts/grant-runtime.sql
 ```
 
 Before switching services, use the normal application login and the prepared
@@ -121,13 +129,17 @@ psql -X -d clor_console -U clor_console_app -f console/api/scripts/check-databas
 ```
 
 If it fails, leave the working service running. Ask the database owner to check
-the named migration or permission. The [runtime grants](../../console/api/scripts/grant-runtime.sql)
-are for initial setup. They do not remove excessive permissions. Run the check
+the named migration or permission. The grants do not remove excessive
+permissions. Correct those separately with the database owner. Run the check
 again after corrections. Keep customer database isolation checks separate.
 
 To test the check locally with PostgreSQL installed and a non-root user, run
 `bash console/api/scripts/test-database-check.sh`. It creates its own temporary
 database server with network listening disabled and removes it after the test.
+With Node 22 and the Console API dependencies installed, run
+`bash console/api/scripts/test-database-check.sh --with-service` to include
+Owner and Viewer sessions using the restricted database login. This simulates
+sign-in and a failed audit write on that private server only.
 
 The log is append-only twice over: the app role has no UPDATE or DELETE on
 it, and a trigger refuses them for every role.
