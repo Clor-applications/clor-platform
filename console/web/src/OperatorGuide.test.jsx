@@ -292,6 +292,8 @@ it.each([
   ['branches CSV duplicate rows', 'client-import', 'tickets'],
   ['recheck unfinished rows', 'client-import', 'tickets'],
   ['subscription export missing rows', 'staff-export', 'subscriptions'],
+  ['next plan estimate', 'staff-export', 'subscriptions'],
+  ['renewal estimate charged twice', 'client-payment', 'payments'],
   ['download users CSV', 'staff-users-export', 'users'],
   ['directory sign-in', 'staff-users-export', 'users'],
   ['user status filter', 'staff-users-export', 'users'],
@@ -1053,4 +1055,24 @@ it.each(['trial countdown', 'stopped trial email', 'no trial email', 'trial ende
   expect(question.advice.choices['After trial ends']).toContain('no advance warning');
   expect(operatorQuestions('charged twice ' + query, screens)[0].id).toBe('client-payment');
   expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
+});
+
+it('guides a Viewer through renewal decisions and prepares a private Billing handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-export" />);
+  const status = screen.getByLabelText('What needs checking in Subscriptions?');
+  for (const [choice, text] of [
+    ['Price rises', /on or before renewal/], ['Blank or zero estimate', /blank is not zero/i],
+    ['Fewer rows than expected', /5,000 subscriptions/], ['List changed', /different page/],
+    ['Download unavailable', /Never borrow a sign-in/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain('price at renewal');
+  expect(copy).not.toMatch(/@|https:|unavailable|₹|5,000/i);
 });
