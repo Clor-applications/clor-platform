@@ -1,3 +1,4 @@
+import { demoRead } from './demoRead';
 import ClientSetup from './ClientSetup';
 import { accessApps, appList } from './quoteApps';
 import { SavedQuote, LinkTrial } from './SavedQuote';
@@ -101,7 +102,7 @@ function PersonalDemoList(props) {
   const reload = () => { setPreferences(null); setFailure(''); setAttempt(n => n + 1); };
   useEffect(() => {
     let live = true;
-    opsDemoViews().then(result => {
+    demoRead(opsDemoViews()).then(result => {
       if (live) setPreferences(result);
     }).catch(e => { if (live) setFailure(errorWords(e, 'load your saved demo views')); });
     return () => { live = false; };
@@ -149,7 +150,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
   useEffect(() => {
     let live = true;
     /* Only the filters in use go on the address. */
-    opsDemoRequests({ ...demoQuery(view), page: view.page })
+    demoRead(opsDemoRequests({ ...demoQuery(view), page: view.page }))
       .then((r) => live && (setData({ ...r, filter: view }), setFailure(null)))
       .catch((e) => live && setFailure({ view, message: errorWords(e, 'load the demo requests') }));
     return () => {
@@ -415,9 +416,16 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     const current = Symbol();
     generation.current = current;
     setRefreshing(true);
-    opsDemoRequest(id)
+    demoRead(opsDemoRequest(id))
       .then((r) => {
         if (current !== generation.current) return;
+        if (r?.request?.id !== id || !Array.isArray(r.history)) {
+          setD(null);
+          setReceipt('');
+          setCalling(false);
+          setError('We could not confirm this demo request. Return to your list or try again.');
+          return;
+        }
         setD(r);
         setError('');
         setSlot(istInput(r.request.demoAt));
@@ -450,7 +458,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
     let live = true;
     setTeamError('');
     setTeamLoaded(false);
-    opsDemoTeam()
+    demoRead(opsDemoTeam())
       .then((t) => { if (live) { setTeam(t?.team || []); setTeamLoaded(true); } })
       .catch((e) => { if (live) setTeamError(errorWords(e, 'load the team')); });
     return () => { live = false; };
@@ -474,7 +482,12 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || ownerChanged || followUp !== wasFollowUp);
   /* Leaving the page, or closing the tab, with a change not saved asks first. */
   useUnsavedChanges(changed);
-  if (!d) return error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />;
+  const backButton = back && <div>
+    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
+      <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
+    </button>
+  </div>;
+  if (!d) return <>{backButton}{error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />}</>;
   const closed = r.status === 'ACCOUNT_CREATED';
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const mayCreate = may(role, 'SALES', 'BILLING');
@@ -517,11 +530,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const preview = !declined && quote && (() => quote({ request: r.id }));
   return (
     <>
-      <div>
-        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
-          <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
-        </button>
-      </div>
+      {backButton}
       <PageHead
         crumbs={['Customers and sales', 'Demo requests']}
         title={r.company}
