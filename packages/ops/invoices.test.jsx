@@ -333,7 +333,8 @@ describe('emailing an invoice', () => {
     page();
     fireEvent.click(await screen.findByRole('button', { name: 'Send reminder' }));
     const check = await screen.findByRole('button', { name: 'Check email history' });
-    expect(check).toHaveFocus();
+    // The recovery button mounts before the effect moves keyboard focus.
+    await waitFor(() => expect(check).toHaveFocus());
     expect(screen.getByText(/Check the latest email attempt/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull();
     api.sends.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ sends: [{ id: 'mail', delivery: 'QUEUED', createdAt: issued.issueDate, toEmail: draft.emailTo, kind: 'REMINDER' }] });
