@@ -535,6 +535,11 @@ function TicketView({ id, onBack, unsent }) {
       }
       setReviewSolve(false);
       setNeedsRefresh(false);
+      if (latest.canConfirm === false && delivery.retry?.result) {
+        delivery.reset();
+        setReceipt('The earlier result may have been saved. Check the ticket history in the reporting company before trying again.');
+        setReply('');
+      }
       setT(latest);
       if (key === 'reply') setReceipt(latest.replayed ? 'Your reply was already saved. Nothing was sent again.' : 'Your reply was saved.');
       else if (key === 'check' && latest.replayed) setReceipt('Your earlier result was already saved. Read the latest update before doing anything else.');
@@ -566,7 +571,8 @@ function TicketView({ id, onBack, unsent }) {
   };
 
   const closed = t?.status === 'CLOSED';
-  const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
+  const canConfirm = t?.canConfirm !== false;
+  const checking = canConfirm && (t?.checkState === 'PENDING' || t?.checkState === 'FAILED');
   const retryResult = delivery.retry?.result;
   const report = result => act('check', () => delivery.send({
     reviewedAt: t.updatedAt, result, note: reply.trim() || undefined,
@@ -594,7 +600,7 @@ function TicketView({ id, onBack, unsent }) {
           </div>
           <div className="flex flex-wrap gap-2">
             {t && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh ticket'}</button>}
-            {t && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
+            {t && canConfirm && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
               reviewSolve ? <div className="grid gap-2" role="group" aria-label="Mark this ticket solved?">
                 {t.readerReport && <p>Confirm only after a fresh punch appears once and the full register matches the reader log, including any rejected lines.</p>}
                 <p>Keep this ticket open if you still expect a call or other help. Marking it solved ends any planned follow-up on this ticket.</p>
@@ -659,7 +665,9 @@ function TicketView({ id, onBack, unsent }) {
               </button>
             </details>}
             {t.status === 'SOLVED' && t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
-            {t.status === 'OPEN' && !checking && t.messages.at(-1)?.fromStaff &&
+            {!canConfirm && (t.status === 'OPEN' || t.status === 'WAITING') &&
+              <p role="status" className="ws-support-notice">You can reply here. To confirm the result, switch to the company that reported the issue and reopen this ticket. If you still cannot confirm it, ask that company’s administrator.</p>}
+            {canConfirm && t.status === 'OPEN' && !checking && t.messages.at(-1)?.fromStaff &&
               <p className="ws-support-notice">CLOR has the next step. You can reply here if anything changes.</p>}
             {receipt && <p role="status" className="ws-support-notice">{receipt}</p>}
             {retryResult ? (
