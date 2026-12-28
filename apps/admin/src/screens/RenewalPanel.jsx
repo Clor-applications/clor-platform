@@ -80,7 +80,7 @@ function Delivery({ data, reload, onEditing, refreshing }) {
   }
   return <div className="grid gap-2">
     <h2 className="ws-h2">Reminder emails</h2>
-    <p className="ws-billing-note">Saved for this account · {[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || 'Off'}
+    <p className="ws-billing-note">Saved for this account · {[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || <strong>Off</strong>}
       {(pref.trials || pref.renewals) && ' · ' + hour(pref.fromHour) + ' to ' + hour(pref.untilHour) + ' IST'}</p>
     {!refreshing && (data.declined ? <div>
       <p>Follow-ups have stopped for this period. Changing email settings won’t restart them.</p>
