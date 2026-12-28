@@ -48,6 +48,8 @@ export function useInvoices() {
     }
   }, []);
   const reload = () => {
+    setInvoices(null);
+    setPayOnline(false);
     setFailure(null);
     listInvoices();
   };
