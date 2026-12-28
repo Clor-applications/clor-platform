@@ -250,3 +250,12 @@ it('explains a stopped trial countdown without exposing a provider failure or as
   expect(screen.getByText(/Trial reminder emails are off/)).toBeVisible();
   expect(api.save).not.toHaveBeenCalled();
 });
+
+it('directs staff to Billing before contacting the customer about an unpriced renewal', async () => {
+  api.get.mockResolvedValue({ items: [{ ...item, priceCheck: true, total: null, attention: true }] });
+  render(<RenewalWork role="READ_ONLY" />);
+  expect(await screen.findByText('Confirm regular price')).toBeVisible();
+  fireEvent.click(screen.getByText('View follow-up'));
+  expect(await screen.findByText(/regular plan price is missing/)).toHaveTextContent('Leave any draft unissued');
+  expect(screen.queryByText('Assign to me')).toBeNull();
+});

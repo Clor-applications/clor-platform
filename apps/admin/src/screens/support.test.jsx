@@ -476,3 +476,16 @@ it('hides a different ticket returned when opening a conversation', async () => 
   expect(screen.queryByText('Another account')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument();
 });
+
+it('checks previous renewal tickets before preparing an unsent price question', async () => {
+  api.listTickets.mockResolvedValue({ tickets: [T({ subject: 'Earlier renewal' })] });
+  render(<Support params={{ renewalPrice: true }} />);
+  const prepare = screen.getByRole('button', { name: 'Prepare price question' });
+  expect(prepare).toBeDisabled();
+  await screen.findByText('Earlier renewal');
+  expect(screen.getByRole('searchbox')).toHaveValue('renewal');
+  fireEvent.click(prepare);
+  expect(screen.getByLabelText('Subject')).toHaveValue('Confirm my renewal price');
+  expect(screen.getByLabelText('What happened').value).toContain('contact choices unchanged');
+  expect(api.openTicket).not.toHaveBeenCalled();
+});

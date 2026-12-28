@@ -165,6 +165,26 @@ describe('issuing the renewal invoices due now', () => {
     expect(await screen.findByText('Kaveri Traders')).toBeVisible();
   });
 
+  it('withholds a renewal missing its regular price even when the list contains an earlier amount', async () => {
+    api.settings.mockResolvedValue(settings);
+    const openCustomer = vi.fn();
+    api.renewals.mockResolvedValueOnce({ upcoming: [{ ...due[0], priceCheck: true }] }).mockResolvedValue({ upcoming: [due[0]] });
+    render(<InvoiceSettings role="BILLING" openTax={() => {}} openPayments={() => {}} openCustomer={openCustomer} />);
+    expect(await screen.findByText(/Regular price missing/)).toBeVisible();
+    expect(screen.queryByLabelText(/Issue now for/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Check prices first' })).toBeDisabled();
+    const check = screen.getByRole('button', { name: 'Check subscription for Kaveri Traders' });
+    const days = screen.getByLabelText('Days before the period ends');
+    fireEvent.change(days, { target: { value: '5' } });
+    expect(check).toBeDisabled();
+    fireEvent.change(days, { target: { value: '7' } });
+    fireEvent.click(check);
+    expect(openCustomer).toHaveBeenCalledWith('a1');
+    fireEvent.click(screen.getByText('Refresh prices'));
+    expect(await screen.findByLabelText(/Issue now for Kaveri Traders/)).toBeChecked();
+    expect(screen.queryByText(/Regular price missing/)).toBeNull();
+  });
+
   it('leaves covered periods out of the manual invoice run', async () => {
     api.settings.mockResolvedValue(settings);
     api.renewals.mockResolvedValue({ upcoming: [{ ...due[0], dueNow: false, covered: true }] });

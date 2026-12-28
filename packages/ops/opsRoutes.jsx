@@ -335,7 +335,7 @@ export const SCREENS = {
   tds: ({ go, me }) => <TdsCertificates role={me.role} openInvoice={(id) => go('invoices', {}, id)} />,
   vendorDocs: ({ me }) => <VendorDocuments role={me.role} />,
   breaches: ({ go, me }) => <Breaches me={me} openCustomer={(id) => go('customers', {}, id)} />,
-  invoicing: ({ go, me }) => <InvoiceSettings role={me.role} openTax={() => go('tax')} openPayments={() => go('payments')} openTemplates={() => go('emailTemplates')} />,
+  invoicing: ({ go, me }) => <InvoiceSettings role={me.role} openCustomer={id => go('customers', {}, id, 'subscription')} openTax={() => go('tax')} openPayments={() => go('payments')} openTemplates={() => go('emailTemplates')} />,
   catalogue: ({ me }) => <AppCatalogue role={me.role} />,
   sample: ({ go, me }) => <SampleCompany role={me.role} openLinks={() => go('links')} />,
   emailAddresses: ({ me }) => <EmailAddresses role={me.role} />,

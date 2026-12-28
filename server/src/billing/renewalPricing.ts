@@ -2,7 +2,7 @@ import type { Subscription } from '../generated/platform/index.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { istDate } from '../utils/istDate.js';
 import { taxSetting } from '../services/pricing/settings.js';
-import { buyerLocation, dealLine, invoiceTotals, type Line } from './invoices.js';
+import { buyerLocation, dealLine, invoiceTotals, missingRegularPrice, type Line } from './invoices.js';
 import { addOnLines, renewalAddOns } from './addOns.js';
 
 export function offerCoversPlan(sub: Subscription) {
@@ -11,6 +11,8 @@ export function offerCoversPlan(sub: Subscription) {
 }
 
 export function renewalLines(sub: Subscription, extras: Line[]) {
+  // Never let paid extras become the entire renewal when the plan is unpriced.
+  if (sub.currentPeriodEnd && missingRegularPrice(sub, sub.currentPeriodEnd)) return [];
   const plan = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd);
   return [...(plan && plan.amount > 0 ? [plan] : []), ...extras];
 }
@@ -72,7 +74,9 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     const base = sub.currentPeriodEnd && dealLine(sub, sub.currentPeriodEnd)?.amount;
     // An offer may cover the entire plan. The issuing job still skips empty invoices.
     const fullyDiscounted = offerCoversPlan(sub);
-    const priced = !trial && !stopping && !paused && sub.status === 'active' && date && sub.currency === 'INR'
+    const priceCheck = !issued && !stopping && !paused && sub.status === 'active' &&
+      !!sub.currentPeriodEnd && missingRegularPrice(sub, sub.currentPeriodEnd);
+    const priced = !priceCheck && !trial && !stopping && !paused && sub.status === 'active' && date && sub.currency === 'INR'
       && ['month', 'year'].includes(sub.billingInterval || '') && sub.periodAmount != null && (lines.length > 0 || fullyDiscounted);
     const estimate = priced ? invoiceTotals(lines, state, gst) : null;
     const bill = issued?.status === 'VOID' ? null : issued ?? estimate;
@@ -85,7 +89,7 @@ export async function renewalPrices(subs: Subscription[], now = new Date()) {
     const later = normal ? invoiceTotals([normal, ...addOns], state, gst) : null;
     const customer = {
       ended: Boolean(trial && sub.trialEndsAt && sub.trialEndsAt <= now),
-      trial, date, stopping, paused, plan: sub.planName, interval: sub.billingInterval,
+      trial, date, stopping, paused, priceCheck, plan: sub.planName, interval: sub.billingInterval,
       offerEnds: comparable ? offerEnds : null, regular,
       offerPrice: comparable && regular ? sub.periodAmount : null,
       base: comparable ? base ?? null : null,

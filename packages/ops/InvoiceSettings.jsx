@@ -28,7 +28,7 @@ function Field({ id, label, hint, children }) {
 }
 /* Every problem at once, in a summary that takes the focus; `list` is { field: message } or a list from the server. */
 const Problems = ({ list }) => <ErrorSummary errors={Array.isArray(list) ? Object.fromEntries(list.map((m, i) => [`p${i}`, m])) : list} />;
-export function InvoiceSettings({ role, openTax, openPayments, openTemplates }) {
+export function InvoiceSettings({ role, openTax, openPayments, openTemplates, openCustomer }) {
   const [s, setS] = useState(null);
   const [error, setError] = useState('');
   const load = useCallback(() => {
@@ -44,7 +44,7 @@ export function InvoiceSettings({ role, openTax, openPayments, openTemplates }) 
       <PageHead crumbs={['Billing and setup']} title="Invoice settings" counts={`Next invoice: ${s.nextNumber}`} />
       <div className="ops-invoice-settings">
         <Numbering s={s} mayChange={mayChange} onSaved={load} />
-        <Renewals s={s} mayChange={mayChange} onSaved={load} />
+        <Renewals s={s} mayChange={mayChange} onSaved={load} openCustomer={openCustomer} />
         <Reminders s={s} mayChange={mayChange} openTemplates={openTemplates} />
         <SelfServeSeats s={s} mayChange={mayChange} onSaved={load} />
         <Panel title="Seller and how customers pay">
@@ -136,7 +136,7 @@ function Numbering({ s, mayChange, onSaved }) {
  * Renewal invoices (server: billing/renewals.ts): on, how many days before a
  * paid period ends, what is coming up, and Issue now.
  */
-function Renewals({ s: settings, mayChange, onSaved }) {
+function Renewals({ s: settings, mayChange, onSaved, openCustomer }) {
   const s = { ...settings, renewals: settings.renewals || { on: true, daysBefore: 7 } };
   const [on, setOn] = useState(s.renewals.on);
   const [days, setDays] = useState(String(s.renewals.daysBefore));
@@ -187,7 +187,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
       setBusy('');
     }
   };
-  const canIssue = r => r.dueNow && !r.invoice && !r.covered && !r.paused && r.version && r.total > 0;
+  const canIssue = r => r.dueNow && !r.priceCheck && !r.invoice && !r.covered && !r.paused && r.version && r.total > 0;
   const dueRows = (list || []).filter(r => canIssue(r) && !excluded.includes(r.accountId));
   const runNow = async () => {
     if (busy || !dueRows.length) return;
@@ -212,17 +212,18 @@ function Renewals({ s: settings, mayChange, onSaved }) {
     }
   };
   const due = dueRows.length;
+  const unpriced = list?.filter(r => r.priceCheck).length ?? 0;
   return (
     <Panel title="Renewal invoices">
       <form className="grid gap-5" onSubmit={save}>
         <p className="ws-card-blurb">
-          For a customer on a paid subscription, CLOR issues the next period’s invoice a few days before the paid period ends and emails the account owner. The offer’s price is used while the offer lasts, the list price after. A customer cancelling at the period end gets none.
-          With automatic renewals on, a fully covered period starts without an invoice. Paid add-ons are billed separately from the discount.
+          CLOR uses the price on the renewal date. If the plan and add-ons are fully covered, no invoice is due.
+          Paid add-ons can still be billed during a free month. Plans set to end skip renewal.
         </p>
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))', alignItems: 'end' }}>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={on} disabled={!mayChange} onChange={(e) => setOn(e.target.checked)} />
-            Issue renewal invoices on their own
+            Issue renewal invoices automatically and email the account owner
           </label>
           <Field id="renew-days" label="Days before the period ends">
             <input id="renew-days" className="ui-input ui-num" inputMode="numeric" disabled={!mayChange || !on} value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 2))} style={{ maxWidth: '8rem' }} />
@@ -238,6 +239,11 @@ function Renewals({ s: settings, mayChange, onSaved }) {
             {mayChange && s.renewals.on && list.some(canIssue) && <p className="ws-card-blurb">
               Choose which invoices to issue now. Unchecking a customer leaves their automatic renewal on.
             </p>}
+            {unpriced > 0 && <p role="status" className="ws-notice">
+              <strong>On this page · {plural(unpriced, 'renewal')} on hold.</strong> Billing must confirm the regular price after the offer.
+              {' '}Until then, automatic invoicing skips the plan and its add-ons. {changed && 'Finish or undo your settings changes before leaving.'}
+              <button type="button" className="ws-link" disabled={Boolean(busy)} onClick={loadList}>Refresh prices</button>
+            </p>}
             <ul className="ws-list" aria-label="Renewals in the next 30 days">
               {list.map((r) => (
                 <li key={r.accountId} className="ws-item" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -251,7 +257,11 @@ function Renewals({ s: settings, mayChange, onSaved }) {
                     </span>
                   </span>
                   <span className="ws-item-sub">
-                    {r.invoice ? (r.invoice.status === 'VOID' ? 'Invoice cancelled' : r.invoice.status === 'DRAFT' ? 'Draft saved' : `Invoice ${r.invoice.number}`)
+                    {r.priceCheck ? <>
+                      {r.invoice?.status === 'DRAFT' ? 'Regular price missing · Keep draft unissued' : 'Regular price missing'}
+                      {openCustomer && <span className="block"><button type="button" className="ws-link" disabled={Boolean(busy) || changed}
+                        aria-label={`Check subscription for ${r.name}`} onClick={() => openCustomer(r.accountId)}>Check subscription</button></span>}
+                    </> : r.invoice ? (r.invoice.status === 'VOID' ? 'Invoice cancelled' : r.invoice.status === 'DRAFT' ? 'Draft saved' : `Invoice ${r.invoice.number}`)
                       : r.paused ? 'Access paused' : r.covered ? 'Covered by offer · No invoice'
                         : !r.version || !r.total ? 'Check price with Billing' : `${inr(r.total)} · ${r.dueNow ? 'Due now' : 'Not yet'}`}
                   </span>
@@ -271,7 +281,7 @@ function Renewals({ s: settings, mayChange, onSaved }) {
             </Button>
             {s.renewals.on ? (
               <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'run'} disabled={Boolean(busy) || !due} onClick={runNow}>
-                {due ? `Issue ${plural(due, 'selected invoice')}` : list === null ? 'Issue invoices' : list.some(canIssue) ? 'Select invoices' : page || more ? 'Nothing due on this page' : 'Nothing due now'}
+                {due ? `Issue ${plural(due, 'selected invoice')}` : list === null ? 'Issue invoices' : list.some(canIssue) ? 'Select invoices' : unpriced ? 'Check prices first' : page || more ? 'Nothing due on this page' : 'Nothing due now'}
               </Button>
             ) : null}
           </div>

@@ -293,6 +293,10 @@ it.each([
   ['recheck unfinished rows', 'client-import', 'tickets'],
   ['subscription export missing rows', 'staff-export', 'subscriptions'],
   ['next plan estimate', 'staff-export', 'subscriptions'],
+  ['regular plan price is missing', 'client-renewal', 'subscriptions'],
+  ['renewal price needs confirmation', 'client-renewal', 'subscriptions'],
+  ['renewal price needs confirmation charged twice', 'client-payment', 'payments'],
+  ['another company on renewal price needs confirmation', 'client-privacy', 'tickets'],
   ['renewal estimate charged twice', 'client-payment', 'payments'],
   ['download users CSV', 'staff-users-export', 'users'],
   ['directory sign-in', 'staff-users-export', 'users'],
@@ -1075,4 +1079,24 @@ it('guides a Viewer through renewal decisions and prepares a private Billing han
   const copy = await navigator.clipboard.readText();
   expect(copy).toContain('price at renewal');
   expect(copy).not.toMatch(/@|https:|unavailable|₹|5,000/i);
+});
+
+it('helps a Viewer distinguish a missing renewal price from a covered period', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-renewal" />);
+  const status = screen.getByLabelText('What does Plan & seats show?');
+  for (const [choice, text] of [
+    ['Renewal price needs confirmation', /earlier renewal ticket/], ['Estimate only', /issued invoice/],
+    ['Offer covers the plan', /paid add-ons/], ['Invoice already issued', /second payment/],
+    ['No confirmation yet', /Leave any draft unissued/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain('any issued invoice');
+  expect(copy).not.toMatch(/@|https:|unissued|₹/i);
 });

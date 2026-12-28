@@ -1,5 +1,5 @@
 const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|finance review|invoice (?:is |still )?(?:under review|unpaid)|unpaid invoice|deducted|debited|two debits|money (?:left|went out of) (?:my |the |our )?(?:bank|account)|upi (?:is )?(?:pending|failed)|refund|receipt missing|missing receipt|receipt total|tax withheld|invoice waiver)\b/;
-const renewalOfferWords = /\b(after (?:the |my )?(?:offer|discount)|(?:offer|discount) (?:ends?|expires?)|covered by (?:the )?offer|offer covers|fully covered|free month|zero bill|100 off|100 percent off|0 bill)\b/;
+const renewalOfferWords = /\b(after (?:the |my )?(?:offer|discount)|(?:offer|discount) (?:ends?|expires?)|covered by (?:the )?offer|offer covers|fully covered|free month|zero bill|100 off|100 percent off|0 bill|regular (?:plan )?price (?:is )?missing|renewal price needs confirmation|confirm (?:my |the )?renewal price)\b/;
 const missingPlan = /\b(refresh billing|(?:wrong|old) plan|(?:where is|wheres) (?:my |our |the )?new plan|(?:plan|upgrade|subscription) (?:is |has |did |does )?(?:not (?:changed?|show(?:ing)?|applied|updated?)|missing|unchanged))\b/;
 const stillTrial = /\b(still (?:on |a |shows? |showing |says |seeing )?(?:a )?(?:free )?trial|trial (?:is )?still (?:showing|active)|trial after (?:approval|upgrade))\b/;
 const approvalContext = /\b(plan|subscription|approved|approval|upgrad(?:e|ed|ing)|quote)\b/;
@@ -510,6 +510,17 @@ export const clientQuestions = [
     contact: 'If access stopped during a free month, ask Billing to check the access date and renewal history. Compare any paid add-ons with the actual invoice. If a payment may already have gone through, ask the client to pause.',
     verify: 'Wait for Billing to confirm the amount, date and any payment already received. Ask the owner to check the plan and balance in Admin Centre.',
     note: 'Please check the access date, discount, paid add-ons, next estimate and any issued invoice. Confirm what is due, when and whether a payment is already recorded.',
+    advice: {
+      label: 'What does Plan & seats show?',
+      hint: 'Ask the account owner to read the heading. Keep payment and account details private.',
+      choices: {
+        'Renewal price needs confirmation': 'The offer ends by renewal and the regular price is missing. Never promise the old price or a free period. Ask the owner to choose Ask Billing to check the price. Look for an earlier renewal ticket before preparing a question. Nothing is sent until the owner sends it.',
+        'Estimate only': 'Confirm the period and whether the price is monthly or yearly. Check add-ons and GST. An estimate can change. Wait for an issued invoice before asking for payment.',
+        'Offer covers the plan': 'A covered plan can still have paid add-ons. Check the total for this period. If it is zero, do not request payment. A later estimate belongs to a different period.',
+        'Invoice already issued': 'Ask Billing to check the invoice, period and any payments. Keep the original invoice. If money may have left the account, do not ask for a second payment.',
+        'No confirmation yet': 'Keep one renewal ticket. Ask Billing to confirm the agreed regular price and date. Check Plan & seats again after correction. Leave any draft unissued and keep the current contact choices.',
+      },
+    },
   },
   {
     title: 'An accountant needs access to a client’s company',

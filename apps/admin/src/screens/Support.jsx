@@ -106,8 +106,9 @@ export default function Support({ params }) {
   const [openId, setOpenId] = useState(() => params?.ticket || ticketFromUrl());
   const [asking, setAsking] = useState(false);
   const [callback, setCallback] = useState(params?.billingCallback === true);
+  const [renewalPrice, setRenewalPrice] = useState(params?.renewalPrice === true && !callback);
   const [filters, setFilters] = useState(() => ({
-    view: params?.waiting ? 'waiting' : 'all', q: callback ? 'callback' : '', page: 0, pageSize: 25,
+    view: params?.waiting ? 'waiting' : 'all', q: callback ? 'callback' : renewalPrice ? 'renewal' : '', page: 0, pageSize: 25,
   }));
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -200,6 +201,15 @@ export default function Support({ params }) {
           }
         />
 
+        {renewalPrice && <section className="ws-support-notice grid gap-2">
+          <h2 className="ws-h2">Check a renewal price</h2>
+          <p>Look for an existing request below. Reply on the same ticket if you already asked. Otherwise, prepare a question for Billing and review it before sending.</p>
+          <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={!data || Boolean(error)}
+            onClick={() => setAsking({ category: 'BILLING', subject: 'Confirm my renewal price',
+              body: 'Please confirm the regular price after my offer ends, the renewal date and any add-ons and GST. Reply here. Please leave my plan and contact choices unchanged.' })}>
+            Prepare price question
+          </button>
+        </section>}
         {callback && <section className="ws-support-notice grid gap-2">
           <h2 className="ws-h2">Ask about a billing callback</h2>
           <p>Check the tickets below first. If you already asked, reply on the same ticket. Otherwise, add a preferred day, time and time zone. Wait for Support to confirm. This request leaves regular follow-ups stopped.</p>
@@ -330,7 +340,7 @@ export default function Support({ params }) {
           </aside>
         </div>
       </div>
-      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setCallback(false); setAsking(false); setUnsent(message); setOpenId(t.id); }} />
+      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setCallback(false); setRenewalPrice(false); setAsking(false); setUnsent(message); setOpenId(t.id); }} />
     </div>
   );
 }

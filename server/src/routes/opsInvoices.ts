@@ -561,6 +561,7 @@ opsInvoicesRouter.get('/ops/invoicing/renewals', (req, res) =>
         version: sub.updatedAt.toISOString(),
         total: customer.total,
         invoice: inv ? { id: inv.id, number: inv.number, status: inv.status } : null,
+        priceCheck: customer.priceCheck,
         covered: !inv && customer.total === 0,
         paused: customer.paused,
         dueNow: !inv && (customer.total ?? 0) > 0 && sub.currentPeriodEnd!.getTime() <= +now + s.renewals.daysBefore * 86_400_000,
