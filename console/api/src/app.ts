@@ -17,6 +17,7 @@ import { savedPlatformChecks } from './platformChecks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
+import { fullRunFor, securitySummary, testSummary } from './overviewChecks.js';
 import { decision, inspectShell, releaseEvidence } from './releaseEvidence.js';
 import { assessReleaseHealth, RELEASE_ALARMS, RELEASE_LOG_RETENTION_MS, RELEASE_MIN_REQUESTS, RELEASE_SETTLE_MS, RELEASE_WINDOW_MINUTES, RELEASE_WINDOW_MS, type ReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
@@ -47,7 +48,6 @@ interface Session {
 const COOKIE = 'console_session';
 const STATE_COOKIE = 'console_state';
 export const STEP_UP_MS = 5 * 60_000;
-const FULL_EVENTS = new Set(['schedule', 'workflow_dispatch']);
 
 const reason = z.string().trim().min(3, 'Say why, in a few words.').max(500);
 const code = z.string().trim().regex(/^\d{6}$/, 'Six digits.');
@@ -551,7 +551,6 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     return { since, empty, pulls: empty ? [] : w.pulls, commits: w.commits, marks: marksFor(w.files), complete: !w.filesTruncated };
   }
   const sha7 = (sha: string) => sha.slice(0, 7);
-  const fullRunFor = (runs: Run[] | null, sha: string | undefined) => (runs || []).find((x) => FULL_EVENTS.has(x.event) && x.headSha === sha) || null;
 
   // The frontend is publicly served, so the CLOR guide and repository index come from this guarded API.
   guarded.get('/explore', (_req, res) => {
@@ -844,7 +843,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       name,
       tone: c.ok ? tone : 'none',
       state: c.ok ? state : 'Could not check',
-      fact: c.ok || key === 'waiting' ? fact : c.value == null ? 'No answer yet from the source.' : `Last good answer: ${fact}`,
+      fact: !c.ok && (key === 'tests' || key === 'security') ? 'Could not confirm the result for the current version.'
+        : c.ok || key === 'waiting' ? fact : c.value == null ? 'No answer yet from the source.' : `Last good answer: ${fact}`,
       checkedAt: c.checkedAt,
       link: link || null,
     });
@@ -855,9 +855,14 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const serving = svc.value?.serving[0];
     const servingRev = svc.value?.revisions.find((x) => x.name === serving?.revision);
     const relTag = servingRev?.tags.find((x) => x.startsWith('rel-')) || (servingRev?.image.split(':').pop() ? `rel-${servingRev.image.split(':').pop()}` : '');
-    const headRun = (ci.value || []).find((x) => x.headSha === h.value?.sha) || null;
-    const nightly = (ci.value || []).find((x) => x.event === 'schedule' && x.status === 'completed') || null;
-    const sec = (security.value || []).find((x) => x.status === 'completed') || null;
+    const tests = testSummary(ci.ok && h.ok ? ci.value : null, h.value?.sha);
+    const sec = securitySummary(security.ok && h.ok ? security.value : null, h.value?.sha);
+    // Both the proposed version and the run list must still be available.
+    const sourceFor = (runs: Checked<Run[]>) => {
+      if (!h.ok) return h;
+      if (!runs.ok) return runs;
+      return h.checkedAt < runs.checkedAt ? h : runs;
+    };
     const failing = (open.value || []).filter((p) => p.checks === 'RED');
     const red = failing.length;
     const changes = changeList(wait, t.value?.[0]?.name);
@@ -899,8 +904,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         notConnected({ ...row('site', 'Website', site, site.value ? 'ok' : 'none', site.value ? 'Published' : 'Unknown', site.value?.commit ? `Commit ${sha7(site.value.commit)}` : site.value ? 'Version unknown' : 'No confirmed publication'), since: ago(site.value?.createdAt) }, cfOn, 'Cloudflare'),
         { ...row('backup', 'Database backup', backup, !knownBackup ? 'none' : currentBackup ? 'ok' : 'bad', backupState, backupFact), since: knownBackup ? ago(point) : null },
         { ...row('migration', 'Database changes', migration, !migration.value ? 'none' : migration.value.ok ? 'ok' : 'bad', !migration.value ? 'Unknown' : migration.value.ok ? 'Applied' : 'Last run failed', migration.value ? 'Latest migration run' : 'No run yet'), since: ago(migration.value?.endedAt) },
-        notConnected({ ...row('tests', 'Tests', ci.ok ? h : ci, !headRun ? 'warn' : headRun.status !== 'completed' ? 'warn' : headRun.conclusion === 'success' ? 'ok' : 'bad', !headRun ? 'Not run' : headRun.status !== 'completed' ? 'Running' : headRun.conclusion === 'success' ? 'Passing' : 'Failing', `main at ${h.value ? sha7(h.value.sha) : 'unknown'}${nightly ? `; last nightly run ${nightly.conclusion === 'success' ? 'passed' : 'failed'}` : ''}`, headRun?.url || actions), since: ago(headRun?.updatedAt) }, ghOn, 'GitHub'),
-        notConnected({ ...row('security', 'Security checks', security, !sec ? 'warn' : sec.conclusion === 'success' ? 'ok' : 'bad', !sec ? 'Not run' : sec.conclusion === 'success' ? 'Passing' : 'Failing', 'Dependency audit and secret scan', sec?.url || actions), since: ago(sec?.updatedAt) }, ghOn, 'GitHub'),
+        notConnected({ ...row('tests', 'Tests', sourceFor(ci), tests.tone, tests.state, tests.fact, tests.run?.url || actions), since: ago(tests.run?.updatedAt) }, ghOn, 'GitHub'),
+        notConnected({ ...row('security', 'Security checks', sourceFor(security), sec.tone, sec.state, sec.fact, sec.run?.url || actions), since: ago(sec.run?.updatedAt) }, ghOn, 'GitHub'),
         notConnected(row('waiting', 'Waiting to release', wait, changes?.empty ? 'ok' : 'warn', waitingState, waitingDetail), ghOn, 'GitHub'),
         notConnected(row('pulls', 'Open pull requests', open, red ? 'bad' : 'ok', `${open.value?.length ?? 0} open`, red ? `${red} with failing checks` : 'None failing'), ghOn, 'GitHub'),
         ...(staging ? [{ ...row('staging', 'Staging', staging, staging.value?.serving[0] ? 'ok' : 'none', staging.value?.serving[0] ? 'Running' : 'Unknown', staging.value?.serving[0] ? staging.value.serving[0].revision : 'No revision is serving'), since: ago(stagingRev?.createdAt) }] : []),
@@ -989,6 +994,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   guarded.get('/releases', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const s = await releaseState(sess(res).tok);
+    const testsAvailable = ghOn && s.h.ok && s.ci.ok;
     const evidence = await publication(s).catch(() => null);
     const active = s.svc.ok && s.serving ? s.svc.value.serving[0] : null;
     const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
@@ -997,7 +1003,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       reachable: s.next !== 'UNKNOWN',
       next: s.next,
       head: s.h.value ? { sha: s.h.value.sha, short: sha7(s.h.value.sha), message: s.h.value.message, date: s.h.value.date } : null,
-      tests: s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
+      testsAvailable,
+      tests: testsAvailable && s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
       staged: s.stagedRev ? { revision: s.stagedRev.name, tag: s.tag, createdAt: s.stagedRev.createdAt } : null,
       serving: s.svc.ok ? s.serving : null,
       activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,

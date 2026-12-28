@@ -73,7 +73,7 @@ function StatusQueue({ alarms, overview, go, review, notifications }) {
     label: 'Review needed', tone: 'warn', href: '/notifications', action: 'Find saved check', icon: Activity,
   });
   for (const check of rows.filter(({ key, tone }) => ['tests', 'security', 'backup', 'migration'].includes(key) && tone === 'bad')) {
-    const title = { tests: 'Main branch checks are failing', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
+    const title = { tests: 'Software checks need attention', security: 'Security checks need attention', backup: 'Database backup needs attention', migration: 'A database change failed' }[check.key];
     checks.unshift({ key: check.key, priority: 2, title, detail: check.fact, time: check.since || check.checkedAt,
       label: check.state, tone: 'bad', href: '/overview', action: 'Review check status', icon: Activity });
   }

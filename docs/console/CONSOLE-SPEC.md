@@ -206,8 +206,8 @@ line of fact, and when it was last checked. No cards inside cards.
 | Web app | Latest production deployment, commit, age | Cloudflare Pages `clor-app` |
 | Website | Same | Cloudflare Pages `clor` |
 | Database | Time of last backup, result of last migration job | Cloud SQL, Cloud Run job `clor-api-migrate` |
-| Tests | Result of `main` head, result of last nightly full run | GitHub Actions `ci.yml` |
-| Security checks | Result of last run | GitHub Actions `security.yml` |
+| Tests | Quick checks and newest full run on the proposed version. Label the last completed nightly run with its version. | GitHub Actions `ci.yml` |
+| Security checks | Newest result for the proposed version. A previous version cannot confirm this one. | GitHub Actions `security.yml` |
 | Waiting to release | Count of pull requests merged since the last `rel-` tag | git tags, GitHub |
 | Open pull requests | Count, and how many are red | GitHub |
 | Staging | Revision on `clor-api-staging`, age | Cloud Run |

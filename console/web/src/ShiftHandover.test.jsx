@@ -55,6 +55,13 @@ it('keeps failed tasks, mixed apps and pending approvals in the same private not
   expect(note).not.toMatch(/People|private-/);
 });
 
+it('hands off pending checks without copying version details or requesting a duplicate run', () => {
+  const rows = overview.rows.map(row => row.key === 'tests' ? { ...row, tone: 'warn', state: 'Full tests running', fact: 'private-version' } : row);
+  const note = shiftNote(feed, { ...overview, rows }, release, now);
+  expect(note).toContain('Wait for the full tests');
+  expect(note).not.toContain('private-version');
+});
+
 it('hands off a backup warning or a missing result without authorising recovery', () => {
   const note = tone => shiftNote(feed, { ...overview, rows: [{ key: 'backup', checkedAt: now, tone }] }, release, now);
   expect(note('bad')).toContain('pause the release');

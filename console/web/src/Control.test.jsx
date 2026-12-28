@@ -108,6 +108,13 @@ describe('platform control page', () => {
     expect(api.stage).not.toHaveBeenCalled();
   });
 
+  it('hides an old test success when the check is unavailable', async () => {
+    vi.mocked(api.releases).mockResolvedValue({ ...release, reachable: false, next: 'UNKNOWN', testsAvailable: false, tests: { status: 'completed', conclusion: 'success' } });
+    show('VIEWER', 'release');
+    expect(await screen.findByText('Could not check')).toBeVisible();
+    expect(screen.queryByText('Passed')).toBeNull();
+  });
+
   it('keeps release actions read-only for viewers', async () => {
     show('VIEWER', 'release');
     expect(await screen.findByText(/Full tests must pass/)).toBeTruthy();

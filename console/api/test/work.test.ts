@@ -224,6 +224,62 @@ describe('after a release', () => {
 });
 
 describe('overview', () => {
+  it('keeps a quick success separate from the full test result and the previous nightly version', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const read = async () => (await agent.get('/api/overview').expect(200)).body.rows.find((r: any) => r.key === 'tests');
+    const quick = sampleRun({ event: 'push', url: 'https://github.com/quick' });
+    const older = sampleRun({ headSha: 'e'.repeat(40), event: 'schedule' });
+    const full = sampleRun({ url: 'https://github.com/full' });
+    w.github.state.ci = [quick, older];
+    expect(await read()).toMatchObject({ state: 'Quick checks only', tone: 'warn', fact: expect.stringContaining('eeeeeee') });
+    expect((await agent.get('/api/releases')).body.next).toBe('TESTS');
+    w.github.state.ci = [quick, { ...full, status: 'in_progress', conclusion: null }, older];
+    w.clock.at += 30_000;
+    expect(await read()).toMatchObject({ state: 'Full tests running', tone: 'warn', link: full.url });
+    expect((await agent.get('/api/releases')).body.next).toBe('TESTS_RUNNING');
+    w.github.state.ci = [quick, { ...full, conclusion: 'failure' }, older];
+    w.clock.at += 30_000;
+    expect(await read()).toMatchObject({ state: 'Full tests failed', tone: 'bad', link: full.url });
+    w.github.state.ci = [quick, { ...full, event: 'schedule' }];
+    w.clock.at += 30_000;
+    expect(await read()).toMatchObject({ state: 'Full tests passed', tone: 'ok', link: full.url });
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('does not carry a previous security pass across versions, a pending run or an unreadable head', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const read = async () => (await agent.get('/api/overview').expect(200)).body.rows.find((r: any) => r.key === 'security');
+    const original = w.github.runs;
+    const older = sampleRun({ workflow: 'security.yml', headSha: 'e'.repeat(40) });
+    const checks = [older];
+    w.github.runs = async (workflow, options) => workflow === 'security.yml' ? checks : original(workflow, options);
+    expect(await read()).toMatchObject({ state: 'Not confirmed', tone: 'warn', since: null });
+    checks.unshift(sampleRun({ workflow: 'security.yml', status: 'queued', conclusion: null, url: 'https://github.com/current' }));
+    w.clock.at += 130_000;
+    expect(await read()).toMatchObject({ state: 'Queued', tone: 'warn', link: checks[0].url });
+    checks[0] = { ...checks[0], status: 'completed', conclusion: 'success' };
+    w.clock.at += 130_000;
+    const confirmed = await read();
+    expect(confirmed).toMatchObject({ state: 'Passing', tone: 'ok' });
+    w.github.mainHead = async () => { throw new Error('temporarily offline'); };
+    w.clock.at += 30_000;
+    expect(await read()).toMatchObject({ state: 'Could not check', tone: 'none', checkedAt: confirmed.checkedAt, since: null });
+    expect((await agent.get('/api/releases')).body).toMatchObject({ next: 'UNKNOWN', reachable: false, testsAvailable: false, tests: null });
+  });
+
+  it('does not call a cancelled full run a failure or conceal a failing quick check', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const read = async () => (await agent.get('/api/overview').expect(200)).body.rows.find((r: any) => r.key === 'tests');
+    w.github.state.ci = [sampleRun({ conclusion: 'cancelled' })];
+    expect(await read()).toMatchObject({ state: 'Full tests stopped', tone: 'warn' });
+    w.clock.at += 30_000;
+    w.github.state.ci = [sampleRun({ event: 'push', conclusion: 'failure' }), sampleRun()];
+    expect(await read()).toMatchObject({ state: 'Quick checks failed', tone: 'bad' });
+  });
+
   it('distinguishes the AWS recovery time from a release backup and expires a cached reading after one hour', async () => {
     const w = await world();
     w.config.cloud = 'aws';
