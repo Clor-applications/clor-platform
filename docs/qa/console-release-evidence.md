@@ -56,4 +56,11 @@ Use simulated cloud and GitHub responses and local build files for browser rehea
 
 ## Limits
 
-A marker identifies the source of the served HTML. The entry script check samples the beginning of the response. Neither proves every file is current or that a signed-in task works. Console's marker covers the web page. Check its service separately. Test real hosting, signed-in tasks and office installations during the approved release. Keep those results separate from local rehearsal.
+A marker identifies the source of the served HTML. The entry script check samples the beginning of the response. Neither proves every file is current or that a signed-in task works. The Console page and Console service have separate versions. The page marker comes from HTML. The service reads its own build stamp. Test real hosting, signed-in tasks and office installations during the approved release. Keep those results separate from local rehearsal.
+
+## Can staff use the updated Console?
+
+1. As a Viewer, open **Releases → What customers can use**. Expand **Console page** and **Console service**. A matching page with an unknown or older service must leave the update unconfirmed. Ask Engineering to check sign-in and the shift schedule. Keep a working owner session open.
+2. In a private test release, load a previous service response without its version. Repeat with a short version and then the matching full version. Confirm that an incomplete version offers no pass. Verify an older tab still renders its original rows. Refresh it before making a decision.
+3. Check the duty schedule as a Viewer. Verify the actual agreed contacts and absence of editing controls. An engineer can record the result, and only a release owner can leave a known older version unchanged. If staff cannot confirm coverage, use the shift lead.
+4. While the engineer reviews a result, change the test service and leave the page unchanged. Saving the old result must fail. Repeat by changing only the page. Keep both old entries in history and require fresh checks for the new combination.
