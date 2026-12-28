@@ -44,7 +44,7 @@ function Period({ period: p, openInvoice }) {
 
 const sameChoices = (a, b) => ['trials', 'renewals', 'fromHour', 'untilHour'].every(key => a[key] === b[key]);
 
-function Delivery({ data, reload, onEditing }) {
+function Delivery({ data, reload, onEditing, refreshing }) {
   const [form, setForm] = useState(data.preferences);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -80,16 +80,19 @@ function Delivery({ data, reload, onEditing }) {
   }
   return <div className="grid gap-2">
     <h2 className="ws-h2">Reminder emails</h2>
-    <p className="ws-billing-note">{[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || 'Off'}
+    <p className="ws-billing-note">Saved for this account · {[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || 'Off'}
       {(pref.trials || pref.renewals) && ' · ' + hour(pref.fromHour) + ' to ' + hour(pref.untilHour) + ' IST'}</p>
-    {data.declined ? <div>
+    {!refreshing && (data.declined ? <div>
       <p>Follow-ups have stopped for this period. Changing email settings won’t restart them.</p>
       {data.mayEdit && !data.period?.stopping && !data.period?.paused &&
         <button type="button" className="ws-link" disabled={busy || dirty || uncertain || conflict}
           onClick={() => requestOpenScreen('support', { billingCallback: true })}>Ask about a callback</button>}
       {data.mayEdit && (dirty || uncertain || conflict) && <p>Finish reviewing your email choices before leaving this page.</p>}
     </div> :
-      data.dates?.length > 0 && <p>Earliest next reminder · {day(data.dates[0])}</p>}
+      data.trialNotice === 'UNAVAILABLE' ? <p className="ws-notice">No trial email is expected. The account allows reminders, but delivery is unavailable. Use the trial date above or ask Support to check delivery.</p> :
+      data.dates?.length > 0 && <p>{data.trialNotice === 'ENDED' ? 'Trial end notice · Earliest date' :
+        data.trialNotice === 'ENDING' ? 'Earliest trial reminder' : 'Earliest next reminder'} · {day(data.dates[0])}
+        {data.trialNotice === 'ENDED' && '. This notice comes after the trial ends.'}</p>)}
     {data.mayEdit ? <details>
       <summary className="ws-name-link cursor-pointer">Change reminder settings</summary>
       <form className="grid gap-3 mt-3" onSubmit={save}>
@@ -139,6 +142,6 @@ export function RenewalPanel({ openInvoice, onEditing, refresh = 0 }) {
     : 'Your current choices differ from what you submitted. Review the saved choices below before making another change.');
   return <section className="ws-billing-summary" aria-label="Renewal and reminders" style={{ overflowWrap: 'anywhere' }}>
     {state.refresh !== refresh ? <p role="status">Checking your next bill…</p> : state.period ? <Period period={state.period} openInvoice={openInvoice} /> : <p>No subscription to renew.</p>}
-    <div>{result && <p role="status">{result}</p>}<Delivery data={state} reload={reload} onEditing={onEditing} /></div>
+    <div>{result && <p role="status">{result}</p>}<Delivery data={state} refreshing={state.refresh !== refresh} reload={reload} onEditing={onEditing} /></div>
   </section>;
 }
