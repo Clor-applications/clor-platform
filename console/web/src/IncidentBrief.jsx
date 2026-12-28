@@ -26,17 +26,18 @@ async function checkWhileOpen(panel, verify) {
   let cancelled = false;
   const cancel = () => { cancelled = true; };
   const changes = new MutationObserver(cancel);
-  changes.observe(panel, { attributeFilter: ['open'] });
+  // Shift handovers unmount when closed. Incident panels stay in the page.
+  if (panel) changes.observe(panel, { attributeFilter: ['open'] });
   document.addEventListener('visibilitychange', cancel);
   let outcome;
-  try { outcome = await verify() ? 'ready' : 'changed'; }
+  try { outcome = await verify(); }
   catch { outcome = 'failed'; }
   finally {
     if (changes.takeRecords().length) cancelled = true;
     changes.disconnect();
     document.removeEventListener('visibilitychange', cancel);
   }
-  return cancelled || !panel.open || document.hidden ? '' : outcome;
+  return cancelled || (panel && !panel.open) || document.hidden ? '' : outcome;
 }
 
 function RefreshAdvice({ changed, refresh, focusRef }) {
@@ -71,7 +72,7 @@ export default function IncidentBrief({ alarm, incident, preview, available, val
   const reviewed = version(alarm, incident);
   const overdue = due(contact);
   async function verify() {
-    if (Date.now() >= validUntil) return false;
+    if (Date.now() >= validUntil) return 'changed';
     const { value } = await readStatus(api.incidents);
     if (value.preview !== false || value.reachable !== true || !Array.isArray(value.alarms) || !Array.isArray(value.incidents)) {
       throw new Error('Missing incident information');
@@ -79,7 +80,8 @@ export default function IncidentBrief({ alarm, incident, preview, available, val
     const latest = value.alarms.find(item => item.id === id);
     const record = value.incidents.find(item => incident ? item.id === incident.id
       : incidentReading(item, latest) === 'ALARM' && item.step !== 'VERIFIED');
-    return Date.now() < validUntil && reviewed === version(latest, record) && overdue === due(record?.contact);
+    return Date.now() < validUntil && reviewed === version(latest, record) && overdue === due(record?.contact)
+      ? 'ready' : 'changed';
   }
   const brief = [
     preview ? 'PRACTICE ONLY · CLOR Console' : 'CLOR Console · Internal handover',
@@ -116,7 +118,7 @@ export default function IncidentBrief({ alarm, incident, preview, available, val
   </div>;
 }
 
-export function CopyHandover({ brief, preview = false, ready, verify, refresh }) {
+export function CopyHandover({ brief, preview = false, verify, refresh, onInvalid, checking = 'Checking the latest alert and linked tickets…' }) {
   const [copy, setCopy] = useState('');
   const trigger = useRef(null);
   const focus = useRef(false);
@@ -132,17 +134,17 @@ export function CopyHandover({ brief, preview = false, ready, verify, refresh })
         if (!trigger.current) return;
         if (outcome !== 'ready') {
           focus.current = Boolean(outcome) && document.activeElement === trigger.current;
-          setCopy(outcome);
+          if (outcome && onInvalid) onInvalid(outcome, focus.current);
+          else setCopy(outcome);
           return;
         }
       }
-      if (ready && !ready()) { setCopy('refresh'); return; }
       try { await navigator.clipboard.writeText(brief); setCopy(brief); }
       catch { setCopy('manual'); }
     }}>Copy handover</button>
     <span role="status">{copy === brief
       ? preview ? 'Practice copy only. Nothing was sent. Keep it private.' : 'Copied. Nothing was sent. Use your private staff channel.'
-      : copy === 'checking' ? 'Checking the latest alert and linked tickets…'
-      : copy === 'refresh' ? 'The handover changed. Refresh before copying.' : copy === 'manual' ? 'Select and copy the text above.' : ''}</span>
+      : copy === 'checking' ? checking
+      : copy === 'manual' ? 'Select and copy the text above.' : ''}</span>
   </>;
 }
