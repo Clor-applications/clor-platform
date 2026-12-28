@@ -750,9 +750,11 @@ const AUDIT_LABELS: Record<string, string> = {
 export function auditDetails(detail: any, action?: string): string {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return '';
   const parts: string[] = [];
-  const download = action === 'DEMO_LIST_EXPORTED' || action === 'SUBSCRIPTION_LIST_EXPORTED';
-  // Both download routes store the zero-based page used by the list query.
-  if (download && detail.scope === 'page' && Number.isSafeInteger(detail.page) && detail.page >= 0) {
+  const download = action === 'DEMO_LIST_EXPORTED' || action === 'SUBSCRIPTION_LIST_EXPORTED' || action === 'USER_LIST_EXPORTED';
+  // Download routes store the zero-based page used by the list query.
+  if (action === 'USER_LIST_EXPORTED' && detail.scope === 'selected' && Number.isSafeInteger(detail.page)) {
+    parts.push('Selected people on page ' + (detail.page + 1));
+  } else if (download && detail.scope === 'page' && Number.isSafeInteger(detail.page) && detail.page >= 0) {
     parts.push('Page ' + (detail.page + 1) + ' only');
   } else if (download && detail.scope === 'all') {
     parts.push('All matching rows');

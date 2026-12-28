@@ -11,7 +11,7 @@ function asText(value) {
 
 const cell = (row, read) => typeof read === 'function' ? read(row) : row[read];
 
-export function FilteredExport({ data, visible, subject, description, fileName, columns, load, refresh, allowPage = false, scopeNote }) {
+export function FilteredExport({ data, visible, subject, description, fileName, columns, load, refresh, allowPage = false, scopeNote, selectedOnly = false }) {
   // Keep confirmation, progress and errors attached to the reviewed result.
   const [request, setRequest] = useState(null);
   const current = useRef(null);
@@ -23,20 +23,21 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
   if (!data?.total || !visible.length) return null;
   const overLimit = data.total > 5000;
   if (overLimit && !allowPage) return <span role="status">Narrow the filters to export up to 5,000 rows.</span>;
-  const choose = allowPage && data.total > visible.length;
+  const choose = allowPage && !selectedOnly && data.total > visible.length;
   const { review, busy, error, scope, stale } = request?.data === data ? request : {};
   const pageOnly = scope === 'page';
+  const partial = pageOnly || selectedOnly;
 
   async function download() {
     const source = current.current;
-    if (!review || source?.data !== data || source.busy || (overLimit && !pageOnly)) return;
+    if (!review || source?.data !== data || source.busy || (overLimit && !partial)) return;
     source.busy = true;
     setRequest({ data, busy: true });
     try {
       const { rows } = await (allowPage ? load(scope) : load());
       if (current.current !== source) return;
-      const offset = pageOnly ? 0 : data.page * data.pageSize;
-      const expected = pageOnly ? visible.length : data.total;
+      const offset = partial ? 0 : data.page * data.pageSize;
+      const expected = partial ? visible.length : data.total;
       if (!Array.isArray(rows) || rows.length !== expected || rows.some(row => !row.id)
         || new Set(rows.map(row => row.id)).size !== expected
         || visible.some((shown, index) => {
@@ -47,7 +48,7 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
         setRequest({ data, error: 'The download no longer matches this list. Refresh and check it again.' });
         return;
       }
-      downloadCsv({ fileName: pageOnly ? fileName + '-page-' + (data.page + 1) : fileName, rows,
+      downloadCsv({ fileName: selectedOnly ? fileName + '-selected' : pageOnly ? fileName + '-page-' + (data.page + 1) : fileName, rows,
         columns: columns.map(([label, read]) => ({ label, value: row => asText(cell(row, read)) })) });
       setRequest(null);
     } catch (e) {
@@ -60,14 +61,14 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
   }
   return (
     <div className="ops-filtered-export">
-      <Button plain className="ws-btn ws-btn--quiet" loading={busy} disabled={stale} onClick={() => setRequest({ data, review: true, scope: choose ? 'page' : 'all' })}>Export CSV</Button>
-      {review && <Modal title={'Export ' + (choose ? '' : data.total.toLocaleString('en-IN') + ' ') + subject + '?'}
+      <Button plain className="ws-btn ws-btn--quiet" loading={busy} disabled={stale} onClick={() => setRequest({ data, review: true, scope: selectedOnly ? 'selected' : choose ? 'page' : 'all' })}>Export CSV</Button>
+      {review && <Modal title={'Export ' + (choose ? '' : (selectedOnly ? visible.length : data.total).toLocaleString('en-IN') + ' ') + subject + '?'}
         maxWidthClass="max-w-md" onClose={() => setRequest(null)} showCloseIcon={false}
         footer={<div className="flex flex-wrap justify-end gap-2">
           <button data-autofocus type="button" className="ui-btn ui-btn-secondary" onClick={() => setRequest(null)}>Cancel</button>
           <button type="button" className="ui-btn ui-btn-primary" onClick={download}>Download CSV</button>
         </div>}>
-        <p className="break-words">{!choose && 'The file covers every page that matches your filters. '}{description}</p>
+        <p className="break-words">{!choose && !selectedOnly && 'The file covers every page that matches your filters. '}{description}</p>
         {choose && <fieldset className="mt-3">
           <legend>Which rows should the file include?</legend>
           <label className="flex min-h-11 items-center gap-2">

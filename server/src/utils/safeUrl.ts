@@ -13,7 +13,7 @@ const SECRET_PATHS: Array<[RegExp, string]> = [
   [/(\/gstin\/)[^/?#]+/i, '$1[gstin]'],
 ];
 
-const QUIET_PARAMS = new Set(['token', 't', 'share', 'search', 'q', 'email', 'gstin', 'pan', 'phone']);
+const QUIET_PARAMS = new Set(['token', 't', 'share', 'search', 'q', 'email', 'gstin', 'pan', 'phone', 'reviewedversion', 'positions']);
 
 export function safeUrl(url: string): string {
   let out = String(url || '');

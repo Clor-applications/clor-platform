@@ -293,6 +293,9 @@ it.each([
   ['recheck unfinished rows', 'client-import', 'tickets'],
   ['subscription export missing rows', 'staff-export', 'subscriptions'],
   ['download users CSV', 'staff-users-export', 'users'],
+  ['directory sign-in', 'staff-users-export', 'users'],
+  ['user status filter', 'staff-users-export', 'users'],
+  ['directory download for another company', 'client-privacy', 'tickets'],
   ['export demo requests CSV', 'staff-demo-export', 'demos'],
   ['demo download list changed', 'staff-demo-export', 'demos'],
   ['trial follow-ups stopped in demo CSV', 'staff-demo-export', 'demos'],
@@ -934,6 +937,26 @@ it('walks a Viewer through each missing activity link outcome without copying a 
   await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
   expect(screen.queryByText(note)).toBeNull();
   expect(screen.queryByLabelText('Which status does the recipient see?')).toBeNull();
+});
+
+it('guides a Viewer through user selections, roles and sign-in evidence without exposing the directory', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-users-export" />);
+  const status = screen.getByLabelText('What needs checking in Users?');
+  for (const [choice, text] of [
+    ['Fewer rows than expected', /ticked names/], ['Active or suspended', /specific company/],
+    ['Sign-in looks different', /most recent successful/], ['List changed', /roles again/],
+    ['Download unavailable', /Never borrow a sign-in/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Support'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain('selected people count');
+  expect(copy).not.toMatch(/@|https:|unavailable|suspended|ticked names/i);
 });
 
 it('helps a Viewer check demo download scope and paused trial contact without sharing a file', async () => {

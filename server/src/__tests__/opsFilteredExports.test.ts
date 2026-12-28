@@ -1,6 +1,7 @@
 import { afterAll, expect, it } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../app.js';
+import { safeUrl } from '../utils/safeUrl.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { opsKit, rnd, bearer } from './opsTestKit.js';
 
@@ -132,6 +133,87 @@ it('keeps the last demo page available without offering an incomplete full downl
   expect(last.body.rows).toMatchObject([{ id: body.requests[0].id }]);
 }, 120_000);
 
+it('matches the displayed directory state and the latest successful sign-in before pagination', async () => {
+  const staffer = await staff('READ_ONLY'), { accountId } = await company('state'), q = 'state-' + rnd();
+  const now = new Date(), future = new Date(+now + 86400000);
+  const states = ['active', 'never', 'left', 'deactivated', 'suspended', 'no-membership', 'locked'];
+  const user = (state: string) => q + '-' + state;
+  await db.user.createMany({ data: states.map(state => ({
+    id: user(state), accountId, fullName: state, email: user(state) + '@example.test', passwordHash: 'disabled',
+    isActive: !['left', 'deactivated'].includes(state), leftAt: state === 'left' ? now : null,
+    lockedUntil: ['locked', 'left'].includes(state) ? future : null,
+    lastLoginAt: ['never', 'deactivated'].includes(state) ? null : now,
+    smsTwoFactorEnabledAt: state === 'active' ? now : null,
+  })) });
+  await db.accountMembership.createMany({ data: states.filter(s => s !== 'no-membership').map(state => ({
+    accountId, userId: user(state), role: 'MEMBER', status: state === 'suspended' ? 'SUSPENDED' : 'ACTIVE',
+  })) });
+  await db.authEvent.createMany({ data: [
+    { userId: user('active'), eventType: 'LOGIN_SUCCESS', detail: 'SSO Earlier', createdAt: new Date(+now - 1000) },
+    { userId: user('active'), eventType: 'LOGIN_SUCCESS', createdAt: now },
+    { userId: user('locked'), eventType: 'LOGIN_SUCCESS', detail: 'SSO Practice', createdAt: now },
+    { userId: user('locked'), eventType: 'LOGIN_FAILED', createdAt: future },
+  ] });
+  const get = async (filters = {}) => (await request(app).get('/api/ops/users').set(staffer.h).query({ q, ...filters }).expect(200)).body;
+  for (const status of states) {
+    const filtered = await get({ status });
+    expect(filtered.users.map(person => person.status)).toEqual([status]);
+    expect(filtered.total).toBe(1);
+  }
+  const active = await get({ status: 'active' });
+  await db.accountMembership.update({ where: { accountId_userId: { userId: user('suspended'), accountId } }, data: { status: 'ACTIVE' } });
+  const old = { status: 'active', exportCount: 1, exportScope: 'all', reviewedVersion: active.exportReview.all };
+  await request(app).get('/api/ops/users').set(staffer.h).query({ q, ...old }).expect(409);
+  expect((await get({ status: 'active' })).total).toBe(2);
+  expect((await get({ status: 'suspended' })).users).toEqual([]);
+  const latest = await get({ signIn: 'sso' });
+  expect(latest.users).toMatchObject([{ id: user('locked'), signIn: { method: 'sso', provider: 'Practice' } }]);
+  expect((await get({ signIn: 'twofactor' })).users).toMatchObject([{ id: user('active'), signIn: { method: 'password', sms: true, authenticator: false } }]);
+  expect((await get({ status: 'never' })).users[0].signIn.method).toBe('unknown');
+}, 120_000);
+
+it('stops a same-count directory change off screen and exports only the selected people on a reviewed page', async () => {
+  const reader = await staff('READ_ONLY'), support = await staff('SUPPORT'), { accountId } = await company('sel');
+  const q = 'people-' + rnd() + '-', path = '/api/ops/users';
+  const names = Array.from({ length: 51 }, (_, i) => q + String(i).padStart(2, '0'));
+  await db.user.createMany({ data: names.map(id => ({ id, accountId, fullName: id, email: id + '@example.test', passwordHash: 'disabled' })) });
+  const base = { q, sort: 'nameAsc' };
+  const get = (query = {}, h = reader.h) => request(app).get(path).set(h).query({ ...base, ...query });
+  const first = (await get().expect(200)).body;
+  expect(first.total).toBe(51);
+  await db.accountMembership.create({ data: { userId: names[50], accountId, role: 'ADMIN' } });
+  const all = { exportCount: 51, exportScope: 'all', reviewedVersion: first.exportReview?.all };
+  await get(all).expect(409);
+  expect(first.users).toEqual((await get().expect(200)).body.users);
+  await get({ exportCount: 51 }).expect(409);
+  const page = { exportCount: 51, exportScope: 'page', page: 0, reviewedVersion: first.exportReview.page };
+  const selected = { ...page, exportScope: 'selected', positions: '0,2' };
+  await get(selected, support.h).expect(409);
+  for (const positions of ['0,0','2,0','50','-1','0.5','0,','x']) await get({ ...selected, positions }).expect(400);
+  await get({ ...page, positions: '0' }).expect(400);
+  await get({ ...page, page: 1 }).expect(409);
+  const result = await get(selected).expect(200);
+  expect(result.body.rows.map(row => row.id)).toEqual([names[0], names[2]]);
+  expect(JSON.stringify(result.body)).not.toContain(names[1]);
+  const logged = safeUrl(path + '?q=' + q + '&positions=0,2&reviewedVersion=' + page.reviewedVersion);
+  expect(logged).toBe(path + '?q=[redacted]&positions=[redacted]&reviewedVersion=[redacted]');
+  const audit = await request(app).get('/api/ops/audit').set(support.h)
+    .query({ operatorId: reader.userId, action: 'USER_LIST_EXPORTED' }).expect(200);
+  expect(audit.body.events[0].details).toContain('Selected people on page 1');
+  expect(audit.body.events[0].details).toContain('Rows 2');
+  const log = await db.operatorAuditEvent.findMany({ where: { operatorUserId: reader.userId, action: 'USER_LIST_EXPORTED' } });
+  expect(log).toHaveLength(1);
+  expect(log[0].detail).toMatchObject({ scope: 'selected', page: 0, rows: 2 });
+  expect(JSON.stringify(log)).not.toContain(q);
+  await db.user.update({ where: { id: names[2] }, data: { email: 'changed-' + q + '@example.test' } });
+  await get(selected).expect(409);
+  const last = (await get({ page: 1 }).expect(200)).body;
+  expect((await get({ ...page, page: 1, reviewedVersion: last.exportReview.page }).expect(200)).body.rows)
+    .toMatchObject([{ id: names[50], role: 'ADMIN' }]);
+  await db.platformOperator.update({ where: { userId: reader.userId }, data: { active: false } });
+  await get({ ...all, reviewedVersion: last.exportReview.all }).expect(403);
+}, 120_000);
+
 it('exports all matching users in order with current operator access and no secrets or raw search in the audit', async () => {
   const reader = await staff('READ_ONLY'), client = await company('directory');
   const q = 'Directory-' + rnd() + '-';
@@ -139,8 +221,10 @@ it('exports all matching users in order with current operator access and no secr
   await db.user.createMany({ data: names.map(fullName => ({
     accountId: client.accountId, fullName, email: fullName + '@example.test', passwordHash: 'disabled',
   })) });
+  const filters = { q, sort: 'nameDesc', account: client.accountId, signIn: 'password' };
+  const list = await request(app).get('/api/ops/users').set(reader.h).query(filters).expect(200);
   const get = (h: object, exportCount = 51) => request(app).get('/api/ops/users').set(h)
-    .query({ q, sort: 'nameDesc', account: client.accountId, signIn: 'password', exportCount });
+    .query({ ...filters, exportCount, exportScope: 'all', reviewedVersion: list.body.exportReview.all });
   await get(bearer(client)).expect(403);
   await get(reader.h, 5001).expect(400);
   await get(reader.h, 50).expect(409);
@@ -169,8 +253,19 @@ it('counts all single sign-on matches beyond 5,000 and refuses a partial downloa
   const last = await get({ page: 100 }).expect(200);
   expect(last.body.total).toBe(5001);
   expect(last.body.users).toHaveLength(1);
+  expect(last.body.exportReview.all).toBeUndefined();
+  expect(last.headers['cache-control']).toContain('no-store');
+  const download = await get({ page: 100, exportCount: 5001, exportScope: 'page', reviewedVersion: last.body.exportReview.page }).expect(200);
+  expect(download.body.rows).toMatchObject([{ id: last.body.users[0].id }]);
   await get({ exportCount: 5000 }).expect(409);
   await get({ exportCount: 5001 }).expect(400);
+  await db.user.update({ where: { id: users[5000].id }, data: { fullName: 'Removed', email: 'outside-' + rnd() + '@example.test' } });
+  const limit = await get().expect(200);
+  expect(limit.body.total).toBe(5000);
+  expect(limit.body.users).toHaveLength(50);
+  const file = await get({ exportCount: 5000, exportScope: 'all', reviewedVersion: limit.body.exportReview.all }).expect(200);
+  expect(file.body.rows).toHaveLength(5000);
+  expect(file.body.rows.slice(0, 50).map(row => row.id)).toEqual(limit.body.users.map(row => row.id));
 }, 120_000);
 
 it('exports the chosen subscription scope with the same filters, consent count and operator access', async ({ onTestFinished }) => {
