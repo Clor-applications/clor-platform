@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { useQueueView } from './useQueue';
@@ -42,10 +42,12 @@ function AlertRules({ rules, fresh, unavailable, reload, onSaved }) {
   const changed = dirty && !sameThresholds(edit.reviewed, rules);
   const review = changed || uncertain;
   useUnsavedChanges(dirty);
-  useEffect(() => {
+  // Restore focus before paint only if the pending request left it on the page.
+  // An operator may have moved elsewhere or closed settings while waiting.
+  useLayoutEffect(() => {
     if (!focusAfterCheck.current || (!fresh && !unavailable)) return;
     focusAfterCheck.current = false;
-    recovery.current?.focus();
+    if (document.activeElement === document.body && recovery.current?.closest('details')?.open) recovery.current.focus();
   }, [fresh, unavailable]);
   function checkCurrent() {
     focusAfterCheck.current = true;

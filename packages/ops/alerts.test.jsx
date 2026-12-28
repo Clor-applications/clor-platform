@@ -1,6 +1,6 @@
-import { useLayoutEffect } from 'react';
+import { Profiler, useLayoutEffect } from 'react';
 import StaffChecks from './StaffChecks';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ opsAlerts: vi.fn(), opsPreviewStaffCheck: vi.fn(), opsPublishStaffCheck: vi.fn(), opsRetryStaffCheck: vi.fn(), opsAcknowledgeAlert: vi.fn(), opsSaveAlertRules: vi.fn() }));
@@ -147,11 +147,35 @@ it('opens the requested rules and checks a lost pause response without replaying
   fireEvent.click(screen.getByText('Pause'));
   fireEvent.click(screen.getByText('Confirm pause'));
   await screen.findByText(/could not confirm the result/);
-  expect(await screen.findByText(/last known settings/)).toBeVisible();
+  // Last known settings also appears while the read is still scheduled.
+  // Wait for the failed read before asking for the next one.
+  expect(await screen.findByText('Could not load the alerts. Try again.')).toBeVisible();
+  expect(screen.getByText(/last known settings/)).toBeVisible();
   expect(screen.getByText('Pause')).toBeDisabled();
   fireEvent.click(screen.getByText('Refresh'));
   expect(await screen.findByText('Review and resume')).toBeEnabled();
   expect(api.opsPublishStaffCheck).toHaveBeenCalledTimes(1);
+  expect(api.opsRetryStaffCheck).not.toHaveBeenCalled();
+});
+
+it('keeps the confirmed pause when an earlier read fails after a manual refresh', async () => {
+  let fail;
+  api.opsAlerts.mockResolvedValueOnce(queue(failed))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValue(queue({ ...failed, current: { ...failed.current, version: 5, enabled: false } }));
+  api.opsPublishStaffCheck.mockRejectedValue({ status: 503 });
+  render(<Alerts showChecks me={{ role: 'SUPER_ADMIN' }} />);
+  fireEvent.click(await screen.findByText('Pause'));
+  fireEvent.click(screen.getByText('Confirm pause'));
+  await waitFor(() => expect(fail).toBeTypeOf('function'));
+  expect(screen.getByText('Pause')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh'));
+  expect(await screen.findByText('Review and resume')).toBeEnabled();
+  await act(async () => { fail(new Error('offline')); });
+  expect(screen.getByText('Review and resume')).toBeEnabled();
+  expect(screen.queryByText(/Could not load the alerts/)).toBeNull();
+  expect(api.opsAlerts).toHaveBeenCalledTimes(3);
+  expect(api.opsPublishStaffCheck).toHaveBeenCalledOnce();
   expect(api.opsRetryStaffCheck).not.toHaveBeenCalled();
 });
 
@@ -164,8 +188,8 @@ it('distinguishes unavailable staff checks from rules that are off', async () =>
 
 const thresholds = { ...RULES, lateJobsMeansStopped: 3, apiErrorsPerQuarterHour: 5 };
 const rulesQueue = (rules = thresholds) => ({ ...queue(check), rules });
-async function editThreshold() {
-  render(<Alerts me={{ role: 'SUPER_ADMIN' }} />);
+async function editThreshold(onRender = () => {}) {
+  render(<Profiler id="thresholds" onRender={onRender}><Alerts me={{ role: 'SUPER_ADMIN' }} /></Profiler>);
   fireEvent.click(await screen.findByText('Configure alert thresholds'));
   const field = screen.getByLabelText('Failed emails in one hour');
   fireEvent.change(field, { target: { value: '8' } });
@@ -184,6 +208,39 @@ it('keeps the draft separate when another owner changes settings during a refres
   expect(field).toHaveValue('6');
   expect(field).toHaveFocus();
   expect(api.opsSaveAlertRules).not.toHaveBeenCalled();
+});
+
+it('places focus on each recovery choice before the first visible frame', async () => {
+  api.opsAlerts.mockResolvedValueOnce(rulesQueue()).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(rulesQueue({ ...thresholds, emailsFailingPerHour: 6 }));
+  api.opsSaveAlertRules.mockRejectedValue({ status: 409 });
+  const firstFrame = new Map();
+  await editThreshold(() => {
+    for (const label of ['Check current thresholds', 'Use current thresholds']) {
+      const button = screen.queryByText(label);
+      if (button && !firstFrame.has(label)) firstFrame.set(label, document.activeElement === button);
+    }
+  });
+  fireEvent.click(screen.getByText('Save alert thresholds'));
+  fireEvent.click(await screen.findByText('Check current thresholds'));
+  await screen.findByText('Use current thresholds');
+  expect([...firstFrame]).toEqual([['Check current thresholds', true], ['Use current thresholds', true]]);
+});
+
+it('leaves focus with the operator if they moved on while checking the save', async () => {
+  let finish;
+  api.opsAlerts.mockResolvedValueOnce(rulesQueue()).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  api.opsSaveAlertRules.mockRejectedValue({ status: 503 });
+  await editThreshold();
+  fireEvent.click(screen.getByText('Save alert thresholds'));
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  const summary = screen.getByText('Configure alert thresholds');
+  summary.focus();
+  expect(summary).toHaveFocus();
+  finish(rulesQueue({ ...thresholds, emailsFailingPerHour: 8 }));
+  await screen.findByText('Use current thresholds');
+  expect(summary).toHaveFocus();
+  expect(api.opsSaveAlertRules).toHaveBeenCalledOnce();
 });
 
 it.each([409, 503])('checks a %i save by reading the active settings without repeating the change', async status => {

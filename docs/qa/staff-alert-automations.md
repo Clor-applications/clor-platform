@@ -39,4 +39,6 @@ Use an isolated environment. Alert thresholds affect all companies. Release the 
 3. Simulate a lost save response followed by an unavailable alert list. Confirm that saving stays disabled. Select **Check current thresholds**. If the saved values match the draft, the page should explain that no further save is needed. Otherwise compare the values before editing again. Neither outcome should send a second save.
 4. Use the keyboard at 320, 390 and 1440 pixels. Check the recovery button takes focus, fields stay within their columns and the page fits without horizontal scrolling.
 
+5. Repeat while the threshold read is deliberately slow. Move focus to the settings heading before the reply. Focus should stay there. Collapse the section and confirm a late reply never moves focus inside it.
+
 The automated checks are in `packages/ops/alerts.test.jsx` and `server/src/__tests__/opsAlerts.test.ts`.
