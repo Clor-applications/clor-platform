@@ -182,6 +182,16 @@
       "reason": "Turns renewal back on for the caller's own account before the period ends; account OWNER membership checked in the handler."
     },
     {
+      "method": "GET",
+      "path": "/api/ops-whatsapp/webhook",
+      "reason": "CLOR WhatsApp subscription challenge. Requires matching configured verification token, limited by IP."
+    },
+    {
+      "method": "POST",
+      "path": "/api/ops-whatsapp/webhook",
+      "reason": "Inbound WhatsApp text only. Requires app-secret signature over raw bytes, matching business number ID and owner switch. Rate limited and deduplicated."
+    },
+    {
       "method": "POST",
       "path": "/api/billing/webhook",
       "reason": "Payment-gateway webhook on the app itself, ahead of the JSON parser: express.raw keeps the exact bytes the gateway adapter verifies (A-16); billingWebhookLimiter."

@@ -54,6 +54,7 @@ const AccountActivity = screen('AccountActivity');
 const Companies = screen('Companies');
 const CompanySetups = screen('CompanySetups');
 const NotificationSettings = screen('NotificationSettings');
+const AiWorkspace = screen('AiWorkspace');
 const Automations = screen('Automations');
 const AuditTrail = screen('AuditTrail');
 const AccountOverview = screen('AccountOverview');
@@ -88,6 +89,7 @@ const NAV = {
   company: Building,
   apps: Boxes,
   integrations: Puzzle,
+  aiWorkspace: Workflow,
   automations: Workflow,
   notifications: BellRing,
   members: Users,
@@ -185,7 +187,7 @@ export const adminApp = {
     { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, items: ['members', 'roles', 'outsideAccess'] },
     /* Company profile is a tab of Companies (step 3): the company's own details sit with the list it is in. */
     { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches', 'companySetups'] },
-    { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
+    { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'aiWorkspace', 'notifications'] },
     { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'invoices'] },
     { key: 'security', label: 'Security', icon: RAIL.security, /* Company activity is a tab of Audit log (step 4): one place for who did what, the account's or a company's. */
       items: ['security', 'sso', 'credentials', 'accountActivity'] },
@@ -211,6 +213,7 @@ export const adminApp = {
     /* Workspace plan P2: readers, connectors, webhooks, sign-on, keys and mail, and whether they work; the server's gate is the company profile's (routes/workspaceWaiting.ts). */
     { key: 'integrations', label: 'Integrations', icon: NAV.integrations, permission: 'SETTINGS::Company Profile::VIEW' },
     /* What Workspace sends on its own for this company; the server's gate is the company profile's (routes/automations.ts). */
+    { key: 'aiWorkspace', label: 'AI Workspace', icon: NAV.aiWorkspace, permission: 'SETTINGS::AI Workspace::VIEW' },
     { key: 'automations', label: 'Automations', icon: NAV.automations, permission: 'SETTINGS::Company Profile::VIEW' },
     /* B5: every app's switchable emails, for the apps the company has on; the server's own gate (routes/email.ts). */
     { key: 'notifications', label: 'Email notifications', icon: NAV.notifications, permission: 'SETTINGS::Company Profile::VIEW' },
@@ -257,6 +260,7 @@ export const adminApp = {
     company: CompanyProfile,
     branches: SettingsBranches,
     notifications: NotificationSettings,
+    aiWorkspace: AiWorkspace,
     automations: Automations,
     roles: SettingsRoles,
     permissions: RolePermissionManager,

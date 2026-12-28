@@ -1,0 +1,265 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import useRequest from '@ui/components/ui/useRequest';
+import { Assignments } from './Assignments';
+import { Panel } from '../../apps/admin/src/screens/wsKit';
+import { opsAssistants, opsPreviewDraft, opsReviewDraft, opsSetSwitch } from './api';
+import { Err, Loading, errorWords } from './kit';
+import { inr } from './money';
+
+const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
+const primary = 'ws-btn ws-btn--primary';
+const clock = value => new Date(value).toLocaleString('en-IN', {
+  timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+}) + ' IST';
+const checks = [
+  ['incidents', 'Critical alerts', 'alerts'],
+  ['support', 'Urgent tickets', 'tickets'],
+  ['reviews', 'Payment reviews', 'payments', { status: 'REVIEW' }],
+  ['leads', 'Sales follow-ups', 'demos'],
+  ['invoices', 'Overdue invoices', 'invoices'],
+];
+const provider = source => source === 'local-model' ? 'Local model' : 'Template';
+
+function Brief({ brief, go }) {
+  const { current, morning, advice } = brief;
+  return <Panel title="Founder’s daily briefing">
+    <div className="grid gap-3">
+      <div><strong>{advice.text}</strong> <span className="ws-item-sub">· {provider(advice.source)}</span></div>
+      <p className="ws-item-sub">Updated {clock(current.at)} · {morning ? 'Morning snapshot at ' + clock(morning.at) : 'Morning snapshot pending · scheduled from 8:30 am IST'}</p>
+      <table className="w-full text-sm">
+        <thead><tr><th className="text-left">Work queue</th><th className="text-right">Morning</th><th className="text-right">Now</th></tr></thead>
+        <tbody>{checks.map(([key, label, page, params]) =>
+          <tr key={key}>
+            <th scope="row" className="py-1 text-left"><button type="button" className={quiet} onClick={() => go(page, params || {})}>{label}</button></th>
+            <td className="text-right tabular-nums">{morning?.[key] ?? '—'}</td>
+            <td className="text-right font-semibold tabular-nums">{current[key]}</td>
+          </tr>)}</tbody>
+      </table>
+    </div>
+  </Panel>;
+}
+
+function Queue({ kind, rows, disabled, preview, go }) {
+  const sales = kind === 'sales';
+  return <Panel title={sales ? 'Sales follow-ups' : 'Finance reminders'}>
+    <div className="grid gap-3">
+      <p className="ws-card-blurb">{sales ? 'New enquiries and due follow-ups without a scheduled demo or saved quote.' :
+        'Overdue CLOR subscription invoices. Check payment records and reminder preferences before contacting a customer.'} Up to eight shown.</p>
+      {!rows.length && <p className="ws-item-sub">Nothing waiting here.</p>}
+      {rows.map(row => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <button type="button" className={quiet} onClick={() => go(sales ? 'demos' : 'invoices', {}, row.id)}>
+            {sales ? row.company || 'Open enquiry' : row.number}
+          </button>
+          <div className="ws-item-sub">{sales
+            ? (row.followUpAt ? 'Follow up ' + clock(row.followUpAt) : 'Received ' + clock(row.createdAt))
+            : inr(row.total) + ' · Due ' + clock(row.dueDate)}</div>
+        </div>
+        <button type="button" className={quiet} disabled={disabled} onClick={() => preview(kind, row)}>
+          {sales ? 'Draft follow-up' : 'Draft reminder'}
+        </button>
+      </div>)}
+    </div>
+  </Panel>;
+}
+
+function TeamInbox({ data, go, disabled, preview }) {
+  const { team, brief } = data;
+  const { incidents, support, payments } = team.urgent;
+  const urgent = [
+    ...incidents.map(r => ({ key: 'alert-' + r.id, desk: 'Operations', title: r.title,
+      why: 'Critical alert since ' + clock(r.firstSeenAt), action: 'Check alerts', open: () => go('alerts', {}) })),
+    ...support.map(r => ({ key: 'ticket-' + r.id, desk: 'Support', title: 'Urgent ticket T-' + r.number,
+      why: 'Last updated ' + clock(r.updatedAt), action: 'Review ticket', open: () => go('tickets', {}, r.id) })),
+    ...payments.map(r => ({ key: 'review-' + r.id, desk: 'Finance', title: r.number || 'Invoice under review',
+      why: 'Check the payment before any reminder.', action: 'Review payment', open: () => go('invoices', {}, r.id) })),
+  ];
+  const drafts = ['sales', 'finance'].flatMap(kind => data[kind].map(row => {
+    const prepared = team.work.find(item => item.kind === kind && item.id === row.id && item.updatedAt === row.updatedAt);
+    const sales = kind === 'sales';
+    return { row, kind, prepared, title: sales ? row.company || 'Sales enquiry' : row.number,
+      when: sales ? row.followUpAt || row.createdAt : row.dueDate,
+      purpose: sales ? (row.status === 'DEMO_DONE' ? 'Ask for demo feedback' : 'Arrange a demo') : 'Confirm payment of ' + inr(row.total) };
+  })).sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
+  const ready = drafts.filter(d => d.prepared && !d.prepared.held);
+  const held = drafts.filter(d => d.prepared?.held);
+  const next = ready[0] || drafts.find(d => !d.prepared);
+  const more = brief.current.incidents + brief.current.support + brief.current.reviews > urgent.length;
+  return <>
+    <Panel title="Your AI team">
+      <p className="ws-card-blurb">{team.lastRun ? 'Last team check ' + clock(team.lastRun) :
+        'Waiting for the next scheduled check. You can review live records now.'} · Checks every 15 minutes while the server is awake.</p>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[['Prepared', ready.length], ['To check', drafts.length - ready.length - held.length],
+          ['On hold', held.length], ['Reviewed today', team.reviewed]].map(([label, n]) =>
+          <div key={label}><dt className="ws-item-sub">{label}</dt><dd className="text-xl font-semibold tabular-nums">{n}</dd></div>)}
+      </dl>
+      {urgent.length > 0 && <div>
+        <h3 className="font-semibold">Needs your attention</h3>
+        <ul className="ws-list">{urgent.map(item => <li className="ws-item flex-wrap justify-between" key={item.key}>
+          <div><strong>{item.desk} · {item.title}</strong><p className="ws-item-sub">{item.why}</p></div>
+          <button type="button" className={quiet} onClick={item.open}>{item.action}</button>
+        </li>)}</ul>
+        {more && <p className="ws-item-sub">Showing up to three per queue. Open the daily briefing for all counts.</p>}
+      </div>}
+      {next && <div className="flex flex-wrap gap-3 items-center justify-between">
+        <div><strong>Next draft · {next.title}</strong><p className="ws-item-sub">{next.purpose}</p></div>
+        <button type="button" className={primary} disabled={disabled} onClick={() => preview(next.kind, next.row)}>Review next draft</button>
+      </div>}
+      {!urgent.length && !drafts.length && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
+    </Panel>
+    <details>
+      <summary className="cursor-pointer font-semibold">All follow-ups ({drafts.length})</summary>
+      <Panel title="Sales and Finance">
+      <p className="ws-item-sub">Up to eight per queue. Each preview checks the source again. Reviewed items return tomorrow or when the record changes.</p>
+      {drafts.length ? <ul className="ws-list">{drafts.map(({ row, kind, title, when, purpose, prepared }) =>
+        <li key={kind + row.id} className="ws-item flex-wrap justify-between">
+          <div>
+            <button className="ws-name-link" type="button" onClick={() => go(kind === 'sales' ? 'demos' : 'invoices', {}, row.id)}>{title}</button>
+            <p className="ws-item-sub">{kind === 'sales' ? 'Sales' : 'Finance'} · {purpose} · {clock(when)}</p>
+            {prepared?.held && <p className="ws-item-sub">On hold at the last check. Review the record and contact preferences first.</p>}
+          </div>
+          <button type="button" className={quiet} disabled={disabled} onClick={() => preview(kind, row)}>
+            {prepared?.held ? 'Recheck eligibility' : prepared ? 'Review draft' : 'Prepare draft'}
+          </button>
+        </li>)}</ul> : <p className="ws-item-sub">No follow-ups waiting.</p>}
+      </Panel>
+    </details>
+  </>;
+}
+
+function Assistants({ go, expand, onEnquiries }) {
+  const { data, loading, refreshing, reload, error } = useRequest(opsAssistants, []);
+  if (error) return <Err onRetry={reload}>{errorWords(error, 'load the assistants')}</Err>;
+  if (loading || !data) return <Loading />;
+  return <DraftReview data={data} refreshing={refreshing} reload={reload}>
+    {({ preview, disabled, panel }) => <>
+      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled, onEnquiries }} />}
+      {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
+        : data.brief && <Brief brief={data.brief} go={go} />}
+      {panel}
+      {data.team && <details><summary className="cursor-pointer font-semibold">Daily briefing and queue totals</summary><Brief brief={data.brief} go={go} /></details>}
+      {!data.team && data.sales && <Queue kind="sales" rows={data.sales} go={go} disabled={disabled} preview={preview} />}
+      {!data.team && data.finance && <Queue kind="finance" rows={data.finance} go={go} disabled={disabled} preview={preview} />}
+    </>}
+  </DraftReview>;
+}
+
+// Enquiries and the owner inbox share the same versioned preview, approval
+// and clipboard path. Only a successful review makes text available to copy.
+export function DraftReview({ data, refreshing, reload, children }) {
+  const [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState('');
+  const [manual, setManual] = useState('');
+  const active = useRef(null);
+  const reviewArea = useRef(null);
+  useLayoutEffect(() => {
+    if (pending || problem || notice) reviewArea.current?.focus();
+  }, [pending, problem, notice]);
+  useEffect(() => {
+    if (!data.team || busy || pending || refreshing) return;
+    const timer = setInterval(reload, 15 * 60_000);
+    return () => clearInterval(timer);
+  }, [data, busy, pending, refreshing, reload]);
+  const disabled = busy || refreshing || Boolean(pending) || data?.used >= data?.limit;
+  async function preview(kind, row) {
+    if (disabled) return;
+    setBusy(true);
+    setNotice('');
+    setProblem('');
+    setManual('');
+    try {
+      const draft = await opsPreviewDraft({ kind, id: row.id, updatedAt: row.updatedAt });
+      setPending({ ...draft, title: row.company || row.number || 'Sales follow-up' });
+    } catch (e) {
+      setProblem(errorWords(e, 'prepare the draft'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function review(decision) {
+    if (!pending || busy) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      const result = await opsReviewDraft(pending.id, { decision, text: pending.text });
+      if (!active.current || result.decision !== decision) return;
+      if (decision === 'COPY') {
+        try {
+          await navigator.clipboard.writeText(pending.text);
+          setNotice('Copied for editing. No message was sent.');
+        } catch {
+          setManual(pending.text);
+          setNotice('Clipboard unavailable. Select the approved draft below to copy it.');
+        }
+      } else setNotice('Draft discarded.');
+    } catch (e) {
+      setProblem(errorWords(e, 'review the draft'));
+    } finally {
+      if (active.current) {
+        setPending(null);
+        setBusy(false);
+        reload();
+      }
+    }
+  }
+
+  const panel = data.limit == null && !busy && !pending && !problem && !notice && !manual ? null : (
+    <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
+      <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
+        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews used today · Resets at midnight IST · {data.modelConfigured ? 'Local model configured with template fallback' : 'Templates only'}</p>}
+        {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
+        {problem && <Err>{problem}</Err>}
+        {notice && <p role="status">{notice}</p>}
+        {manual && <textarea aria-label="Approved draft" className="ui-input" readOnly rows={6} value={manual} onFocus={e => e.target.select()} />}
+        {busy && <p role="status">Checking the latest record…</p>}
+        {pending && <>
+          <strong role="status">{pending.title} · {provider(pending.source)}</strong>
+          <p className="whitespace-pre-wrap">{pending.text}</p>
+          <p className="ws-item-sub">Check the wording and source. Approval expires in 15 minutes. This never sends a message.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} disabled={busy} onClick={() => review('COPY')}>Approve and copy</button>
+            <button type="button" className={quiet} disabled={busy} onClick={() => review('DISCARD')}>Discard</button>
+          </div>
+        </>}
+      </div>
+    </Panel>
+  );
+  return <div ref={active} className="grid gap-3">{children({ preview, disabled, panel })}</div>;
+}
+
+export function OpsAssistants({ me, setting, go, onSaved, expand, onEnquiries }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!setting || !['SUPER_ADMIN', 'SALES', 'BILLING'].includes(me?.role)) return null;
+  async function toggle() {
+    setBusy(true);
+    setError('');
+    try {
+      onSaved(await opsSetSwitch('opsCopilots', { open: !setting.open }));
+    } catch (e) {
+      setError(errorWords(e, 'change the internal assistants'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} onEnquiries={onEnquiries} expand={me.role === 'SUPER_ADMIN' ? expand : undefined} />}
+    <Panel title="Internal Ops assistants">
+      <div className="grid gap-2">
+        <p className="ws-card-blurb">The team flags urgent work and prepares Sales and Finance wording every 15 minutes. You review drafts and decide who to contact. Nothing is sent automatically.</p>
+        <div className="flex items-center gap-3">
+          <span className={setting.open ? 'ws-pill ws-pill--ok' : 'ws-pill'}>{setting.open ? 'Enabled' : 'Off'}</span>
+          {me.role === 'SUPER_ADMIN' && <button type="button" className={setting.open ? quiet : primary} disabled={busy} onClick={toggle}>
+            {busy ? 'Saving…' : setting.open ? 'Pause internal assistants' : 'Enable internal assistants'}
+          </button>}
+        </div>
+        <Err>{error}</Err>
+      </div>
+    </Panel>
+
+  </>;
+}

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ opsAccount: vi.fn(), opsInvoices: vi.fn(), opsTickets: vi.fn(), opsTicket: vi.fn(), opsTicketReply: vi.fn(), opsReportTicket: vi.fn(), opsTicketChange: vi.fn(), opsSavedReplies: vi.fn() }));
+const api = vi.hoisted(() => ({ opsAccount: vi.fn(), opsInvoices: vi.fn(), opsTickets: vi.fn(), opsTicket: vi.fn(), opsSupportDraft: vi.fn(), opsTicketReply: vi.fn(), opsReportTicket: vi.fn(), opsTicketChange: vi.fn(), opsSavedReplies: vi.fn() }));
 const ask = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: (...a) => ask(...a) }));
 vi.mock('./api', () => ({
@@ -10,6 +10,7 @@ vi.mock('./api', () => ({
   opsTickets: (...a) => api.opsTickets(...a),
   opsTicket: (...a) => api.opsTicket(...a),
   opsReportTicket: (...a) => api.opsReportTicket(...a),
+  opsSupportDraft: (...a) => api.opsSupportDraft(...a),
   opsTicketReply: (...a) => api.opsTicketReply(...a),
   opsSavedReplies: (...a) => api.opsSavedReplies(...a),
   opsTicketChange: (...a) => api.opsTicketChange(...a),
@@ -387,4 +388,36 @@ it('keeps a lost reply separate from priority, assignment and status changes', a
   expect(await screen.findByText(/No second email/)).toBeVisible();
   expect(screen.getByLabelText('Status')).toBeEnabled();
   expect(api.opsTicketReply.mock.calls[1]).toEqual(api.opsTicketReply.mock.calls[0]);
+});
+
+it('previews a suggestion and fills the public editor only after review, without sending', async () => {
+  const ticket = T({ canDraft: true });
+  api.opsTicket.mockResolvedValue(ticket);
+  const text = 'Which date did you choose?';
+  api.opsSupportDraft.mockResolvedValueOnce({ runId: 'r1', text, topic: 'general' })
+    .mockResolvedValueOnce({ decision: 'USED', text });
+  render(<TicketPage id="t1" me={me} back={vi.fn()} openCustomer={vi.fn()} lookUp={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Suggest reply' }));
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.getByLabelText('Reply to Meera Pillai')).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Use in reply' }));
+  await waitFor(() => expect(screen.getByLabelText('Reply to Meera Pillai')).toHaveValue(text));
+  expect(api.opsSupportDraft).toHaveBeenLastCalledWith('t1', { reviewedAt: ticket.updatedAt, decision: 'USED', preview: text }, 'r1');
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
+});
+
+it('keeps typed text when a pending review returns late', async () => {
+  api.opsTicket.mockResolvedValue(T({ canDraft: true }));
+  let finish;
+  api.opsSupportDraft.mockResolvedValueOnce({ runId: 'r1', text: 'Template', topic: 'general' })
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<TicketPage id="t1" me={me} back={vi.fn()} openCustomer={vi.fn()} lookUp={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Suggest reply' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Use in reply' }));
+  const input = screen.getByLabelText('Reply to Meera Pillai');
+  fireEvent.change(input, { target: { value: 'My own reply' } });
+  finish({ decision: 'USED', text: 'Template' });
+  await Promise.resolve();
+  expect(input).toHaveValue('My own reply');
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
 });

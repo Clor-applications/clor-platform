@@ -72,7 +72,7 @@ const ATTENDANCE = {
 };
 export const PEOPLE_NAMED = [...PEOPLE.names, ...ATTENDANCE.names];
 const PAYROLL = { prefix: 'PAYROLL_', names: [] as string[] };
-const COMPANY_NAMES = ['Company', 'User', 'Role', 'UserPermission', 'Features', 'DataProtection', 'Branch', 'Subscription', 'Credential', 'ApprovalRule', 'SSO', 'Security', 'OutsideAccess', 'SupportGrant'];
+const COMPANY_NAMES = ['Company', 'User', 'Role', 'UserPermission', 'Features', 'DataProtection', 'Branch', 'Subscription', 'Credential', 'ApprovalRule', 'SSO', 'Security', 'OutsideAccess', 'SupportGrant', 'AgentDefinition'];
 
 const predicates = ({ prefix, names }: { prefix: string; names: string[] }) => [
   { entity: { startsWith: prefix } },

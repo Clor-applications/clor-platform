@@ -39,6 +39,9 @@ services:
       # Signs auth tokens; required in production. Generated once by Render.
       - key: JWT_SECRET
         generateValue: true
+      # Keep the existing credential key on upgrades. Set it in the Render dashboard.
+      - key: MAIL_SECRET_KEY
+        sync: false
       - key: JWT_ISSUER
         value: clor
       - key: JWT_AUDIENCE

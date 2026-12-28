@@ -26,6 +26,11 @@ import { registerPeopleEffects } from './services/people/approvals/effects.js';
 import { startDocumentReminders } from './services/people/documentReminders.js';
 import { startActivityDeliveries } from './services/workspace/activityDelivery.js';
 import { startNotificationPruning } from './services/notifications.js';
+import { startCommunicationExpiry } from './services/aiWorkspace/communications.js';
+import { startUsageMonitor } from './services/aiWorkspace/monitor.js';
+import { startAssignments } from './services/aiWorkspace/assignments.js';
+import { startTeam } from './services/aiWorkspace/team.js';
+import { startMorningBrief } from './services/aiWorkspace/brief.js';
 import { startOpsAlerts } from './services/ops/alerts.js';
 import { startEmailRetries } from './services/emailRetry.js';
 import { startRenewals } from './billing/renewals.js';
@@ -47,16 +52,11 @@ import { checkDatabaseRole } from './services/databaseRoleCheck.js';
 import { startOrgDetailBackfill } from './services/people/organization.js';
 import { startStatutoryCatalogueBackfill } from './services/payroll/statutory/resolve.js';
 import { startFullDayFix } from './services/attendance/fullDayFix.js';
-import { hasOwnSecretKey } from './services/mailer.js';
+import { assertProductionSecrets } from './utils/productionSecrets.js';
 
-/* Crashes and unhandled rejections are reported, not lost. */
+// Fail before installing error handlers, listening or scheduling jobs.
+assertProductionSecrets();
 reportProcessErrors();
-
-/* Stored credentials need their own key in production (services/mailer.ts); say so loudly rather than at the first save. */
-if (process.env.NODE_ENV === 'production' && !hasOwnSecretKey()) {
-  // eslint-disable-next-line no-console
-  console.error('MAIL_SECRET_KEY is not set: saving mail, connector or gateway credentials will be refused until it is.');
-}
 
 const app = buildApp();
 const port = Number(process.env.PORT || 4001);
@@ -145,6 +145,11 @@ jobTimersInTurn(() => {
   startActivityDeliveries();
   /* Alerts for CLOR staff on ops.clor.in: failing jobs, stuck mail, offline readers, overdue invoices, waiting tickets. */
   startOpsAlerts();
+  startMorningBrief();
+  startTeam();
+  startAssignments();
+  startUsageMonitor();
+  startCommunicationExpiry();
   /* Mail that failed is sent again, later each time, and mail left unsent by a stopped instance is picked up. */
   startEmailRetries();
   /* Renewal invoices, a few days before a paid period ends (billing/renewals.ts). */
