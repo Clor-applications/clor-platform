@@ -59,7 +59,7 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   const paths = Object.keys(guides).filter(path => path !== '/' && (role === 'OWNER' || path !== '/members'));
   const directory = within(guide.getByRole('group', { name: 'Guide pages and definitions' }));
   expect(directory.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
-  const allowedLinks = [...paths, '/releases?focus=publication', ...clientQuestions.map(clientHelpHref)];
+  const allowedLinks = [...paths, '/monitoring?focus=ticket', '/releases?focus=publication', ...clientQuestions.map(clientHelpHref)];
   for (const link of guide.getAllByRole('link')) expect(allowedLinks).toContain(link.getAttribute('href'));
   for (const path of paths) {
     const { access, impact } = guides[path];
@@ -80,6 +80,9 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   await user.type(input, 'request id');
   expect(guide.getByText('Request ID')).toBeVisible();
   expect(guide.getByRole('link')).toHaveAttribute('href', '/monitoring');
+  await user.clear(input);
+  await user.type(input, 'T-9499');
+  expect(guide.getByRole('link', { name: 'Find by ticket' })).toHaveAttribute('href', '/monitoring?focus=ticket');
   await user.clear(input);
   await user.type(input, 'unmatchedword');
   expect(guide.getByRole('status')).toHaveTextContent('No matches');

@@ -73,6 +73,7 @@ describe('Daily overview', () => {
     expect(screen.queryByText('rel-012abcd')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Recent health checks' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Find by ticket' })).toHaveAttribute('href', '/monitoring?focus=ticket');
   });
 
   it('opens a client guide without putting the full call description in the address', async () => {

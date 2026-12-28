@@ -221,3 +221,22 @@
 @media (max-width: 480px) {
   .con-incident-expand { flex-direction: column; align-items: flex-start; }
 }
+
+.con-ticket-lookup {
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: rgb(var(--surface-sunken));
+  overflow-wrap: anywhere;
+}
+.con-ticket-lookup p { margin: 6px 0 10px; }
+.con-ticket-lookup .con-request-form input {
+  min-height: 44px;
+  border-color: rgb(var(--border));
+  background: rgb(var(--surface));
+}
+.con-ticket-lookup .ui-btn { min-height: 44px; }
+.con-ticket-results { margin-top: 16px; }
+.con-ticket-results ul { margin: 0; padding: 0; list-style: none; }
+.con-ticket-results li { padding: 12px 0; border-top: 1px solid rgb(var(--border)); }
+.con-ticket-results li p:last-child { margin-bottom: 0; }
+.con-ticket-results a { display: inline-flex; align-items: center; min-height: 44px; }

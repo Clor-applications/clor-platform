@@ -158,6 +158,18 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect((await store.getIncident('incident-one'))?.events.at(-1)).toMatchObject({ reviewedTickets });
   });
 
+  it('looks up the full ticket number before limiting verified incident history', async () => {
+    const at = Date.now();
+    const report = { kind: 'SUPPORT' as const, code: 'T-721', app: 'people', reportedAt: at, at, actor: 'operator', symptom: 'LOAD', requestId: null };
+    for (let i = 0; i < 53; ++i) {
+      await store.openIncident({ id: 'closed-' + i, alarmId: 'clor-api-errors', detectedAt: at + i, owner: 'first',
+        step: 'VERIFIED', events: [{ ...report, code: i === 0 ? 'T-72' : 'T-721' }] });
+    }
+    expect(await store.listIncidents()).toHaveLength(50);
+    expect(await store.listIncidents('T-72')).toMatchObject([{ id: 'closed-0' }]);
+    expect(await store.listIncidents('T-7')).toEqual([]);
+  });
+
   it('commits either the last report or closure, never an unchecked report on a closed incident', async () => {
     const at = Date.now();
     const id = 'incident-race';

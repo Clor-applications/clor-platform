@@ -616,8 +616,9 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   // Verify on both preview and attachment. Only these fields can reach the
   // incident. Neither the signed report nor customer text is kept here.
+  const ticketNumber = z.string().regex(/^T-[1-9][0-9]{0,9}$/);
   const reportFields = z.object({
-    code: z.string().regex(/^T-[1-9][0-9]{0,9}$/), reportedAt: z.number().int().positive(),
+    code: ticketNumber, reportedAt: z.number().int().positive(),
     app: z.enum(['accounting', 'people', 'attendance', 'payroll', 'workspace']).nullable(),
     symptom: z.enum(['SIGN_IN', 'LOAD', 'SAVE', 'RESULT', 'SYNC', 'OTHER']),
     requestId: z.string().regex(REQUEST_ID).nullable(),
@@ -688,6 +689,24 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       ? { kind: event.kind, actor: event.actor, at: event.at, nextAt: event.nextAt } : event);
     return { ...incident, events, contact };
   }
+
+  // Same read access as the incident list. Keep ticket numbers out of URLs,
+  // and never include a different ticket, request evidence or notes in a match.
+  guarded.post('/monitoring/ticket-lookup', wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const input = z.strictObject({ code: ticketNumber }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Enter the ticket number only, for example T-123.' });
+    const { code } = input.data;
+    const rows = await store.listIncidents(code).catch(() => null);
+    if (!rows) return res.status(503).json({ error: 'Could not check linked incidents. Try again or ask the engineer on duty.' });
+    const matches = await Promise.all(rows.map(async row => {
+      const { id, alarmId, detectedAt, step, contact } = await incidentView(row, me(res));
+      const tested = step === 'VERIFIED' && row.events.some(event =>
+        'step' in event && event.step === 'VERIFIED' && event.reviewedTickets?.includes(code));
+      return { id, alarmId, detectedAt, step, contact: contact?.available ? contact : null, tested };
+    }));
+    res.json({ code, preview: config.devFakes, matches, ...(matches.length === 50 && { limited: true }) });
+  }));
 
   guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
