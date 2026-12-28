@@ -214,12 +214,21 @@ it('explains a delayed activity check even without a recent worker record and re
   expect(screen.getByText(/Tell the engineer on duty/)).toBeVisible();
   fireEvent.click(screen.getByText('Help someone find a missing report'));
   expect(screen.getByText(/Security → Audit log → This company/)).toBeVisible();
+  expect(screen.getByText(/Remind me tomorrow/)).toHaveTextContent(/report dates/);
   expect(screen.getByText(/Earlier links keep their original filters/)).toBeVisible();
   fireEvent.click(screen.getByText('Check again'));
   await screen.findByText('No checks are 30 minutes late.');
   fireEvent.change(screen.getByLabelText('Find a background job'), { target: { value: 'report' } });
   expect(screen.getByText('Company activity reports')).toBeVisible();
   expect(screen.queryByText(/Tell the engineer on duty/)).toBeNull();
+});
+
+it('distinguishes a zero late count from an unconfirmed report worker', async () => {
+  api.opsHealth.mockResolvedValue({ ...health, workers: [], signals: [{ key: 'activity-delayed', count: 0 }] });
+  render(<Health go={vi.fn()} />);
+  await screen.findByText('No checks are 30 minutes late.');
+  expect(screen.getByText(/cannot confirm the report job/i)).toHaveTextContent(/Check again/);
+  expect(screen.queryByText(/confirm their own link/)).toBeNull();
 });
 
 it('never turns an absent activity count into zero or lets an older check replace a refresh', async () => {

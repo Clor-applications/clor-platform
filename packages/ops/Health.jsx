@@ -39,12 +39,14 @@ function ReportChecks({ signal, worker }) {
       : count === 1 ? '1 check is at least 30 minutes late.' : count + ' checks are at least 30 minutes late.'}</strong>
       {' '}{worker ? 'Report job · ' + (WORKER_STATE[worker.state]?.[0] || 'Unknown') + ' · last started ' + when(worker.lastStartedAt) + '.' : 'No recent run is shown for the report job.'}</p>
     {issue ? <p>Clients may be waiting for a link. Tell the engineer on duty the count and check time. Ask the client to open the period in Admin Centre while delivery is checked.</p>
+      : !reported || !worker ? <p>We cannot confirm the report job. Choose Check again. If a client is still waiting and the result stays unavailable, ask the engineer on duty to check delivery.</p>
       : <p>This check covers all companies. Ask the client to confirm their own link in Notifications.</p>}
     <details>
       <summary>Help someone find a missing report</summary>
       <ol>
         <li>In Admin Centre, open Security → Audit log → This company. Choose the branch, open Scheduled activity links and select Refresh schedules.</li>
         <li>Check for a pause, muted notifications or changed access. Only the recipient can turn on their notifications. A branch administrator can check access.</li>
+        <li>If the recipient chose “Remind me tomorrow”, they can check the return time and open the report now. If two links arrive together, compare the report dates. Their reminder choice is private.</li>
         <li>Check the dates before relying on “Link posted”. Earlier links keep their original filters. If the schedule changed, confirm the next check with the recipient.</li>
         <li>Use Open report for the dates shown. Check that the branch and dates match. Avoid creating another schedule.</li>
         <li>After a delay, check again here and ask the client to confirm the next link arrives in the bell. No email is sent.</li>
