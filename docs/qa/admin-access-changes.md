@@ -19,6 +19,18 @@ Use Admin Centre → Members. Run these checks with disposable users and compani
 
 For release, update the service first and refresh both portals. Older tabs cannot confirm which invitation they reviewed. Older email records may show unconfirmed delivery. Verify the newest link with an approved test mailbox after release.
 
+## Withdraw the reviewed invitation
+
+The account owner or administrator decides whether to stop an unused link. Check at each request and again after any interruption. Withdrawing a link leaves existing membership unchanged.
+
+1. In **Members → Invited**, choose **Withdraw**. Compare the address, company, account role, request number and time in India. Use Tab to check focus stays inside the confirmation. Cancel once and check the link is still open.
+2. Open the confirmation again. In a second session have Support replace the link in Ops. Confirm the original withdrawal. Check the warning in Admin Centre. The replacement must remain open in both lists. Refresh and compare the newest request before deciding again.
+3. On a disposable account only, approve a fresh withdrawal and interrupt the reply after the service saves it. Check one withdrawal in the audit history, no extra email and no automatic second attempt. If the list shows only pending invitations, choose **Show all invitations** and search by email. A missing row alone proves nothing. Check for any separate invitation.
+4. Repeat with a test recipient who joins while the confirmation is open. Check their access in **Members**. If the address or access is unexpected, alert the account owner and Support immediately. Test losing administrator access during review. Addresses and change controls must disappear on denial.
+5. As a Console Viewer, search for **withdraw invitation**. Check all five outcomes, the Accounts link and the handover note. Nothing should be sent. A report about another company should open the privacy guidance first.
+
+Publish the service before the Admin Centre update. A missing or stale request number returns a conflict without changing the link. Reload older tabs after publication. Verify the Console guide separately.
+
 ## Move to another branch
 
 1. Open the person in their company and choose **Roles by branch**. Check the current company and their other branch and warehouse assignments.
