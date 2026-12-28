@@ -95,6 +95,23 @@ describe('customer tickets', () => {
     const customer = (await request(app).get(path).set(at(c)).expect(200)).body.ticket;
     expect(customer.messages).toHaveLength(1);
     expect(customer.readerReport).toEqual(current.report);
+    const second = await request(app).post('/api/auth/setup-company').set('Authorization', 'Bearer ' + c.token)
+      .send({ companyName: 'Second company ' + rnd(), state: 'Karnataka' }).expect(200);
+    const sibling = at({ ...c, orgId: second.body.company.orgId, branchId: second.body.branch.id });
+    expect(second.body.company.orgId).not.toBe(c.orgId);
+    const siblingRead = async () => (await request(app).get(path).set(sibling).expect(200)).body.ticket;
+    const hidden = await siblingRead();
+    expect(hidden.canConfirm).toBe(false);
+    expect(hidden).not.toHaveProperty('readerReport');
+    expect(JSON.stringify(hidden)).not.toContain('Chennai gate');
+    await request(app).post(path + '/solved').set(sibling).send({ reviewedAt: hidden.updatedAt }).expect(403);
+    expect((await siblingRead()).status).toBe('OPEN');
+    const comment = await request(app).post(path + '/reply').set(sibling)
+      .send({ body: 'Please ask our reporting office to check.', reviewedAt: hidden.updatedAt }).expect(200);
+    expect(comment.body.ticket.canConfirm).toBe(false);
+    expect(comment.body.ticket).not.toHaveProperty('readerReport');
+    const original = (await request(app).get(path).set(at(c)).expect(200)).body.ticket;
+    expect(original.readerReport).toEqual(current.report);
     expect(customer.engineeringConsentAt).toBeNull();
     const list = (await request(app).post('/api/support/tickets/search').set(at(c)).send({}).expect(200)).body;
     expect(JSON.stringify(list)).not.toContain('Chennai gate');
@@ -109,12 +126,16 @@ describe('customer tickets', () => {
     await status('CLOSED').expect(409);
     await status('SOLVED').expect(409);
     await request(app).post(staffPath + '/reply').set(sup.h).send({ body: 'Issue resolved.', solve: true }).expect(409);
-    const reply = await request(app).post(path + '/reply').set(at(c)).send({ body: 'The office has checked power.', reviewedAt: customer.updatedAt }).expect(200);
+    const reply = await request(app).post(path + '/reply').set(at(c)).send({ body: 'The office has checked power.', reviewedAt: original.updatedAt }).expect(200);
     expect(reply.body.ticket.readerReport).toEqual(current.report);
     const ask = (reviewedAt: string) => request(app).post(staffPath + '/reply').set(sup.h)
       .send({ body: 'Check the original register.', requestCheck: true, reviewedAt });
     const pending = (await ask(reply.body.ticket.updatedAt).expect(200)).body.ticket;
     expect(pending.readerReport).toEqual(current.report);
+    const pendingElsewhere = await siblingRead();
+    await request(app).post(path + '/check').set(sibling).send({ result: 'PASSED', reviewedAt: pendingElsewhere.updatedAt }).expect(403);
+    await request(app).post(path + '/check').set(sibling).send({ result: 'FAILED', reviewedAt: pendingElsewhere.updatedAt }).expect(403);
+    expect((await siblingRead()).checkState).toBe('PENDING');
     const check = (result: string, reviewedAt: string) => request(app).post(path + '/check').set(at(c)).send({ result, reviewedAt });
     const failed = (await check('FAILED', pending.updatedAt).expect(200)).body.ticket;
     expect(failed).toMatchObject({ status: 'OPEN', readerReport: current.report });

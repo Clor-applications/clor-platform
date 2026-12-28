@@ -132,10 +132,23 @@ supportRouter.post('/support/tickets', async (req, res) => {
   }
 });
 
-// Keep the original report visible after a reply, a consent change or a check.
-async function customerDetail(req: Request, t: Awaited<ReturnType<typeof ticketForCustomer>>) {
-  const show = t.readerReport && t.orgId === req.tenant!.orgId && await mayReadConnections(req);
-  return { ...await customerTicket(t), ...(show && readerDetails(t)) };
+type CustomerTicket = Awaited<ReturnType<typeof ticketForCustomer>>;
+
+// Account-wide ticket access allows conversation, but a reader result must be
+// checked in the reporting company by someone allowed to see the original report.
+const canConfirm = async (req: Request, t: CustomerTicket) =>
+  !t.readerReport || (t.orgId === req.tenant!.orgId && await mayReadConnections(req));
+
+async function customerDetail(req: Request, t: CustomerTicket) {
+  const ticket = await customerTicket(t);
+  if (!t.readerReport) return ticket;
+  return await canConfirm(req, t) ? { ...ticket, ...readerDetails(t) } : { ...ticket, canConfirm: false };
+}
+
+async function requireConfirmationAccess(req: Request, t: CustomerTicket) {
+  if (!await canConfirm(req, t)) {
+    throw new TicketError('Open the ticket in the company that reported the issue or ask its administrator to check the result.', 403);
+  }
 }
 
 supportRouter.get('/support/tickets/:id', async (req, res) => {
@@ -201,7 +214,7 @@ supportRouter.post('/support/tickets/:id/solved', async (req, res) => {
   try {
     const all = await wholeAccount(req);
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, String(req.params.id));
-    if (t.readerReport && req.tenant!.supportGrant) return res.status(403).json({ error: 'Only the customer can confirm the result.' });
+    await requireConfirmationAccess(req, t);
     await customerSolved(t, parsed.data.reviewedAt);
     res.json({ ticket: await customerDetail(req, await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
   } catch (e) {
@@ -223,6 +236,7 @@ supportRouter.post('/support/tickets/:id/check', async (req, res) => {
     const { accountId } = req.tenant!;
     const { userId } = req.auth!;
     const t = await ticketForCustomer(accountId, userId, all, String(req.params.id));
+    await requireConfirmationAccess(req, t);
     const { result, reviewedAt, note } = parsed.data;
     const replayed = await customerCheck(t, userId, result, reviewedAt, note, parsed.data.submissionId);
     res.json({ ...(replayed && { replayed }), ticket: await customerDetail(req, await ticketForCustomer(accountId, userId, all, t.id)) });
