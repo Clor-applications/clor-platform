@@ -365,6 +365,27 @@ export const clientQuestions = [
     note: 'Please check the saved invoice reminder schedule, first start date and affected invoices before any change. Confirm whether this concerns one account or all customers. Check for payment before any contact. No new email is requested.',
   },
   {
+    title: 'Why did a trial email stop?',
+    match: /\b(trial countdown|trial emails?|trial ending emails?|trial ended emails?|no trial email|stopped trial (?:email|notice)|number of days left changed|trial notice|days left (?:is |are )?wrong)\b/,
+    id: 'staff-trial-mail', label: 'Stopped trial email', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
+    first: 'Ask the owner to open Admin Centre → Billing → Plan & seats and check the trial end date. A missing email does not extend a trial or start a paid plan.',
+    caller: 'What end date do you see in Plan & seats? I can check why a notice stopped. You do not need to forward the email or share a sign-in code.',
+    contact: 'Ask Billing to open Ops → Renewals → View follow-up → Recent billing emails. Confirm the current period and contact choices. A Console Viewer cannot change those choices or send a replacement.',
+    verify: 'Compare the date in both apps. If the dates differ or access is blocked earlier, ask Support to investigate. Confirm who will update the owner and when.',
+    note: 'Please compare the trial date, last notice and contact choices. Confirm the current end date with the owner. Leave stopped emails, callbacks and the plan unchanged.',
+    advice: {
+      label: 'What happened to the notice?',
+      hint: 'Choose the closest description. This guide does not read client mail.',
+      choices: {
+        'Countdown changed': 'A delayed message would give the wrong number of days. Leave it stopped. Use the current trial date and check for a newer notice.',
+        'Contact choice': 'Check the saved reminder settings with the owner. Keep them unchanged. An agreed demo callback is separate.',
+        'Owner changed': 'Do not forward the previous message. Ask the current account owner to review Plan & seats.',
+        'After trial ends': 'This is a notice after the trial ends. It gives no advance warning. Use the end date to plan the next step.',
+        'No email expected': 'Check Plan & seats directly. Ask Billing to confirm the delivery status if the owner expected a reminder. Never promise a new email.',
+      },
+    },
+  },
+  {
     title: 'A client wants to pause reminders or resume a follow-up',
     match: /\b((?:trial|renewal|billing|payment|invoice|trial ending|renewal payment) reminders?|reminder emails?|reminder settings|check saved (?:choices|follow up)|(?:stop|pause|resume|restart|reopen|declined|decline|no more) (?:a |my |the )?(?:(?:trial|renewal) )?(?:follow ?ups?|callbacks?|calls?|reminders?)|follow ?ups? (?:have )?(?:stopped|declined)|customer asked to resume)\b/,
     id: 'client-followup', label: 'Calls and reminder emails', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
@@ -648,6 +669,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'staff-sales-owner')
     || matches.find(q => q.id === 'staff-ticket-owner')
     || matches.find(q => q.id === 'client-callback')
+    || matches.find(q => q.id === 'staff-trial-mail')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')
     || matches.find(q => q.id === 'client-invoice-email' && !booksWords.test(words))

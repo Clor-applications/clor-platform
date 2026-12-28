@@ -952,3 +952,13 @@ it.each(['check branch access', 'no active branch assigned', 'app roles do not m
   expect(answer.advice.choices['No warning']).toContain('exact task');
   expect(answer.verify).toContain('only the intended company');
 });
+
+it.each(['trial countdown', 'stopped trial email', 'no trial email', 'trial ended email', 'number of days left changed'])('offers safe trial history checks for %s', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  const [question] = operatorQuestions(query, screens);
+  expect(question).toMatchObject({ id: 'staff-trial-mail', destination: 'renewals', team: 'Billing' });
+  expect(question.advice.choices['Countdown changed']).toContain('Leave it stopped');
+  expect(question.advice.choices['After trial ends']).toContain('no advance warning');
+  expect(operatorQuestions('charged twice ' + query, screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
+});
