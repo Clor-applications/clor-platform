@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   needsQuoteCheck: vi.fn(),
   opsSetDeal: vi.fn(),
   opsSubscriptions: vi.fn(),
+  opsFollowUps: vi.fn(),
 }));
 vi.mock('./api', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
@@ -311,16 +312,81 @@ describe('operator console: subscriptions', () => {
 
 it('reviews the complete filtered subscription count and preserves the search on download', async () => {
   const row = { id: 'a', accountId: 'a', name: 'Example', apps: [], status: 'active', amount: 10000 };
-  api.opsSubscriptions.mockResolvedValue({ subscriptions: [row], page: 0, total: 51, pageSize: 50 });
+  api.opsSubscriptions.mockResolvedValue({ subscriptions: [row], page: 0, total: 51, pageSize: 50, exportReview: { all: 'complete', page: 'partial' } });
   render(<Subscriptions initialStatus="renewing" />);
   fireEvent.change(screen.getByLabelText('Search subscriptions'), { target: { value: ' Example ' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
   const dialog = screen.getByRole('dialog', { name: 'Export subscriptions?' });
   expect(dialog).toHaveTextContent('Renews in 30 days');
+  expect(dialog).toHaveTextContent(/add-ons and GST/i);
   expect(dialog).toHaveTextContent('Example');
   fireEvent.click(within(dialog).getByLabelText(/All matching/));
   api.opsSubscriptions.mockRejectedValueOnce({ status: 409 });
   fireEvent.click(within(dialog).getByText('Download CSV'));
   expect(await screen.findByRole('alert')).toHaveTextContent(/list changed/i);
-  expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', page: 0, q: 'Example', exportScope: 'all', exportCount: 51 });
+  expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', page: 0, q: 'Example', exportScope: 'all', exportCount: 51, reviewedVersion: 'complete' });
+});
+
+it('distinguishes the next plan price from a bill, an ending plan and an unknown price', async () => {
+  const common = { status: 'active', apps: [], amount: 0, renewsAt: '2027-05-01T20:00:00Z' };
+  api.opsSubscriptions.mockResolvedValue({ total: 4, page: 0, pageSize: 50, checkedAt: '2027-04-01T20:00:00Z',
+    subscriptions: [
+      { ...common, name: 'Rise', accountId: 'a', nextPlanAmount: 9950, offerCode: 'SPRING', offerEndsAt: common.renewsAt },
+      { ...common, name: 'End', accountId: 'b', cancelAtPeriodEnd: true, nextPlanAmount: null },
+      { ...common, name: 'Unknown', accountId: 'c', nextPlanAmount: null },
+      { ...common, name: 'Covered', accountId: 'd', nextPlanAmount: 0 },
+    ] });
+  render(<Subscriptions initialStatus="active" />);
+  const row = async name => (await screen.findByRole('button', { name })).closest('tr');
+  expect(await row('Rise')).toHaveTextContent('₹99.50');
+  expect(await row('Rise')).toHaveTextContent(/price rises/i);
+  expect(await row('End')).toHaveTextContent('Ends 2 May 2027');
+  expect(await row('Unknown')).toHaveTextContent('Check with Billing');
+  expect(await row('Covered')).toHaveTextContent('Next plan ₹0');
+  expect(screen.getByText(/Checked 2 Apr 2027/)).toHaveTextContent('IST');
+  expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+  expect(screen.getByText(/Refresh Subscriptions/)).toBeVisible();
+});
+
+it('checks the current renewal in India time and shows a payment hold without editing', async () => {
+  const plan = { accountId: 'acct', name: 'Pearl', status: 'active', apps: [], amount: 80000, nextPlanAmount: 100000, renewsAt: '2027-05-01T20:00:00Z' };
+  api.opsSubscriptions.mockResolvedValue({ total: 1, page: 0, pageSize: 50, subscriptions: [plan] });
+  api.opsFollowUps.mockResolvedValue({ items: [{ accountId: 'acct', status: 'active', name: 'Pearl', date: '2027-05-02',
+    delivery: [], invoice: { held: true, number: 'B-10', id: 'held' }, subtotal: 101000, tax: 18180, total: 119180 }] });
+  const openInvoice = vi.fn();
+  render(<Subscriptions initialStatus="renewing" openInvoice={openInvoice} />);
+  expect(await screen.findByText('1 price rise on this page.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Check renewal for Pearl' }));
+  expect(await screen.findByText(/Do not ask the customer to pay again/)).toBeVisible();
+  expect(api.opsFollowUps).toHaveBeenCalledWith({ accountId: 'acct' });
+  expect(screen.queryByText('Assign to me')).toBeNull();
+  fireEvent.click(screen.getByText('Open B-10'));
+  expect(openInvoice).toHaveBeenCalledWith('held');
+});
+
+it('holds contact if the price, account or period changed and refreshes the list on close', async () => {
+  const plan = { accountId: 'acct', name: 'Pearl', status: 'active', apps: [], amount: 10000, nextPlanAmount: 10000, renewsAt: '2027-05-02' };
+  const item = { accountId: 'acct', status: 'active', date: '2027-05-02', base: 10000, total: 11800 };
+  api.opsSubscriptions.mockResolvedValue({ total: 1, page: 0, pageSize: 50, subscriptions: [plan] });
+  api.opsFollowUps.mockResolvedValue({ items: [{ ...item, accountId: 'other' }, { ...item, date: '2027-06-02' },
+    { ...item, declined: true }, { ...item, base: 11000 }] });
+  render(<Subscriptions initialStatus="renewing" openInvoice={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check renewal for Pearl' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/before contacting/);
+  fireEvent.click(screen.getByText('Close and refresh'));
+  await waitFor(() => expect(api.opsSubscriptions).toHaveBeenCalledTimes(2));
+});
+
+it('returns to the last remaining page after a cancellation', async () => {
+  const row = { accountId: 'a', name: 'Rao', status: 'active', apps: [] };
+  const first = { subscriptions: [row], total: 51, pageSize: 50 };
+  api.opsSubscriptions.mockResolvedValueOnce(first)
+    .mockResolvedValueOnce({ subscriptions: [], total: 50, pageSize: 50 })
+    .mockResolvedValue({ ...first, total: 50 });
+  render(<Subscriptions initialStatus="renewing" />);
+  fireEvent.click(await screen.findByText('Next'));
+  await waitFor(() => expect(api.opsSubscriptions).toHaveBeenCalledTimes(3));
+  expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', q: '', page: 0 });
+  expect(await screen.findByText('Rao')).toBeVisible();
+  expect(screen.queryByText('Page 2 of 1')).toBeNull();
 });

@@ -179,6 +179,24 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice, o
   </WsDrawer>;
 }
 
+// Subscriptions has a plan estimate, but no reviewed follow-up version.
+// Open the current period read-only. Edits still start in the Renewals queue.
+export function SubscriptionReview({ plan, onClose, openCustomer, openInvoice }) {
+  const { accountId, renewsAt, nextPlanAmount } = plan;
+  const { data, error, reload } = useQueue(useCallback(() => opsFollowUps({ accountId }), [accountId]), 'check this renewal');
+  const item = data?.items.find(r => r.accountId === accountId && !r.declined && !r.trial &&
+    r.status === 'active' && r.date && date(r.date) === date(renewsAt));
+  if (item && (item.invoice || item.paused || (item.base === nextPlanAmount && item.total != null))) {
+    return <FollowUp item={item} canEdit={false} onClose={onClose} openCustomer={openCustomer} openInvoice={openInvoice} />;
+  }
+  return <WsDrawer open title="Check renewal" description={plan.name} onClose={onClose}>
+    {error ? <Err onRetry={reload}>{error}</Err> : data ? <div className="grid gap-3">
+      <p role="alert">We couldn’t confirm this renewal. It may have changed, been paid or been declined. Ask Billing to check before contacting the customer.</p>
+      <button className="ws-btn ws-btn--quiet" onClick={onClose}>Close and refresh</button>
+    </div> : <Loading label="Checking the renewal and payment status…" />}
+  </WsDrawer>;
+}
+
 // A queue snapshot is never enough to contact a client. Load the current
 // invoice, contact restrictions and history before showing any decision.
 export function QueueFollowUp({ row, canEdit = true, onClose, onDone, openCustomer, openInvoice, openDemo }) {

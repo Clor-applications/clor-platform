@@ -29,6 +29,17 @@ Support checks the directory on request. Confirm the business purpose and choose
 5. Confirm page 101 of 5,001 can be saved alone. A full download must be unavailable until the list is narrowed. Check the complete file at 5,000. Remove staff access before confirming and check the service refuses the request.
 6. As a Console Viewer, search **directory download** and check the five answers. Prepare a Support note without sending it. Keep the search, file, selected positions and personal information private.
 
+## Check the next plan price
+
+Billing reviews **Subscriptions → Renews in 30 days** each morning. The count of price rises applies to the current page. The monthly figure above the tabs covers all active accounts. A spreadsheet is a snapshot. Confirm the invoice and payment status before contacting a customer.
+
+1. On a disposable account, use a ₹1,100 plan with an ₹800 offer ending at the renewal time. Confirm **Now** shows ₹800 and **Next plan** shows ₹1,100. Check the same estimate on Ops Home. Move expiry just past renewal and expect ₹800 for the next period. Check a fully covered plan shows ₹0. A blank estimate needs review. A trial or scheduled cancellation can have an end date with no renewal.
+2. Choose **Check renewal** beside a priced account. Verify the new period, invoice or estimate, additions, GST, owner and contact history. A payment under review must warn against a second request. This view is read-only. Use **Renewal follow-ups** with a separate authorised role for changes. A closed or declined follow-up must never prompt another call.
+3. With two sessions, cancel the last renewal on page 2 while its row remains visible. The old check must stop. Choose **Close and refresh**. Confirm the list returns to the remaining page. Test a connection failure and retry separately.
+4. Prepare 51 matches. Change the regular price on a different page while confirmation is open. The old full download must stop without a file or successful export record. An unchanged page alone can still be saved if the count is unchanged. Refresh, save all 51 and compare row 51 with a page 2 download. Check that the search, review identifier and prices stay out of the audit entry.
+5. At 5,000 matches, rename an unseen account. The old full file should stop. At 5,001, only page downloads should be available. On page 101 check for a single record. Suspend the account and repeat the check. Remove operator access and verify the download is refused.
+6. As a Console Viewer, search **next plan estimate** and **subscription download**. Compare the five answers and prepare the Billing note. Keep customer data out of the handover. Test a possible duplicate payment and another company's information separately. Both take priority over a download question.
+
 ## Release checks
 
 Use disposable identities and leads. Do not send anything to a customer.
@@ -42,4 +53,4 @@ Use disposable identities and leads. Do not send anything to a customer.
 
 ## Deployment
 
-Deploy the personal demo lists prerequisite first. This change needs no additional migration. Publish the API before the shared web app. Older Ops tabs must refresh because they lack the selection version for both downloads. A newer tab without a matching service must withhold the download. Verify both routes with approved staff accounts and publish Console separately. Roll back the web app first. A client running against an older API must reject a paged answer as an export.
+Deploy the personal demo lists prerequisite first. This change needs no additional migration. Publish the API before the shared web app. Older Ops tabs must refresh because they lack the selection version for demo, user and subscription downloads. A newer tab without a matching service must withhold the download. Verify both routes with approved staff accounts and publish Console separately. Roll back the web app first. A client running against an older API must reject a paged answer as an export.
