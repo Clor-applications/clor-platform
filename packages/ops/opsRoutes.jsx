@@ -1,5 +1,7 @@
 import {
   Banknote,
+  Bot,
+  UserPlus,
   BadgeCheck,
   BarChart3,
   BellRing,
@@ -54,6 +56,7 @@ import { Settings as TaxSettings } from './Settings';
 import { Insights } from './Insights';
 import { SavedReplies } from './SavedReplies';
 import { StatusPage } from './StatusPage';
+import { Agents } from './Agents';
 import { AiWorkspace } from './AiWorkspace';
 import { Switches } from './Switches';
 import { ExploreLinks, SampleCompany } from './Explore';
@@ -133,8 +136,7 @@ const NI = {
 };
 
 /*
- * The rail: five sections (Overview · Customers · Platform · Trust · Billing
- * and setup), each its icon with its name under it. A section opens its first
+ * Each rail section has its own icon and label. A section opens its first
  * page and stays lit while you are on any of its pages; the panel beside it
  * lists that section's pages only, so the menu is one screen, not a scroll of
  * thirty-odd. On a phone there is no rail, and the sheet lists every page.
@@ -142,6 +144,7 @@ const NI = {
 export const RAIL = [
   ['overview', 'Overview', NI.overview],
   ['customers', 'Customers and sales', NI.users, 'Customers'],
+  ['ai', 'AI Workspace', Bot],
   ['platform', 'Platform', NI.platform],
   ['trust', 'Trust', NI.trust],
   ['setup', 'Billing and setup', NI.setup, 'Billing'],
@@ -179,6 +182,15 @@ export const NAV = [
     ],
   },
   {
+    label: 'AI Workspace',
+    rail: 'ai',
+    items: [
+      ['aiWorkspace', 'My AI team', Bot],
+      ['agents', 'Agents', UsersIcon, 'SUPER_ADMIN'],
+      ['createAgent', 'Create agent', UserPlus, 'SUPER_ADMIN'],
+    ],
+  },
+  {
     label: 'Platform',
     rail: 'platform',
     items: [
@@ -187,7 +199,6 @@ export const NAV = [
       ['integrations', 'Plugins and integrations', NI.catalogue],
       ['connections', 'Broken connections', NI.connections],
       ['denials', 'Access refused', NI.denials],
-      ['aiWorkspace', 'AI Workspace', NI.jobs],
       ['switches', 'Feature switches', NI.switches],
       ['alerts', 'Alerts', NI.alerts],
       ['status', 'Status page', NI.status],
@@ -348,7 +359,9 @@ export const SCREENS = {
   insights: ({ views, go }) => <Insights views={views} go={go} />,
   savedReplies: ({ me }) => <SavedReplies me={me} />,
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
-  aiWorkspace: ({ me, go }) => <AiWorkspace me={me} go={go} />,
+  aiWorkspace: ({ me, go, route }) => <AiWorkspace key={route.params.section} me={me} go={go} initial={route.params.section} />,
+  agents: ({ route, go, me }) => <Agents me={me} key={route.id + '/' + route.tab} id={route.id} editing={route.tab === 'edit'} go={go} />,
+  createAgent: ({ go }) => <Agents create go={go} />,
   forms: ({ me }) => <Switches me={me} />,
   connections: ({ go, route }) => route.params.view === 'webhooks-failed'
     ? <FailedUpdates go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />

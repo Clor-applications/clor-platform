@@ -29,14 +29,14 @@ function DraftActivity() {
   </Panel>;
 }
 
-export function AiWorkspace({ me, go }) {
+export function AiWorkspace({ me, go, initial }) {
   const [settings, setSetting] = useState(null);
   const setting = settings?.support;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const owner = me?.role === 'SUPER_ADMIN';
   const [desk, setDesk] = useState('sales');
-  const [section, setSection] = useState('Assistants');
+  const [section, setSection] = useState(initial || 'Assistants');
   const support = owner || me?.role === 'SUPPORT';
   const success = support || me?.role === 'SALES';
   const delegate = owner && settings?.internal?.open;
@@ -63,7 +63,11 @@ export function AiWorkspace({ me, go }) {
   }
 
   return <div className="ws"><div className="ws-inner ws-board">
-    <PageHead crumbs={['Platform']} title="AI Workspace" description="Review daily priorities, follow-ups and support suggestions." />
+    <PageHead crumbs={['AI Workspace']} title="My AI team" description="Review daily priorities, follow-ups and support suggestions." />
+    {owner && <div className="flex flex-wrap gap-2">
+      <button type="button" className="ws-btn ws-btn--primary" onClick={() => go('createAgent')}>Create agent</button>
+      <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('agents')}>Manage agents</button>
+    </div>}
     <Err onRetry={load}>{error}</Err>
     {!setting && !error && <Loading />}
     {sections.length > 1 && <div className="flex flex-wrap gap-2" role="group" aria-label="Workspace sections">

@@ -1,3 +1,4 @@
+import { runAgents } from './agents.js';
 import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
@@ -151,6 +152,7 @@ export async function prepareTeam(now = new Date()) {
     const latest = await switchState('opsCopilots');
     if (!latest.open || latest.updatedAt?.toISOString() !== revision) return;
     await db.platformSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    await runAgents();
   });
 }
 

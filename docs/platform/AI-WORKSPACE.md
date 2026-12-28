@@ -2,6 +2,17 @@
 
 Support drafts are off by default. The pilot runs inside the existing platform server. It uses local English template matching and needs no external model, network service or API key.
 
+## Create an agent
+
+Open **Ops → AI Workspace** from the main rail. **My AI team** is the staff inbox. Only the Ops owner sees **Agents** and **Create agent**. Sales, Support, Finance and Operations have starter profiles. The directory shows scheduled report results and the last check time.
+
+1. Describe the job, for example “check urgent tickets and critical alerts”. **Suggest setup** recognises queue names locally. Alternatively, enter the fields by hand.
+2. Select checks, first priority, flag threshold and schedule. New agents start on demand. Use the starter to preview sample data, then save with owner verification.
+3. Open the agent and ask for a summary or name one of its queues. Sales, support and finance profiles can also open the existing reviewed work queues. A request never sends a message. Instructions appear as review guidance. Free text cannot run arbitrary tools.
+4. To edit or pause a report, choose **Agents → Edit**. Report schedules apply to queue summaries only. Recurring responsibilities in **Delegate work**, the internal assistant switch and consent for ticket suggestions are independent controls.
+
+The team job refreshes scheduled reports every 15 minutes when enabled. It stores the latest counts, never a ticket or customer record. Edits invalidate cached reports. Limits, scope and schedules are validated on the server. Simultaneous edits require reloading. Changes are recorded in the staff audit log without free text.
+
 ## Staff access and company consent
 
 AI Workspace is for CLOR staff in Ops. Customer accounts, including owners and administrators, have no workspace page, assignable permission or settings API. Staff access follows the Ops roles below. The public Ask CLOR chatbot runs separately.
@@ -9,7 +20,7 @@ AI Workspace is for CLOR staff in Ops. Customer accounts, including owners and a
 1. Apply the platform migrations through `20270125090000_ai_workspace_responsibilities` and deploy the API before the web app.
 2. In **Ops → Customers → Accounts**, open the account overview. Only the Ops owner can open **Support draft settings** for a company. Check the company name and code before editing.
 3. Verify the customer’s agreement to support suggestions outside the workspace. Check the confirmation and enter the ticket or agreement reference when enabling drafts or changing limits while enabled. Keep customer content out of this field. The server records the owner’s attestation in the Ops audit log. It does not verify the underlying agreement.
-4. The Ops owner also needs to allow support drafts under **Platform → AI Workspace**. Both switches default to off. Each save requires fresh operator verification and the latest settings revision.
+4. The Ops owner also needs to allow support drafts under **AI Workspace**. Both switches default to off. Each save requires fresh operator verification and the latest settings revision.
 5. On an open ticket with a public customer message last, use **Suggest reply** in an empty editor. Try **Discard**, then **Use in reply** with a fresh suggestion. Check that nothing was sent and a company without consent has no suggestion button.
 
 The daily company limit defaults to 20 and accepts 1–50. The optional daily ticket cap cannot exceed the company limit. Changes invalidate pending previews and preserve usage until midnight IST. The owner can review 30 days of outcomes and the ten most recent Ops setting changes without ticket content.
@@ -23,11 +34,11 @@ The daily company limit defaults to 20 and accepts 1–50. The optional daily ti
 
 ## Pause and recover
 
-Use **Ops → Platform → AI Workspace → Turn off support drafts** to block further requests and reviews. When a customer withdraws consent, the Ops owner must turn off suggestions for that company immediately. Disabling needs no consent reference. Already copied text stays in the normal reply editor. Staff can continue replying manually. Re-enable only after verifying opt-in, a fresh preview and the separate manual send step on a test ticket.
+Use **Ops → AI Workspace → Turn off support drafts** to block further requests and reviews. When a customer withdraws consent, the Ops owner must turn off suggestions for that company immediately. Disabling needs no consent reference. Already copied text stays in the normal reply editor. Staff can continue replying manually. Re-enable only after verifying opt-in, a fresh preview and the separate manual send step on a test ticket.
 
 ## Founder, Sales and Finance pilot
 
-An Ops owner can enable **Internal Ops assistants** under **Platform → AI Workspace**. The control defaults to off and is independent of the company support assistant. These tools read CLOR's staff queues, demo requests and subscription invoices. They have no access to company accounting documents through these routes.
+An Ops owner can enable **Internal Ops assistants** under **AI Workspace**. The control defaults to off and is independent of the company support assistant. These tools read CLOR's staff queues, demo requests and subscription invoices. They have no access to company accounting documents through these routes.
 
 | Role | Available in AI Workspace |
 | --- | --- |
@@ -44,7 +55,7 @@ Each staff member has 30 internal previews per IST day across both queues. A pre
 
 ### My AI team
 
-**Ops → Platform → AI Workspace → My AI team** is the owner's daily inbox. **Enable internal assistants** starts background preparation when the API job runner is active. Pausing the assistants blocks previews and approvals immediately. Support reply permissions and communication channels remain separate.
+**Ops → AI Workspace → My AI team** is the owner's daily inbox. **Enable internal assistants** starts background preparation when the API job runner is active. Pausing the assistants blocks previews and approvals immediately. Support reply permissions and communication channels remain separate.
 
 - Every 15 minutes, `ops.ai.team` checks for critical alerts, urgent open tickets and subscription invoices awaiting payment review. The inbox links to current records and shows up to three exceptions per queue. The daily briefing contains the full counts.
 - Sales checks up to eight due leads and prepares a demo invitation or a post-demo question. Finance checks up to eight overdue invoices against payment state, recipient preferences and applicable renewal rules. Ineligible reminders go on hold. Open **All follow-ups** to inspect a source or recheck eligibility.
@@ -54,7 +65,7 @@ Each staff member has 30 internal previews per IST day across both queues. A pre
 
 ### Sales and support enquiries
 
-When **Internal Ops assistants** is on, open **Ops → Platform → AI Workspace → Enquiries**. Owners can switch between Sales and Support. Each specialist sees their own queue. Both lists include work assigned to the signed-in operator and unassigned items. They refresh every minute while idle and show six items at a time. Opening a list does not spend a draft allowance.
+When **Internal Ops assistants** is on, open **Ops → AI Workspace → Enquiries**. Owners can switch between Sales and Support. Each specialist sees their own queue. Both lists include work assigned to the signed-in operator and unassigned items. They refresh every minute while idle and show six items at a time. Opening a list does not spend a draft allowance.
 
 - **Sales** lists new leads and due callbacks, excluding closed, booked, quoted or provisioning requests. **Preview sales draft** uses the demo stage and recognised CLOR products. Free-text enquiries and contact details stay out of the wording. **Approve and copy** copies a draft for editing. A reviewed lead stays available for callback planning.
 - **Support** lists open tickets awaiting a reply and scheduled tasks that are due, urgent first. Tickets with future follow-ups stay in My work. **Suggest reply** requires company consent and the separate support switch. It uses the latest public customer message to select a template and includes the ticket number and recognised product. **Continue in ticket** opens the conversation. Select **Suggest reply** in the empty editor to reuse a current preview, then **Use in reply**. Sending remains a separate decision.
@@ -64,7 +75,7 @@ The manager links to both queues. Its urgent ticket count covers the whole team.
 
 ### Public knowledge and Ask CLOR
 
-Open **Ops → Platform → AI Workspace → Knowledge** with internal assistants enabled as an owner, Sales or Support. Search for a public topic or select a guide. The owner can also ask the AI manager a product question. Review the source and the suggested next question before replying. Search runs locally and does not read or send customer messages.
+Open **Ops → AI Workspace → Knowledge** with internal assistants enabled as an owner, Sales or Support. Search for a public topic or select a guide. The owner can also ask the AI manager a product question. Review the source and the suggested next question before replying. Search runs locally and does not read or send customer messages.
 
 The approved answers and follow-up prompts live in `packages/platform/clorKnowledge.js`. Keep this file public. Check every change against the linked page, run the website chat and journey tests and rebuild both the website and Ops. The website can also select passages from its own product pages. The model can return only a reference number.
 
@@ -75,7 +86,7 @@ The approved answers and follow-up prompts live in `packages/platform/clorKnowle
 
 ### AI manager
 
-Open **Ops → Platform → AI Workspace → My AI team** as an owner with internal assistants enabled. The manager combines current queue counts, the morning comparison and today's task activity. It interprets English requests in the browser using a fixed set of topics. It does not send the question to a model, keep a transcript or search by customer name. The report shows which queues matched and when they were checked.
+Open **Ops → AI Workspace → My AI team** as an owner with internal assistants enabled. The manager combines current queue counts, the morning comparison and today's task activity. It interprets English requests in the browser using a fixed set of topics. It does not send the question to a model, keep a transcript or search by customer name. The report shows which queues matched and when they were checked.
 
 | Request | What to expect |
 | --- | --- |
@@ -88,7 +99,7 @@ Asking a question only builds a report from the loaded workspace. **Run selected
 
 ### Delegate work
 
-Apply the platform task migration before deploying the API and Ops. In **Ops → Platform → AI Workspace → My AI team**, an owner can enable internal assistants and choose **Delegate work**. Each permission starts off. Saving runs the selected checks immediately. The job `ops.ai.assignments` then checks every 15 minutes when the API is active or woken by the scheduler. Use **Run checks now** after downtime.
+Apply the platform task migration before deploying the API and Ops. In **Ops → AI Workspace → My AI team**, an owner can enable internal assistants and choose **Delegate work**. Each permission starts off. Saving runs the selected checks immediately. The job `ops.ai.assignments` then checks every 15 minutes when the API is active or woken by the scheduler. Use **Run checks now** after downtime.
 
 | Permission | Work the team tracks |
 | --- | --- |
@@ -131,7 +142,7 @@ Only a predefined writing instruction goes to inference. The model never receive
 
 ## Monitoring and local cost estimates
 
-An Ops owner (`SUPER_ADMIN`) can open **Ops → Platform → AI Workspace → Monitoring** for today, the last seven days or the last 30 days. Each period includes today in India. Select **Refresh report** for current figures.
+An Ops owner (`SUPER_ADMIN`) can open **Ops → AI Workspace → Monitoring** for today, the last seven days or the last 30 days. Each period includes today in India. Select **Refresh report** for current figures.
 
 - Draft reviews group Support, Sales and Finance decisions by the draft's creation day. The chosen percentage divides drafts selected for editing or approved for copying by all reviewed drafts. Expired or undecided drafts are excluded from that percentage. Delivery is unverified.
 - The model report counts local text generation attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
@@ -142,7 +153,7 @@ An Ops owner (`SUPER_ADMIN`) can open **Ops → Platform → AI Workspace → Mo
 
 ## Customer success and onboarding
 
-An owner enables **Internal Ops assistants** in **Ops → Platform → AI Workspace → Assistants**.
+An owner enables **Internal Ops assistants** in **Ops → AI Workspace → Assistants**.
 Owners, Sales and Support can then open **Customer success**. The three views show at-risk and
 watch accounts, stalled trials and inactive paying accounts. Suspended accounts and trials with a
 recorded refusal for their current cycle are excluded before pagination. A refusal does not remove
@@ -159,7 +170,7 @@ Apply the platform migrations `20270120090000_ops_communications`,
 `20270120090100_ops_replay_rls` and `20270121090000_ops_whatsapp_replies` in order before deploying the API. Production uses the existing
 `MAIL_SECRET_KEY` for storage. Keep previous keys available through the retention window when
 rotating. Only the optional local transcription service processes audio with a model. Each has an independent owner switch under
-**Ops → Platform → AI Workspace → Communications**, initially off. Only Support and owners
+**Ops → AI Workspace → Communications**, initially off. Only Support and owners
 can open these channels. Content access and changes require operator verification and are audited.
 
 ### Calls Replay

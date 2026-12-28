@@ -120,7 +120,7 @@ function Queue({ data, reload, go, me, page, setPage, preview, disabled, panel }
   </>;
 }
 
-function Desk({ kind, go, me }) {
+export function EnquiryDesk({ kind, go, me }) {
   const [page, setPage] = useState(0);
   const { data, refreshing, reload, error } = useRequest(() => opsEnquiries(kind, page), [kind, page]);
   if (error) return <Err onRetry={reload}>{errorWords(error, 'load enquiries')}</Err>;
@@ -138,6 +138,6 @@ export function Enquiries({ me, go, initial = 'sales' }) {
       {['sales', 'support'].map(k => <button key={k} type="button" className={kind === k ? primary : quiet}
         aria-pressed={kind === k} onClick={() => setKind(k)}>{k === 'sales' ? 'Sales' : 'Support'}</button>)}
     </div>}
-    <Desk key={kind} kind={kind} me={me} go={go} />
+    <EnquiryDesk key={kind} kind={kind} me={me} go={go} />
   </>;
 }
