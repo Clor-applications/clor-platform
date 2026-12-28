@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
 import { switchState } from '../platformSwitches.js';
 import { snapshot } from './brief.js';
-import { DraftError } from './support.js';
+import { DraftError, todayIST } from './support.js';
+import { assignmentCounts, assignmentRevision } from './assignments.js';
 
 // Owner-managed staff reports. Text is a handoff note, never an executable tool,
 // permission, model prompt or customer communication.
@@ -26,9 +27,9 @@ type Agent = z.infer<typeof agent>;
 const roster = z.array(agent).max(30);
 const revision = z.string().datetime().nullable();
 export const saveAgentInput = z.object({ id: z.string().min(1).max(64).optional(), revision, agent: fields }).strict();
-const rows = z.array(z.object({ check: queue, count: z.number().int().nonnegative().nullable() }));
+const rows = z.array(z.object({ check: queue, count: z.number().int().nonnegative().nullable(), delayed: z.literal(true).optional() }));
 const reports = z.object({
-  revision, switchRevision: z.string(), at: z.string().datetime(),
+  revision, delegation: revision.optional(), expiresAt: z.string().datetime(), switchRevision: z.string(), at: z.string().datetime(),
   results: z.array(z.object({ id: z.string(), rows })),
 });
 const defaults: Agent[] = [
@@ -52,8 +53,12 @@ export async function listAgents() {
     db.platformSetting.findUnique({ where: { key: reportsKey } }), switchState('opsCopilots')]);
   const team = read(row);
   const saved = reports.safeParse(last?.value);
+  const now = Date.now();
   const latest = active.open && saved.success && saved.data.revision === team.revision &&
-    saved.data.switchRevision === active.updatedAt?.toISOString() ? saved.data : null;
+    saved.data.switchRevision === active.updatedAt?.toISOString() &&
+    Date.parse(saved.data.at) <= now && Date.parse(saved.data.at) >= +todayIST(now) &&
+    now - Date.parse(saved.data.at) < 30 * 60_000 && Date.parse(saved.data.expiresAt) > now &&
+    (saved.data.delegation === undefined || saved.data.delegation === await assignmentRevision()) ? saved.data : null;
   return { ...team, enabled: active.open, latest };
 }
 
@@ -90,16 +95,23 @@ async function collect(agents: Agent[], now: Date) {
     incidents: current.incidents, support: current.support, reviews: current.reviews,
     sales: current.leads, finance: current.invoices, onboarding: null, trial: null, renewal: null,
   };
-  const policy = await db.platformSetting.findUnique({ where: { key: 'ops.ai.assignments' } });
-  const grants = z.object({ onboarding: z.boolean(), trial: z.boolean(), renewal: z.boolean() }).safeParse(policy?.value);
-  if (grants.success) {
-    const allowed = (['onboarding', 'trial', 'renewal'] as const).filter(k => grants.data[k]);
-    const tasks = await db.opsAiTask.groupBy({ by: ['agent'], where: {
-      agent: { in: allowed }, closedAt: null, reviewedAt: null, OR: [{ watchingAt: null }, { escalatedAt: { not: null } }],
-    }, _count: true });
-    for (const check of allowed) counts[check] = tasks.find(t => t.agent === check)?._count ?? 0;
+  const delegated = (['onboarding', 'trial', 'renewal'] as const).filter(k => agents.some(a => a.checks.includes(k)));
+  const tasks = delegated.length ? await assignmentCounts(now) : null;
+  const delayed = new Set<Queue>();
+  // Like My AI team, retire snapshots after two missed runs or at India midnight.
+  let until = Math.min(+now + 30 * 60_000, +todayIST(+now) + 86400000);
+  for (const check of delegated) {
+    if (!tasks?.grants[check]) continue;
+    if (tasks.checkedAt === null) delayed.add(check);
+    else {
+      counts[check] = tasks.counts[check];
+      until = Math.min(until, tasks.checkedAt + 30 * 60_000);
+    }
   }
-  return agents.map(a => ({ id: a.id, rows: a.checks.map(check => ({ check, count: counts[check] })) }));
+  const results = agents.map(a => ({ id: a.id, rows: a.checks.map(check => ({
+    check, count: counts[check], ...(delayed.has(check) ? { delayed: true as const } : {}),
+  })) }));
+  return { results, expiresAt: new Date(until).toISOString(), ...(tasks && { delegation: tasks.revision }) };
 }
 
 export async function runAgents(id?: string) {
@@ -114,11 +126,12 @@ export async function runAgents(id?: string) {
   if (!selected.length) return;
   if (selected[0].schedule === 'paused') throw new DraftError(403, 'This agent is paused.');
   const now = new Date();
-  const results = await collect(selected, now);
+  const report = await collect(selected, now);
   const latest = await switchState('opsCopilots');
   if (!latest.open || +latest.updatedAt! !== +active.updatedAt ||
+      (report.delegation !== undefined && report.delegation !== await assignmentRevision()) ||
       read(await db.platformSetting.findUnique({ where: { key } })).revision !== team.revision) throw stale();
-  const value = { at: now.toISOString(), revision: team.revision, switchRevision: active.updatedAt.toISOString(), results };
+  const value = { at: now.toISOString(), revision: team.revision, switchRevision: active.updatedAt.toISOString(), ...report };
   if (!id) await db.platformSetting.upsert({ where: { key: reportsKey }, create: { key: reportsKey, value }, update: { value } });
   return value;
 }
