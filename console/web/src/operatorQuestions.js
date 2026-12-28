@@ -137,8 +137,8 @@ export function operatorQuestions(query, screens) {
   // An overdue support call is a ticket deadline. Keep unrelated incident terms searchable.
   const routineCall = client.some(c => c.id === 'client-callback') && /\boverdue (?:support )?call alert\b/.test(words);
   const other = questions.filter(q => {
-    // A refused employee handover is an access decision, not an incident shift change.
-    if (q.contactQuestion && client.some(c => c.id === 'client-departure') && !/\b(incident|warning|on duty|on call)\b/.test(words)) return false;
+    // Keep ordinary handovers separate from incident escalation.
+    if (q.contactQuestion && client.some(c => c.id === 'client-departure' || c.id === 'staff-ticket-owner') && !/\b(incident|warning|on duty|on call)\b/.test(words)) return false;
     if (routineCall && q.path === '/monitoring' && !q.match.test(words.replace(/\boverdue (?:support )?call alert\b/g, ''))) return false;
     if (q.path === '/integrations' && client.some(c => c.path === q.path)) return false;
     if (client.length && !explicitRelease && ['/releases', '/pulls', '/sign-in'].includes(q.path)) return false;

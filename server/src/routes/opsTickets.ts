@@ -231,6 +231,8 @@ const nextActions = {
 };
 const planSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('clear'), reviewedAt: z.iso.datetime() }),
+  z.strictObject({ action: z.literal('transfer'), reviewedAt: z.iso.datetime(),
+    previousOwnerId: z.string().min(1).max(64).nullable(), assignedOperatorId: z.string().min(1).max(64) }),
   z.strictObject({ action: z.literal('schedule'), reviewedAt: z.iso.datetime(), assignedOperatorId: z.string().min(1).max(64),
     task: z.enum(Object.keys(nextActions) as (keyof typeof nextActions)[]), dueAt: z.iso.datetime() }),
 ]);
@@ -244,21 +246,31 @@ opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
     if (Date.parse(plan.reviewedAt) !== +t.updatedAt || !['OPEN', 'WAITING'].includes(t.status))
       return res.status(409).json({ error: 'The ticket changed. Refresh it and review the latest reply and owner.' });
+    if (plan.action === 'transfer' && (plan.previousOwnerId !== t.assignedOperatorId || plan.assignedOperatorId === t.assignedOperatorId))
+      return res.status(409).json({ error: 'Check the current owner and choose a different person.' });
     if (plan.action === 'schedule' && Date.parse(plan.dueAt) <= Date.now())
       return res.status(400).json({ error: 'Choose a future time in India.' });
     const result = await platformPrisma.$transaction(async tx => {
       let note = 'Follow-up removed. The ticket stayed open.';
-      if (plan.action === 'schedule') {
+      if (plan.action !== 'clear') {
         const owner = await tx.user.findFirst({ where: { ...supportAccess(), id: plan.assignedOperatorId }, select: { fullName: true } });
         if (!owner) return 'unavailable';
-        const deadline = new Date(plan.dueAt).toLocaleString('en-IN', {
+        const due = plan.action === 'schedule' ? new Date(plan.dueAt) : t.followUpAt;
+        const task = plan.action === 'schedule' ? plan.task : t.followUpAction;
+        const deadline = due?.toLocaleString('en-IN', {
           timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
         });
-        note = [nextActions[plan.task], owner.fullName || 'Support', deadline + ' IST'].join(' · ');
+        const name = owner.fullName || 'Support';
+        if (plan.action === 'schedule') note = [nextActions[plan.task], name, deadline + ' IST'].join(' · ');
+        else {
+          const action = task && nextActions[task as keyof typeof nextActions];
+          note = 'Assigned to ' + name + ' · ' + (deadline ? (action || 'Follow-up') + ' · ' + deadline + ' IST' : 'No follow-up scheduled');
+        }
       }
-      const to = plan.action === 'clear' ? clearFollowUp : {
-        assignedOperatorId: plan.assignedOperatorId, followUpAt: plan.dueAt, followUpAction: plan.task,
-      };
+      // A handover preserves even overdue and sub-minute deadlines exactly as recorded.
+      const to = plan.action === 'clear' ? clearFollowUp
+        : plan.action === 'transfer' ? { assignedOperatorId: plan.assignedOperatorId }
+          : { assignedOperatorId: plan.assignedOperatorId, followUpAt: plan.dueAt, followUpAction: plan.task };
       const changed = await tx.supportTicket.updateMany({
         where: { id: t.id, updatedAt: t.updatedAt, status: t.status, assignedOperatorId: t.assignedOperatorId },
         data: { ...to, updatedAt: nextTime(t) },
