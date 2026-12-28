@@ -13,6 +13,7 @@ import { workerName } from './Health';
 import { daysLeft } from './trialDays';
 import { inr } from './money';
 import { opsAudit, opsHandover, opsHealth, opsHome, opsMarkQueue, opsOverview, opsUnmarkQueue, opsWriteHandover } from './api';
+import { useStaffAttention } from './useStaffAttention';
 import { Button } from '@ui/components/ui/Primitives';
 import { FigureLedger, PartsRing, ViewSwitch } from '@ui/components/ui/FigureViews';
 
@@ -384,12 +385,23 @@ function workGroups(d, go, has, now) {
 }
 
 /** What Home still knows only as a number: each opens its list. */
-function countRows(d, go, has, role) {
+function countRows(d, go, has, role, attention) {
   const pricing = may(role, 'SALES', 'BILLING') && quotePricingAdvice(d.demoPricingStatus, role);
   const reviewBook = d.demoPricingStatus !== 'UNAVAILABLE' && may(role, 'BILLING');
   const pricePage = reviewBook ? 'pricing' : 'demoPricing';
   const listed = (k) => Boolean(d.work?.[k]?.items?.length);
+  const problem = attention[0];
+  const checksUnavailable = d.staffChecks === null;
   return [
+    has('alerts') && (checksUnavailable || problem) ? {
+      k: 'staffChecks', tag: 'Platform', tone: 'warn', action: 'Review staff checks',
+      title: checksUnavailable ? 'Staff checks could not be verified'
+        : attention.length > 1 ? 'Two staff checks need review' : problem.title,
+      note: checksUnavailable || attention.length > 1
+        ? 'Check new enquiries and attendance manually. Ask an Ops owner to verify both rules.'
+        : problem.team + (problem.key === 'sync' ? ' · Check attendance before payroll.' : ' · Check new enquiries before calling.'),
+      open: () => go('alerts', { section: 'automations' }),
+    } : null,
     d.alertsOpen
       ? { k: 'alerts', tag: 'Platform', tone: d.alertsCritical ? 'danger' : 'warn', label: 'Alerts', title: n(d.alertsOpen, 'alert is open', 'alerts are open'), note: d.alertsCritical ? `${n(d.alertsCritical, 'is urgent', 'are urgent')}` : 'Nothing urgent', open: () => go('alerts') }
       : null,
@@ -450,7 +462,7 @@ const QUEUE_PART = {
   trials: 'customers', quiet: 'customers', stalled: 'customers', suspended: 'customers',
   pricing: 'money', invoices: 'money', payments: 'money', renewals: 'money', approvals: 'money', overdue: 'money',
   tickets: 'support',
-  alerts: 'platform', emails: 'platform',
+  alerts: 'platform', staffChecks: 'platform', emails: 'platform',
 };
 const partOf = (k) => QUEUE_PART[k] || 'customers';
 const QUEUE_FILTERS = [['all', 'All'], ['mine', 'Mine'], ['customers', 'Customers'], ['money', 'Money'], ['support', 'Support'], ['platform', 'Platform']];
@@ -492,7 +504,8 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
   const putAway = all.reduce((sum, g) => sum + g.rows.filter((r) => later.has(`${g.k}:${r.id}`)).length, 0);
   const [filter, setFilter] = useState('all');
   const visible = all.map((g) => ({ ...g, rows: showLater ? g.rows : g.rows.filter((r) => !later.has(`${g.k}:${r.id}`)) })).filter((g) => g.rows.length);
-  const allCounts = d ? countRows(d, go, has, role) : [];
+  const attention = useStaffAttention(d?.staffChecks);
+  const allCounts = d ? countRows(d, go, has, role, attention) : [];
   const isMine = (g, r) => Boolean(marks.mine?.[`${g.k}:${r.id}`]?.me);
   /* How many rows each filter holds, so an empty one is not offered. "Mine" counts rows taken; a count row cannot be taken. */
   const size = {

@@ -233,7 +233,11 @@ opsHealthRouter.get('/ops/alerts', (req, res) =>
       platformPrisma.opsAlert.count({ where: { resolvedAt: null } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, severity: 'critical' } }),
       platformPrisma.opsAlert.count({ where: { resolvedAt: null, acknowledgedAt: null } }),
-      staffChecks(),
+      // A missing rule must not hide unrelated open alerts or appear to be off.
+      staffChecks().catch(() => {
+        console.error('[ops.alerts] staff check settings unavailable');
+        return [];
+      }),
     ]);
     const ackIds = [...new Set([...open, ...closed].map(a => a.acknowledgedBy).filter(Boolean) as string[])];
     const ackers = ackIds.length ? await platformPrisma.user.findMany({ where: { id: { in: ackIds } }, select: { id: true, fullName: true, email: true } }) : [];

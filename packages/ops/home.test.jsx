@@ -348,3 +348,23 @@ describe('quote readiness on Overview', () => {
     expect(await screen.findByText('Nothing needs you today.')).toBeVisible();
   });
 });
+
+it('opens Staff automations even with zero alerts when the latest attendance check failed', async () => {
+  api.opsHome.mockResolvedValue({ ...quiet, staffChecks: [
+    { key: 'sync', current: { version: 2, enabled: true, team: 'SUPPORT' }, runs: [{ version: 2, failed: true }] },
+  ] });
+  const go = vi.fn();
+  render(<Home go={go} has={() => true} me={{ role: 'READ_ONLY' }} />);
+  expect(await screen.findByText('Delayed attendance check failed')).toBeVisible();
+  expect(screen.queryByText('Nothing needs you today.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Review staff checks' }));
+  expect(go).toHaveBeenCalledWith('alerts', { section: 'automations' });
+});
+
+it('distinguishes missing staff check details from disabled rules and respects route access', async () => {
+  api.opsHome.mockResolvedValue({ ...quiet, staffChecks: null });
+  const ui = render(<Home go={vi.fn()} has={() => true} me={{ role: 'SUPPORT' }} />);
+  expect(await screen.findByText('Staff checks could not be verified')).toBeVisible();
+  ui.rerender(<Home go={vi.fn()} has={key => key !== 'alerts'} me={{ role: 'SUPPORT' }} />);
+  expect(screen.queryByText('Staff checks could not be verified')).toBeNull();
+});

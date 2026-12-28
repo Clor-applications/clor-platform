@@ -348,7 +348,7 @@ export const SCREENS = {
   forms: ({ me }) => <Switches me={me} />,
   connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
-  health: ({ route, go, me }) => <Health role={me.role} key={route.params.request || ''} go={go} request={route.params.request || ''} />,
+  health: ({ route, go, me }) => <Health role={me.role} key={JSON.stringify([route.params.request, route.params.from])} fromChecks={route.params.from === 'staff-checks'} go={go} request={route.params.request || ''} />,
   audit: ({ go, route, views }) => <AuditLog views={views} key={route.params.operator || 'all'} initialOperator={route.params.operator} openCustomer={(id) => go('customers', {}, id)} />,
   access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
 };
