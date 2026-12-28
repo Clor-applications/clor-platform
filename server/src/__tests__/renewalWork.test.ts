@@ -143,6 +143,56 @@ it('uses account-scoped reminder hours, prevents double sends, and rechecks opt-
   await save({ ...settings, version: 2 }).expect(403);
 });
 
+it('retires a stale day count within the same trial step and shows only the safe reason in Ops', async () => {
+  const c = await company(), sales = await staff('SALES');
+  const accountId = c.accountId;
+  const day = 86400000;
+  const start = new Date(+noon - 2 * day);
+  const trialEndsAt = new Date(+start + 6.75 * day);
+  await db.subscription.update({ where: { accountId }, data: { trialEndsAt } });
+  expect((await runTrialReminders(start, [accountId])).sent).toBe(1);
+  const original = await db.emailOutbox.findFirstOrThrow({ where: { accountId, relatedType: 'TrialReminder' } });
+  expect(original.subject).toContain('7 days');
+  expect(original.createdAt).toEqual(start);
+  const mail = await db.emailOutbox.update({ where: { id: original.id },
+    data: { status: 'FAILED', sentAt: null, nextAttemptAt: noon } });
+  expect(await beforeReminder(mail, new Date(+start + 60000))).toBeNull();
+  expect(await beforeReminder(mail, new Date(+start + day))).toMatch(/countdown/i);
+  const stopped = await deliver(mail.id);
+  expect(stopped).toMatchObject({ status: 'SUPPRESSED', attempts: mail.attempts, nextAttemptAt: null });
+  expect((await deliver(mail.id))?.status).toBe('SUPPRESSED');
+  expect((await runTrialReminders(noon, [accountId])).sent).toBe(0);
+  await db.emailOutbox.create({ data: { accountId, templateKey: 'billing.trial_ending', status: 'SUPPRESSED',
+    toEmail: c.email, subject: 'private subject', bodyText: 'private body', lastError: 'provider private details' } });
+  const history = await request(app).get(queue).query({ accountId }).set(sales.h).expect(200);
+  expect(history.body.items[0].delivery).toContainEqual(expect.objectContaining({ stoppedBecause: 'TRIAL_COUNTDOWN' }));
+  expect(history.text).not.toMatch(/provider private details|private body|private subject|lastError/);
+  expect(history.text).not.toContain(c.email);
+  expect((await runTrialReminders(new Date(+noon + 2 * day), [accountId])).sent).toBe(1);
+});
+
+it('previews only available trial notices without sharing the owner address', async () => {
+  const c = await company(), other = await company();
+  const accountId = c.accountId;
+  await db.subscription.update({ where: { accountId }, data: { trialEndsAt: end } });
+  const preview = () => renewalForCustomer(accountId, noon);
+  expect((await preview()).dates).toEqual([istDate(noon)]);
+  const stop = (templateKey: string, email = c.email) => db.emailOptOut.create({ data: { email, templateKey } });
+  await stop('billing.trial_ending', other.email);
+  expect((await preview()).dates).toEqual([istDate(noon)]);
+  await stop('billing.trial_ending');
+  const after = await preview();
+  expect(after.dates).toEqual([istDate(end)]);
+  expect(after).toMatchObject({ trialNotice: 'ENDED' });
+  expect(JSON.stringify(after)).not.toContain(c.email);
+  await stop('billing.trial_ended');
+  expect(await preview()).toMatchObject({ dates: [], trialNotice: 'UNAVAILABLE' });
+  expect(await renewalForCustomer(accountId, new Date(+end + 8 * 86400000))).not.toHaveProperty('trialNotice');
+  await db.emailOptOut.deleteMany({ where: { email: c.email } });
+  await db.user.update({ where: { id: c.userId }, data: { isActive: false } });
+  expect(await preview()).toMatchObject({ dates: [], trialNotice: 'UNAVAILABLE' });
+});
+
 it('holds suspended accounts for review and issues no renewal invoice while access is paused', async () => {
   const c = await company(), fin = await staff('BILLING');
   const accountId = c.accountId;

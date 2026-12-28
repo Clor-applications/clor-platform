@@ -119,3 +119,17 @@ it('takes the owner to the same invoice to check a payment before another attemp
   expect(open).toHaveBeenCalledWith('renew-12');
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });
+
+it('keeps the end notice distinct from an advance reminder and hides an old date on refresh', async () => {
+  const trial = { ...data, period: { trial: true, date: '2030-01-01' }, preferences: { ...preferences, trials: true } };
+  apiFetch.mockResolvedValueOnce({ ...trial, trialNotice: 'ENDED', dates: ['2030-01-01'] })
+    .mockResolvedValueOnce({ ...trial, trialNotice: 'UNAVAILABLE', dates: [] });
+  const view = render(<RenewalPanel />);
+  expect(await screen.findByText(/This notice comes after/)).toHaveTextContent('1 Jan 2030');
+  view.rerender(<RenewalPanel refresh={1} />);
+  expect(screen.queryByText(/This notice comes after/)).toBeNull();
+  expect(await screen.findByText(/No trial email is expected/)).toBeVisible();
+  expect(screen.queryByText(/Earliest next reminder/)).toBeNull();
+  expect(screen.getByText(/Trial ends on/)).toBeVisible();
+  expect(apiFetch.mock.calls.every(args => args.length === 1)).toBe(true);
+});

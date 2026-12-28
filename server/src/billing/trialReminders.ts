@@ -1,4 +1,4 @@
-import { trialStep, trialSteps as BEFORE_DAYS, endedWithinDays as ENDED_WITHIN_DAYS, reminderGate, defaults, nextWindow } from './reminderPolicy.js';
+import { trialDaysLeft, trialRecipient, trialTemplate, trialStep, trialSteps as BEFORE_DAYS, endedWithinDays as ENDED_WITHIN_DAYS, reminderGate, defaults, nextWindow } from './reminderPolicy.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { exclusive, leaseFor } from '../services/jobLease.js';
@@ -80,18 +80,17 @@ export async function runTrialReminders(now = new Date(), only?: string[]): Prom
         continue;
       }
       const key = (s: string) => `${sub.id}:${dayKey(endsAt)}:${s}`;
-      const owner = await platformPrisma.accountMembership.findFirst({ where: { accountId: sub.accountId, role: 'OWNER', status: 'ACTIVE' }, orderBy: { createdAt: 'asc' }, select: { userId: true } });
-      const user = owner ? await platformPrisma.user.findUnique({ where: { id: owner.userId }, select: { email: true, fullName: true, isActive: true } }) : null;
-      if (!user?.email || !user.isActive) {
+      const user = await trialRecipient(sub.accountId);
+      if (!user) {
         out.skipped += 1;
         continue;
       }
       const account = await platformPrisma.account.findUnique({ where: { id: sub.accountId }, select: { name: true } });
       const app = (process.env.APP_URL || 'https://app.clor.in').replace(/\/$/, '');
-      const days = Math.max(1, Math.ceil((endsAt.getTime() - now.getTime()) / DAY));
+      const days = trialDaysLeft(endsAt, now);
       const result = await sendTemplate({
         reminderAt: now,
-        templateKey: step === 'ended' ? 'billing.trial_ended' : 'billing.trial_ending',
+        templateKey: trialTemplate(step),
         to: user.email,
         toName: user.fullName ?? undefined,
         accountId: sub.accountId,
