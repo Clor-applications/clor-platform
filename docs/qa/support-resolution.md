@@ -49,6 +49,16 @@ Use an approved trial company, a Support operator and a read-only colleague. Kee
 
 Deploy the service before the web clients. An older Admin Centre tab must reload before resolving a ticket with a scheduled task. Use the latest Ops version to send confirmations so that they stay with Support.
 
+## When a suggestion expires or the confirmation is lost
+
+Use a disposable company with suggestions enabled, two daily previews available and no external delivery. Publish the server before the web app so it recognises the status check. Leave company controls unchanged in production.
+
+1. As Support, open a ticket with a new public customer message. Choose **Suggest reply**. Check the preview and its expiry time. Reopening the same preview from Enquiries must keep its original deadline.
+2. Choose **Use in reply**. In the test environment drop the confirmation after the server records the choice. Use the keyboard to select **Check and restore reply**. The editor should receive focus with the exact reviewed text. The ticket should still have only the customer's message. In Admin Centre, check that only one preview was used.
+3. If the server never received the choice, the check must return to review. Check an interrupted discard with **Check draft status**. A discarded suggestion must never fill the editor. Type a manual reply while waiting and confirm that it survives a late response.
+4. Request another preview and return after 15 minutes. Check that the old text and review controls disappear, the queue is available and a reminder to check the conversation replaces the preview. Refresh the company history. It should show one used and one expired preview, with no further use of the daily allowance.
+5. Repeat with a different operator, a changed public message or company permission withdrawn. The check must refuse to restore the previous text. Review the latest ticket and write a manual response if needed. Do not send a test reply to a client.
+
 ## Release checks
 
 Apply the platform migration in `20270110090000_support_recovery` before updating the platform API. Roll out both APIs before the corresponding web builds. After the Console service update, an older page cannot close an incident with linked tickets. Reload the updated Console and check each task. Verify the existing CLOR signing and verification keys are paired between the platform and the matching Console environment. Keep keys and handover codes out of logs, screenshots and review notes.

@@ -436,7 +436,7 @@ it('previews a suggestion and fills the public editor only after review, without
   const ticket = T({ canDraft: true });
   api.opsTicket.mockResolvedValue(ticket);
   const text = 'Which date did you choose?';
-  api.opsSupportDraft.mockResolvedValueOnce({ runId: 'r1', text, topic: 'general' })
+  api.opsSupportDraft.mockResolvedValueOnce({ runId: 'r1', expiresAt: new Date(Date.now() + 60000).toISOString(), text, topic: 'general' })
     .mockResolvedValueOnce({ decision: 'USED', text });
   render(<TicketPage id="t1" me={me} back={vi.fn()} openCustomer={vi.fn()} lookUp={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Suggest reply' }));
@@ -444,6 +444,7 @@ it('previews a suggestion and fills the public editor only after review, without
   expect(screen.getByLabelText('Reply to Meera Pillai')).toHaveValue('');
   fireEvent.click(screen.getByRole('button', { name: 'Use in reply' }));
   await waitFor(() => expect(screen.getByLabelText('Reply to Meera Pillai')).toHaveValue(text));
+  expect(screen.getByLabelText('Reply to Meera Pillai')).toHaveFocus();
   expect(api.opsSupportDraft).toHaveBeenLastCalledWith('t1', { reviewedAt: ticket.updatedAt, decision: 'USED', preview: text }, 'r1');
   expect(api.opsTicketReply).not.toHaveBeenCalled();
 });
@@ -451,7 +452,7 @@ it('previews a suggestion and fills the public editor only after review, without
 it('keeps typed text when a pending review returns late', async () => {
   api.opsTicket.mockResolvedValue(T({ canDraft: true }));
   let finish;
-  api.opsSupportDraft.mockResolvedValueOnce({ runId: 'r1', text: 'Template', topic: 'general' })
+  api.opsSupportDraft.mockResolvedValueOnce({ runId: 'r1', expiresAt: new Date(Date.now() + 60000).toISOString(), text: 'Template', topic: 'general' })
     .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   render(<TicketPage id="t1" me={me} back={vi.fn()} openCustomer={vi.fn()} lookUp={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Suggest reply' }));
