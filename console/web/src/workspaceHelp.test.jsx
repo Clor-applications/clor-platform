@@ -11,6 +11,8 @@ import { guides } from './operatorGuides';
 const screens = Object.keys(guides).map(path => ({ path }));
 it.each([
   ['AI Workspace', 'staff-workspace'],
+  ['Support draft settings', 'staff-workspace'],
+  ['AI Workspace missing in Admin Centre', 'staff-workspace'],
   ['support reply assistant', 'staff-workspace'],
   ['Suggest reply missing', 'staff-workspace'],
   ['Daily draft limit reached', 'staff-workspace'],
@@ -39,11 +41,14 @@ it('does not offer an inaccessible page and keeps software drafts with release g
 it('helps a Viewer check the right setting without exposing ticket content or recording a contact', async () => {
   const user = userEvent.setup();
   render(<ClientHelp initialQuestion="staff-workspace" />);
+  expect(screen.getByText(/Clients have no setting to change/)).toHaveTextContent('Customers → Accounts → Overview → Support draft settings');
+  expect(screen.getByText(/Only an Ops owner can change/)).toHaveTextContent(/verify the company’s agreement/);
+  expect(screen.queryByText(/company-wide editor|Apps → AI Workspace/)).toBeNull();
   const choice = screen.getByLabelText('What does the support team see?');
   const next = () => screen.getByRole('status', { name: 'Suggested next step' });
   for (const [option, advice] of [
     ['Suggest reply is missing', /Keep any typed reply/],
-    ['Off', /company-wide/],
+    ['Off', /Ops owner.*verified consent.*Leave suggestions off/],
     ['Paused by CLOR', /Ops owner/],
     ['Daily draft limit reached', /midnight/],
     ['Preview expired', /15 minutes/],

@@ -1,6 +1,7 @@
 import { AttendanceAlerts } from './AttendanceAlerts';
 import { dayText, dayTimeText } from '@ui/utils/errorWords';
 import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
+import { SupportDraftSettings } from './SupportDraftSettings';
 import { TrialExtension } from './TrialExtension';
 import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
@@ -625,6 +626,8 @@ function Entitlements({ id, d, openDenials, children }) {
 }
 
 function Overview({ d, plan, setTab = () => {}, role, openDenials, openOrgs }) {
+  const [draftOrg, setDraftOrg] = useState('');
+  const selected = d.companies.find(c => c.id === draftOrg);
   const owners = d.members.filter((m) => m.role === 'OWNER');
   const s = d.subscription;
   const jobs = SUPPORT_JOBS.filter(([, , , roles]) => may(role, ...roles));
@@ -658,6 +661,12 @@ function Overview({ d, plan, setTab = () => {}, role, openDenials, openOrgs }) {
                       <tr key={c.id}>
                         <td style={{ whiteSpace: 'normal' }}>
                           <span className="ops-strong">{c.name}</span>
+                          {role === 'SUPER_ADMIN' && <div>
+                            <button type="button" className="ops-link" aria-expanded={draftOrg === c.id}
+                              onClick={() => setDraftOrg(draftOrg === c.id ? '' : c.id)}>
+                              {draftOrg === c.id ? 'Close draft settings' : 'Support draft settings'}
+                            </button>
+                          </div>}
                           {c.branches?.length ? (
                             <div className="ws-item-sub">Branches: {c.branches.map((b) => `${b.name}${b.state ? ` (${b.state})` : ''}`).join(', ')}</div>
                           ) : null}
@@ -675,6 +684,7 @@ function Overview({ d, plan, setTab = () => {}, role, openDenials, openOrgs }) {
             )}
           </section>
         </Entitlements>
+        {role === 'SUPER_ADMIN' && selected && <SupportDraftSettings accountId={d.account.id} company={selected} />}
       </div>
       <aside className="ops-detail-side">
         <section className="ops-card" aria-labelledby="ops-account-facts">

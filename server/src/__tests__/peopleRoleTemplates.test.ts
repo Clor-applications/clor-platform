@@ -89,6 +89,12 @@ describe('the four templates', () => {
     expect(k.filter((x) => !manager.has(x))).toEqual([]);
   });
 
+  it('keeps AI Workspace outside every company role, including administrators', () => {
+    for (const preset of Object.keys(ROLE_PRESETS)) {
+      expect(keysOf(preset).some(key => key.startsWith('SETTINGS::AI Workspace::')), preset).toBe(false);
+    }
+  });
+
   it('Viewer reads, and only reads: no confidential or HR-only files, no full identifier, no privacy or confidential cases, no statutory reports', () => {
     const k = keysOf('VIEWER');
     expect(k.every((x) => x.endsWith('::VIEW'))).toBe(true);
