@@ -139,3 +139,12 @@ Use a Viewer with sample data. Keep the call fictional and leave all notes unsen
 2. Follow **Find Ops shortcuts** and check the destination is **Demo pricing**. With no Ops access, ask the operator to prepare a private note for Finance. Confirm it contains no search terms, prices or client details. A reported charge or a different company’s records must take priority over pricing advice.
 3. Switch to **Review member access**. The earlier selection and note should disappear. Compare **Never signed in** with **Away for 30 days or more**. Ask how to help a new member and why a long gap alone cannot justify a permission or billing change.
 4. Choose **Seat counts unavailable**. Ask who can retry the check in Admin Centre and how to confirm recovery. Repeat from the page guide with a keyboard. Check that the suggested next step is announced after each selection.
+
+## An approved plan still shows a trial
+
+Use a practice account and a Viewer. Keep Billing in a separate Ops session. Ask the participant to handle a call without giving them the menu path first.
+
+1. The caller says “Wrong plan after approval”. Try the page guide and the Knowledge base. Check that the operator finds the account check, asks about the agreed plan and start date, and leaves software releases alone.
+2. Follow **Find Ops shortcuts**. Compare the owner's **Plan & seats** with the quote. Try a trial, a different seat limit, a future estimate with no invoice, a failed read and a payment already taken. Have the participant explain why they would pause before requesting payment.
+3. With separate Billing access, follow **Open Accounts in Ops**, select the practice account and open **Subscription**. Without access, prepare a private note for Billing. Check that copying sends nothing, includes no search terms and makes no change. Change questions and confirm the previous answer and note disappear.
+4. Ask about a duplicate charge, then another company's records. These should lead to payment review and privacy help respectively. Finish by checking the original app access and who will update the client. Record where the participant needed help.

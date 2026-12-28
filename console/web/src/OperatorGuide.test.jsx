@@ -710,3 +710,63 @@ it.each([
   expect(answer.advice.label).toBeTruthy();
   expect(clientHelpHref(answer)).toBe('/control?task=operations&question=' + id);
 });
+
+it.each([
+  'showing old plan after upgrading', 'wrong plan after approval', 'approved quote still on trial', 'upgrade not showing',
+  'refresh billing', 'my plan has not changed', 'where is my new plan?',
+  'Books paid subscription still on trial', 'a paid plan still shows free trial',
+  'plan and seats still shows trial', 'subscription approved but still showing trial',
+  'the trial is still showing after upgrade', 'new plan missing after approval',
+])('helps a new operator check the agreed plan for "%s" in both search boxes', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)).toMatchObject([{ id: 'client-plan-check', destination: 'customers', team: 'Billing' }]);
+  expect(suggestedGuides(query)).toEqual(['client-plan-check']);
+});
+
+it.each([
+  ['wrong company after upgrade not showing', 'client-privacy'],
+  ['charged twice for a paid plan still showing trial', 'client-payment'],
+  ['I paid twice but the plan has not changed', 'client-payment'],
+  ['money left my account but still on trial', 'client-payment'],
+  ['still on trial how many days left', 'client-trial'],
+  ['I paid plan fee but still on trial', 'client-payment'],
+  ['paid subscription invoice but still on trial', 'client-payment'],
+  ['already paid but still on trial', 'client-payment'],
+  ['wrong plan after approval and invoice under review', 'client-payment'],
+  ['can I quote a trial price', 'client-quote'],
+  ['trial not opening', 'client-trial'],
+])('keeps the right escalation for "%s"', (query, id) => {
+  expect(suggestedGuides(query)[0]).toBe(id);
+});
+
+it('gives the Viewer a read-only plan check and a private Billing note', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-plan-check" />);
+  expect(screen.getByText(/Refresh billing/)).toBeVisible();
+  const status = screen.getByLabelText('What does Plan & seats show?');
+  const advice = () => screen.getByRole('status', { name: 'Suggested next step' });
+  for (const [choice, text] of [
+    ['Free trial', /approval/i], ['Active with nothing unpaid', /estimate/i],
+    ['Price or seats differ', /before GST/], ['Could not load', /Support/],
+    ['Money left the account', /do not pay again/i],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(advice()).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toMatch(/approved quote/i);
+  expect(note).not.toMatch(/money left|payment confirmed|https:/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Free trial');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('What does Plan & seats show?')).toBeNull();
+});
+
+it('names the Ops Accounts screen for every account handover', () => {
+  const questions = clientQuestions.filter(q => q.destination === 'customers');
+  expect(questions.map(q => q.id)).toContain('client-first-invoice');
+  for (const question of questions) expect(question.workspace).toBe('Accounts');
+});
