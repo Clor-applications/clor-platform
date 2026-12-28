@@ -12,7 +12,5 @@ export function nextPlanAmount(sub: Pick<Subscription, keyof typeof estimateFiel
   const end = sub.currentPeriodEnd;
   if (sub.status !== 'active' || sub.cancelAtPeriodEnd || !end || end <= now ||
       sub.currency !== 'INR' || !['month', 'year'].includes(sub.billingInterval ?? '')) return null;
-  // An expired discount is not a safe substitute for a missing regular price.
-  if (sub.offerEndsAt && sub.offerEndsAt <= end && sub.listAmount == null) return null;
   return dealLine(sub, end)?.amount ?? null;
 }

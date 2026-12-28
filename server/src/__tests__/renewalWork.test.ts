@@ -7,7 +7,7 @@ import { renewalForCustomer } from '../billing/renewalWork.js';
 import { saveInvoicing } from '../billing/invoicing.js';
 import { runRenewals } from '../billing/renewals.js';
 import { periodEnd } from '../services/pricing/deals.js';
-import { createDraft, dealLine, markInvoicePaid } from '../billing/invoices.js';
+import { createDraft, dealLine, issueInvoice, markInvoicePaid, suggestedLines } from '../billing/invoices.js';
 import { runTrialReminders } from '../billing/trialReminders.js';
 import { deliver } from '../services/mailer.js';
 import { beforeReminder, reminderGate } from '../billing/reminderPolicy.js';
@@ -561,6 +561,57 @@ it('only issues the reviewed page of renewals and rejects changed prices, older 
   await submit(fresh).expect(409);
   expect(await db.billingInvoice.findMany({ where: { accountId: { in: [a.accountId,b.accountId] } } })).toMatchObject([{ accountId: a.accountId, total: 60000, status: 'ISSUED' }]);
   expect(await db.emailOutbox.count({ where: { accountId: b.accountId, templateKey: 'billing.renewal_invoice' } })).toBe(0);
+});
+
+it('holds an expired offer with no regular price across the client, staff, add-ons and both renewal runs', async () => {
+  const c = await company(), fin = await staff('BILLING');
+  const { accountId } = c;
+  const update = (data: object) => db.subscription.update({ where: { accountId }, data });
+  const sub = await update({ ...deal, listAmount: null });
+  await db.subscriptionAddOn.create({ data: { accountId, createdByUserId: fin.userId, appCode: 'people', planCode: 'team', planName: 'Team', unit: 'USER', quantity: 1, listAmount: 20000 } });
+  const preview = async () => (await request(app).get(client).set(at(c)).expect(200)).body.period;
+  const review = async () => (await request(app).get(queue).set(fin.h).query({ accountId, view: 'review' }).expect(200)).body.items;
+  expect(await preview()).toMatchObject({ total: null, base: null, subtotal: null, priceCheck: true, invoice: null });
+  expect(await review()).toMatchObject([{ accountId, priceCheck: true, attention: true, total: null }]);
+  expect((await suggestedLines(accountId))[0].amount).toBe(90001);
+  const upcoming = (await request(app).get('/api/ops/invoicing/renewals').set(fin.h).expect(200)).body.upcoming;
+  expect(upcoming.find(r => r.accountId === accountId)).toMatchObject({ priceCheck: true, covered: false, dueNow: false, total: null });
+  const manual = { reviewed: [{ accountId, renewsOn: istDate(end), total: 110001, version: sub.updatedAt.toISOString() }] };
+  await request(app).post('/api/ops/invoicing/renewals/run').set(fin.h).send(manual).expect(409);
+  for (const amount of [90001, 0]) {
+    await update({ periodAmount: amount });
+    expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 0, covered: 0, skipped: 1 });
+  }
+  expect(await db.billingInvoice.count({ where: { accountId } })).toBe(0);
+  expect(await db.emailOutbox.count({ where: { accountId, templateKey: 'billing.renewal_invoice' } })).toBe(0);
+  expect((await db.subscription.findUniqueOrThrow({ where: { accountId } })).currentPeriodEnd).toEqual(end);
+  await update({ periodAmount: 90001, offerEndsAt: new Date(+noon - 86400000) });
+  expect(await suggestedLines(accountId)).toEqual([]);
+  await update({ periodAmount: 90001, offerEndsAt: new Date(+end + 1) });
+  expect(await preview()).toMatchObject({ subtotal: 110001, priceCheck: false, afterOffer: null });
+  await update({ offerEndsAt: end, listAmount: deal.listAmount });
+  expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 1 });
+  expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 0 });
+  await update({ listAmount: null });
+  expect(await preview()).toMatchObject({ subtotal: 140001, priceCheck: false, invoice: { status: 'ISSUED' } });
+  expect(await db.billingInvoice.count({ where: { accountId } })).toBe(1);
+});
+
+it('keeps a renewal draft unnumbered when its regular price disappears before staff issue it', async () => {
+  const { accountId } = await company(), fin = await staff('BILLING');
+  const sub = await db.subscription.update({ where: { accountId }, data: deal });
+  const first = istDate(end);
+  const draft = await createDraft({ accountId, lines: [dealLine(sub, end)!], periodStart: first,
+    periodEnd: addDays(istDate(periodEnd(end, 'YEARLY')), -1), months: 12,
+  }, null, { source: 'RENEWAL', renewalFor: first });
+  await db.subscription.update({ where: { accountId }, data: { listAmount: null } });
+  await expect(issueInvoice(draft.id, fin.userId)).rejects.toMatchObject({ code: 'RENEWAL_CHANGED' });
+  expect(await db.billingInvoice.findUnique({ where: { id: draft.id } })).toMatchObject({ status: 'DRAFT', number: null });
+  expect(await runRenewals(end, [accountId])).toMatchObject({ issued: 0, skipped: 1 });
+  expect((await renewalForCustomer(accountId, noon)).period).toMatchObject({ total: null, priceCheck: true, invoice: null });
+  await db.subscription.update({ where: { accountId }, data: { listAmount: deal.listAmount } });
+  expect(await runRenewals(end, [accountId])).toMatchObject({ issued: 1 });
+  expect(await db.billingInvoice.findMany({ where: { accountId } })).toMatchObject([{ id: draft.id, status: 'ISSUED' }]);
 });
 
 it('retries an interrupted draft only while its saved period and prices still agree', async () => {
