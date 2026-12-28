@@ -214,7 +214,8 @@ async function elsewhereRefusal(callerId: string, userId: string) {
  */
 const leaveSchema = z.object({
   reason: z.enum(LEAVE_REASONS),
-  lastWorkingDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  lastWorkingDay: z.iso.date(),
+  review: z.string().length(64).optional(),
   note: z.string().max(1000).optional().nullable(),
   handoverUserId: z.string().optional().nullable(),
   releaseEmail: z.boolean().optional(),
@@ -233,7 +234,13 @@ usersRouter.get('/orgs/:orgId/users/:userId/leaving', requirePermission('SETTING
   if (!member) return res.status(404).json({ error: 'This person is not in this company.' });
   const refusal = await elsewhereRefusal(req.auth!.userId, userId);
   if (refusal) return res.status(refusal.status).json(refusal.body);
-  res.json({ pending: await pendingFor(accountId, userId), reasons: LEAVE_REASONS.map((key) => ({ key, label: LEAVE_REASON_LABEL[key] })) });
+  if (!req.isAdmin && (await userIsAdmin(accountId, String(req.params.orgId), userId))) return res.status(403).json(ADMIN_ONLY_ERROR);
+  try {
+    const state = await pendingFor(accountId, userId);
+    res.set('Cache-Control', 'private, no-store').json({ ...state, reasons: LEAVE_REASONS.map((key) => ({ key, label: LEAVE_REASON_LABEL[key] })) });
+  } catch (e) {
+    return leaverRefusal(res, e);
+  }
 });
 
 usersRouter.post('/orgs/:orgId/users/:userId/leave', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {

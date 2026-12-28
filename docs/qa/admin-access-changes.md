@@ -36,8 +36,18 @@ For release, update the service first and refresh both portals. Older tabs canno
 - After saving, verify the original sign-in stops, the new assignee can act on the work, and the history still names the original person. Review automations they created separately.
 - If saved in error, reactivate only after confirming the identity, available seat and email. Reassign work separately. Reactivation does not move work back.
 
+### If the work changes or the save is interrupted
+
+1. Choose **Check sign-in and work**. This only reads the latest status. If the check fails, leave the form open and try the check again. If the panel closed, reopen **Members** and check the person.
+2. If the person is already marked as left, do not save again. Check the receiving colleague can open the work. If any items are still assigned to the former employee, ask the People administrator and Support to investigate.
+3. If the person is still active, confirm the company list and open assignments again, even when the totals look the same. People can finish moving work before the sign-in change saves. Check with the receiving colleague before proceeding. If the records disagree, stop and ask Support. Confirm any remaining recipient and shared email choice again.
+4. A Console Viewer can search for **Employee departure**. Ask whether the person is leaving permanently and whether anyone already tried to save. Leave the change to the client administrator. Use the private handover for Support. Exclude the reason, names, links and sign-in codes.
+
 ## Release checks
 
-People and sign-in records commit separately. If saving is interrupted, check both the open work and sign-in status before retrying. A retry moves work still assigned to the departing colleague. Escalate any disagreement to support with company, time, person and affected work references. Never send credentials or invitation links.
+Release the service first. Refresh open Admin Centre tabs before saving. An older form cannot confirm which assignments were reviewed. Verify the Console guide on the separate Console release.
 
-Check permission refresh with two API workers, including a second open tab and downloads. Measure sign-in and dashboard query load with concurrent users. Exercise actual directory changes and the separate-store failure case in an approved test environment before release.
+- In a practice company, replace a pending item with another while the form is open. Repeat with a change to company access. The earlier review must leave sign-in and the new work unchanged.
+- In a disposable database only, interrupt the sign-in transaction after People transfers the work. Check the original review is refused. Verify the recipient and confirm a fresh save moves zero more items and records one departure.
+- Interrupt the response after a completed save. Verify the member list refreshes when the read-only check finds the departure, including when the administrator closes the panel with Escape. Check that the previous session no longer works.
+- Check permission refresh with two API workers, including a second open tab and downloads. Measure sign-in and dashboard query load with concurrent users. Exercise actual directory changes with an approved test account before release.

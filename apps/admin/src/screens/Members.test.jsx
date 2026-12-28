@@ -19,7 +19,7 @@ vi.mock('@ui/permissions/usePermissions', () => ({ usePermissions: () => ({ can:
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: (key) => key === 'branches' }) }));
 vi.mock('@ui/permissions/ActionGuard', () => ({ PermissionButton: ({ permission: _permission, ...props }) => <button {...props} /> }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, children }) => (open ? <div role="dialog" aria-label={title}>{children}</div> : null) }));
+vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, description, children }) => (open ? <div role="dialog" aria-label={title}>{description && <p>{description}</p>}{children}</div> : null) }));
 
 import Members from './Members';
 import { filterMembers } from './memberFilters';
@@ -52,7 +52,8 @@ beforeEach(() => {
   companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview());
   companyApi.listRoles.mockResolvedValue({ roles: [{ id: 'r2', name: 'Payroll User' }, { id: 'r3', name: 'Payroll Manager' }] });
   companyApi.listBranches.mockResolvedValue({ branches: [{ id: 'b1', name: 'Head office' }] });
-  companyApi.getLeaving.mockResolvedValue({ pending: { approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
+  companyApi.markUserLeft.mockResolvedValue({ ok: true, handover: { approvals: 0, deskRequests: 0, exceptions: 0 } });
+  companyApi.getLeaving.mockResolvedValue({ departed: false, review: 'v1', pending: { companies: 1, approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
 });
 
 /* W-4: the account's people, their effective access, and separate acts. */
@@ -256,7 +257,7 @@ describe('Workspace → Members', () => {
     await within(leaving).findByRole('option', { name: 'Resigned' });
     fireEvent.change(within(leaving).getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
     fireEvent.click(within(leaving).getByRole('button', { name: 'Mark as left' }));
-    await waitFor(() => expect(companyApi.markUserLeft).toHaveBeenCalledWith('c2', 'u2', expect.objectContaining({ reason: 'RESIGNED' })));
+    await waitFor(() => expect(companyApi.markUserLeft).toHaveBeenCalledWith('c2', 'u2', expect.objectContaining({ reason: 'RESIGNED', review: 'v1' })));
     expect(openScreen).not.toHaveBeenCalled();
     expect(companyApi.listUsers).not.toHaveBeenCalled();
   });
@@ -330,7 +331,7 @@ describe('Workspace → Members', () => {
 
   it('keeps the leaver action unavailable on a failed check and requires a colleague after retry', async () => {
     companyApi.getLeaving.mockRejectedValueOnce(new Error('Work could not be checked.')).mockResolvedValue({
-      pending: { approvals: 1, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }],
+      departed: false, review: 'v2', pending: { companies: 2, approvals: 1, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }],
     });
     render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
     const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
@@ -340,6 +341,51 @@ describe('Workspace → Members', () => {
     expect(await panel.findByText(/Open work includes/)).toBeVisible();
     expect(panel.getByRole('button', { name: 'Mark as left' })).toBeDisabled();
     expect(companyApi.markUserLeft).not.toHaveBeenCalled();
+  });
+
+  it('keeps a lost confirmation read-only until a fresh check, including a failed read and a completed departure', async () => {
+    const initial = { departed: false, review: 'v1', pending: { companies: 2, approvals: 0, exceptions: 0, deskRequests: 0 },
+      reasons: [{ key: 'RESIGNED', label: 'Resigned' }] };
+    companyApi.getLeaving.mockResolvedValueOnce(initial).mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce({ ...initial, departed: true });
+    companyApi.markUserLeft.mockRejectedValueOnce(new Error('Missing confirmation'));
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    await panel.findByText('2 companies affected');
+    fireEvent.change(panel.getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.change(panel.getByLabelText('Last working day'), { target: { value: '2099-01-01' } });
+    expect(panel.getByText(/Saving now still ends sign-in immediately/)).toBeVisible();
+    const submit = panel.getByRole('button', { name: 'Mark as left' });
+    fireEvent.click(submit);
+    const check = () => panel.findByRole('button', { name: 'Check sign-in and work' });
+    fireEvent.click(await check());
+    expect(submit).toBeDisabled();
+    api.accountPeople.mockClear();
+    fireEvent.click(await check());
+    await screen.findByRole('dialog', { name: 'Kavya is marked as left' });
+    expect(screen.getByText(/No second save is needed/)).toBeVisible();
+    await waitFor(() => expect(api.accountPeople).toHaveBeenCalledTimes(1));
+    expect(companyApi.markUserLeft).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Mark as left' })).toBeNull();
+  });
+
+  it('drops the shared address choice and rechecks work if the departure no longer matches', async () => {
+    const state = { departed: false, review: 'v1', pending: { companies: 1, approvals: 0, exceptions: 0, deskRequests: 0 },
+      reasons: [{ key: 'RESIGNED', label: 'Resigned' }] };
+    companyApi.getLeaving.mockResolvedValueOnce(state).mockResolvedValueOnce({ ...state, review: 'v2', pending: { ...state.pending, approvals: 1 } });
+    companyApi.markUserLeft.mockRejectedValueOnce({ status: 409, data: { code: 'HANDOVER_CHANGED' } });
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Mark Kavya as left?' }));
+    await panel.findByText('1 company affected');
+    fireEvent.change(panel.getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.click(panel.getByLabelText(/Free their email/));
+    const submit = panel.getByRole('button', { name: 'Mark as left' });
+    fireEvent.click(submit);
+    fireEvent.click(await panel.findByRole('button', { name: 'Check sign-in and work' }));
+    expect(await panel.findByText(/Open work includes 1 approval/)).toBeVisible();
+    expect(panel.getByLabelText(/Free their email/)).not.toBeChecked();
+    expect(panel.getByLabelText('Why they left')).toHaveValue('RESIGNED');
+    expect(submit).toBeDisabled();
+    expect(companyApi.markUserLeft).toHaveBeenCalledTimes(1);
   });
 
   it('explains directory changes without treating an old sync as current', async () => {

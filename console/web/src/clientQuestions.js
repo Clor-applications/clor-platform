@@ -410,6 +410,16 @@ export const clientQuestions = [
     },
   },
   {
+    title: 'An employee left and their work needs a new owner',
+    match: /\b(mark(?:ed)? (?:as )?left|employee (?:has )?left|check sign in and work|hand over their work|employee departure|leaving employee|last working day|offboarding a member|handover changed)\b/,
+    id: 'client-departure', label: 'Employee departure', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Is this a permanent departure, a temporary pause or a move to another company? Has anyone already tried to save? Please keep the reason, employee details and any sign-in codes private.',
+    first: 'Ask the client administrator to check Admin Centre → Members → Before they leave. For a temporary pause, check suspension instead. Mark as left ends sign-in across affected companies immediately, even with a future last working day. A guest needs an outside access review instead.',
+    contact: 'Only the client administrator should save. They need another administrator in every company and an active colleague with access to the waiting work. Confirm that approval requests will not go to their own requester. Leave personal email addresses alone.',
+    verify: 'If saving was interrupted, choose Check sign-in and work. If the panel closed, reopen Members and check the status. Confirm the receiving colleague can open the work in People. If sign-in and assignments disagree, stop and ask Support. Reactivation does not return the work.',
+    note: 'Please check the sign-in status, company access and remaining assignments with the client administrator. Confirm the receiving colleague can open transferred work. Keep the case open if the records disagree. No change to access is requested.',
+  },
+  {
     title: 'A company role changed or did not save',
     match: /\b(company roles?|change role|save role|role change|role review|review role|branch roles?|lost permissions?|new permissions?|wrong role|staff roles?|member roles?)\b/,
     id: 'client-role', label: 'Company role change', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -565,6 +575,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'client-webhook')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'client-departure')
     || matches.find(q => q.id === 'staff-invoice-schedule' && !booksWords.test(words))
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))

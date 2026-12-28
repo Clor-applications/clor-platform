@@ -66,18 +66,20 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 
 ### Combined portal review, 28 December 2026 UTC
 
-The integrated review on top of bea4460c includes #752 through #771 and #775 through #777. The proposals overlap. Review the combined behaviour before choosing what to merge. The additional setup check is in 47f9c0b0.
+The integrated review on top of bea4460c includes #752 through #771 and #775 through #777. The proposals overlap. Review the combined behaviour before choosing what to merge. The additional setup check is in 47f9c0b0. [Review #778](https://github.com/Clor-applications/clor-platform/pull/778) now includes #780, #781 and #782 on 8a650c6e. Review invitation delivery, payment evidence and the reminder schedule together. Do not apply those changes twice.
 
 | Decision | Who and when | What to check before acting |
 | --- | --- | --- |
 | Does a finished setup need an answer? | Assigned account administrator, daily during setup | [Read the matching reply](../qa/setup-responsibility.md#completed-checks-with-an-outstanding-reply), check the task and mark it solved only when it works. |
 | Is a quiet queue trustworthy? | Sales or Support lead, at the start of each shift | [Check the last scheduled run](../qa/staff-alert-automations.md) and check the underlying enquiries if the result is late. |
+| Can the administrator safely end sign-in? | Client administrator, at every permanent departure | [Confirm the assignments and recipient](../qa/admin-access-changes.md#when-somebody-leaves). If interrupted, check both sign-in and work before deciding whether anything remains. |
 | Can the next operator rely on the shift note? | Outgoing Console operator, before handover | [Refresh the decision and ticket list](../qa/console-first-shift.md#hand-over-a-shift) before copying. Keep private customer details out. |
 
 - [x] A local browser opened a reply with five simulated checks complete. With a real local company, Ops reply and database, one save survived a lost response. Escape returned focus. The destination matched the original ticket. A fresh visit after resolution hid the shortcut. The isolated component ran at 320, 390, 768, 1024 and 1440 pixels. At phone widths the full shell uses Home for setup.
 - [x] The web suite passed 5,331 tests. The Console service passed 149 tests. The isolated support handover passed. Both services and both front ends built, the web builds stayed separate and the route inventory reported no violations.
+- [x] At 268067478 the combined tree passed 5,364 web tests, 127 targeted platform service tests and 149 Console service tests locally. These results precede the departure changes.
 - [ ] Check the integrated GitHub results and owner review. Verify the nine platform migrations already on main since fa60063f, snapshot and release controls before switching traffic. Release the server before the platform. Verify Console independently.
-- [ ] Repeat the three decisions with approved accounts on the published versions. Check a first-time Console operator and the actual scheduled worker. Keep external messages and payments confined to approved test destinations.
+- [ ] Repeat the decisions above with approved accounts on the published versions. Check a first-time Console operator and the actual scheduled worker. Keep external messages and payments confined to approved test destinations.
 
 ## Acceptance checklist
 
@@ -100,6 +102,8 @@ For every row, verify role restrictions, keyboard and mobile layouts, empty resu
 - [x] **Local app updates.** Reproduced a waiting update hidden by a later success. Checked the Admin Centre warning, Ops customer list, limited visibility for unavailable accounts and Viewer guidance during an outage with local data.
 - [ ] **Hosted app updates.** Follow the [missing update check](../qa/sync-recovery.md#a-change-is-missing-in-another-app) with test roles and a controlled receiver after the platform and Console releases. Confirm the original change appears once.
 - [ ] **Release verification.** Compare target and live evidence for the API, platform including Ops and Admin Centre, standalone Books, Console, website and connectors. Distinguish deliberate exclusions, partial release and unknown status. Require signed-in workflow proof and owner approval where applicable.
+- [x] **Local departure review.** Verified changed assignments with the same count, changed companies, a lost response and a failed status check. At five widths the Members screen used a disposable account and the Viewer guide used controlled read-only responses. A fresh check found one completed departure and the earlier session was refused. Interrupting the outer transaction after People committed left sign-in active. The obsolete review failed, the next confirmed save moved zero more items and one departure was recorded. In this pass 1,822 interface tests and 58 service tests passed.
+- [ ] **Hosted departure review.** Verify the receiving colleague can work in each company, including the permissions needed for People. Check a second session, actual directory sync and a first-time Console handover.
 - [ ] **People and permissions.** Preview gained and lost rights across roles and branches. Protect the last administrator, reassign open work and check old links, exports and expired invitations.
 - [ ] **Imports and exports.** Preview mappings and identify errors by original row. Test 90 valid, 7 invalid and 3 duplicate rows. Fixing 7 yields 97 unique records, replay adds none. Recheck download access and spreadsheet safety.
 - [x] **Local file recovery.** [Two tabs and a lost confirmation](../qa/admin-batch-imports.md#two-tabs-and-a-lost-confirmation) covers a real browser CSV round trip, review after a lost response and duplicate-free replay. The service check uses two different administrators and a captured invitation. Members and Branches recheck the whole filtered list before saving a file.

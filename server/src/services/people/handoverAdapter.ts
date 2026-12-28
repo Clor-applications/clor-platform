@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 
 /** Public People handover contract for the platform. The caller supplies the
  * authorised company IDs. No People record or request contents leave here. */
 export type Workload = { approvals: number; deskRequests: number; exceptions: number };
-export type HandoverScope = { accountId: string; orgIds: string[]; userId: string };
+export type HandoverScope = { accountId: string; orgIds: string[]; userId: string; userVersion: Date };
 type Successor = { userId: string; orgIds: string[] };
 const deskStates = ['OPEN', 'WAITING_EMPLOYEE', 'REOPENED'];
 const exceptionStates = ['OPEN', 'IN_PROGRESS'];
@@ -15,7 +16,7 @@ export class HandoverRefused extends Error {
 
 // A retry only moves work still assigned to the leaver. Check every company
 // before any write, and roll back all People changes on a conflicting decision.
-export function peopleHandover(scope: HandoverScope, action: 'inspect' | 'transfer', successor?: Successor) {
+export function peopleHandover(scope: HandoverScope, action: 'inspect' | 'transfer', successor?: Successor, expectedReview?: string) {
   return outsideTenant('People handover across authorised companies of one account', () =>
     peoplePrisma.$transaction(async tx => {
       const { accountId, orgIds, userId } = scope;
@@ -24,14 +25,22 @@ export function peopleHandover(scope: HandoverScope, action: 'inspect' | 'transf
       const exceptions = { ...where, assigneeUserId: userId, status: { in: exceptionStates } };
       const waiting = { ...where, status: 'WAITING', OR: [{ approverUserId: userId }, { candidateUserIds: { array_contains: [userId] } }] };
       const [requests, issues, steps] = await Promise.all([
-        tx.deskRequest.findMany({ where: desk, select: { orgId: true } }),
-        tx.attendanceExceptionState.findMany({ where: exceptions, select: { orgId: true } }),
+        tx.deskRequest.findMany({ where: desk, select: { id: true, orgId: true }, orderBy: { id: 'asc' } }),
+        tx.attendanceExceptionState.findMany({ where: exceptions, select: { id: true, orgId: true }, orderBy: { id: 'asc' } }),
         tx.approvalStep.findMany({
-          where: waiting, select: { id: true, orgId: true, candidateUserIds: true, approverUserId: true, request: { select: { requesterUserId: true } } },
+          where: waiting, orderBy: { id: 'asc' }, select: { id: true, orgId: true, candidateUserIds: true, approverUserId: true, request: { select: { requesterUserId: true } } },
         }),
       ]);
       const pending: Workload = { approvals: steps.length, deskRequests: requests.length, exceptions: issues.length };
-      if (action === 'inspect' || !(requests.length || issues.length || steps.length)) return pending;
+      // Compare the actual assignments inside the same People transaction that
+      // moves them. Only totals and a version leave People, never request details.
+      const review = createHash('sha256').update(JSON.stringify([
+        accountId, userId, scope.userVersion, [...orgIds].sort(), requests, issues, steps,
+      ])).digest('hex');
+      if (action === 'inspect') return { pending, review };
+      if (review !== expectedReview) throw new HandoverRefused('HANDOVER_CHANGED',
+        'This person, their companies or their open work may have changed. Check again before ending sign-in.');
+      if (!(requests.length || issues.length || steps.length)) return { pending, review };
       if (!successor) throw new HandoverRefused('HANDOVER_REQUIRED', 'Choose who will take over the open work before marking this person as left.');
       const allowed = new Set(successor.orgIds);
       if ([...requests, ...issues, ...steps].some(row => !allowed.has(row.orgId)))
@@ -50,7 +59,7 @@ export function peopleHandover(scope: HandoverScope, action: 'inspect' | 'transf
           data: { candidateUserIds: next, ...(step.approverUserId === userId ? { approverUserId: to, standInForUserId: userId } : {}) },
         });
       }
-      return pending;
+      return { pending, review };
     }, { isolationLevel: 'RepeatableRead' })
   );
 }

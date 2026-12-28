@@ -51,6 +51,7 @@ const branchLabel = (b) => {
   if (code && name) return `${code} - ${name}`;
   return name || code || `Branch ${String(b.id)}`;
 };
+const todayInIndia = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const nameOf = (u) => u?.fullName || u?.name || u?.email || '';
 
 const EMPTY_FORM = { fullName: '', email: '', username: '', mobile: '', password: '', roleId: '', isActive: true };
@@ -385,47 +386,73 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSa
   };
 
   /* Leaving is not a switch: it asks why and when, and who takes over what was waiting on them. */
-  const checkWork = async (u, request) => {
-    setLeave(l => ({ ...l, workError: '', pending: null }));
+  const checkWork = async (u, request, recheck = false) => {
+    setError('');
+    setLeave(l => ({ ...l, workError: '', pending: null, review: null, checking: true }));
     try {
       const info = await getLeaving(orgId, u.id);
       if (request !== panelRequest.current) return;
-      if (!info?.pending || !info.reasons?.length) throw new Error('The work check is incomplete. Try again.');
-      setLeave(l => ({ ...l, reasons: info.reasons, pending: info.pending }));
+      const work = info?.pending;
+      if (!work || !info.reasons?.length || !info.review || typeof info.departed !== 'boolean'
+          || ![work.companies, work.approvals, work.deskRequests, work.exceptions].every(n => Number.isInteger(n) && n >= 0)
+          || !work.companies) throw new Error('The work check is incomplete. Try again.');
+      setLeave(l => ({
+        ...l, reasons: info.reasons, pending: work, review: info.review, departed: info.departed,
+        checking: false, recheck: false, refreshed: recheck, handoverUserId: '', releaseEmail: false,
+      }));
+      if (info.departed) void onChanged?.();
     } catch (err) {
-      if (request === panelRequest.current) setLeave(l => ({ ...l, workError: failWords(err, 'check what is waiting on them') }));
+      if (request === panelRequest.current) setLeave(l => ({ ...l, checking: false, workError: failWords(err, 'check what is waiting on them') }));
     }
   };
   const openLeave = async (u) => {
     const request = open('leave', u);
-    const initial = { reason: '', lastWorkingDay: new Date().toISOString().slice(0, 10), note: '', handoverUserId: '', releaseEmail: false };
+    const initial = { reason: '', lastWorkingDay: todayInIndia(), note: '', handoverUserId: '', releaseEmail: false };
     initialPanelValues.current = initial;
     setLeave({ ...initial, reasons: [], pending: null });
     await checkWork(u, request);
   };
-  const submitLeave = (e) => {
+  const submitLeave = async (e) => {
     e.preventDefault();
     const u = panel?.user;
-    if (!u || !leave?.pending || busy) return;
+    if (!u || !leave?.pending || !leave.review || leave.recheck || leave.departed || busy) return;
     const { approvals, deskRequests, exceptions } = leave.pending;
     if ((approvals || deskRequests || exceptions) && !leave.handoverUserId) {
       setError('Choose who will take over the open work first.');
       return;
     }
-    act(async () => {
+    const request = panelRequest.current;
+    setBusy(true);
+    setError('');
+    try {
       const result = await markUserLeft(orgId, u.id, {
         reason: leave.reason,
         lastWorkingDay: leave.lastWorkingDay,
         note: leave.note || null,
         handoverUserId: leave.handoverUserId || null,
         releaseEmail: leave.releaseEmail,
+        review: leave.review,
       });
+      if (request !== panelRequest.current) return;
       const moved = result?.handover;
-      const count = moved ? moved.approvals + moved.deskRequests + moved.exceptions : 0;
+      if (result?.ok !== true || !moved || moved.approvals !== approvals || moved.deskRequests !== deskRequests
+          || moved.exceptions !== exceptions) throw new Error('Missing handover confirmation.');
+      const count = approvals + deskRequests + exceptions;
       notify.success(count ? `Sign-in stopped. Handed over ${count} open ${count === 1 ? 'item' : 'items'}.` : 'Sign-in stopped. Their records have been kept.');
       close();
       await onChanged?.();
-    }, 'mark them as left');
+    } catch (err) {
+      if (request !== panelRequest.current) return;
+      const unclear = !err.status || err.status === 408 || err.status >= 500;
+      const changed = ['HANDOVER_CHANGED', 'ALREADY_LEFT', 'LEAVER_CHANGED'].includes(err.data?.code);
+      if (unclear || changed) {
+        setLeave(l => ({ ...l, review: null, pending: null, recheck: true, refreshed: false }));
+        setError(unclear ? 'We could not confirm the save. Check the sign-in and open work before trying again.'
+          : 'The person, their companies or their work changed. Check the latest status before continuing.');
+      } else setError(failWords(err, 'mark them as left'));
+    } finally {
+      if (request === panelRequest.current) setBusy(false);
+    }
   };
   const bringBack = async (u) => {
     setError('');
@@ -501,7 +528,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSa
     || (panel?.kind === 'create' && Object.keys(EMPTY_FORM).some((k) => form[k] !== EMPTY_FORM[k]))
     || (panel?.kind === 'edit' && editStart && Object.keys(editStart).some((k) => editForm[k] !== editStart[k]))
     || (panel?.kind === 'password' && Boolean(password))
-    || (panel?.kind === 'leave' && leave && initial && Object.keys(initial).some((key) => leave[key] !== initial[key]))
+    || (panel?.kind === 'leave' && leave && !leave.departed && initial && Object.keys(initial).some((key) => leave[key] !== initial[key]))
     || (panel?.kind === 'branches' && initial && JSON.stringify(branchIds) !== JSON.stringify(initial))
     || (panel?.kind === 'access' && initial && JSON.stringify(access) !== JSON.stringify(initial))
   );
@@ -702,48 +729,70 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSa
     const successors = directory.filter((x) => x.id !== u.id && x.isActive !== false && x.status !== 'SUSPENDED');
     drawer = {
       title: `Mark ${nameOf(u)} as left?`,
-      description: 'They stop signing in at once. Their name stays on everything they did, and their seat is free for someone new.',
+      description: 'Saving ends sign-in immediately across this account. Their past work keeps their name.',
       actions: footer('ws-user-leave', 'Mark as left', !p || Boolean(waiting && !leave.handoverUserId)),
       body: (
         <form id="ws-user-leave" onSubmit={submitLeave} className="grid gap-4">
           {errorNote}
-          {setupWarning && <p className="ws-notice">{setupWarning.trim()}</p>}
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Why they left</span>
-            <select className="ui-select w-full" required value={leave.reason} onChange={(e) => setLeave((l) => ({ ...l, reason: e.target.value }))}>
-              <option value="">Choose a reason</option>
-              {leave.reasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Last working day</span>
-            <input type="date" className="ui-input w-full" required value={leave.lastWorkingDay} onChange={(e) => setLeave((l) => ({ ...l, lastWorkingDay: e.target.value }))} />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Note <span className="ui-caption">(optional)</span></span>
-            <textarea className="ui-input w-full" rows={2} maxLength={1000} value={leave.note} onChange={(e) => setLeave((l) => ({ ...l, note: e.target.value }))} />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Hand over their work to</span>
-            <SelectField aria-label="Hand over their work to" required={Boolean(waiting)} disabled={!p} className="ui-select w-full" value={leave.handoverUserId} onChange={(e) => setLeave((l) => ({ ...l, handoverUserId: e.target.value }))}>
-              <option value="">{!p ? 'Check open work first' : waiting ? 'Choose an active colleague' : 'No handover needed'}</option>
-              {successors.map((x) => <option key={x.id} value={x.id}>{nameOf(x)}</option>)}
-            </SelectField>
-            <span className="ui-caption">
-              {!p ? (leave.workError ? 'Check their work before continuing.' : 'Checking their open work…') : waiting ? `Open work includes ${work}. Choose someone who can open every affected company.${p.approvals ? ' They cannot approve their own request.' : ''}` : 'Nothing is waiting on them.'}
-            </span>
-          </label>
-          {leave.workError && <div>
-            <p role="alert">{leave.workError}</p>
-            <button type="button" className="ws-btn" onClick={() => checkWork(u, ++panelRequest.current)}>Retry work check</button>
+          {p && <div className="ws-notice" role="status">
+            {leave.refreshed && <p>This person is not marked as left. Check any work that already moved with the receiving colleague before saving again. If the records disagree, ask Support.</p>}
+            <strong>{p.companies === 1 ? '1 company affected' : `${p.companies} companies affected`}</strong>
+            <p>{waiting ? `Open work includes ${work}. Confirm the recipient has the right People permissions in every affected company.` : 'No approvals, HR requests or attendance exceptions are waiting on them.'}</p>
           </div>}
-          {(u.email || !u.username) ? <label className="flex items-start gap-2">
-            <input type="checkbox" className="mt-1" checked={leave.releaseEmail} onChange={(e) => setLeave((l) => ({ ...l, releaseEmail: e.target.checked }))} />
-            <span className="text-sm">Free their email address for the next person <span className="ui-caption">(for a shared address like accounts@)</span></span>
-          </label> : null}
+          {leave.checking && <p role="status">Checking sign-in and open work…</p>}
+          {leave.workError && <p role="alert">{leave.workError}</p>}
+          {!leave.checking && (leave.recheck || leave.workError) && <button type="button" className="ws-btn justify-self-start"
+            onClick={() => checkWork(u, ++panelRequest.current, leave.recheck)}>
+            {leave.recheck ? 'Check sign-in and work' : 'Retry work check'}
+          </button>}
+          {setupWarning && <p className="ws-notice">{setupWarning.trim()}</p>}
+          <fieldset className="grid gap-4 min-w-0" disabled={!p || busy}>
+            <legend className="sr-only">Departure details</legend>
+            <label className="grid gap-1">
+              <span className="text-sm font-semibold">Why they left</span>
+              <select className="ui-select w-full" required value={leave.reason} onChange={(e) => setLeave((l) => ({ ...l, reason: e.target.value }))}>
+                <option value="">Choose a reason</option>
+                {leave.reasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              <span className="text-sm font-semibold">Last working day</span>
+              <input type="date" className="ui-input w-full" required value={leave.lastWorkingDay} onChange={(e) => setLeave((l) => ({ ...l, lastWorkingDay: e.target.value }))} />
+            </label>
+            {leave.lastWorkingDay > todayInIndia() && <p role="alert">This date is in the future. Saving now still ends sign-in immediately. Wait until their last day if they need access.</p>}
+            <label className="grid gap-1">
+              <span className="text-sm font-semibold">Note <span className="ui-caption">(optional)</span></span>
+              <textarea className="ui-input w-full" rows={2} maxLength={1000} value={leave.note} onChange={(e) => setLeave((l) => ({ ...l, note: e.target.value }))} />
+            </label>
+            {waiting > 0 && <label className="grid gap-1">
+              <span className="text-sm font-semibold">Hand over their work to</span>
+              <SelectField aria-label="Hand over their work to" required className="ui-select w-full" value={leave.handoverUserId} onChange={(e) => setLeave((l) => ({ ...l, handoverUserId: e.target.value }))}>
+                <option value="">Choose an active colleague</option>
+                {successors.map((x) => <option key={x.id} value={x.id}>{nameOf(x)}</option>)}
+              </SelectField>
+              {p.approvals > 0 && <span className="ui-caption">They cannot approve their own request.</span>}
+              {!successors.length && <span role="alert">No active colleague is available here. Reassign the work in People first.</span>}
+            </label>}
+            {(u.email || !u.username) ? <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={leave.releaseEmail} onChange={(e) => setLeave((l) => ({ ...l, releaseEmail: e.target.checked }))} />
+              <span className="text-sm">Free their email address for the next person <span className="ui-caption">(for a shared address like accounts@)</span></span>
+            </label> : null}
+          </fieldset>
         </form>
       ),
     };
+    if (leave.departed && p) {
+      drawer = {
+        title: `${nameOf(u)} is marked as left`,
+        description: 'Their sign-in has stopped. No second save is needed.',
+        body: <div className="grid gap-3">
+          {waiting ? <p role="alert">Still assigned to them · {work}. Ask the People administrator and Support to check the handover.</p>
+            : <p role="status">No approvals, HR requests or attendance exceptions are waiting on them. Confirm the new assignee can open the transferred work.</p>}
+          <p>Check the change history and any shared email address before reusing it. Reactivating sign-in does not move work back.</p>
+        </div>,
+        actions: <button type="button" className="ws-btn ws-btn--primary" onClick={() => close()}>Done</button>,
+      };
+    }
   } else if (panel?.kind === 'password' && u) {
     drawer = {
       title: `New password for ${nameOf(u)}`,

@@ -50,11 +50,14 @@ export type Handover = Workload & { companies: number; skippedCompanies: number 
 
 /** The same company scope and People adapter are used again when saving. */
 export async function pendingFor(accountId: string, userId: string) {
-  const rows = await outsideTenant('leaver preview: memberships in the authorised account', () =>
-    platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } })
-  );
+  const [user, rows] = await outsideTenant('leaver preview: memberships in the authorised account', () => Promise.all([
+    platformPrisma.user.findFirst({ where: { id: userId, accountId }, select: { updatedAt: true, leftAt: true } }),
+    platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } }),
+  ]));
+  if (!user) throw new LeaverError(403, 'Remove their outside access to this company instead.', 'foreign_identity');
   const orgIds = rows.map(row => row.orgId);
-  return { ...await peopleHandover({ accountId, orgIds, userId }, 'inspect'), companies: orgIds.length };
+  const { pending, review } = await peopleHandover({ accountId, orgIds, userId, userVersion: user.updatedAt }, 'inspect');
+  return { pending: { ...pending, companies: orgIds.length }, departed: Boolean(user.leftAt), review };
 }
 
 export async function markLeft(args: {
@@ -63,6 +66,7 @@ export async function markLeft(args: {
   actorUserId: string;
   userId: string;
   reason: LeaveReason;
+  review?: string;
   lastWorkingDay: string;
   note?: string | null;
   handoverUserId?: string | null;
@@ -84,7 +88,7 @@ export async function markLeft(args: {
   const handover = await outsideTenant('leaver: check all affected companies before ending sign-in', () =>
     platformPrisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" IN (${userId}, ${to}) ORDER BY "id" FOR NO KEY UPDATE`;
-      const current = await tx.user.findUnique({ where: { id: userId }, select: { leftAt: true, email: true } });
+      const current = await tx.user.findUnique({ where: { id: userId }, select: { leftAt: true, email: true, updatedAt: true } });
       if (!current || current.leftAt || current.email !== user.email) throw new LeaverError(409, 'Their details changed. Check the person again.', 'LEAVER_CHANGED');
       const orgsFor = async (id: string) => (await tx.userOrgMembership.findMany({ where: { accountId, userId: id }, select: { orgId: true } })).map(m => m.orgId);
       await guardOwnerDeparture(tx, actorUserId, userId);
@@ -100,7 +104,8 @@ export async function markLeft(args: {
       }
       // The People operation is conditional on the original assignee. A retry
       // after a platform commit failure cannot transfer the same work twice.
-      const moved = await peopleHandover({ accountId, userId, orgIds }, 'transfer', to ? { userId: to, orgIds: coverage } : undefined);
+      const { pending: moved } = await peopleHandover({ accountId, userId, orgIds, userVersion: current.updatedAt },
+        'transfer', to ? { userId: to, orgIds: coverage } : undefined, args.review);
       await tx.user.update({
         where: { id: userId },
         data: {
