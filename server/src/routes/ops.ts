@@ -747,10 +747,18 @@ const AUDIT_LABELS: Record<string, string> = {
 };
 
 /** The other fields of a change, as short plain-word phrases instead of raw key: value pairs. */
-export function auditDetails(detail: any): string {
+export function auditDetails(detail: any, action?: string): string {
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return '';
   const parts: string[] = [];
+  const download = action === 'DEMO_LIST_EXPORTED' || action === 'SUBSCRIPTION_LIST_EXPORTED';
+  // Both download routes store the zero-based page used by the list query.
+  if (download && detail.scope === 'page' && Number.isSafeInteger(detail.page) && detail.page >= 0) {
+    parts.push('Page ' + (detail.page + 1) + ' only');
+  } else if (download && detail.scope === 'all') {
+    parts.push('All matching rows');
+  }
   for (const [key, value] of Object.entries(detail)) {
+    if (download && (key === 'page' || key === 'scope')) continue;
     if (key === 'reason' || key === 'note' || AUDIT_HIDDEN.test(key) || value == null || typeof value === 'object') continue;
     const label = AUDIT_LABELS[key] || key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
     const word = typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value).toLowerCase();
@@ -773,7 +781,7 @@ opsRouter.get('/ops/audit', (req, res) =>
         ...r,
         label: operatorActionLabel(r.action),
         summary: auditSummary(r.detail),
-        details: auditDetails(r.detail),
+        details: auditDetails(r.detail, r.action),
         operator: who.get(r.operatorUserId) || null,
         targetUser: r.targetUserId ? who.get(r.targetUserId) || null : null,
         accountName: r.targetAccountId ? acct.get(r.targetAccountId) || null : null,
@@ -817,7 +825,7 @@ opsRouter.get('/ops/audit/export', (req, res) =>
       const op = who.get(r.operatorUserId);
       const target = r.targetUserId ? who.get(r.targetUserId) : null;
       lines.push(
-        [r.at.toISOString(), op?.fullName || '', op?.email || r.operatorUserId, operatorActionLabel(r.action), r.action, r.targetAccountId ? acct.get(r.targetAccountId) || '' : '', r.targetAccountId || '', target?.email || '', auditSummary(r.detail), auditDetails(r.detail), r.ip || '']
+        [r.at.toISOString(), op?.fullName || '', op?.email || r.operatorUserId, operatorActionLabel(r.action), r.action, r.targetAccountId ? acct.get(r.targetAccountId) || '' : '', r.targetAccountId || '', target?.email || '', auditSummary(r.detail), auditDetails(r.detail, r.action), r.ip || '']
           .map(csvCell)
           .join(','),
       );

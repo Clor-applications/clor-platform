@@ -14,7 +14,8 @@ it('exports all filtered lead pages in India dates, checking scope and omitting 
   const source = 'event-' + rnd();
   const filters = { source, status: 'NEW', view: 'mine', dateBy: 'followUp', from: '2026-12-01', to: '2026-12-01' };
   const options = { ...filters, expected: 26, hidden: ['size', 'owner', 'apps', 'users', 'date'] };
-  const post = (h: object, patch = {}) => request(app).post(path).set(h).send({ ...options, ...patch });
+  let reviewedVersion: string;
+  const post = (h: object, patch = {}) => request(app).post(path).set(h).send({ ...options, reviewedVersion, ...patch });
   const lead = {
     company: 'Test', assignedToUserId: sales.userId, name: 'Pat', apps: ['people'], users: 42, companySize: '21-50',
     email: 'private@example.test', phone: '+919999999999', note: 'hidden note', message: 'private message',
@@ -32,6 +33,10 @@ it('exports all filtered lead pages in India dates, checking scope and omitting 
   for (const patch of [{ expected: 5001 }, { page: 1 }, { userId: viewer.userId }, { hidden: ['email'] }, { to: '2026-11-30' }]) {
     await post(sales.h, patch).expect(400);
   }
+  const snapshot = await request(app).get('/api/ops/demo-requests').set(sales.h).query(filters).expect(200);
+  reviewedVersion = snapshot.body.exportReview.all.version;
+  expect(snapshot.headers['cache-control']).toContain('no-store');
+  expect((await request(app).get('/api/ops/demo-requests').set(viewer.h).query(filters).expect(200)).body.exportReview).toBeUndefined();
   await post(sales.h, { expected: 25 }).expect(409);
   const page = async (page: number) => (await request(app).get('/api/ops/demo-requests').set(sales.h).query({ ...filters, page }).expect(200)).body.requests;
   const result = await post(sales.h).expect(200);
@@ -49,6 +54,82 @@ it('exports all filtered lead pages in India dates, checking scope and omitting 
   await post(sales.h).expect(409);
   await db.platformOperator.update({ where: { userId: sales.userId }, data: { role: 'READ_ONLY' } });
   await post(sales.h, { expected: 25 }).expect(403);
+}, 120_000);
+
+it('rechecks other demo pages even when the count and the visible page are unchanged', async () => {
+  const sales = await staff('SALES'), peer = await staff('SUPPORT'), client = await company('trial');
+  const source = 'review-' + rnd(), path = '/api/ops/demo-requests';
+  const lead = { source, company: 'Practice', email: 'private@example.test', name: 'Example', apps: ['people'] };
+  const accountId = client.accountId;
+  await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: null } });
+  const linked = await db.demoRequest.create({ data: {
+    ...lead, status: 'ACCOUNT_CREATED', accountId, createdAt: new Date('2024-01-01'),
+  } });
+  await db.demoRequest.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ ...lead, name: 'Other ' + i })) });
+  const list = async (page = 0) => (await request(app).get(path).set(sales.h).query({ source, page }).expect(200)).body;
+  const send = (reviewedVersion?: string, extra = {}, staff = sales) => request(app).post(path + '/export')
+    .set(staff.h).send({ source, expected: 26, hidden: [], ...(reviewedVersion && { reviewedVersion, scope: 'all' }), ...extra });
+  const first = await list();
+  expect(first.total).toBe(26);
+  expect(first.requests.map(r => r.id)).not.toContain(linked.id);
+  const review = first.exportReview?.all?.version;
+  await db.demoRequest.update({ where: { id: linked.id }, data: { assignedToUserId: peer.userId } });
+  await send(review).expect(409);
+  const current = await list();
+  expect(current.requests).toEqual(first.requests);
+  expect(current.exportReview.all.version).not.toBe(review);
+  await send(undefined).expect(409);
+  await send(current.exportReview.all.version, {}, peer).expect(409);
+  await send(current.exportReview.page.version).expect(409);
+  await send(current.exportReview.page.version, { scope: 'page', page: 1 }).expect(409);
+  await db.renewalFollowUp.create({ data: { accountId, ownerId: sales.userId, cycle: 'trial:undated', refusedAt: new Date() } });
+  await send(current.exportReview.all.version).expect(409);
+  const events = () => db.operatorAuditEvent.findMany({ where: { operatorUserId: sales.userId, action: 'DEMO_LIST_EXPORTED' } });
+  expect(await events()).toHaveLength(0);
+  const justFirst = await send(current.exportReview.page.version, { scope: 'page', page: 0 }).expect(200);
+  expect(justFirst.body.rows.map(r => r.id)).toEqual(first.requests.map(r => r.id));
+  const last = await list(1);
+  expect(last.exportReview.page.stopped).toBe(1);
+  expect(last.exportReview.all.stopped).toBe(1);
+  expect((await list()).exportReview.page.stopped).toBe(0);
+  const justLast = await send(last.exportReview.page.version, { scope: 'page', page: 1 }).expect(200);
+  expect(justLast.body.rows).toMatchObject([{ id: linked.id, trialContact: { declined: true } }]);
+  const full = await send(last.exportReview.all.version).expect(200);
+  expect(full.body.rows).toHaveLength(26);
+  expect(full.body.rows[25]).toEqual(justLast.body.rows[0]);
+  const log = await events();
+  expect(log).toHaveLength(3);
+  expect(log.map(event => event.detail)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ scope: 'page', page: 1, rows: 1 }),
+    expect.objectContaining({ scope: 'all', rows: 26 }),
+  ]));
+  for (const value of [lead.email, source, last.exportReview.all.version]) expect(JSON.stringify(log)).not.toContain(value);
+  const filters = { operatorId: sales.userId, action: 'DEMO_LIST_EXPORTED' };
+  const history = await request(app).get('/api/ops/audit').query(filters).set(peer.h).expect(200);
+  const csv = await request(app).get('/api/ops/audit/export').query(filters).set(peer.h).expect(200);
+  for (const label of ['Page 1 only', 'Page 2 only', 'All matching rows']) {
+    expect(history.body.events.some(event => event.details.includes(label))).toBe(true);
+    expect(csv.text).toContain(label);
+  }
+  expect(csv.text).not.toContain(source);
+}, 120_000);
+
+it('keeps the last demo page available without offering an incomplete full download', async () => {
+  const sales = await staff('SALES'), source = 'limit-' + rnd(), path = '/api/ops/demo-requests';
+  await db.demoRequest.createMany({ data: Array.from({ length: 5001 }, (_, i) => ({
+    name: 'Test ' + i, company: 'Practice', source, apps: ['people'], phone: '+919999999999',
+  })) });
+  const { body } = await request(app).get(path).set(sales.h).query({ source, page: 200 }).expect(200);
+  expect(body.total).toBe(5001);
+  expect(body.requests).toHaveLength(1);
+  expect(body.exportReview.all).toBeUndefined();
+  const options = { source, expected: body.total, hidden: [], reviewedVersion: body.exportReview.page.version };
+  const post = (patch: object) => request(app).post(path + '/export').set(sales.h).send({ ...options, ...patch });
+  await post({ scope: 'all' }).expect(400);
+  await post({ scope: 'page', page: 201 }).expect(400);
+  await post({ scope: 'page' }).expect(400);
+  const last = await post({ scope: 'page', page: 200 }).expect(200);
+  expect(last.body.rows).toMatchObject([{ id: body.requests[0].id }]);
 }, 120_000);
 
 it('exports all matching users in order with current operator access and no secrets or raw search in the audit', async () => {

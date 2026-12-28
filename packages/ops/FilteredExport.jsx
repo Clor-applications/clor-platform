@@ -11,7 +11,7 @@ function asText(value) {
 
 const cell = (row, read) => typeof read === 'function' ? read(row) : row[read];
 
-export function FilteredExport({ data, visible, subject, description, fileName, columns, load, refresh, sameRecord, allowPage = false }) {
+export function FilteredExport({ data, visible, subject, description, fileName, columns, load, refresh, allowPage = false, scopeNote }) {
   // Keep confirmation, progress and errors attached to the reviewed result.
   const [request, setRequest] = useState(null);
   const current = useRef(null);
@@ -24,7 +24,7 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
   const overLimit = data.total > 5000;
   if (overLimit && !allowPage) return <span role="status">Narrow the filters to export up to 5,000 rows.</span>;
   const choose = allowPage && data.total > visible.length;
-  const { review, busy, error, scope } = request?.data === data ? request : {};
+  const { review, busy, error, scope, stale } = request?.data === data ? request : {};
   const pageOnly = scope === 'page';
 
   async function download() {
@@ -42,7 +42,6 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
         || visible.some((shown, index) => {
           const row = rows[offset + index];
           return !row || shown.id !== row.id || shown.updatedAt !== row.updatedAt ||
-            (sameRecord && !sameRecord(shown, row)) ||
             (allowPage && columns.some(([, read]) => cell(row, read) !== cell(shown, read)));
         })) {
         setRequest({ data, error: 'The download no longer matches this list. Refresh and check it again.' });
@@ -52,7 +51,7 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
         columns: columns.map(([label, read]) => ({ label, value: row => asText(cell(row, read)) })) });
       setRequest(null);
     } catch (e) {
-      if (current.current === source) setRequest({ data, error: e?.status === 409 ? 'The list changed. Refresh and check it again.'
+      if (current.current === source) setRequest({ data, stale: e?.status === 409, error: e?.status === 409 ? 'The list changed. Refresh and check it again.'
         : e?.status === 403 ? 'Access declined. Check your sign-in and permissions with your team lead.'
         : 'Couldn’t prepare the file. Check your connection and try again.' });
     } finally {
@@ -61,7 +60,7 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
   }
   return (
     <div className="ops-filtered-export">
-      <Button plain className="ws-btn ws-btn--quiet" loading={busy} onClick={() => setRequest({ data, review: true, scope: choose ? 'page' : 'all' })}>Export CSV</Button>
+      <Button plain className="ws-btn ws-btn--quiet" loading={busy} disabled={stale} onClick={() => setRequest({ data, review: true, scope: choose ? 'page' : 'all' })}>Export CSV</Button>
       {review && <Modal title={'Export ' + (choose ? '' : data.total.toLocaleString('en-IN') + ' ') + subject + '?'}
         maxWidthClass="max-w-md" onClose={() => setRequest(null)} showCloseIcon={false}
         footer={<div className="flex flex-wrap justify-end gap-2">
@@ -81,6 +80,7 @@ export function FilteredExport({ data, visible, subject, description, fileName, 
           </label>
           {overLimit && <p>Narrow the filters to export up to 5,000 rows at once.</p>}
         </fieldset>}
+        {scopeNote && <div role="status" className="mt-3">{scopeNote(scope)}</div>}
         <p className="mt-3"><strong>Columns in the file</strong></p>
         <p className="ui-muted">{columns.map(([label]) => label).join(', ')}</p>
         <p className="mt-3">Keep this file private. CLOR records who requested it.</p>

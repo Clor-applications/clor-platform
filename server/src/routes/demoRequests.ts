@@ -10,6 +10,7 @@ import { expired, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { APP_OF, publishedPlans, trialLengths, trialOffer, withImplied } from '../services/trialPlan.js';
 import { pausedRefusal } from '../services/platformSwitches.js';
 import { Router } from 'express';
+import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 import cors from 'cors';
 import { z } from 'zod';
@@ -460,11 +461,36 @@ function demoFilters(filters: z.infer<typeof listQuery>, me: string) {
   return { where, sort, checkedAt, range, byStatus, bySource, subsets, view };
 }
 
+// Compare the same ordered records across requests. A count alone misses a
+// replacement on another page and a trial refusal does not edit the lead.
+// This is a freshness check only. Role and step-up checks still apply.
+type ReviewRow = {
+  id: string; updatedAt: Date; accountId: string | null; status: string;
+  assignedToUserId: string | null; assignedToName: string | null;
+  trialContact?: { declined: boolean; next: string | null; demo: string | null };
+};
+function demoExportReview(operator: string, role: string, filters: z.infer<typeof listQuery>, page: number | null, rows: ReviewRow[]) {
+  const { status = 'all', view = 'all', source, dateBy, from, to } = filters;
+  const digest = createHash('sha256').update(JSON.stringify([operator, role, status, view, source, dateBy, from, to, page]));
+  let stopped = 0;
+  for (const row of rows) {
+    const trial = row.trialContact;
+    if (trial?.declined) stopped++;
+    digest.update(JSON.stringify([row.id, row.updatedAt, row.accountId, row.status, row.assignedToUserId,
+      row.assignedToName, trial?.declined, trial?.next, trial?.demo]));
+  }
+  return { version: digest.digest('hex'), stopped };
+}
+
 const exportQuery = z.strictObject({
   ...listQuery.shape,
-  expected: z.number().int().min(1).max(5000),
+  expected: z.number().int().min(1),
   hidden: hiddenColumns,
-}).omit({ page: true }).refine(validRange);
+  scope: z.enum(['page', 'all']).default('all'),
+  reviewedVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+}).refine(validRange).refine(input => input.scope === 'page'
+  ? input.page !== undefined && input.page * PAGE < input.expected
+  : input.page === undefined && input.expected <= 5000);
 
 // Re-evaluate relative dates and staff scope. Return only the visible contact
 // and list fields. The audit records the scope without copying lead details.
@@ -473,24 +499,30 @@ opsDemoRequestsRouter.post('/ops/demo-requests/export', leadWriters, requireOper
     res.set('Cache-Control', 'private, no-store');
     const parsed = exportQuery.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Check the filters and choose up to 5,000 requests.' });
-    const { expected, hidden, ...filters } = parsed.data;
+    const { expected, hidden, scope, page, reviewedVersion, ...filters } = parsed.data;
+    const changed = () => res.status(409).json({ error: 'Refresh the list and review the selected requests again.' });
+    if (!reviewedVersion) return changed();
+    const offset = (page ?? 0) * PAGE;
+    const size = scope === 'page' ? Math.min(PAGE, expected - offset) : expected;
     const operatorUserId = req.auth!.userId;
     const { where, sort, view } = demoFilters(filters, operatorUserId);
     const rows = await platformPrisma.$transaction(async tx => {
       if (await tx.demoRequest.count({ where }) !== expected) return null;
       const leads = await tx.demoRequest.findMany({
-        where, orderBy: [sort, { id: 'asc' }], take: expected,
+        where, orderBy: [sort, { id: 'asc' }], skip: offset, take: size,
         select: {
           id: true, accountId: true, updatedAt: true, name: true, email: true, phone: true, company: true, city: true,
           source: true, status: true, followUpAt: true, demoAt: true, demoMinutes: true,
           createdAt: !hidden.includes('date'), apps: !hidden.includes('apps'), companySize: !hidden.includes('size'),
-          users: !hidden.includes('users'), assignedToUserId: !hidden.includes('owner'),
+          users: !hidden.includes('users'), assignedToUserId: true,
         },
       });
       const named = await withContactChecks(leads, tx);
+      const review = demoExportReview(operatorUserId, res.locals.operatorRole, filters, page ?? null, named);
+      if (named.length !== size || review.version !== reviewedVersion) return null;
       await tx.operatorAuditEvent.create({ data: {
         operatorUserId, action: 'DEMO_LIST_EXPORTED', detail: {
-          ...filters, view, source: Boolean(filters.source), hidden, rows: leads.length,
+          ...filters, view, source: Boolean(filters.source), hidden, scope, ...(page !== undefined && { page }), rows: leads.length,
         },
       } });
       return named.map(({ email, phone, accountId, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
@@ -499,7 +531,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/export', leadWriters, requireOper
         followUpAt: CALLBACK_STATUSES.includes(lead.status) ? followUpAt : null,
       }));
     }, { isolationLevel: 'RepeatableRead' });
-    if (!rows) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
+    if (!rows) return changed();
     res.json({ rows });
   }),
 );
@@ -511,17 +543,34 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
     const { page = 0 } = parsed.data;
     const { where, sort, checkedAt, range, byStatus, bySource, subsets, view } = demoFilters(parsed.data, req.auth!.userId);
-    const count = (key: keyof typeof subsets) => platformPrisma.demoRequest.count({ where: { AND: [range, byStatus, bySource, subsets[key]] } });
-    const byState = platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true, where: { AND: [range, bySource, subsets[view]] } });
-    const byOrigin = platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null }, AND: [range, byStatus, subsets[view]] } });
-    // Each menu shows counts within the other filters. Read one snapshot for totals and rows.
-    const [total, rows, counts, due, mine, unassigned, appointments, mineOverdue, minePast, sources] = await platformPrisma.$transaction([
-      platformPrisma.demoRequest.count({ where }),
-      platformPrisma.demoRequest.findMany({ where, orderBy: [sort, { id: 'asc' }], skip: page * PAGE, take: PAGE }),
-      byState,
-      count('due'), count('mine'), count('unassigned'), count('scheduled'), count('mineOverdue'), count('minePast'),
-      byOrigin,
-    ], { isolationLevel: 'RepeatableRead' });
+    res.set('Cache-Control', 'private, no-store');
+    const [total, requests, exportReview, counts, due, mine, unassigned, appointments, mineOverdue, minePast, sources] =
+      await platformPrisma.$transaction(async tx => {
+        const count = (key: keyof typeof subsets) => tx.demoRequest.count({ where: { AND: [range, byStatus, bySource, subsets[key]] } });
+        const byState = tx.demoRequest.groupBy({ by: ['status'], _count: true, where: { AND: [range, bySource, subsets[view]] } });
+        const byOrigin = tx.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null }, AND: [range, byStatus, subsets[view]] } });
+        // Each menu shows counts within the other filters. Read one snapshot for totals and rows.
+        const [total, rows, ...facets] = await Promise.all([
+          tx.demoRequest.count({ where }),
+          tx.demoRequest.findMany({ where, orderBy: [sort, { id: 'asc' }], skip: page * PAGE, take: PAGE }),
+          byState,
+          count('due'), count('mine'), count('unassigned'), count('scheduled'), count('mineOverdue'), count('minePast'),
+          byOrigin,
+        ]);
+        const named = await withContactChecks(rows, tx);
+        const requests = named.map(shape);
+        if (!named.length || res.locals.operatorRole === 'READ_ONLY') return [total, requests, undefined, ...facets] as const;
+        const review = (selected: ReviewRow[], index: number | null) =>
+          demoExportReview(req.auth!.userId, res.locals.operatorRole, parsed.data, index, selected);
+        // Only fetch the version and related keys beyond the visible page.
+        // Larger lists are page-only. Never load the rest of those lists.
+        const all = total > 5000 ? undefined : total === named.length ? named
+          : await withContactChecks(await tx.demoRequest.findMany({
+            where, orderBy: [sort, { id: 'asc' }], take: total,
+            select: { id: true, updatedAt: true, accountId: true, status: true, assignedToUserId: true },
+          }), tx);
+        return [total, requests, { page: review(named, page), all: all && review(all, null) }, ...facets] as const;
+      }, { isolationLevel: 'RepeatableRead' });
     res.json({
       total,
       page,
@@ -530,7 +579,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
       checkedAt,
       views: { due, mine, unassigned, scheduled: appointments, mineOverdue, minePast },
       sources: sources.map((x) => ({ source: x.source, count: Number(x._count) || 0 })).sort((a, b) => b.count - a.count),
-      requests: (await withContactChecks(rows)).map(shape),
+      requests, exportReview,
     });
   }),
 );

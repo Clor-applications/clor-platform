@@ -294,6 +294,9 @@ it.each([
   ['subscription export missing rows', 'staff-export', 'subscriptions'],
   ['download users CSV', 'staff-users-export', 'users'],
   ['export demo requests CSV', 'staff-demo-export', 'demos'],
+  ['demo download list changed', 'staff-demo-export', 'demos'],
+  ['trial follow-ups stopped in demo CSV', 'staff-demo-export', 'demos'],
+  ['another company in demo export', 'client-privacy', 'tickets'],
   ['webhook failed', 'client-webhook', 'tickets'],
   ['leave update missing in another app', 'client-webhook', 'tickets'],
   ['payment webhook failed', 'client-payment', 'payments'],
@@ -931,6 +934,27 @@ it('walks a Viewer through each missing activity link outcome without copying a 
   await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Existing ticket');
   expect(screen.queryByText(note)).toBeNull();
   expect(screen.queryByLabelText('Which status does the recipient see?')).toBeNull();
+});
+
+it('helps a Viewer check demo download scope and paused trial contact without sharing a file', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="staff-demo-export" />);
+  const status = screen.getByLabelText('What happened with the demo download?');
+  expect(screen.getByText(/This page only is selected first/)).toBeVisible();
+  for (const [choice, text] of [
+    ['Only one page arrived', /All matching rows/], ['More than 5,000 requests', /part of the list/],
+    ['List changed', /total stays the same/], ['Trial follow-ups stopped', /separately requested/],
+    ['Download unavailable', /Read-only staff cannot export/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(text);
+  }
+  await user.click(screen.getByText('Prepare a note for Sales'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('selected pages');
+  expect(note).not.toMatch(/stopped|unavailable|https:|@|list changed/i);
 });
 
 it('guides a Viewer through invitation withdrawal without putting the reported status into a handover', async () => {
