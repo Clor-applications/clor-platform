@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, ArrowRight, Check, ChevronRight, Clipboard, ExternalLink, RefreshCw } from 'lucide-react';
 
+import { serviceCheck } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
@@ -43,8 +44,11 @@ function External({ url, children }) {
   return <a className="con-link con-external" href={url} target="_blank" rel="noreferrer">{children}<ExternalLink size={13} aria-hidden="true" /></a>;
 }
 
-function PlatformStatus({ overview, preview }) {
-  const rows = overview.error || overview.loading ? null : overview.data?.rows.filter(({ key }) => STATUS_KEYS.has(key));
+function PlatformStatus({ overview, incidents, preview }) {
+  const checking = overview.loading || incidents.loading;
+  const refresh = () => { overview.reload(); incidents.reload(); };
+  const rows = overview.error || overview.loading ? null : overview.data?.rows
+    .filter(({ key }) => STATUS_KEYS.has(key)).map(row => serviceCheck(row, incidents));
   return (
     <section className="con-monitor-panel" aria-labelledby="live-monitor-title">
       <header className="con-monitor-section-head">
@@ -52,13 +56,13 @@ function PlatformStatus({ overview, preview }) {
           <h2 id="live-monitor-title">Platform status</h2>
           {preview ? <span className="con-quiet">Preview data</span> : null}
         </div>
-        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm con-monitor-refresh" onClick={overview.reload} disabled={overview.loading}>
-          <RefreshCw size={14} aria-hidden="true" />{overview.loading ? 'Checking…' : 'Check status'}
+        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm con-monitor-refresh" onClick={refresh} disabled={checking}>
+          <RefreshCw size={14} aria-hidden="true" />{checking ? 'Checking…' : 'Check status'}
         </button>
       </header>
       {overview.error ? <Notice tone={overview.expired ? 'warn' : 'bad'}>{overview.error.message}</Notice> : null}
       {rows?.length ? (
-        <ul className="con-monitor-status" aria-busy={overview.loading}>
+        <ul className="con-monitor-status" aria-busy={checking}>
           {rows.map(({ key, name, tone, state, checkedAt, link }) => (
             <li key={key}>
               <span className="con-monitor-service">
@@ -168,7 +172,7 @@ export default function Monitoring({ go, me }) {
       {canEdit ? <RequestLookup validUntil={incidents.validUntil} incidents={!incidents.loading && !incidents.error && incidents.data?.reachable ? incidents.data : null} onAttached={incidents.reload} preview={guide.data?.preview || overview.data?.preview} /> : null}
       <CloudIncidents key={incident || alarm} canEdit={canEdit} result={incidents} incidentId={incident} alarmId={alarm} />
       <div className="con-monitor-columns">
-        <PlatformStatus overview={overview} preview={guide.data?.preview || overview.data?.preview} />
+        <PlatformStatus overview={overview} incidents={incidents} preview={guide.data?.preview || overview.data?.preview} />
         <Triage go={go} />
       </div>
       <section className="con-monitor-panel con-monitor-guides" aria-labelledby="monitor-guides-title">

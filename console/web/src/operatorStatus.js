@@ -49,7 +49,7 @@ export function alertImpact(id, state) {
 }
 
 const services = {
-  api: 'The shared service loads and saves information across CLOR apps.',
+  api: 'This checks whether the shared service answers. Check warnings and ask Support to verify the client’s task.',
   tests: 'These checks look for problems in proposed software. A failure can delay an update even while clients work normally.',
   backup: 'A recovery point is the latest time the database can be restored to. A recent time alone cannot confirm the backup for a particular release.',
   security: 'These checks look for risks in the software. A failed check alone does not confirm that client data was exposed.',
@@ -63,6 +63,33 @@ const services = {
 
 export function checkMeaning(key) {
   return Object.hasOwn(services, key) ? services[key] : 'Ask the engineer responsible for this check what it covers.';
+}
+
+const serviceAlarms = new Set(['clor-api-errors', 'clor-api-silent', 'clor-server-down', 'clor-server-busy']);
+
+// A successful readiness probe cannot establish that a client could save their work.
+export function serviceCheck(row, warnings, review) {
+  if (row.key !== 'api' || row.tone !== 'ok' || row.state !== 'Working') return row;
+  const response = { ...row, state: 'Responding' };
+  if (!warnings) return response;
+  const feed = warnings.loading || warnings.error ? null : warnings.data;
+  if (!feed?.reachable || !Array.isArray(feed.alarms)) return { ...response, tone: 'none' };
+  const alarm = feed.alarms.find(a => a.state === 'ALARM' && serviceAlarms.has(a.id));
+  const incidents = Array.isArray(feed.incidents) ? feed.incidents : null;
+  const incident = incidents?.find(item => item.step !== 'VERIFIED' && (alarm
+    ? incidentReading(item, alarm) === 'ALARM'
+    : serviceAlarms.has(item.alarmId)));
+  if (review?.changed.has(incident?.id) || review?.changedWarnings.has(alarm?.id) || (!alarm && review?.urgent)) {
+    return { ...row, state: 'Confirm status', tone: 'warn', monitor: '/monitoring' };
+  }
+  if (alarm || incident) {
+    const target = incident ? 'incident=' + encodeURIComponent(incident.id) : 'alarm=' + encodeURIComponent(alarm.id);
+    const cleared = !alarm && feed.alarms.some(a => incidentReading(incident, a) === 'OK');
+    const state = alarm ? 'Warning active' : cleared ? 'Needs retest' : 'Follow-up needed';
+    return { ...row, tone: 'warn', state, monitor: '/monitoring?' + target };
+  }
+  if (!incidents || feed.alarms.some(a => a.state !== 'ALARM' && a.state !== 'OK')) return { ...response, tone: 'none' };
+  return response;
 }
 
 export function fullTestReading({ tests, testsAvailable }) {

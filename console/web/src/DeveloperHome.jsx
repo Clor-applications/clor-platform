@@ -8,7 +8,7 @@ import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Searc
 
 import FirstShift from './FirstShift';
 import ShiftHandover from './ShiftHandover';
-import { checkTitle, contactSummary, incidentReading, linkedTickets, supportSummary, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning } from './operatorStatus';
+import { checkTitle, contactSummary, incidentReading, linkedTickets, supportSummary, openedBy, releaseOverview, reviewNotifications, shiftAdvice, checkMeaning, serviceCheck } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
@@ -177,16 +177,16 @@ function ReleasePanel({ releases, overview, go, review }) {
   </section>;
 }
 
-function CheckSummary({ overview, go }) {
+function CheckSummary({ overview, alarms, review, go }) {
   const checks = overview.error ? [] : (overview.data?.rows || []).filter(
     (row) => ['api', 'tests', 'security', 'backup'].includes(row.key) && row.name && row.state,
-  );
+  ).map(row => serviceCheck(row, alarms, review));
   if (overview.loading) return <ListSkeleton label="Checking platform status…" rows={1} />;
   if (!checks.length) return null;
   return <ul className="con-home-health" aria-label="Recent health checks">
-    {checks.map(({ key, name, state, tone, checkedAt }) => (
+    {checks.map(({ key, name, state, tone, checkedAt, monitor }) => (
       <li key={key}>
-        <HomeLink go={go} href="/overview" className="con-home-check">
+        <HomeLink go={go} href={monitor?.startsWith('/monitoring') ? monitor : '/overview'} className="con-home-check">
           <strong>{name}</strong>{' '}<Pill tone={tone}>{state}</Pill>{' '}
           <span className="con-home-meaning">{checkMeaning(key)}</span>
           <small>{checkedAt ? <>Checked <When at={checkedAt} /></> : 'Not checked yet'}</small>
@@ -232,7 +232,7 @@ export default function DeveloperHome({ me, go, notifications }) {
       <FirstShift />
       <ShiftHandover notifications={notifications} overview={overview} alarms={alarms} releases={releases} refresh={refresh} />
     </div>
-    <CheckSummary overview={overview} go={go} />
+    <CheckSummary overview={overview} alarms={alarms} review={review} go={go} />
     <div className="con-home-quick">
       <div className="con-home-lookups">
         <HomeLink go={go} href="/monitoring?focus=ticket" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find by ticket <ArrowRight size={16} aria-hidden="true" /></HomeLink>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from './api';
@@ -182,6 +182,17 @@ it('keeps the symptom choice while an old issue brief is unavailable for copying
   await click('Check status');
   expect(choice()).toHaveValue('result');
   expect(screen.getByRole('button', { name: 'Copy issue brief' })).toBeEnabled();
+});
+
+it('rechecks warnings together with the service response in Monitoring', async () => {
+  api.incidents.mockResolvedValueOnce(warning).mockResolvedValueOnce(feed);
+  await show(<Monitoring me={me} go={go} />);
+  const panel = within(screen.getByRole('region', { name: 'Platform status' }));
+  expect(panel.getByText('Warning active')).toBeVisible();
+  await click('Check status');
+  expect(panel.queryByText('Warning active')).toBeNull();
+  expect(panel.getByText('Responding')).toBeVisible();
+  expect(api.incidents).toHaveBeenCalledTimes(2);
 });
 
 it('keeps incident history but removes live claims and write actions until alerts are refreshed', async () => {

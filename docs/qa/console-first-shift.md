@@ -7,6 +7,8 @@ Use an authorised Viewer account and a practice service. Give the participant th
 ## Observe the first attempt
 
 - Can they find the practice exercise from Daily overview and recognise it is fictional?
+- With a successful service check and a warning about failed saves, can they use the API row to find the right incident? A response alone cannot confirm a save. Clear the warning, leave the case open and ask who must retest the original task.
+- Ask them to search for “missing regular price” after an offer ends. Can they check Plan & seats and ask Billing to confirm the next amount? Add a possible duplicate charge and confirm they check the existing payment before any retry.
 - Can they distinguish an alert from a confirmed outage and explain why the sign-in page alone is insufficient?
 - Can they distinguish the person who opened the record from the person who recorded the last step? Ask how they would confirm who is investigating and when to check back. Repeat with nobody named or no reply. They should know to contact the engineer on duty and ask their shift lead for help if needed.
 - Can they prepare a private handover with the incident reference, time, affected task and a request for the next check? Leave the message unsent. Exclude sign-in codes, invoices, personal details and staff notes.
