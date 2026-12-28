@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 
@@ -43,7 +44,7 @@ beforeAll(async () => {
 describe('changing the plan from Workspace', () => {
   it('the owner may ask for a change and may stop the plan; a member may do neither', async () => {
     const own = (await request(app).get('/api/billing/subscription').set(at(boss)).expect(200)).body;
-    expect(own).toMatchObject({ mayChangePlan: true, mayStopPlan: true });
+    expect(own).toMatchObject({ mayChangePlan: true, planChangeReceipts: true, mayStopPlan: true });
     const theirs = (await request(app).get('/api/billing/subscription').set(at(member)).expect(200)).body;
     expect(theirs).toMatchObject({ mayChangePlan: false, mayStopPlan: false });
     await request(app).post('/api/billing/plan-change').set(at(member)).send({ kind: 'UPGRADE_PEOPLE' }).expect(403);
@@ -58,6 +59,28 @@ describe('changing the plan from Workspace', () => {
     expect(t.messages[0].body).toContain('We are 60 now');
     const items = await outsideTenant('test: items', () => platformPrisma.subscriptionItem.findMany({ where: { subscription: { accountId: boss.accountId } }, select: { appCode: true } }));
     expect(items.map((i) => i.appCode)).toEqual(['attendance']);
+  });
+
+  it('recovers one plan ticket after simultaneous sends, checks access on retry and leaves the plan unchanged', async () => {
+    const before = await sub(boss.accountId);
+    const submissionId = randomUUID();
+    const input = { kind: 'SEATS', note: 'Please quote for 20 employees', submissionId };
+    const ask = (extra = {}, actor = boss) => request(app).post('/api/billing/plan-change').set(at(actor)).send({ ...input, ...extra });
+    const results = await Promise.all([ask(), ask()]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 201]);
+    const ticket = results[0].body.ticket;
+    expect(results[1].body.ticket).toEqual(ticket);
+    expect(results.find(r => r.status === 200)?.body.replayed).toBe(true);
+    expect((await ask().expect(200)).body.ticket).toEqual(ticket);
+    expect(JSON.stringify(results[0].body)).not.toMatch(/submissionId|submissionHash/);
+    await ask({ submissionId: 'invalid' }).expect(400);
+    await ask({ note: 'Please quote for 90 employees' }).expect(409);
+    await ask({}, member).expect(403);
+    const saved = (await request(app).get('/api/support/tickets/' + ticket.id).set(at(boss)).expect(200)).body.ticket;
+    expect(saved.code).toBe(ticket.code);
+    expect(saved.messages).toHaveLength(1);
+    expect(saved.messages[0].body).toContain(input.note);
+    expect((await sub(boss.accountId)).updatedAt).toEqual(before.updatedAt);
   });
 
   it('asks only for what makes sense', async () => {

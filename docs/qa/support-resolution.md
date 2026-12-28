@@ -68,3 +68,12 @@ Apply the platform migration `20270117090000_support_submissions`, then deploy t
 3. In Ops, try a private note, a public reply, **Ask client to check** and **Send and mark solved** on suitable test tickets. Drop each confirmation. The retry must preserve the original action and recipient. Check one entry in the staff activity log and at most one reply email per public reply. Check the test inbox separately. Private notes must be absent from the client conversation and email.
 4. Remove a screenshot or withdraw access between attempts. Confirm a retry cannot restore the image or reveal a restricted conversation. Verify a second author can send independently.
 5. In Console, open **Manage operations → Existing ticket**. Ask the operator to guide a caller who lost confirmation. The retry option works while the original form remains open. After closing, check **Admin Centre → Support → All** for the existing conversation before starting over. Ask Support to verify missing history and access.
+
+## A client asks for a plan price
+
+1. On an approved test account, open **Billing → Plan & seats → Change plan**. Use **Ask for another change** or, for an Attendance account, **Move to People**. Asking Sales for a price leaves access, renewal and charges unchanged. Adding an app or seats directly is a separate action and can create an invoice.
+2. Lose the confirmation after the ticket is saved. Keep the form open. Check that the note and selections are locked. Choose **Retry same request**. The retry uses the original submission reference. Expect one ticket, one opening message, a matching ticket number and no subscription change. Staff should see one conversation in Ops. Check any test email delivery separately.
+3. Use **Open ticket** to read the response or add details in Support. If the original form closed, the plan changed or the screen says **Check Support**, search **Support → All** before starting a new request. A colleague without billing permissions cannot submit or retry the request.
+4. Ask a Console Viewer to look up **Plan request**. Verify they can explain who checks the price, what a retry does and when to ask Support for help. Copy the handover privately and check it contains no customer details.
+
+Release the API first. It uses the existing Support message receipts. An older API missing the receipt indicator sends the client to Support after an uncertain submission. The Console guide has its own release.
