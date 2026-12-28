@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Request } from 'express';
 
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
@@ -22,7 +23,24 @@ import { countWords as plural } from '../../utils/istDate.js';
  * the outbox's failures, a key's own expiry.
  */
 export type IntegrationStatus = 'ok' | 'attention' | 'off' | 'import';
+// The preview and ticket share this allowlist. Never copy driver output, identifiers,
+// employee records, addresses or arbitrary alert text into a diagnostic report.
+function readerHelp(req: Request, deviceId: string, company: string, branch: string, name: string, note: string | null,
+  contact: Date | null, reader: ReaderStatus) {
+  const { accountId, orgId, branchId } = req.tenant!;
+  const b = reader.batch;
+  const report = {
+    company, branch, name, note, contact: iso(contact), fetched: iso(reader.fetchedAt), added: iso(reader.lastAddedAt),
+    batch: b ? { at: b.at.toISOString(), replayed: b.replayed, received: b.received, accepted: b.accepted, duplicates: b.duplicates, rejected: b.rejected,
+      sourceCount: b.sourceCount, setAside: b.setAside } : null,
+    previous: reader.previousRejection ? { at: reader.previousRejection.at.toISOString(), rejected: reader.previousRejection.rejected } : null,
+  };
+  const version = createHash('sha256').update(JSON.stringify([accountId, orgId, branchId, req.auth!.userId, deviceId, report])).digest('hex');
+  return { deviceId, version, report };
+}
+export type ReaderHelp = ReturnType<typeof readerHelp>;
 export type IntegrationPart = {
+  help?: ReaderHelp;
   reader?: ReaderStatus;
   queue?: ReturnType<typeof connectorQueue>;
   delivery?: { pending: number; oldestAt: Date | null; succeededAt: Date | null };
@@ -84,7 +102,12 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
   if (devices.length) {
     // A company can have reachable readers and no punches. Keep that warning off individual devices.
     const collection = alerts.find(a => a.kind === 'no-punches');
-    const receipts = await readerStatuses(devices, now);
+    const canAsk = !req.tenant!.supportGrant && req.tenant!.allowedBranchIds.includes(req.tenant!.branchId);
+    const [receipts, company, branch] = await Promise.all([
+      readerStatuses(devices, now),
+      canAsk ? platformPrisma.org.findFirst({ where: { id: orgId, accountId }, select: { name: true } }) : null,
+      canAsk ? platformPrisma.branch.findFirst({ where: { ...where, id: req.tenant!.branchId, isActive: true }, select: { branchName: true } }) : null,
+    ]);
     const alertsFor = (id: string) => alerts.filter((a) => a.deviceId === id);
     const parts: IntegrationPart[] = devices.map((d) => {
       const open = alertsFor(d.id);
@@ -94,7 +117,8 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
       const quiet = !file && (!contact || contact.getTime() < now.getTime() - DAY);
       const note = connectionProblem(d.lastError) || (quiet ? contact ? 'No contact for over a day' : 'No contact yet'
         : needsReview(reader.batch) ? 'Check the latest punch totals' : open.length ? 'Open reader alert' : file ? fileImportStatus(d.lastSeenAt, true) : null);
-      return { name: d.name, status: open.length || d.lastError || quiet || needsReview(reader.batch) ? 'attention' : file ? 'import' : 'ok', note, lastSeenAt: iso(contact), reader };
+      const help = company && branch && !file ? readerHelp(req, d.id, company.name, branch.branchName, d.name, note, contact, reader) : undefined;
+      return { name: d.name, help, status: open.length || d.lastError || quiet || needsReview(reader.batch) ? 'attention' : file ? 'import' : 'ok', note, lastSeenAt: iso(contact), reader };
     });
     const bad = parts.filter((p) => p.status === 'attention').length;
     const files = devices.filter((d) => d.vendor === 'FILE').length;
