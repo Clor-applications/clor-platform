@@ -11,6 +11,11 @@ const hour = value => (value % 12 || 12) + (value >= 12 ? ' pm' : ' am');
 function Period({ period: p, openInvoice }) {
   const inv = p.invoice;
   const ended = p.ended;
+  if (p.priceCheck && !inv) return <div className="grid gap-2">
+    <h2 className="ws-h2">Renewal price needs confirmation</h2>
+    <p>The offer does not cover the period starting {day(p.date)}. We need to confirm the regular plan price before billing you, including any add-ons.</p>
+    <p className="ws-billing-note">Please wait for a confirmed invoice before paying. This check leaves your plan unchanged.</p>
+  </div>;
   const label = p.trial ? 'Free trial' : inv ? 'Renewal invoice' : p.stopping || p.paused ? 'Renewal status' : 'Estimated next bill';
   return <div className="grid gap-2">
     <h2 className="ws-h2">{label}</h2>
@@ -79,6 +84,10 @@ function Delivery({ data, reload, onEditing, refreshing }) {
     }
   }
   return <div className="grid gap-2">
+    {!refreshing && data.period?.priceCheck && !data.period.invoice && (data.mayEdit
+      ? <button type="button" className="ws-link justify-self-start" disabled={editing}
+          onClick={() => requestOpenScreen('support', { renewalPrice: true })}>Ask Billing to check the price</button>
+      : <p>Ask the account owner to check the price with Billing.</p>)}
     <h2 className="ws-h2">Reminder emails</h2>
     <p className="ws-billing-note">Saved for this account · {[pref.trials && 'Trial reminders', pref.renewals && (pref.trials ? 'renewal reminders' : 'Renewal reminders')].filter(Boolean).join(' and ') || <strong>Off</strong>}
       {(pref.trials || pref.renewals) && ' · ' + hour(pref.fromHour) + ' to ' + hour(pref.untilHour) + ' IST'}</p>
