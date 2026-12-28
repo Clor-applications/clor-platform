@@ -87,7 +87,8 @@ describe('operator lists across accounts', () => {
     const c = await company('people');
     const r = (await request(app).get('/api/ops/users').query({ q: c.email }).set(reader.h).expect(200)).body;
     expect(r.total).toBe(1);
-    expect(r.users[0]).toMatchObject({ id: c.userId, email: c.email, role: 'OWNER', signIn: { method: 'password', twoFactor: false }, accounts: [{ id: c.accountId }] });
+    // The fixture only signed up. A signup event does not establish a password login.
+    expect(r.users[0]).toMatchObject({ id: c.userId, email: c.email, role: 'OWNER', signIn: { method: 'unknown', twoFactor: false }, accounts: [{ id: c.accountId }] });
     expect(['active', 'never']).toContain(r.users[0].status);
     const raw = JSON.stringify(r);
     for (const secret of ['passwordHash', 'totpSecretEnc', 'totpRecoveryJson', 'totpLastStep']) expect(raw).not.toContain(secret);
