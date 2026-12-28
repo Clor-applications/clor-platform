@@ -1,3 +1,4 @@
+import { paymentHistory } from '../../billing/events.js';
 /**
  * One customer's story, newest first, for CLOR staff (Ops plan P1, item 3).
  *
@@ -25,7 +26,7 @@ export type TimelineLine = {
   /** Paise, shown as rupees by the console. */
   amount?: number;
   tone?: 'good' | 'bad';
-  link?: { page: string; id?: string };
+  link?: { page: string; id?: string; params?: Record<string, string> };
 };
 
 export type UpcomingLine = { id: string; at: Date; what: string; tone?: 'bad'; link?: { page: string; id?: string } };
@@ -65,9 +66,9 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
       where: { accountId, status: { not: 'DRAFT' }, ...(before ? { OR: [{ issueDate: at }, { paidAt: at }, { voidedAt: at }, { dueDate: at }] } : {}) },
       orderBy: { issueDate: 'desc' },
       take: all,
-      select: { id: true, number: true, status: true, paymentReviewId: true, issueDate: true, dueDate: true, total: true, paidAt: true, paidAmount: true, voidedAt: true, voidReason: true },
+      select: { id: true, number: true, status: true, paymentEventId: true, paymentReviewId: true, issueDate: true, dueDate: true, total: true, paidAt: true, paidAmount: true, voidedAt: true, voidReason: true },
     }),
-    platformPrisma.paymentEvent.findMany({ where: { accountId, receivedAt: at }, orderBy: { receivedAt: 'desc' }, take, select: { id: true, status: true, amount: true, reference: true, detail: true, receivedAt: true, gateway: true } }),
+    platformPrisma.paymentEvent.findMany({ where: { accountId, receivedAt: at }, orderBy: { receivedAt: 'desc' }, take, select: { id: true, type: true, status: true, amount: true, reference: true, detail: true, receivedAt: true } }),
     platformPrisma.supportTicket.findMany({
       where: { accountId, ...(before ? { OR: [{ createdAt: at }, { solvedAt: at }] } : {}) },
       orderBy: { createdAt: 'desc' },
@@ -135,18 +136,28 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
       if ((i.status === 'ISSUED' && !i.paymentReviewId && lateFrom <= now) || paidLate) add({ id: `inv-late-${i.id}`, kind: 'money', at: lateFrom, what: `Invoice ${no} became overdue`, amount: i.total, tone: 'bad', link });
     }
   }
+  // Keep the provider confirmation at its own timestamp for reconciliation,
+  // but show the settled amount only on the invoice line.
+  const paid = new Map(invoices.filter(i => i.status === 'PAID' && i.paidAt && i.paymentEventId).map(i => [i.paymentEventId, i]));
   for (const p of payments) {
-    const failed = p.status === 'FAILED';
-    const refused = p.status === 'REJECTED';
+    const invoice = paid.get(p.id);
+    if (invoice) {
+      add({
+        id: `pay-${p.id}`, kind: 'money', at: p.receivedAt,
+        what: invoice.number ? `Payment reference for ${invoice.number}` : 'Invoice payment reference',
+        detail: p.reference || 'Open the invoice to check the receipt.',
+        link: { page: 'invoices', id: invoice.id },
+      });
+      continue;
+    }
+    const entry = paymentHistory(p, false);
+    const failed = p.status === 'FAILED' || p.status === 'REJECTED';
     add({
-      id: `pay-${p.id}`,
-      kind: 'money',
-      at: p.receivedAt,
-      what: failed ? 'Payment failed' : refused ? 'Payment not accepted' : 'Payment received',
-      amount: p.amount ?? undefined,
-      detail: [p.reference, failed || refused ? p.detail : ''].filter(Boolean).join(' · '),
-      tone: failed || refused ? 'bad' : 'good',
-      link: { page: 'payments' },
+      id: `pay-${p.id}`, kind: 'money', at: p.receivedAt, what: entry.what,
+      amount: p.status === 'REVIEW' ? undefined : p.amount ?? undefined,
+      detail: [p.reference, failed ? p.detail : entry.result].filter(Boolean).join(' · '),
+      tone: failed ? 'bad' : undefined,
+      link: { page: 'payments', params: { account: accountId, status: 'log' } },
     });
   }
 

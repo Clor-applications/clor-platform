@@ -36,7 +36,7 @@ export const clientQuestions = [
     path: '/monitoring',
     caller: 'Please hold off on paying again. Was this for your CLOR plan or a transaction you recorded in Books? Please keep your bank details and codes private.',
     first: 'Ask the client to pause. Do not ask them to pay again. Check whether this was for a CLOR plan or a sale in Books. Never ask for a card number, bank statement or sign-in code.',
-    contact: 'For a plan, ask Billing to check Ops → Payments → Payments log. Clear filters and compare the invoice and receipt with the payment provider’s record. If Mark paid lost its confirmation, Billing can select Check payment status. This only reads the invoice. A missing entry alone does not mean payment failed. Do not enter the transfer again. For a Books sale, contact Support.',
+    contact: 'For a plan, ask Billing to check Ops → Payments → Payments log. Clear filters and compare the invoice and receipt with the payment provider’s record. Failed attempts shows unsuccessful tries. Could not apply means CLOR could not process an update and money may have moved. If Mark paid lost its confirmation, Billing can select Check payment status. This only reads the invoice. A missing entry alone does not mean payment failed. Do not enter the transfer again. For a Books sale, contact Support.',
     verify: 'Ask Support to keep updates in the same ticket. If the client already sent a question, have them check the conversation before sending another. Agree who will follow up and when. Billing must confirm each charge and the balance. The amount paid excludes subscription credits, tax withheld by the client (TDS) and any difference CLOR agreed to waive. Do not promise a refund.',
     note: 'Please check the original CLOR payment and any repeat charge against the invoice and provider record. Confirm the balance and who will update the client. No payment or refund is requested.',
   },
@@ -296,6 +296,16 @@ export const clientQuestions = [
     note: 'Please check the existing billing ticket and agree one call with the client. Confirm the time in the ticket. Keep regular follow-ups stopped and leave reminder settings unchanged.',
   },
   {
+    title: 'Billing needs to check automatic invoice reminders',
+    match: /\b(review schedule|check saved schedule|reload schedule|invoice settings|automatic invoice reminders?|invoice reminder schedule|matching invoices|reminder days)\b/,
+    id: 'staff-invoice-schedule', label: 'Check the invoice reminder schedule', team: 'Billing', workspace: 'Invoice settings', destination: 'invoicing',
+    caller: 'Is this about one customer or the automatic emails for all CLOR customers? Has anyone already paid or reported a second charge?',
+    first: 'For one customer, leave the shared schedule alone. Ask Billing to check the invoice and Email history. Account owners can check their own choices in Admin Centre → Billing → Plan & seats. Keep disputed payments with Finance.',
+    contact: 'For a change across CLOR, only Billing or the owner can confirm it in Ops → Invoice settings → Reminders. Review schedule shows matching invoices for the day in India. It sends nothing. Restarting can include unpaid invoices issued since the first switch-on, even during a pause.',
+    verify: 'If the list changed, choose Reload schedule and review it again. If a save was interrupted, choose Check saved schedule before trying again. Check the saved days and first start date. Matching invoices do not prove delivery. Ask Billing to check the email history after the next run.',
+    note: 'Please check the saved invoice reminder schedule, first start date and affected invoices before any change. Confirm whether this concerns one account or all customers. Check for payment before any contact. No new email is requested.',
+  },
+  {
     title: 'A client wants to pause reminders or resume a follow-up',
     match: /\b((?:trial|renewal|billing|payment|invoice|trial ending|renewal payment) reminders?|reminder emails?|reminder settings|check saved (?:choices|follow up)|(?:stop|pause|resume|restart|reopen|declined|decline|no more) (?:a |my |the )?(?:(?:trial|renewal) )?(?:follow ?ups?|callbacks?|calls?|reminders?)|follow ?ups? (?:have )?(?:stopped|declined)|customer asked to resume)\b/,
     id: 'client-followup', label: 'Calls and reminder emails', team: 'Billing', workspace: 'Renewals', destination: 'renewals',
@@ -341,7 +351,7 @@ export const clientQuestions = [
     id: 'client-reminder', label: 'Access reminders', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
     caller: 'Were you expecting a reminder inside CLOR or an invitation email? Which company and reminder were you checking? Please keep the invitation link private.',
     first: 'Open Admin Centre → Automations for that company. For Unanswered invitations, CLOR reminds the sender or owner inside the app. For Outside access ending, it warns selected people. Neither rule sends an invitation or changes access.',
-    contact: 'Ask someone who can edit the company profile to check the rule and Activity. Posted means it appeared in CLOR. For Skipped, read the reason. If a save stopped responding, choose Check saved rule. After an interrupted retry, choose Check latest notice. This only checks the record.',
+    contact: 'Ask someone who can edit the company profile to check the rule and Activity. Posted means the reminder appeared in CLOR. Check the invitation email separately in Members → Invited. For Skipped, read the reason. If a save stopped responding, choose Check saved rule. After an interrupted retry, choose Check latest notice. This only checks the record.',
     verify: 'For Failed, check the time and recipient. Choose Show all notices and review a retry only if offered. If the entry is missing or the limit was reached, ask Support. For a close deadline, check access directly. To resume reminders, use Review settings, preview and publish.',
     note: 'Please check the reminder with a company profile editor. Confirm the intended recipient, current version and latest notice status. Check why it was skipped or failed before retrying. Keep links and private details out of this note.',
   },
@@ -383,9 +393,21 @@ export const clientQuestions = [
     id: 'client-invitation', label: 'Invitation link', team: 'Support', workspace: 'Accounts', destination: 'customers',
     caller: 'Please keep the link and sign-in code private. Which company are you joining? Does the newest email say the link has expired, or is the email missing?',
     first: 'Ask the account owner or administrator to open Admin Centre → Members → Invited. Search by email and check the latest request time. If setup changed hands, the assigned administrator can open Check invitation emails on Home. Choose Refresh invitations to check without sending another email. If they joined, check sign-in or access instead. For a withdrawn invitation, ask the administrator to review access.',
-    contact: 'If delivery is pending, wait. Sent means the email service took the message. Ask the person to check spam. If you see “Email stopped”, ask the owner to check the address and open a Support ticket in Admin Centre. Support can search waiting and expired links under Customers → Accounts → Users in Ops. Console cannot send links.',
+    contact: 'Support can search waiting and expired links under Customers → Accounts → Users in Ops. Choose Check email delivery to find active links with stopped, unconfirmed or pending email. Console cannot send links.',
     verify: 'Only replace a missing or expired link after checking the address. A new link lasts 7 days and cancels the old one. If the result is unclear, refresh first. Confirm the person joined the right company and branch.',
     note: 'Please check the invitation status and last email request with the account administrator. Verify the intended role and branch. Check for an existing replacement before resending. Keep links and codes private.',
+    advice: {
+      label: 'Which invitation status can the administrator see?',
+      hint: 'Ask for the latest request time and status only. A reminder inside CLOR does not confirm the invitation email arrived.',
+      choices: {
+        'Email stopped': 'Ask the owner to check the address and open a Support ticket in Admin Centre. Avoid requesting another link until Support checks delivery.',
+        'Delivery unconfirmed': 'Check with the recipient first. Refresh invitations and compare the latest request time. Ask Support if delivery stays unclear.',
+        'Delivery pending': 'Wait for the current attempt. Refresh invitations in a few minutes. A replacement would cancel the current link.',
+        'Sent to the email service': 'The service accepted the message. Ask the recipient to check spam and confirm they received the newest email.',
+        'Already joined': 'Stop sending invitations. Ask the administrator to check the person’s sign-in and app access in Members.',
+        'Expired or withdrawn': 'Check with the account administrator. Only replace an expired link if the person still needs access. For a withdrawn link, confirm why access was removed first.',
+      },
+    },
   },
   {
     title: 'A company role changed or did not save',
@@ -543,6 +565,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-tally')
     || matches.find(q => q.id === 'client-webhook')
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
+    || matches.find(q => q.id === 'staff-invoice-schedule' && !booksWords.test(words))
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')

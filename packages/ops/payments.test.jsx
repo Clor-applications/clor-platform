@@ -54,6 +54,39 @@ describe('Payments', () => {
     invoice: { id: 'inv1', number: 'INV-01', total: 100000, held: true, subscription: 'active' },
     review: { reason: 'Currency missing', canMatch: true, version: 1, mine: true, owner: 'Asha' },
   };
+  it('checks a failed attempt against its current invoice without recording or retrying a payment', async () => {
+    const attempt = { id: 'try', status: 'RECORDED', at: '2026-12-10T19:00:00Z', type: 'payment.failed',
+      invoice: { id: 'i', number: 'INV-04', status: 'ISSUED' } };
+    const openInvoice = vi.fn();
+    api.events.mockResolvedValueOnce({ events: [attempt] }).mockRejectedValueOnce(new Error('Connection lost'))
+      .mockResolvedValueOnce({ events: [
+        { ...attempt, invoice: { ...attempt.invoice, status: 'PAID' } },
+        { ...attempt, id: 'hold', invoice: { ...attempt.invoice, number: 'INV-05', held: true } },
+        { ...attempt, id: 'void', invoice: { ...attempt.invoice, number: 'INV-06', status: 'VOID' } },
+        { ...attempt, id: 'unknown', type: 'PAYMENT_FAILED_WEBHOOK', invoice: null },
+      ] });
+    const allAccounts = vi.fn();
+    render(<Payments role="READ_ONLY" initialStatus="failed-attempts" openInvoice={openInvoice} accountId="account1" allAccounts={allAccounts} />);
+    expect(await screen.findByText(/Invoice open/)).toBeVisible();
+    expect(api.events).toHaveBeenCalledWith({ status: 'failed-attempts', accountId: 'account1' });
+    expect(screen.getByText(/11 Dec 2026.*IST/)).toBeVisible();
+    expect(screen.getByText('Attempt only')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh log' }));
+    expect(screen.queryByText(/Invoice open/)).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: /Try again/ }));
+    expect(await screen.findByText(/Invoice now paid/)).toHaveTextContent('Do not collect again');
+    expect(screen.getByText(/Finance is checking this invoice/)).toBeVisible();
+    expect(screen.getByText(/Invoice cancelled/)).toBeVisible();
+    expect(screen.getByText(/No confirmed invoice match/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'INV-04' }));
+    expect(openInvoice).toHaveBeenCalledWith('i');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all accounts' }));
+    expect(allAccounts).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /Record a payment|Retry/ })).toBeNull();
+    expect(api.record).not.toHaveBeenCalled();
+    expect(api.retry).not.toHaveBeenCalled();
+  });
+
   it('shows payment holds to a viewer without offering a decision', async () => {
     api.events.mockResolvedValue({ events: [reviewItem] });
     render(<Payments role="READ_ONLY" initialStatus="REVIEW" />);

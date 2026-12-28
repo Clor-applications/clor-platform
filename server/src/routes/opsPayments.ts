@@ -132,7 +132,9 @@ opsPaymentsRouter.get('/ops/payments/events', (req, res) =>
     const gateway = q.gateway && (isCode(q.gateway) || q.gateway === 'test') ? q.gateway : undefined;
     const beforeId = typeof q.beforeId === 'string' ? q.beforeId : undefined;
     if (beforeId && !before) return res.status(400).json({ error: 'Refresh the payments log.' });
-    res.json(await listEvents({ actor: req.auth!.userId, finance: ['BILLING', 'SUPER_ADMIN'].includes(res.locals.operatorRole), status: q.status, gateway, before, beforeId, week: q.window === 'week' }));
+    if (q.accountId !== undefined && (typeof q.accountId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(q.accountId)))
+      return res.status(400).json({ error: 'Reopen the payment alert to check the account.' });
+    res.json(await listEvents({ accountId: q.accountId, actor: req.auth!.userId, finance: ['BILLING', 'SUPER_ADMIN'].includes(res.locals.operatorRole), status: q.status, gateway, before, beforeId, week: q.window === 'week' }));
   }),
 );
 

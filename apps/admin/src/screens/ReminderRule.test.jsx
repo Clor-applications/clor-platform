@@ -163,3 +163,22 @@ it('does not offer another retry when the latest activity no longer contains tha
   expect(screen.queryByText('Review retry')).toBeNull();
   expect(screen.queryByText('Failed · Asha')).toBeNull();
 });
+
+it('shows email outcomes across the preview without equating a notice with delivery', async () => {
+  apiFetch.mockResolvedValueOnce({ ...data, total: 14, invitationDelivery: { stopped: 1, unknown: 2, waiting: 3, sent: 8 },
+    sample: [{ recipient: 'Neha', title: 'Waiting to join', body: 'Email stopped. Check the address.' }] });
+  show();
+  click('Review settings');
+  expect(screen.getByRole('spinbutton', { name: 'Days after the latest invitation request' })).toBeVisible();
+  click('Preview notices');
+  const summary = await screen.findByRole('group', { name: 'Invitation email status' });
+  expect(summary).toHaveTextContent('1 stopped');
+  expect(summary).toHaveTextContent('2 unconfirmed');
+  expect(summary).toHaveTextContent('3 pending');
+  expect(summary).toHaveTextContent('8 sent to the email service');
+  expect(screen.getByText(/Showing the first 10 notices/)).toBeVisible();
+  expect(screen.getByText(/Email stopped/)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '4' } });
+  expect(screen.queryByRole('group', { name: 'Invitation email status' })).toBeNull();
+});

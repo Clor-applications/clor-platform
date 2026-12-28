@@ -123,6 +123,72 @@ describe('paying an invoice online', () => {
     await request(app).post(`/api/billing/invoices/${inv.id}/pay`).set(at(cust)).send({}).expect(409);
   }, 120_000);
 
+  it('keeps one receipt and clears the follow-up after a replay and a late failed attempt', async () => {
+    const { collectFindings, syncAlerts } = await import('../services/ops/alerts.js');
+    const { cust, inv } = await customerWithInvoice();
+    __setGateway(fakeRazorpay().gateway);
+    const path = '/api/billing/invoices/' + inv.id;
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(200);
+    const { payLinkId } = await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } });
+    const post = (data: unknown) => {
+      const { raw, sig } = signed(data);
+      return request(app).post('/api/billing/webhook/razorpay').set('content-type', 'application/json')
+        .set('x-razorpay-signature', sig).set('x-razorpay-event-id', 'evt_' + tag()).send(raw).expect(200);
+    };
+    const failed = (id: string) => ({ event: 'payment.failed', created_at: Math.floor(Date.now() / 1000) - 120,
+      payload: { payment: { entity: { id, amount: inv.total, notes: { accountId: cust.accountId, invoiceId: inv.id } } } } });
+    const key = 'payment-failed:' + cust.accountId;
+    await post(failed('pay_' + tag()));
+    const initial = await collectFindings();
+    expect(initial.find(f => f.key === key)?.link).toEqual({ page: 'payments', params: { status: 'failed-attempts', account: cust.accountId } });
+    await syncAlerts(initial);
+    const paid = paidWebhook(payLinkId!, inv.id, inv.total);
+    await post(paid);
+    const period = () => platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: cust.accountId } });
+    const end = (await period()).currentPeriodEnd;
+    expect((await post(paid)).body.duplicate).toBe(true);
+    const late = 'pay_' + tag();
+    await post(failed(late));
+    const after = await collectFindings();
+    expect(after.some(f => f.key === key)).toBe(false);
+    await syncAlerts(after);
+    expect(await platformPrisma.opsAlert.count({ where: { key, resolvedAt: null } })).toBe(0);
+    expect(await period()).toMatchObject({ status: 'active', currentPeriodEnd: end });
+    const receipt = 'RCPT-' + inv.number;
+    expect((await request(app).get(path).set(at(cust)).expect(200)).body).toMatchObject({
+      receipt, status: 'PAID', paidAmount: inv.total, checkingPayment: false,
+    });
+    const viewer = await staff('READ_ONLY');
+    const log = (await request(app).get('/api/ops/payments/events').set(viewer.h).expect(200)).body.events
+      .filter((row: any) => row.accountId === cust.accountId);
+    const history = (await request(app).get('/api/ops/accounts/' + cust.accountId + '/payments').set(viewer.h).expect(200)).body.payments;
+    expect(history.filter((p: any) => p.applied).map((p: any) => p.result)).toEqual(['Invoice paid']);
+    expect(history.filter((p: any) => !p.applied).map((p: any) => p.result)).toEqual(['Attempt only', 'Attempt only']);
+    const timeline = (await request(app).get('/api/ops/accounts/' + cust.accountId + '/activity').set(viewer.h).expect(200)).body.lines;
+    expect(timeline.filter((line: any) => line.kind === 'money' && line.tone === 'good')).toEqual([
+      expect.objectContaining({ what: 'Invoice ' + inv.number + ' paid', amount: inv.total }),
+    ]);
+    const reference = timeline.find((line: any) => line.what === 'Payment reference for ' + inv.number);
+    expect(reference).toMatchObject({ detail: paid.payload.payment.entity.id, link: { page: 'invoices', id: inv.id } });
+    expect(reference.amount).toBeUndefined();
+    expect(reference.tone).toBeUndefined();
+    const failedLines = timeline.filter((line: any) => line.what === 'Online payment attempt failed');
+    expect(failedLines).toHaveLength(2);
+    expect(failedLines.every((line: any) => !line.tone && line.link.params.account === cust.accountId)).toBe(true);
+    expect(timeline.some((line: any) => line.what === 'Payment received')).toBe(false);
+    const scoped = (accountId: string) => request(app).get('/api/ops/payments/events').query({ status: 'failed-attempts', accountId }).set(viewer.h);
+    const attempts = (await scoped(cust.accountId).expect(200)).body.events;
+    expect((await scoped('another-account').expect(200)).body.events).toEqual([]);
+    await scoped('bad account').expect(400);
+    expect(attempts.map((row: any) => row.type)).toEqual(['payment.failed', 'payment.failed']);
+    expect(log.filter((row: any) => row.invoice?.receipt === receipt)).toHaveLength(1);
+    expect(log.find((row: any) => row.reference === late)).toMatchObject({
+      invoice: { id: inv.id, status: 'PAID', receipt: null }, status: 'RECORDED', canRetry: false,
+    });
+    expect(await platformPrisma.emailOutbox.count({ where: { relatedId: inv.id, templateKey: 'billing.payment_failed' } })).toBe(0);
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(409);
+  }, 120_000);
+
   it('holds an incomplete payment, stops collection and requires another billing operator to publish one receipt', async () => {
     const rzp = fakeRazorpay();
     __setGateway(rzp.gateway);

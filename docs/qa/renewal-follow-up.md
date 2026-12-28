@@ -68,6 +68,22 @@ Run the platform web tests for `packages/ops` and `apps/admin`. In the isolated 
 3. Delay the invoice response and fail the plan or directory read. Old payment prompts, trial details and seat totals must disappear. Restore service and try again. Remove billing access and confirm documents and reminder controls disappear.
 4. Edit the reminder hours, collapse the form and try to refresh. The page must explain why it is waiting and retain the edit. Cancel or finish the edit, then check again. Refreshing must never approve a plan, apply an offer again or send a reminder.
 
+## Review automatic invoice reminders before changing them
+
+**Billing or the Ops owner** checks the schedule before each change. In **Ops → Invoice settings → Reminders**, check the saved switch and original start date. For one invoice, use that invoice’s controls instead. A customer’s email choices are in **Admin Centre → Billing → Plan & seats**.
+
+1. Set the days and limit, then choose **Review schedule**. This checks the proposed schedule without sending an email or changing settings. Review the date in India and counts by scheduled step. A missed step can qualify one day late. The first switch-on excludes existing invoices. Restarting keeps the original start time, including qualifying invoices issued during the pause.
+2. Confirm that the count and timing make sense. An invoice may still be held back by payment, contact hours, recipient preferences or delivery issues. For 2,000 matches, the review covers one run. Later runs can reach more invoices. **Cancel review** leaves the saved rules alone. Editing any field clears the review.
+3. **Save reminders** applies the schedule across CLOR. **Pause reminders** stops automatic reminders. Already sent mail cannot be recalled. Invoice copies and manually requested reminders have separate controls. Never send a copy to test the schedule.
+4. If another person changed the rules or the invoices changed, **Reload schedule** and check the new settings before deciding. If the save lost its confirmation, **Check saved schedule** reads back the saved rules without writing again. Both checks replace unsaved edits. If the check fails, leave the change on hold.
+5. Check **Invoices → Email history** after the next run. A stopped attempt must stay stopped if its scheduled day has been removed. Ask Billing to investigate a missing email or a reported second debit before contacting the client. A Console Viewer can search **Invoice settings** and prepare a private note without changing the schedule.
+
+### Practice company verification
+
+Use captured mail and disposable accounts only. With a previously paused schedule, set one unpaid invoice due in five days. Change the proposed reminder from five days to four. Expect one match then zero. Replace the matched invoice with another at the same count before saving. Expect a fresh review. Check a competing change from a second session, an interrupted save, inability to read back the settings, pausing and a read-only session. Confirm no preview created mail. Repeat with a declined renewal, a cancelled plan and the account’s renewal emails turned off. Remove the selected step before sending and before retrying a failed email. Confirm neither attempt goes through. Verify an unchanged, eligible step separately.
+
+The platform service must be released before the web app. Refresh older Ops tabs because the service requires the reviewed reminder schedule on save. This update adds no database migration. Publish the Console guidance separately. When rolling back, pause automatic email jobs and queued retries before restoring an older service. Check pending messages and contact choices before restarting.
+
 ## Rollout and recovery
 
 This change depends on the payment review branch. Apply the additive platform migration `20270111100000_renewal_follow_up` after its dependencies, then deploy the matching server and web app. Keep one version of the reminder workers active. Confirm the account choices and queued emails before enabling delivery. Retain the audit trail and unique email keys. If rollback is needed, pause outbound reminder jobs and retries first. Older workers cannot enforce the new choices. Revert the app and server while retaining the additive data. Reconcile pending messages against current choices and payment status before restarting.
