@@ -114,6 +114,7 @@ describe('Daily overview', () => {
       ['Payment under review', /Leave this invoice out of reminders/],
       ['Check payment', /does not prove that money moved.*Plan & seats.*Check payment status.*same invoice/],
       ['Paid', /second charge/],
+      ['Paid but an attempt failed', /Do not ask for another payment.*Failed attempts.*two debits/],
       ['Due, unpaid or overdue', /before sending a reminder/],
       ['Cancelled', /Do not pay a cancelled invoice/],
       ['Cannot find it', /without asking for a screenshot/],

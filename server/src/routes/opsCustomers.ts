@@ -1,3 +1,4 @@
+import { paymentHistory } from '../billing/events.js';
 import { withInvitationDelivery } from '../services/invitationDelivery.js';
 import { Router } from 'express';
 import type { Request } from 'express';
@@ -148,9 +149,16 @@ opsCustomersRouter.get('/ops/accounts/:id/payments', (req, res) =>
       where: { accountId: id },
       orderBy: { receivedAt: 'desc' },
       take: 100,
-      select: { id: true, gateway: true, type: true, processed: true, receivedAt: true },
+      select: { id: true, gateway: true, type: true, status: true, receivedAt: true },
     });
-    res.json({ invoices: [], payments: events.map((e) => ({ id: e.id, gateway: e.gateway, type: e.type, applied: e.processed, at: e.receivedAt })) });
+    const paid = events.length ? await platformPrisma.billingInvoice.findMany({
+      where: { accountId: id, status: 'PAID', paymentEventId: { in: events.map(e => e.id) } },
+      select: { paymentEventId: true },
+    }) : [];
+    const settled = new Set(paid.map(inv => inv.paymentEventId));
+    res.json({ invoices: [], payments: events.map(e => ({
+      id: e.id, gateway: e.gateway, type: e.type, at: e.receivedAt, ...paymentHistory(e, settled.has(e.id)),
+    })) });
   }),
 );
 

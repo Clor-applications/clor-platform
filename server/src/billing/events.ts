@@ -1,3 +1,4 @@
+import { attemptInvoiceId, FAILED_PAYMENTS } from './failedAttempts.js';
 import { captureInvoicePayment, payInvoice, type Review } from './paymentReview.js';
 import { randomUUID } from 'node:crypto';
 
@@ -356,12 +357,29 @@ export function describe(type: string): string {
   return type;
 }
 
+// A provider notification being processed says nothing about collection.
+// Only an invoice's actual payment event can claim that invoice was settled.
+export function paymentHistory(event: { type: string; status: string }, settled: boolean) {
+  if (FAILED_PAYMENTS.includes(event.type)) return { what: 'Online payment attempt failed', result: 'Attempt only', applied: false };
+  if (event.status === 'FAILED') return { what: 'Payment update needs checking', result: 'Could not apply', applied: false };
+  if (event.status === 'REJECTED') return { what: 'Payment update refused', result: 'Refused', applied: false };
+  if (event.status === 'REVIEW') return { what: 'Payment needs review', result: 'Finance review', applied: false };
+  if (event.status === 'PROCESSING') return { what: 'Checking payment', result: 'Checking', applied: false };
+  if (settled) return { what: describe(event.type), result: 'Invoice paid', applied: true };
+  if (event.type === 'payment_link.paid' || event.type === 'PAYMENT_LINK_EVENT')
+    return { what: 'Payment link update', result: 'Check invoice', applied: false };
+  const applied = event.status === 'APPLIED';
+  return { what: describe(event.type), result: applied ? 'Applied' : 'Recorded only', applied };
+}
+
 export const EVENT_STATUSES: EventStatus[] = ['APPLIED', 'RECORDED', 'FAILED', 'REJECTED', 'REVIEW', 'PROCESSING'];
 
 /** The Payments log, newest first, 50 at a time. */
-export async function listEvents(q: { status?: string; gateway?: string; before?: string; beforeId?: string; week?: boolean; actor?: string; finance?: boolean }) {
+export async function listEvents(q: { accountId?: string; status?: string; gateway?: string; before?: string; beforeId?: string; week?: boolean; actor?: string; finance?: boolean }) {
   const where: Record<string, unknown> = {};
   if (q.status && (EVENT_STATUSES as string[]).includes(q.status)) where.status = q.status;
+  if (q.status === 'failed-attempts') where.type = { in: FAILED_PAYMENTS };
+  if (q.accountId) where.accountId = q.accountId;
   if (q.gateway) where.gateway = q.gateway;
   if (q.week) where.receivedAt = { gte: new Date(Date.now() - 7 * 86_400_000) };
   // Several provider events can arrive within one millisecond.
@@ -374,22 +392,24 @@ export async function listEvents(q: { status?: string; gateway?: string; before?
   const ids = [...new Set(page.map((r) => r.accountId).filter(Boolean))] as string[];
   const accounts = ids.length ? await platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
   const name = new Map(accounts.map((a) => [a.id, a.name]));
-  const invoiceIds = page.flatMap(r => r.matchedInvoiceId ? [r.matchedInvoiceId] : []);
+  const attemptIds = new Map(page.map(row => [row.id, attemptInvoiceId(row)]));
+  const invoiceIds = page.flatMap(r => r.matchedInvoiceId || attemptIds.get(r.id) || []);
   const owners = page.flatMap(r => (r.review as Review | null)?.owner || []);
   const [invoices, subs, operators] = await Promise.all([
-    platformPrisma.billingInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, number: true, status: true, total: true, paymentReviewId: true, paymentEventId: true } }),
+    platformPrisma.billingInvoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, accountId: true, number: true, status: true, total: true, paymentReviewId: true, paymentEventId: true } }),
     platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, currentPeriodEnd: true } }),
     platformPrisma.user.findMany({ where: { id: { in: owners } }, select: { id: true, fullName: true } }),
   ]);
   const context = (row: typeof page[number]) => {
-    const inv = invoices.find(i => i.id === row.matchedInvoiceId);
+    const inv = row.matchedInvoiceId ? invoices.find(i => i.id === row.matchedInvoiceId)
+      : invoices.find(i => i.id === attemptIds.get(row.id) && i.accountId === row.accountId && i.status !== 'DRAFT');
     const review = row.review as Review | null;
     const currency = (row.normalized as NormalizedEvent | null)?.invoice?.currency;
     const reportedAmount = row.amount == null || !currency ? null : currency === 'INR' ? '₹' + (row.amount / 100).toFixed(2) : 'Different currency';
     const sub = subs.find(s => s.accountId === row.accountId);
     return {
       reportedAmount,
-      invoice: inv ? { id: inv.id, number: inv.number, total: inv.total, status: inv.status, held: inv.paymentReviewId === row.id,
+      invoice: inv ? { id: inv.id, number: inv.number, total: inv.total, status: inv.status, held: attemptIds.get(row.id) ? Boolean(inv.paymentReviewId) : inv.paymentReviewId === row.id,
         receipt: inv.paymentEventId === row.id ? receiptNumber(inv.number) : null, subscription: sub?.status, paidUntil: sub?.currentPeriodEnd } : null,
       review: review ? {
         version: row.reviewVersion, reason: review.reason, canMatch: review.canMatch,

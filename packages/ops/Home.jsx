@@ -342,15 +342,17 @@ function workGroups(d, go, has, now, role) {
     },
     {
       k: 'payments',
-      title: 'Failed payments',
+      title: 'Payment updates to check',
       more: has('payments') && total('payments') > items('payments').length ? { label: 'Open Payments', open: () => go('payments', { status: 'failed-week' }) } : null,
       rows: items('payments').map((p) => ({
         id: p.id,
-        pill: ['Failed', 'danger'],
-        title: p.customer || p.what || 'A payment',
-        sub: p.detail || p.what,
+        pill: ['Check update', 'danger'],
+        title: p.customer || 'Unmatched payment update',
+        sub: p.detail || 'Check with Billing before contacting the client.',
         money: p.amount,
-        open: () => p.accountId ? go('customers', {}, p.accountId, 'money') : go('payments', { status: 'failed-week' }),
+        open: has('payments') ? () => go('payments', { status: 'failed-week', ...(p.accountId && { account: p.accountId }) })
+          : p.accountId ? () => go('customers', {}, p.accountId, 'money') : null,
+        advice: has('payments') ? undefined : 'Ask Billing to check the Payments log before contacting anyone.',
       })),
     },
     {
@@ -454,7 +456,7 @@ function countRows(d, go, has, role, attention) {
       ? { k: 'trials', tag: 'Trials', tone: 'warn', label: 'Trials ending in the next 7 days', title: `${n(d.trialsEnding, 'trial ends', 'trials end')} in the next 7 days`, note: 'Check the latest contact before calling.', open: () => openEndingTrials(go, has) }
       : null,
     d.failedPayments && !listed('payments')
-      ? { k: 'payments', tag: 'Billing', tone: 'danger', label: 'Failed payments', title: n(d.failedPayments, 'payment failed', 'payments failed'), note: `${n(d.failedPayments, 'payment', 'payments')} this week could not be applied`, open: () => (has('payments') ? go('payments', { status: 'failed-week' }) : go('customers', { status: 'overdue' })) }
+      ? { k: 'payments', tag: 'Billing', tone: 'danger', label: 'Payment updates to check', title: n(d.failedPayments, 'payment update needs checking', 'payment updates need checking'), note: 'Check with Billing before contacting the client. Money may already have moved.', open: has('payments') ? () => go('payments', { status: 'failed-week' }) : null }
       : null,
     d.failedEmails
       ? { k: 'emails', tag: 'Email', tone: 'warn', label: 'Failed emails', title: n(d.failedEmails, 'email failed', 'emails failed'), note: `${n(d.failedEmails, 'email', 'emails')} this week did not go`, open: () => go('emailLog', { status: 'failed-week' }) }
@@ -567,7 +569,7 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
                     <div className={`ops-need${canMark || holder ? ' ops-need--marks' : ''}`}>
                       <span className={`ws-pill ws-pill--${r.pill[1]}`}>{r.pill[0]}</span>
                       <span className="ws-item-text">
-                        <button type="button" className="ws-name-link justify-self-start text-left" aria-label={r.label} onClick={r.open}>{r.title}</button>
+                        {r.open ? <button type="button" className="ws-name-link justify-self-start text-left" aria-label={r.label} onClick={r.open}>{r.title}</button> : <strong>{r.title}</strong>}
                         <span className="ws-item-sub">{r.sub}</span>
                         {r.advice && <span className="ws-item-sub">{r.advice}</span>}
                         {r.deadline && <time className="ws-item-sub" dateTime={r.deadline}>Expires {when(r.deadline)} IST</time>}
@@ -615,9 +617,9 @@ function NeedsAction({ role, d, error, onRetry, go, has, canMark = false, headin
                         <span className="ws-item-title">{r.title}</span>
                         <span className="ws-item-sub">{r.note}</span>
                       </span>
-                      <button type="button" className="ops-need-detail ops-link" aria-label={r.action || `Open ${r.label}`} onClick={r.open}>
+                      {r.open && <button type="button" className="ops-need-detail ops-link" aria-label={r.action || `Open ${r.label}`} onClick={r.open}>
                         {r.action || 'Open'} →
-                      </button>
+                      </button>}
                     </div>
                   </li>
                 ))}

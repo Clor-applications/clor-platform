@@ -149,6 +149,39 @@ describe('a failed online payment', () => {
     expect(await beforeReminder(notice, new Date())).toMatch(/switched off/);
   }, 60_000);
 
+  it('keeps unresolved attempts across pages and never links a different account’s invoice', async () => {
+    const c = await company('cashattempt');
+    const other = await company('otherpayer');
+    const invoice = (status: string, accountId = c.accountId, paymentReviewId: string | null = null) =>
+      platformPrisma.billingInvoice.create({ data: { accountId, status, paymentReviewId, number: 'T/' + tag(), total: 118000, dueDate: days(5) } });
+    const [paid, cancelled, open, held, foreign] = await Promise.all([
+      invoice('PAID'), invoice('VOID'), invoice('ISSUED'), invoice('ISSUED', c.accountId, 'hold-' + tag()), invoice('PAID', other.accountId),
+    ]);
+    const event = (id: string, invoiceId: string) => ({
+      gateway: 'cashfree', type: 'PAYMENT_FAILED_WEBHOOK', eventId: 'attempt-' + id, accountId: c.accountId,
+      payload: JSON.stringify({ data: { order: { order_tags: { invoiceId, accountId: c.accountId } } }, private: 'HIDDEN_FAILED_ATTEMPT' }),
+      reference: id, status: 'RECORDED',
+    });
+    const prefix = tag();
+    await platformPrisma.paymentEvent.createMany({ data: Array.from({ length: 501 }, (_, i) =>
+      event(prefix + i, i % 2 ? paid.id : cancelled.id)) });
+    const ids = [open.id, held.id, foreign.id, 'truncated'].map((_, i) => prefix + '-' + i);
+    await platformPrisma.paymentEvent.createMany({ data: [
+      event(ids[0], open.id), event(ids[1], held.id), event(ids[2], foreign.id), { ...event(ids[3], paid.id), payload: '{' },
+    ] });
+    const alert = (await collectFindings()).find(f => f.key === 'payment-failed:' + c.accountId);
+    expect(alert?.title).toContain('4 online payment attempts');
+    const { listEvents } = await import('../billing/events.js');
+    const { events } = await listEvents({ status: 'failed-attempts' });
+    const lookup = (i: number) => events.find(e => e.reference === ids[i]);
+    expect(lookup(0)?.invoice).toMatchObject({ id: open.id, held: false });
+    expect(lookup(1)?.invoice).toMatchObject({ id: held.id, held: true });
+    expect(lookup(2)?.invoice).toBeNull();
+    expect(lookup(3)?.invoice).toBeNull();
+    expect(JSON.stringify(events)).not.toContain('HIDDEN_FAILED_ATTEMPT');
+    expect(JSON.stringify(events)).not.toContain(foreign.number);
+  }, 60_000);
+
   it('raises a staff alert, and so does a refused webhook', async () => {
     const c = await company('failalert');
     await applyGatewayEvent({ gateway: 'razorpay', eventId: `evt_${tag()}`, type: 'payment.failed', accountId: c.accountId, raw: {} });

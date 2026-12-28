@@ -132,11 +132,18 @@ describe('Overview', () => {
     expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
   });
 
+  it('hands an unmatched update to Billing without opening unrelated overdue clients', async () => {
+    api.opsHome.mockResolvedValue({ ...quiet, failedPayments: 1 });
+    render(<Home go={vi.fn()} has={key => key !== 'payments'} />);
+    expect(await screen.findByText(/Money may already have moved/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open Payment updates to check' })).toBeNull();
+  });
+
   it('opens Trials and Payments once the console has them, and says when nothing needs action', async () => {
     api.opsHome.mockResolvedValue({ newDemos: 0, demosToday: 0, trialsEnding: 0, failedPayments: 1, failedEmails: 0, suspended: 0, overdue: 0 });
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Failed payments' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Payment updates to check' }));
     expect(go).toHaveBeenCalledWith('payments', { status: 'failed-week' });
     fireEvent.click(screen.getByRole('button', { name: /Trials ending in the next 7 days/ }));
     expect(go).toHaveBeenCalledWith('trials', { ending: '7' });
@@ -184,7 +191,7 @@ describe('Overview', () => {
           ],
         },
         approvals: { total: 1, items: [{ id: 'p1', kindWord: 'Subscription deal', summary: 'Growth, yearly, 40% off', accountId: 'a1', customer: 'Rao Textiles', askedBy: 'Meena', createdAt: new Date().toISOString() }] },
-        payments: { total: 1, items: [{ id: 'e1', what: 'Payment received', accountId: null, customer: null, amount: 59000, detail: 'No customer matches this payment', at: new Date().toISOString() }] },
+        payments: { total: 2, items: [{ id: 'e2', customer: 'River Mill', accountId: 'acct2' }, { id: 'e1', what: 'Payment received', accountId: null, customer: null, amount: 59000, detail: 'No customer matches this payment', at: new Date().toISOString() }] },
       },
     });
     const go = vi.fn();
@@ -225,10 +232,13 @@ describe('Overview', () => {
     expect(screen.queryByRole('button', { name: /Approvals waiting$/ })).toBeNull();
 
     /* A payment matched to nobody opens the Payments log. */
-    const payments = within(screen.getByRole('list', { name: 'Failed payments' }));
+    const payments = within(screen.getByRole('list', { name: 'Payment updates to check' }));
     expect(payments.getByText('₹590')).toBeInTheDocument();
-    fireEvent.click(payments.getByRole('button', { name: 'Payment received' }));
+    fireEvent.click(payments.getByRole('button', { name: 'Unmatched payment update' }));
     expect(go).toHaveBeenLastCalledWith('payments', { status: 'failed-week' });
+
+    fireEvent.click(payments.getByRole('button', { name: 'River Mill' }));
+    expect(go).toHaveBeenLastCalledWith('payments', { status: 'failed-week', account: 'acct2' });
 
     /* What is listed is not counted a second time underneath. */
     expect(screen.queryByRole('button', { name: 'Open Tickets' })).toBeNull();
@@ -276,7 +286,7 @@ describe('Overview', () => {
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
     expect(await screen.findByRole('list', { name: 'Overdue invoices' })).toBeInTheDocument();
-    for (const name of ['Trials ending in the next 7 days', 'Tickets: urgent or not taken', 'Approvals waiting', 'Failed payments']) expect(screen.queryByRole('heading', { name })).toBeNull();
+    for (const name of ['Trials ending in the next 7 days', 'Tickets: urgent or not taken', 'Approvals waiting', 'Payment updates to check']) expect(screen.queryByRole('heading', { name })).toBeNull();
     expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
     /* Four open tickets, all taken and none urgent: still said, as a number that opens Tickets. */
     fireEvent.click(screen.getByRole('button', { name: 'Open Tickets' }));

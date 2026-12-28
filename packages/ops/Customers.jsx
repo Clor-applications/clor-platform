@@ -1079,15 +1079,15 @@ function Money({ id, inv, setInv, reloadInvoices, openInvoice }) {
             <table className="ws-table ops-stack ops-billing-table">
               <caption className="sr-only">Payment events</caption>
               <thead>
-                <tr><th>When</th><th>Through</th><th>What</th><th>Applied</th></tr>
+                <tr><th>When</th><th>Through</th><th>What</th><th>Result</th></tr>
               </thead>
               <tbody>
                 {d.payments.map((p) => (
                   <tr key={p.id}>
-                    <td data-label="When" className="tabular-nums">{when(p.at)}</td>
+                    <td data-label="When" className="tabular-nums">{dayTimeText(p.at)} IST</td>
                     <td data-label="Through">{p.gateway}</td>
-                    <td data-label="What">{paymentEventWord(p.type)}</td>
-                    <td data-label="Applied">{p.applied ? <span className="ws-pill ws-pill--ok">Applied</span> : <span className="ws-pill ws-pill--danger">Not applied</span>}</td>
+                    <td data-label="What">{p.what || paymentEventWord(p.type)}</td>
+                    <td data-label="Result">{p.result || (['payment.failed', 'PAYMENT_FAILED_WEBHOOK'].includes(p.type) ? 'Attempt only' : 'Check Payments log')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1534,8 +1534,8 @@ const KINDS = [
   ['sign-in', 'Sign-ins'],
 ];
 const TONE = { good: 'rgb(var(--ws-ok))', bad: 'rgb(var(--ws-danger))' };
-const dayHead = (d) => new Date(d).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-const clock = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+const dayHead = (d) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const clock = (d) => new Date(d).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
 
 function TimelineRow({ l, openLink }) {
   return (
@@ -1635,7 +1635,7 @@ function Timeline({ id, openLink }) {
         days.map((g) => (
           <section key={g.head} aria-label={g.head}>
             <h3 className="ws-item-sub" style={{ fontWeight: 600, margin: '16px 0 2px' }}>
-              {g.head}
+              {g.head} · IST
             </h3>
             <ul className="ws-list">
               {g.lines.map((l) => (

@@ -1,3 +1,4 @@
+import { dayText as day, dayTimeText } from '@ui/utils/errorWords';
 import PaymentReview from './PaymentReview';
 import { useQueueView } from './useQueue';
 import { activateWords } from './paymentText';
@@ -20,8 +21,7 @@ import { Button } from '@ui/components/ui/Primitives';
  * Record a payment marks a UPI or bank transfer as paid.
  */
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
-const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
+const failedAttempt = event => ['payment.failed', 'PAYMENT_FAILED_WEBHOOK'].includes(event.type);
 const Problems = ({ list }) =>
   list?.length ? (
     <ul role="alert" className="text-sm grid gap-1" style={{ color: 'rgb(var(--ws-danger))' }}>
@@ -89,9 +89,9 @@ function LastTest({ t }) {
 }
 
 /* --------------------------------------------------------------- the page */
-export function Payments({ role, openCustomer, openInvoice, initialStatus = 'providers', views }) {
-  const [{ tab, filter }, setView] = useQueueView(views, 'payments', initialStatus,
-    ['failed-week', 'REVIEW'].includes(initialStatus) ? { tab: 'log', filter: initialStatus } : { tab: 'providers', filter: '' });
+export function Payments({ role, openCustomer, openInvoice, initialStatus = 'providers', views, accountId, allAccounts }) {
+  const [{ tab, filter }, setView] = useQueueView(accountId ? null : views, 'payments', initialStatus,
+    ['failed-week', 'failed-attempts', 'REVIEW'].includes(initialStatus) ? { tab: 'log', filter: initialStatus } : { tab: initialStatus === 'log' ? 'log' : 'providers', filter: '' });
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -123,7 +123,7 @@ export function Payments({ role, openCustomer, openInvoice, initialStatus = 'pro
         }
       />
       <Tabs label="Payments" tabs={[['providers', 'Providers'], ['log', 'Payments log']]} value={tab} onChange={tab => setView(v => ({ ...v, tab }))} />
-      {data.reviewCount > 0 && filter !== 'REVIEW' && <button className="ws-btn ws-btn--quiet" onClick={() => setView({ tab: 'log', filter: 'REVIEW' })}>Needs Finance review ({data.reviewCount})</button>}
+      {!accountId && data.reviewCount > 0 && filter !== 'REVIEW' && <button className="ws-btn ws-btn--quiet" onClick={() => setView({ tab: 'log', filter: 'REVIEW' })}>Needs Finance review ({data.reviewCount})</button>}
       {tab === 'providers' ? (
         <>
           <p className="ws-notice">When Cashfree or Razorpay is the active provider, customers can pay each invoice online on its page (card, UPI or netbanking), and CLOR checks the payment before marking the invoice paid. Nothing is charged on its own: there is no saved card and no automatic charge.</p>
@@ -169,7 +169,7 @@ export function Payments({ role, openCustomer, openInvoice, initialStatus = 'pro
           </div>
         </>
       ) : (
-        <PaymentsLog openInvoice={openInvoice} onReviewed={load} key={logKey + ':' + filter} status={filter} setStatus={filter => setView({ tab: 'log', filter })} mayChange={mayChange} openCustomer={openCustomer} />
+        <PaymentsLog accountId={accountId} allAccounts={allAccounts} openInvoice={openInvoice} onReviewed={load} key={logKey + ':' + filter} status={filter} setStatus={filter => setView({ tab: 'log', filter })} mayChange={mayChange} openCustomer={openCustomer} />
       )}
       {open ? <ProviderDrawer key={open.code} p={open} current={active} mayChange={mayChange} onClose={() => setEditing(null)} onChanged={(r) => (r?.providers ? setData((d) => ({ ...d, providers: r.providers })) : load())} /> : null}
       {recording ? (
@@ -535,7 +535,18 @@ function EventStatus({ status }) {
   return status === 'APPLIED' ? <span className="sr-only">{word}</span> : <span className={pill}>{word}</span>;
 }
 
-function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status, setStatus }) {
+function AttemptAdvice({ event }) {
+  if (!failedAttempt(event)) return null;
+  const invoice = event.invoice;
+  let advice = 'No confirmed invoice match. Ask Billing to check the provider record before contacting the client.';
+  if (invoice?.status === 'PAID') advice = 'Invoice now paid. Check the receipt on the invoice. Do not collect again.';
+  else if (invoice?.status === 'VOID') advice = 'Invoice cancelled. Do not collect. Ask Billing about any debit.';
+  else if (invoice?.held) advice = 'Finance is checking this invoice. Keep reminders paused.';
+  else if (invoice?.status === 'ISSUED') advice = 'Invoice open. Check for another payment with Billing before sending a reminder.';
+  return <div className="ws-item-sub">{advice}</div>;
+}
+
+function PaymentsLog({ accountId, allAccounts, mayChange, openCustomer, openInvoice, onReviewed, status, setStatus }) {
   const [reviewing, setReviewing] = useState(null);
   const [resultText, setResultText] = useState('');
   const eventStatus = status === 'failed-week' ? 'FAILED' : status;
@@ -546,8 +557,8 @@ function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status,
   const [again, setAgain] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const fetchPage = useCallback(cursor => opsPaymentEvents({
-    status: eventStatus, ...(status === 'failed-week' ? { window: 'week' } : {}), ...cursor,
-  }), [eventStatus, status]);
+    status: eventStatus, ...(accountId ? { accountId } : {}), ...(status === 'failed-week' ? { window: 'week' } : {}), ...cursor,
+  }), [accountId, eventStatus, status]);
   useEffect(() => {
     let live = true;
     fetchPage()
@@ -589,6 +600,11 @@ function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status,
 
   return (
     <div className="grid gap-4">
+      {accountId && <div className="ws-notice">
+        Showing payment history for {rows?.[0]?.accountName || 'the selected account'} only.{' '}
+        {status === 'failed-attempts' && 'Alerts cover the last 24 hours. Older attempts also appear here. '}
+        <button type="button" className="ws-name-link" onClick={allAccounts}>Show all accounts</button>
+      </div>}
       <div className="flex flex-wrap items-end gap-3">
         <Field id="pay-log-status" label="Show">
           <select id="pay-log-status" className="ui-input" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -597,12 +613,19 @@ function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status,
             <option value="REVIEW">Needs Finance review</option>
             <option value="PROCESSING">Processing</option>
             <option value="RECORDED">Recorded</option>
-            <option value="FAILED">Failed</option>
-            <option value="failed-week">Failed in the last 7 days</option>
+            <option value="failed-attempts">Failed attempts</option>
+            <option value="FAILED">Could not apply</option>
+            <option value="failed-week">Could not apply in the last 7 days</option>
             <option value="REJECTED">Refused</option>
           </select>
         </Field>
+        <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy || loadingMore || !rows)}
+          onClick={() => { setNext(null); setRows(null); setError(''); setAgain(n => n + 1); }}>
+          Refresh log
+        </button>
       </div>
+      {status === 'failed-attempts' && <p className="ws-notice">These attempts failed at the provider. The invoice may have been paid another way. Refresh the log to check its latest status.</p>}
+      {['FAILED', 'failed-week'].includes(status) && <p className="ws-notice">CLOR could not apply these updates. The customer may have paid. Check with Billing before another request.</p>}
       {resultText && <p role="status" className="ws-notice">{resultText}</p>}
       {status === 'PROCESSING' && <p className="ws-notice">Do not collect again. Refresh after two minutes. If Retry appears, use it to finish checking the original payment.</p>}
       {status === 'REVIEW' && <p className="ws-notice">Finance checks these payments before money is applied. A second billing operator must confirm each decision.</p>}
@@ -642,17 +665,18 @@ function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status,
               {rows.map((e) => (
                 <tr key={e.id}>
                   <td data-label="When" className="tabular-nums">
-                    {when(e.at)}
+                    {e.at ? dayTimeText(e.at) + ' IST' : '—'}
                     <div className="ws-item-sub">{GATEWAY[e.gateway] || e.gateway}</div>
                   </td>
                   <td data-label="What" style={{ whiteSpace: 'normal' }}>
-                    {e.what}
+                    {failedAttempt(e) ? 'Online payment attempt failed' : e.what}
                     {e.reference ? <div className="ws-item-sub ui-mono">{e.reference}</div> : null}
                     {e.invoice && <div style={{ overflowWrap: 'anywhere' }}>
                       {openInvoice ? <button className="ws-name-link" onClick={() => openInvoice(e.invoice.id)}>{e.invoice.number}</button> : e.invoice.number}
                       {e.invoice.receipt && <div>Receipt · {e.invoice.receipt}</div>}
                       {e.invoice.subscription && <div className="ws-item-sub">Plan · {subWord(e.invoice.subscription)}{e.invoice.paidUntil ? ' until ' + day(e.invoice.paidUntil) : ''}</div>}
                     </div>}
+                    <AttemptAdvice event={e} />
                     {e.detail ? <div className="ws-item-sub">{e.detail}</div> : null}
                   </td>
                   <td data-label="Account" style={{ whiteSpace: 'normal' }}>
@@ -665,7 +689,7 @@ function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status,
                   </td>
                   <td data-label="Amount" className="num">{e.status === 'REVIEW' ? e.reportedAmount || 'Unconfirmed' : e.amount != null ? inr(e.amount) : '—'}</td>
                   <td data-label="Status">
-                    <EventStatus status={e.status} />
+                    {failedAttempt(e) && e.status === 'RECORDED' ? 'Attempt only' : <EventStatus status={e.status} />}
                     {e.status === 'REVIEW' && <div className="ws-item-sub">{e.review?.owner || 'Unassigned'}</div>}
                   </td>
                   <td className="ops-stack-actions">
