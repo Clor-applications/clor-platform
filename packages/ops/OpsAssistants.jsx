@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
+import { Clock3, Settings2 } from 'lucide-react';
+import { AgentIcon } from './AiLayout';
 import { Assignments } from './Assignments';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsAssistants, opsPreviewDraft, opsReviewDraft, opsSetSwitch } from './api';
@@ -86,28 +88,31 @@ function TeamInbox({ data, go, disabled, preview }) {
   const next = ready[0] || drafts.find(d => !d.prepared);
   const more = brief.current.incidents + brief.current.support + brief.current.reviews > urgent.length;
   return <>
-    <Panel title="Your AI team">
-      <p className="ws-card-blurb">{team.lastRun ? 'Last team check ' + clock(team.lastRun) :
-        'Waiting for the next scheduled check. You can review live records now.'} · Checks every 15 minutes while the server is awake.</p>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[['Prepared', ready.length], ['To check', drafts.length - ready.length - held.length],
-          ['On hold', held.length], ['Reviewed today', team.reviewed]].map(([label, n]) =>
-          <div key={label}><dt className="ws-item-sub">{label}</dt><dd className="text-xl font-semibold tabular-nums">{n}</dd></div>)}
-      </dl>
-      {urgent.length > 0 && <div>
-        <h3 className="font-semibold">Needs your attention</h3>
-        <ul className="ws-list">{urgent.map(item => <li className="ws-item flex-wrap justify-between" key={item.key}>
-          <div><strong>{item.desk} · {item.title}</strong><p className="ws-item-sub">{item.why}</p></div>
-          <button type="button" className={quiet} onClick={item.open}>{item.action}</button>
-        </li>)}</ul>
-        {more && <p className="ws-item-sub">Showing up to three per queue. Open the daily briefing for all counts.</p>}
-      </div>}
-      {next && <div className="flex flex-wrap gap-3 items-center justify-between">
-        <div><strong>Next draft · {next.title}</strong><p className="ws-item-sub">{next.purpose}</p></div>
-        <button type="button" className={primary} disabled={disabled} onClick={() => preview(next.kind, next.row)}>Review next draft</button>
-      </div>}
-      {!urgent.length && !drafts.length && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
-    </Panel>
+    <div className="ai-inbox">
+      <Panel title="Today’s work" action={<span className="ai-time">
+        <Clock3 size={14} aria-hidden="true" />{team.lastRun ? 'Last check ' + clock(team.lastRun) : 'First check pending'}
+      </span>}>
+        <dl className="ai-metrics">
+          {[['Prepared', ready.length], ['To check', drafts.length - ready.length - held.length],
+            ['On hold', held.length], ['Reviewed today', team.reviewed]].map(([label, n]) =>
+            <div key={label}><dt className="ws-item-sub">{label}</dt><dd className="text-xl font-semibold tabular-nums">{n}</dd></div>)}
+        </dl>
+        {urgent.length > 0 && <div>
+          <h3 className="font-semibold">Needs your attention</h3>
+          <ul className="ws-list ai-urgent">{urgent.map(item => <li className="ws-item flex-wrap justify-between" key={item.key}>
+            <AgentIcon id={item.desk.toLowerCase()} />
+            <div><strong>{item.desk} · {item.title}</strong><p className="ws-item-sub">{item.why}</p></div>
+            <button type="button" className={quiet} onClick={item.open}>{item.action}</button>
+          </li>)}</ul>
+          {more && <p className="ws-item-sub">See the daily briefing for all totals.</p>}
+        </div>}
+        {next && <div className="flex flex-wrap gap-3 items-center justify-between">
+          <div><strong>Next draft · {next.title}</strong><p className="ws-item-sub">{next.purpose}</p></div>
+          <button type="button" className={primary} disabled={disabled} onClick={() => preview(next.kind, next.row)}>Review next draft</button>
+        </div>}
+        {!urgent.length && !drafts.length && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
+      </Panel>
+    </div>
     <details>
       <summary className="cursor-pointer font-semibold">All follow-ups ({drafts.length})</summary>
       <Panel title="Sales and Finance">
@@ -150,7 +155,7 @@ function Assistants({ go, expand, onEnquiries }) {
       {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
         : data.brief && <Brief brief={data.brief} go={go} />}
       {panel}
-      {data.team && <details><summary className="cursor-pointer font-semibold">Daily briefing and queue totals</summary><Brief brief={data.brief} go={go} /></details>}
+      {data.team && <details><summary className="cursor-pointer font-semibold">Daily briefing</summary><Brief brief={data.brief} go={go} /></details>}
       {!data.team && data.sales && <Queue kind="sales" rows={data.sales} go={go} disabled={disabled} preview={preview} />}
       {!data.team && data.finance && <Queue kind="finance" rows={data.finance} go={go} disabled={disabled} preview={preview} />}
     </>}
@@ -222,7 +227,7 @@ export function DraftReview({ data, refreshing, reload, children }) {
   const panel = data.limit == null && !busy && !pending && !problem && !notice && !manual ? null : (
     <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
       <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
-        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews used today · Resets at midnight IST · {data.modelConfigured ? 'Local model configured with template fallback' : 'Templates only'}</p>}
+        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {data.modelConfigured ? 'Local model with template fallback' : 'Templates only'}</p>}
         {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
         {problem && <Err>{problem}</Err>}
         {notice && <p role="status">{notice}</p>}
@@ -243,10 +248,10 @@ export function DraftReview({ data, refreshing, reload, children }) {
   return <div ref={active} className="grid gap-3">{children({ preview, disabled, panel })}</div>;
 }
 
-export function OpsAssistants({ me, setting, go, onSaved, expand, onEnquiries }) {
+export function OpsAssistants({ me, setting, go, onSaved, expand, onEnquiries, children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (!setting || !['SUPER_ADMIN', 'SALES', 'BILLING'].includes(me?.role)) return null;
+  if (!setting || !['SUPER_ADMIN', 'SALES', 'BILLING'].includes(me?.role)) return children || null;
   async function toggle() {
     setBusy(true);
     setError('');
@@ -258,11 +263,10 @@ export function OpsAssistants({ me, setting, go, onSaved, expand, onEnquiries })
       setBusy(false);
     }
   }
-  return <>
-    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} onEnquiries={onEnquiries} expand={me.role === 'SUPER_ADMIN' ? expand : undefined} />}
+  const controls = <div className="ai-controls">
     <Panel title="Internal Ops assistants">
       <div className="grid gap-2">
-        <p className="ws-card-blurb">The team flags urgent work and prepares Sales and Finance wording every 15 minutes. You review drafts and decide who to contact. Nothing is sent automatically.</p>
+        <p className="ws-card-blurb">Checks every 15 minutes while the server is awake. Drafts require your approval.</p>
         <div className="flex items-center gap-3">
           <span className={setting.open ? 'ws-pill ws-pill--ok' : 'ws-pill'}>{setting.open ? 'Enabled' : 'Off'}</span>
           {me.role === 'SUPER_ADMIN' && <button type="button" className={setting.open ? quiet : primary} disabled={busy} onClick={toggle}>
@@ -272,6 +276,13 @@ export function OpsAssistants({ me, setting, go, onSaved, expand, onEnquiries })
         <Err>{error}</Err>
       </div>
     </Panel>
-
+    {children}
+  </div>;
+  return <>
+    {setting.open && !busy && !error && <Assistants key={me.role + setting.updatedAt} go={go} onEnquiries={onEnquiries} expand={me.role === 'SUPER_ADMIN' ? expand : undefined} />}
+    {setting.open && me.role === 'SUPER_ADMIN' ? <details className="ai-settings">
+      <summary><Settings2 size={16} aria-hidden="true" />Team settings</summary>
+      {controls}
+    </details> : controls}
   </>;
 }

@@ -42,7 +42,7 @@ it('prioritises urgent tickets and opens the right account for a reviewed follow
   expect(await screen.findByText('Company setup pending')).toBeVisible();
   expect(screen.queryByText('Declined trial')).toBeNull();
   expect(screen.getByText('Next')).toBeEnabled();
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Duplicate records' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'What did the customer report?' }), { target: { value: 'Duplicate records' } });
   expect(screen.getByText(/Pause the retry/)).toBeVisible();
 });
 
