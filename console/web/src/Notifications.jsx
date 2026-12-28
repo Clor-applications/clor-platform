@@ -86,6 +86,8 @@ export default function Notifications({ notifications, go }) {
     {!error && data ? <>
       {data.preview && <Notice>Practice only. These are examples. Do not contact clients or staff about them.</Notice>}
       {data.incomplete && <Notice>Some updates are missing. Refresh and check Monitoring &amp; fixes and Releases before giving an all-clear.</Notice>}
+      {!data.preview && rows.some(row => row.active || row.kind === 'INCIDENT') &&
+        <a className="con-link" href="/monitoring?focus=duty" onClick={follow('/monitoring?focus=duty')}>Who is on duty? <ArrowRight size={14} aria-hidden="true" /></a>}
       {events.length > 0 && <p className="con-quiet">Reading a notice only changes its New label on this browser. It leaves incidents open and approvals pending.</p>}
       {events.length ? <ul className="con-notification-list">{rows.map(({ id, kind, incidentId, alarmState, title, at, href, first, impact, support, next, active }) => {
         const { icon: Icon, tone, label: type } = Object.hasOwn(TYPES, kind) ? TYPES[kind] : { icon: Bell, tone: 'warn', label: 'Update' };

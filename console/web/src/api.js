@@ -135,6 +135,8 @@ export const api = {
   explore: () => call('GET', '/explore'),
   exploreRepository: (revision = 'main') => call('GET', `/explore/repository?${new URLSearchParams({ revision })}`),
   exploreFile: (path, revision) => call('GET', `/explore/file?${new URLSearchParams({ path, revision })}`),
+  duty: () => call('GET', '/monitoring/duty'),
+  changeDuty: body => call('POST', '/monitoring/duty', body),
   incidents: () => call('GET', '/monitoring/incidents'),
   findTicket: code => call('POST', '/monitoring/ticket-lookup', { code }),
   supportReport: (handover, incidentId) => call('POST', '/monitoring/support-report', { handover, incidentId }),

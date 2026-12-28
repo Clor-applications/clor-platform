@@ -83,6 +83,9 @@ The integrated review on top of bea4460c includes #752 through #771 and #775 thr
 
 ## Acceptance checklist
 
+- [x] **Console duty schedule, local checks on 28 December.** [Who is on duty?](../qa/console-first-shift.md#who-is-on-duty) An Owner reviewed coverage in India time. A Viewer opened the contact from Notifications. Losing access moved the instruction to the backup. A failed read hid the previous name. A dropped cancellation reply triggered a fresh check and no repeat write. Local browser tests used real Console routes with in-memory staff and simulated GitHub and cloud responses at five widths. Automated accessibility checks at 390 and 1440 pixels covered six states. All 658 Console web and 154 service tests passed, including concurrent scheduling in temporary PostgreSQL. The migration runner applied all four files and a repeat ran none.
+- [ ] **Hosted shift coverage.** Review the change and verify the independent Console database, service and web versions in order. Have an authorised owner confirm real coverage. Observe a new Viewer at handover, with the approved contact method and fallback. No outbound alert delivery or operator acknowledgement was tested.
+
 For every row, verify role restrictions, keyboard and mobile layouts, empty results, loading, unavailable data and recovery. Respect company and branch scope on every read, action and export. Use disposable data for actions with side effects.
 
 - [ ] **Console for a new operator.** A first-time viewer can locate an alert, explain its possible customer impact, identify the owner, prepare a safe handover and check recovery. Every page has plain-language help. Confirm the experience with a non-technical operator.

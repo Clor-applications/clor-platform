@@ -60,7 +60,7 @@ export const guides = {
     access: {
       VIEWER: 'Copy the issue brief for Support. Ask an engineer to look up a request or update the incident.',
       ENGINEER: 'You can look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
-      OWNER: 'You can look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
+      OWNER: 'You can schedule an engineer and backup, look up a request, link a support report and update an incident. Check the reference and client consent before linking.',
     },
     impact: 'Closing an incident signals recovery to staff. Check every linked case with Support first. If one client still cannot finish, keep the incident open.',
     goal: 'Investigate a client problem',
