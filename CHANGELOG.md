@@ -92,6 +92,13 @@ API revision `aws:f1b68e5`. Previous release `rel-d7153fd` (roll back there).
 - #713 Record filed GST returns with proof in the Compliance add-on
 - #712 Stop Books redrawing itself when an update changed nothing
 
+## rel-d7153fd - 2026-12-23
+
+API revision `aws:d7153fd`. Previous release `rel-dbdb268` (roll back there).
+
+- #709 Preserve keyboard focus when invitation pages load
+- #708 Upgrade Admin Centre, Ops and Console workflows and operator guidance
+
 ## rel-c5f4968 - 2026-12-09
 
 API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).
