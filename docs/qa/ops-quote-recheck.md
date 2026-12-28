@@ -38,6 +38,18 @@ Use the disposable trial and a 40% discount for two months on the ₹900 plan. K
 
 The earlier deadline applies to new requests. Previously stored requests retain their deadline. If the offer changes later, use Approvals to withdraw an unusable pending request and agree the new terms. Publish the service before the web app.
 
+## Can Sales still use the last place?
+
+Sales checks before each quote. Billing controls the terms. A price preview and a saved quote leave the place available to someone else. The final subscription check decides who receives it.
+
+1. In a disposable environment, publish a sample Books Starter plan for ₹300 per month with GST off. Create WINTER15 for 15% off the first two monthly bills. Give it a limit of two, with one already taken. Add a paused code and more than 300 newer archived codes. Use separate Sales and Billing sign-ins.
+2. In Ops → Offers, refresh. Find the older code under **In force**. Check the remaining place and the cutoff in India time. A last day of 29 December in UTC means use it before 5:30 am on 30 December in India. Compare with the editor. Search for the paused offer from another tab. Follow the matching count to **Paused**. Check that a preview is unavailable. Clear the search and page through **Over**.
+3. Interrupt a refresh. The previous offer and preview should be absent until a successful retry. Choose **Try again** and preview WINTER15. Verify ₹255 per month, ₹300 after the offer, one place still available and no subscription change.
+4. With Billing A, open **Pause**. With Billing B, change the name and save. Confirming the old pause should leave the new offer active. Close the review, refresh and compare. Repeat with a price change on an unused code and with an archive request. For simultaneous edits to one version only one may succeed. Sales and read-only operators cannot change an offer.
+5. In Console, ask a new Viewer to find “offer changed”. Have them explain **Changed while saving** and **In force**, then prepare a Billing note. Keep customer details, search text and codes out of the handover. Ask separately about a double charge and a different company's records. Those issues take priority.
+
+Publish the platform service before Ops. Staff should reload previously open tabs before editing. The previous web client cannot send the time of the reviewed change. Verify the Console release separately. Use approved practice records for hosted checks and never change a live promotion as a test.
+
 ## Release and recovery
 
 Review after #662. Release the API before the web client. There is no new migration. The earlier API can refuse a comparison for an expired quote or unavailable offer. If the comparison is incorrect, pause conversions and restore the previous client and API. Review any completed sale with Billing using the account code and audit log. Reverting the software does not reverse a subscription.

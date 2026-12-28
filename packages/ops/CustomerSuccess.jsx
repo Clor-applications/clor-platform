@@ -52,7 +52,7 @@ function Portfolio({ view, go }) {
         </div>
       </div>;
     })}
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       {page > 0 && <button type="button" className={quiet} onClick={() => setPage(page - 1)}>Previous</button>}
       {more && <button type="button" className={quiet} onClick={() => setPage(page + 1)}>Next</button>}
       <button type="button" className={quiet} onClick={reload}>Refresh accounts</button>
@@ -66,7 +66,7 @@ export function CustomerSuccess({ go }) {
   return <>
     <Panel title="Customer success">
       <div className="grid gap-3">
-        <p className="ws-card-blurb">Priorities use sign-ins, payment status and open support tickets. Review the source before contacting anyone.</p>
+        <p className="ws-card-blurb">Priorities use sign-ins, payment status and open support tickets. Check the current owner, any promised call and contact preferences before reaching out.</p>
         <div className="flex flex-wrap gap-2">
           {Object.entries(views).map(([key, name]) => <button key={key} type="button" className={view === key ? 'ws-btn ws-btn--primary ws-btn--small' : quiet}
             aria-pressed={view === key} onClick={() => setView(key)}>{name}</button>)}

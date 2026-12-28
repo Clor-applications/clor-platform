@@ -1,3 +1,4 @@
+import type { Offer, Prisma } from '../generated/platform/index.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { changedPrice, checkQuote, expired, priceTerms, quoteExpiry, type SavedQuote } from '../services/ops/demoQuotes.js';
@@ -65,7 +66,7 @@ const fail = (res: any, e: unknown) => {
 
 /* ------------------------------------------------------------------ offers */
 
-export function offerStatus(o: DealOffer, now = new Date()) {
+export function offerStatus(o: Pick<Offer, 'archivedAt' | 'pausedAt' | 'endsAt' | 'maxRedemptions' | 'redemptions' | 'startsAt'>, now = new Date()) {
   if (o.archivedAt) return 'archived';
   if (o.pausedAt) return 'paused';
   if (o.endsAt && o.endsAt <= now) return 'ended';
@@ -99,7 +100,7 @@ const newOffer = offerFields.extend({
   maxRedemptions: offerFields.shape.maxRedemptions.default(null),
 });
 
-const offerShape = (o: any, now = new Date()) => ({
+const offerShape = (o: Offer, now = new Date()) => ({
   id: o.id,
   code: o.code,
   name: o.name,
@@ -113,6 +114,7 @@ const offerShape = (o: any, now = new Date()) => ({
   endsAt: o.endsAt,
   maxRedemptions: o.maxRedemptions,
   redemptions: o.redemptions,
+  updatedAt: o.updatedAt,
   status: offerStatus(o, now),
   words: offerWords(o),
   createdAt: o.createdAt,
@@ -128,16 +130,73 @@ function offerChecks(v: { kind: string; value: number; startsAt: Date; endsAt: D
   return null;
 }
 
+const offerQuery = z.object({
+  tab: z.enum(['active', 'scheduled', 'paused', 'over']).optional(),
+  q: z.string().trim().max(100).default(''),
+  page: z.coerce.number().int().min(0).max(1000000).default(0),
+}).strict();
+
+async function offerPage(db: PlatformDb, { tab, q, page }: z.infer<typeof offerQuery>) {
+  const now = new Date();
+  // Match offerStatus precedence even for a paused offer past its end or limit.
+  const open = { archivedAt: null, pausedAt: null };
+  const current = { ...open, OR: [{ endsAt: null }, { endsAt: { gt: now } }] };
+  const limit = db.offer.fields.maxRedemptions;
+  const available = { ...current, AND: [{ OR: [{ maxRedemptions: null }, { redemptions: { lt: limit } }] }] };
+  const states = {
+    archived: { archivedAt: { not: null } },
+    paused: { archivedAt: null, pausedAt: { not: null } },
+    ended: { ...open, endsAt: { lte: now } },
+    'used-up': { ...current, maxRedemptions: { not: null }, redemptions: { gte: limit } },
+    scheduled: { ...available, startsAt: { gt: now } },
+    active: { ...available, startsAt: { lte: now } },
+  } satisfies Record<ReturnType<typeof offerStatus>, Prisma.OfferWhereInput>;
+  const match = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+  const search = q ? { OR: [{ code: match }, { name: match }] } : {};
+  const counts = Object.fromEntries(await Promise.all(Object.entries(states).map(async ([status, where]) =>
+    [status, await db.offer.count({ where: { AND: [search, where] } })] as const)));
+  const filter = tab === 'over' ? { OR: [states.ended, states['used-up'], states.archived] } : tab ? states[tab] : {};
+  // Older clients request one mixed list. The tabbed client pages within a state.
+  const pageSize = tab ? 25 : 300;
+  const total = tab === 'over' ? counts.ended + counts['used-up'] + counts.archived
+    : tab ? counts[tab] : Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const index = Math.min(page, Math.max(0, Math.ceil(total / pageSize) - 1));
+  const rows = await db.offer.findMany({
+    where: { AND: [search, filter] }, skip: index * pageSize, take: pageSize,
+    orderBy: tab === 'active' ? [{ endsAt: { sort: 'asc', nulls: 'last' } }, { code: 'asc' }]
+      : tab === 'scheduled' ? [{ startsAt: 'asc' }, { code: 'asc' }] : [{ createdAt: 'desc' }, { id: 'asc' }],
+  });
+  return { offers: rows.map(o => offerShape(o, now)), counts, total, page: index, pageSize, checkedAt: now };
+}
+
 opsDealsRouter.get('/ops/offers', (req, res) =>
   outsideTenant('ops: offers', async () => {
-    const [rows, book] = await Promise.all([platformPrisma.offer.findMany({ orderBy: { createdAt: 'desc' }, take: 300 }), publishedBook()]);
-    const now = new Date();
-    const offers = rows.map((o) => offerShape(o, now));
-    const counts: Record<string, number> = { active: 0, scheduled: 0, paused: 0, ended: 0, 'used-up': 0, archived: 0 };
-    for (const o of offers) counts[o.status] += 1;
-    res.json({ offers, counts, plans: (book?.plans || []).map((p) => ({ code: p.code, name: p.name })) });
+    const query = offerQuery.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Check the offer search and page.' });
+    const [result, book] = await Promise.all([
+      platformPrisma.$transaction(db => offerPage(db, query.data), { isolationLevel: 'RepeatableRead' }),
+      publishedBook(),
+    ]);
+    res.json({ ...result, plans: (book?.plans || []).map((p) => ({ code: p.code, name: p.name })) });
   }),
 );
+
+const offerReview = z.string().datetime().optional();
+const changedOffer = 'This offer changed while you were reviewing it. Close this panel, refresh offers and check the current terms before trying again.';
+
+// Older clients omit reviewedAt. Always protect the interval between validation
+// and writing, including a concurrent redemption that locks the price.
+async function updateOffer(was: Offer, data: Prisma.OfferUpdateInput) {
+  try {
+    return await platformPrisma.offer.update({
+      where: { id: was.id, updatedAt: was.updatedAt, redemptions: was.redemptions, archivedAt: null },
+      data: { ...data, updatedAt: new Date(Math.max(Date.now(), was.updatedAt.getTime() + 1)) },
+    });
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'P2025') return null;
+    throw error;
+  }
+}
 
 opsDealsRouter.post('/ops/offers', ...BILLING, (req, res) =>
   outsideTenant('ops: make an offer', async () => {
@@ -176,9 +235,10 @@ opsDealsRouter.patch('/ops/offers/:id', ...BILLING, (req, res) =>
     const was = await platformPrisma.offer.findUnique({ where: { id: String(req.params.id) } });
     if (!was) return res.status(404).json({ error: 'No such offer.' });
     if (was.archivedAt) return res.status(409).json({ error: 'It is archived. Make a new one instead.' });
-    const p = offerFields.partial().extend({ reason: optionalReason }).safeParse(req.body);
+    const p = offerFields.partial().extend({ reason: optionalReason, reviewedAt: offerReview }).safeParse(req.body);
     if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Check the offer.' });
     const v = p.data;
+    if (v.reviewedAt !== undefined && v.reviewedAt !== was.updatedAt.toISOString()) return res.status(409).json({ error: changedOffer });
     const taken = was.redemptions > 0;
     const locked = (['code', 'kind', 'value', 'planCodes', 'periods', 'durationPeriods', 'startsOn'] as const).filter((k) => v[k] !== undefined && taken);
     if (locked.length) return res.status(409).json({ error: `${was.redemptions} ${was.redemptions === 1 ? 'customer has' : 'customers have'} taken it, so its price and rules stay. Change the name, last day or limit, or make a new offer.` });
@@ -192,23 +252,21 @@ opsDealsRouter.patch('/ops/offers/:id', ...BILLING, (req, res) =>
     if (problem) return res.status(400).json({ error: problem });
     if (v.maxRedemptions != null && v.maxRedemptions < was.redemptions) return res.status(400).json({ error: `${was.redemptions} have taken it already; the limit cannot be lower.` });
     if (v.code && v.code !== was.code && (await platformPrisma.offer.findUnique({ where: { code: v.code } }))) return res.status(409).json({ error: `${v.code} is taken. Choose another code.` });
-    const o = await platformPrisma.offer.update({
-      where: { id: was.id },
-      data: {
-        ...(v.code !== undefined ? { code: v.code } : {}),
-        ...(v.name !== undefined ? { name: v.name } : {}),
-        ...(v.description !== undefined ? { description: v.description || null } : {}),
-        ...(v.planCodes !== undefined ? { planCodes: [...new Set(v.planCodes)] } : {}),
-        ...(v.periods !== undefined ? { periods: [...new Set(v.periods)] } : {}),
-        ...(v.durationPeriods !== undefined ? { durationPeriods: v.durationPeriods } : {}),
-        ...(v.maxRedemptions !== undefined ? { maxRedemptions: v.maxRedemptions } : {}),
-        kind: next.kind,
-        value: next.value,
-        startsAt: next.startsAt,
-        endsAt: next.endsAt,
-        updatedByUserId: req.auth!.userId,
-      },
+    const o = await updateOffer(was, {
+      ...(v.code !== undefined ? { code: v.code } : {}),
+      ...(v.name !== undefined ? { name: v.name } : {}),
+      ...(v.description !== undefined ? { description: v.description || null } : {}),
+      ...(v.planCodes !== undefined ? { planCodes: [...new Set(v.planCodes)] } : {}),
+      ...(v.periods !== undefined ? { periods: [...new Set(v.periods)] } : {}),
+      ...(v.durationPeriods !== undefined ? { durationPeriods: v.durationPeriods } : {}),
+      ...(v.maxRedemptions !== undefined ? { maxRedemptions: v.maxRedemptions } : {}),
+      kind: next.kind,
+      value: next.value,
+      startsAt: next.startsAt,
+      endsAt: next.endsAt,
+      updatedByUserId: req.auth!.userId,
     });
+    if (!o) return res.status(409).json({ error: changedOffer });
     await audit(req, 'OFFER_CHANGED', {}, { code: o.code, offer: offerWords(o), ...(v.reason ? { reason: v.reason } : {}) }, { customerLog: false });
     res.json({ offer: offerShape(o) });
   }),
@@ -219,12 +277,16 @@ const offerStep = (action: 'pause' | 'resume' | 'archive') =>
     outsideTenant(`ops: ${action} an offer`, async () => {
       const was = await platformPrisma.offer.findUnique({ where: { id: String(req.params.id) } });
       if (!was) return res.status(404).json({ error: 'No such offer.' });
+      const review = offerReview.safeParse(req.body?.reviewedAt);
+      if (!review.success) return res.status(400).json({ error: 'Refresh offers and check the current terms.' });
+      if (review.data !== undefined && review.data !== was.updatedAt.toISOString()) return res.status(409).json({ error: changedOffer });
       if (was.archivedAt) return res.status(409).json({ error: 'It is archived already.' });
       if (action === 'pause' && was.pausedAt) return res.status(409).json({ error: 'It is paused already.' });
       if (action === 'resume' && !was.pausedAt) return res.status(409).json({ error: 'It is not paused.' });
       const now = new Date();
       const data = action === 'pause' ? { pausedAt: now } : action === 'resume' ? { pausedAt: null } : { archivedAt: now };
-      const o = await platformPrisma.offer.update({ where: { id: was.id }, data: { ...data, updatedByUserId: req.auth!.userId } });
+      const o = await updateOffer(was, { ...data, updatedByUserId: req.auth!.userId });
+      if (!o) return res.status(409).json({ error: changedOffer });
       const why = typeof req.body?.reason === 'string' && req.body.reason.trim() ? { reason: req.body.reason.trim().slice(0, 300) } : {};
       await audit(req, { pause: 'OFFER_PAUSED', resume: 'OFFER_RESUMED', archive: 'OFFER_ARCHIVED' }[action], {}, { code: o.code, ...why }, { customerLog: false });
       res.json({ offer: offerShape(o) });

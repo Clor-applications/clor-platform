@@ -201,6 +201,11 @@ it.each([
   ['check invoice status', 'client-invoice-email', 'invoices'],
   ['first invoice missing', 'client-first-invoice', 'customers'],
   ['new subscription interrupted', 'client-first-invoice', 'customers'],
+  ['offer changed while reviewing', 'staff-offer', 'offers'],
+  ['discount code missing in demo pricing', 'staff-offer', 'offers'],
+  ['one place left on offer', 'staff-offer', 'offers'],
+  ['offer paused but charged twice', 'client-payment', 'payments'],
+  ['offer changed and shows wrong company', 'client-privacy', 'tickets'],
   ['stalled trial quote', 'client-quote', 'demos'],
   ['no price book is published', 'staff-prices', 'demoPricing'],
   ['no published plan is available for demo quotes', 'staff-prices', 'demoPricing'],
@@ -951,4 +956,14 @@ it.each(['check branch access', 'no active branch assigned', 'app roles do not m
   expect(answer.advice.choices['Role at another branch']).toContain('Roles by branch');
   expect(answer.advice.choices['No warning']).toContain('exact task');
   expect(answer.verify).toContain('only the intended company');
+});
+
+it.each(['trial countdown', 'stopped trial email', 'no trial email', 'trial ended email', 'number of days left changed'])('offers safe trial history checks for %s', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  const [question] = operatorQuestions(query, screens);
+  expect(question).toMatchObject({ id: 'staff-trial-mail', destination: 'renewals', team: 'Billing' });
+  expect(question.advice.choices['Countdown changed']).toContain('Leave it stopped');
+  expect(question.advice.choices['After trial ends']).toContain('no advance warning');
+  expect(operatorQuestions('charged twice ' + query, screens)[0].id).toBe('client-payment');
+  expect(operatorQuestions('another company ' + query, screens)[0].id).toBe('client-privacy');
 });

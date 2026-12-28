@@ -5,7 +5,7 @@ import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { addDays, istDate } from '../utils/istDate.js';
 import { PaymentsError } from './providers.js';
 import { dueStep as invoiceStep, stepOffset } from './invoiceReminders.js';
-import { defaults, nextWindow, preferences, trialStep, trialSteps } from './reminderPolicy.js';
+import { defaults, nextWindow, preferences, trialCountdownExpired, trialRecipient, trialTemplate, trialStep, trialSteps } from './reminderPolicy.js';
 import { renewalCandidates } from './renewalCandidates.js';
 import { cycleFor, renewalPrices } from './renewalPricing.js';
 import { invoicing } from './invoicing.js';
@@ -58,10 +58,20 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
         status: 'ACCOUNT_CREATED', followUpAt: { not: null } },
       select: { id: true, accountId: true, followUpAt: true },
     }),
-    db.$queryRaw<Array<{accountId: string; status: string; sentAt: Date | null; createdAt: Date; attempts: number; nextAttemptAt: Date | null; templateKey: string}>>`
+    db.$queryRaw<Array<{accountId: string; status: string; sentAt: Date | null; createdAt: Date; attempts: number; nextAttemptAt: Date | null; templateKey: string; stoppedBecause: string | null}>>`
       SELECT r.* FROM unnest(${ids}::text[]) AS a(id)
       CROSS JOIN LATERAL (
-        SELECT "accountId",status,"sentAt","createdAt",attempts,"nextAttemptAt","templateKey" FROM "EmailOutbox"
+        SELECT "accountId",status,"sentAt","createdAt",attempts,"nextAttemptAt","templateKey",
+          CASE WHEN status='SUPPRESSED' AND "relatedType"='TrialReminder' THEN
+            CASE "lastError"
+              WHEN ${trialCountdownExpired} THEN 'TRIAL_COUNTDOWN'
+              WHEN 'This trial reminder is out of date.' THEN 'TRIAL_CHANGED'
+              WHEN 'The trial owner changed.' THEN 'TRIAL_OWNER'
+              WHEN 'The recipient stopped these reminders.' THEN 'TRIAL_PREFERENCE'
+              WHEN 'The account turned off these reminders.' THEN 'TRIAL_PREFERENCE'
+              WHEN 'The customer declined this follow-up.' THEN 'TRIAL_PREFERENCE'
+            END
+          END AS "stoppedBecause" FROM "EmailOutbox"
         WHERE "accountId"=a.id AND "templateKey" IN ('billing.trial_ending','billing.trial_ended','billing.renewal_invoice','billing.invoice_reminder','billing.invoice_overdue','billing.payment_failed')
         ORDER BY "createdAt" DESC LIMIT 5
       ) r`,
@@ -153,19 +163,28 @@ export async function renewalForCustomer(accountId: string, now = new Date()) {
     return nextWindow(candidate, pref) ?? candidate;
   };
   if (customer.trial && sub.trialEndsAt && pref.trials) {
+    const recipient = await trialRecipient(accountId);
+    if (!recipient) return { ...result, trialNotice: 'UNAVAILABLE' };
+    const stopped = await db.emailOptOut.findMany({ where: { email: recipient.email.trim().toLowerCase(),
+      templateKey: { in: ['billing.trial_ending', 'billing.trial_ended'] } }, select: { templateKey: true } });
     const end = sub.trialEndsAt;
     const prefix = sub.id + ':' + istDate(end) + ':';
     const sent = await db.emailOutbox.findMany({ where: { accountId, relatedType: 'TrialReminder', relatedId: { startsWith: prefix } },
       select: { relatedId: true } });
     const remaining = Math.min(Infinity, ...sent.map(m => Number(m.relatedId!.slice(prefix.length)) || 0));
+    let unavailable = false;
     for (const days of [...trialSteps, 0]) {
       const at = earliest(new Date(+end - days * 86400000));
       const step = trialStep(end, at);
       if (step && (step === 'ended' ? 0 : Number(step)) < remaining) {
-        result.dates.push(istDate(at));
-        break;
+        if (stopped.some(row => row.templateKey === trialTemplate(step))) {
+          unavailable = true;
+          continue;
+        }
+        return { ...result, dates: [istDate(at)], trialNotice: step === 'ended' ? 'ENDED' : 'ENDING' };
       }
     }
+    if (unavailable) return { ...result, trialNotice: 'UNAVAILABLE' };
   } else if (sub.status === 'active' && pref.renewals && reminders.on && reminders.since && inv?.status === 'ISSUED'
       && inv.dueDate && inv.issueDate && inv.issueDate >= new Date(reminders.since) && !inv.remindersOff && inv.reminderCount < reminders.cap) {
     const sent = await db.billingInvoiceSend.findMany({ where: { invoiceId: inv.id, auto: true, kind: 'REMINDER' }, select: { step: true } });

@@ -6,7 +6,7 @@ import { registerJob } from '../jobRegistry.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 import { DraftError, todayIST } from './support.js';
 import { recordOutcomes, recentCompletions, supervision } from './responsibilities.js';
-import { requireEnabled } from './opsDrafts.js';
+import { requireEnabled } from './internalAccess.js';
 
 const key = 'ops.ai.assignments';
 const responsibilityKey = 'ops.ai.responsibilities';
@@ -170,6 +170,41 @@ async function reconcile(command?: { actor: string; input: Command }) {
   }, { timeout: 15000 });
 }
 
+// Count the same open tasks as Delegate work without fetching history or
+// returning any company data. A stored task can outlive a refusal or opt-out.
+function currentTask(live: Map<string, Candidate>, task: Parameters<typeof identity>[0] & { dueAt: Date }) {
+  const match = live.get(identity(task));
+  return match && +match.dueAt === +task.dueAt ? match : null;
+}
+
+export async function assignmentRevision() {
+  const row = await db.platformSetting.findUnique({ where: { key }, select: { updatedAt: true } });
+  return row?.updatedAt.toISOString() ?? null;
+}
+
+export async function assignmentCounts(now: Date) {
+  const policy = await permissions(db);
+  const counts = { onboarding: 0, trial: 0, renewal: 0 };
+  const last = await db.platformSetting.findUnique({ where: { key: runKey }, select: { value: true } });
+  const at = typeof last?.value === 'string' ? Date.parse(last.value) : NaN;
+  const fresh = at >= +todayIST(+now) && at <= +now && +now - at < 30 * 60_000;
+  if (fresh && agents.some(a => policy.grants[a])) {
+    const [work, tasks] = await Promise.all([
+      eligible(db, now, policy.grants),
+      db.opsAiTask.findMany({
+        where: { closedAt: null, reviewedAt: null, OR: [{ watchingAt: null }, { escalatedAt: { not: null } }] },
+        select: { accountId: true, agent: true, cycle: true, reason: true, dueAt: true },
+      }),
+    ]);
+    const live = new Map(work.map(c => [identity(c), c]));
+    for (const task of tasks) {
+      const match = currentTask(live, task);
+      if (match) counts[match.agent]++;
+    }
+  }
+  return { revision: policy.revision, grants: policy.grants, counts, checkedAt: fresh ? at : null };
+}
+
 export async function assignmentReport() {
   const switchRevision = await requireEnabled();
   const now = new Date();
@@ -187,8 +222,8 @@ export async function assignmentReport() {
   if (await requireEnabled() !== switchRevision || (await permissions(db)).revision !== policy.revision) throw stale();
   const live = new Map(current.map(c => [identity(c), c]));
   const pending = tasks.flatMap(t => {
-    const c = live.get(identity(t));
-    if (t.closedAt || t.reviewedAt || !c || +c.dueAt !== +t.dueAt) return [];
+    const c = currentTask(live, t);
+    if (t.closedAt || t.reviewedAt || !c) return [];
     const { accountId, name, agent, cycle, reason, dueAt } = c;
     return [{ id: t.id, updatedAt: t.updatedAt, accountId, name, agent, cycle, reason, dueAt,
       watchingAt: t.watchingAt, escalateAt: t.escalateAt, escalatedAt: t.escalatedAt }];

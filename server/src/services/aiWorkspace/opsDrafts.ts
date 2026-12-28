@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
 import { changed, source, readTeam, candidates, exceptions, preparedQuestion } from './team.js';
 import { istDate } from '../../utils/istDate.js';
-import { switchState } from '../platformSwitches.js';
+import { requireEnabled } from './internalAccess.js';
 import { DraftError, todayIST } from './support.js';
 import { founderBrief } from './brief.js';
 import { localModel, suggest } from './localModel.js';
@@ -21,12 +21,6 @@ type Input = z.infer<typeof draftRequest>;
 const saved = draftRequest.extend({ digest: z.string(), revision: z.string() });
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const count = (operatorUserId: string) => ({ operatorUserId, action: created, at: { gte: todayIST() } });
-
-export async function requireEnabled() {
-  const setting = await switchState('opsCopilots');
-  if (!setting.open || !setting.updatedAt) throw new DraftError(403, 'Internal Ops assistants are off.');
-  return setting.updatedAt.toISOString();
-}
 
 export async function dashboard(operator: string, role: string) {
   const revision = await requireEnabled();
