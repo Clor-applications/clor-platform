@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useBeforeDeadline } from './useBeforeDeadline';
 import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { ArrowLeft, ArrowRight, Clock3, Pencil, RefreshCw, ShieldCheck, WandSparkles } from 'lucide-react';
@@ -73,23 +74,8 @@ function AgentCard({ agent, latest, go, enabled }) {
   </section>;
 }
 
-// A tab can stay open overnight. Recheck on wake as well as at the
-// server's cut-off, which can be earlier than the next report cycle.
 function useCurrentReport(report) {
-  const until = Date.parse(report?.expiresAt);
-  const subscribe = useCallback(update => {
-    if (!Number.isFinite(until) || until <= Date.now()) return () => {};
-    const timer = setTimeout(update, until - Date.now());
-    document.addEventListener('visibilitychange', update);
-    window.addEventListener('pageshow', update);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', update);
-      window.removeEventListener('pageshow', update);
-    };
-  }, [until]);
-  const current = useSyncExternalStore(subscribe, () => until > Date.now());
-  return current ? report : null;
+  return useBeforeDeadline(Date.parse(report?.expiresAt)) ? report : null;
 }
 
 function Summary({ agent, rows, enabled }) {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AiWorkspace } from './AiWorkspace';
 import { opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
@@ -199,3 +199,45 @@ it('answers follow-ups from the visible counts without dispatching or drafting',
   expect(opsAssignmentCommand).not.toHaveBeenCalled();
   expect(opsPreviewDraft).not.toHaveBeenCalled();
 });
+
+it('retires old trial counts on wake without hiding the recorded work or ranking it above current tickets', async () => {
+  const checked = Date.parse('2026-12-21T12:00:00+05:30');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(checked);
+  const history = { ...assignments, lastRun: new Date(checked).toISOString(),
+    report: assignments.report.map(r => r.agent === 'trial' ? { ...r, open: 10 } : r) };
+  opsAssignments.mockResolvedValue(history);
+  try {
+    render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+    await screen.findByLabelText('Ask your AI manager');
+    ask('Which is busiest, trials or support tickets?');
+    expect(report().getByRole('status')).toHaveTextContent('Trial follow-up · 10 open');
+    clock.mockReturnValue(checked + 30 * 60000);
+    act(() => window.dispatchEvent(new Event('pageshow')));
+    expect(report().getByRole('status')).toHaveTextContent('Among current checks only · Urgent tickets · 2 open');
+    expect(report().getByText(/Last recorded · 10 open/)).toBeVisible();
+    expect(report().queryByRole('button', { name: 'Open customer' })).toBeNull();
+    ask('Show trials');
+    expect(report().getByRole('status')).toHaveTextContent('Team checks overdue');
+    expect(report().getByRole('button', { name: 'Run selected checks' })).toBeEnabled();
+    expect(opsAssignmentCommand).not.toHaveBeenCalled();
+    opsAssignmentCommand.mockResolvedValueOnce({ ...assignments, lastRun: history.lastRun });
+    click('Run selected checks', report());
+    expect(await report().findByText(/1 open task\. No customer contacted/)).toBeVisible();
+    expect(report().getByText(/Team checks overdue/)).toHaveAttribute('role', 'status');
+    expect(report().getByText(/Last recorded · 1 open/)).toBeVisible();
+  } finally { clock.mockRestore(); }
+});
+
+it.each(['2026-12-21T23:59:00+05:30', '2026-12-22T00:05:00+05:30', 'invalid', null])(
+  'requires a current full check before recommending a task from %s', async lastRun => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-22T00:01:00+05:30'));
+    opsAssignments.mockResolvedValue({ ...assignments, lastRun });
+    try {
+      render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+      await screen.findByLabelText('Ask your AI manager');
+      ask('Show trials');
+      expect(report().getByRole('status')).toHaveTextContent('Team checks overdue');
+      expect(report().queryByText(/Start with/)).toBeNull();
+      expect(opsAssignmentCommand).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); }
+  });

@@ -56,6 +56,8 @@ function managerRow(key, { data, preview, disabled }, assignments, steps, go) {
   }
   if (!assignments.grants[key]) return { detail: 'Off · Enable in Delegate work to include this check.' };
   const totals = assignments.report.find(r => r.agent === key);
+  if (assignments.delayed) return { delegated: true,
+    detail: 'Last recorded · ' + totals.open + ' open.' };
   const task = assignments.open.find(t => t.agent === key);
   const [reason, , tab] = task ? steps[task.reason] : [];
   const stats = (totals.escalated ? totals.escalated + ' escalated · ' : '') +
@@ -80,6 +82,14 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   const { brief } = inbox.data;
   const hasMetrics = rows.some(r => r.count !== undefined && !r.delegated);
   const largest = plan?.view === 'largest' && largestQueue(rows);
+  const partial = rows.some(row => row.count === undefined);
+  const overdue = selected.length > 0 && assignments.delayed;
+  const headline = largest ? (partial ? 'Among current checks only · ' : '') + largest
+    : first ? 'Start with ' + names[first.key] + ' · ' + first.count + ' open'
+    : overdue ? 'Team checks overdue. Refresh before choosing a priority.'
+    : rows.every(r => r.count === undefined) ? 'These checks are off.'
+    : monitoring ? monitoring + ' with agents. Nothing for you to review.'
+    : 'No open items in the enabled queues shown.';
   async function ask(words) {
     if (busy || !words.trim()) return;
     setDone('');
@@ -102,7 +112,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
         const total = result.open.filter(t => selected.includes(t.agent)).length;
         const watched = result.watching?.filter(t => selected.includes(t.agent)).length ?? 0;
         setDone('Checked ' + selected.map(k => names[k]).join(', ') + '. ' +
-          (watched ? watched + ' with agents. ' : '') + total + ' open tasks. No customer contacted.');
+          (watched ? watched + ' with agents. ' : '') + total + (total === 1 ? ' open task.' : ' open tasks.') + ' No customer contacted.');
       }
     } finally { setRunning(false); }
   }
@@ -124,15 +134,15 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
     {plan?.error && <p role="status">{plan.error} No changes made.</p>}
     {rows.length > 0 && <div className="grid gap-2" aria-label="Manager report" role="region">
       <div className="flex flex-wrap gap-2 justify-between items-center">
-        <strong role="status">{largest || (first ? 'Start with ' + names[first.key] + ' · ' + first.count + ' open' :
-          rows.every(r => r.count === undefined) ? 'These checks are off.' : selected.length && assignments.delayed ? 'Team checks overdue. Run a fresh check.' : monitoring ? monitoring + ' with agents. Nothing for you to review.' : 'No open items in the enabled queues shown.')}</strong>
+        <strong role="status">{headline}</strong>
         <button className={quiet} type="button" disabled={busy} onClick={() => { setPlan(null); setDone(''); setQuery(''); }}>Clear report</button>
       </div>
       {plan.source && <span className="ws-item-sub">{plan.source}</span>}
       {first && plan.view === 'reason' && <p>{reasons[first.key]}</p>}
       {hasMetrics && <p className="ws-item-sub">Queue counts at {when(brief.current.at)} IST
         {plan.compare && (brief.morning ? ' · Compared with ' + when(brief.morning.at) : ' · Morning snapshot pending')}</p>}
-      {selected.length > 0 && <p className="ws-item-sub">Task activity today · IST · {assignments.delayed ? 'Team checks overdue' : 'Last full check ' + when(assignments.lastRun)}</p>}
+      {overdue ? <p className="ws-item-sub">For a full update, choose Review tasks, then Run checks now.</p>
+        : selected.length > 0 && <p className="ws-item-sub">Last full check {when(assignments.lastRun)} IST</p>}
       <ul className="ws-list">{rows.map(row => <li key={row.key} className="ws-item flex-wrap justify-between">
         <div className="min-w-0">
           <strong>{names[row.key]}{row.count !== undefined && ' · ' + row.count}</strong>

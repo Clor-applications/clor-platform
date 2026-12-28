@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { istDay } from '@ui/utils/dates';
+import { useBeforeDeadline } from './useBeforeDeadline';
 import useRequest from '@ui/components/ui/useRequest';
 import { AgentActivity, Escalations, Responsibilities } from './Responsibilities';
 import { TeamManager } from './TeamManager';
@@ -24,13 +26,17 @@ const steps = {
 const date = value => new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 const pageSize = 6;
 const interval = 15 * 60_000;
-function checkFreshness(data) {
-  return { ...data, delayed: !data.lastRun || Date.parse(data.lastRun) < Date.now() - 2 * interval };
+// Match the server's assignmentCounts cut-off, including the start of a new day in India.
+function fullCheckDeadline(lastRun) {
+  const at = Date.parse(lastRun);
+  if (!Number.isFinite(at) || at > Date.now()) return 0;
+  const midnight = Date.parse(istDay(at) + 'T00:00:00+05:30') + 86400000;
+  return Math.min(at + 2 * interval, midnight);
 }
-const loadAssignments = () => opsAssignments().then(checkFreshness);
 
 export function Assignments({ go, expanded, expand, inbox }) {
-  const { data, setData, error, reload, refreshing } = useRequest(loadAssignments, []);
+  const { data, setData, error, reload, refreshing } = useRequest(opsAssignments, []);
+  const current = useBeforeDeadline(fullCheckDeadline(data?.lastRun));
   const [automation, setAutomation] = useState(null);
   const [edits, setEdits] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +67,7 @@ export function Assignments({ go, expanded, expand, inbox }) {
     setNotice('');
     try {
       const result = await opsAssignmentCommand({ ...body, revision: data.revision });
-      setData(checkFreshness(result));
+      setData(result);
       setEdits(null);
       setAutomation(null);
       if (body.action === 'dispatch') return result;
@@ -96,14 +102,14 @@ export function Assignments({ go, expanded, expand, inbox }) {
     setNotice(sum('open') + ' open. ' + (sum('watching') ? sum('watching') + ' with agents. ' : '') + 'Today the team created ' + sum('created') + ' and closed ' + sum('closed') + '. You and other owners reviewed ' + sum('reviewed') + '.');
   }
 
-  const delayed = active && data.delayed;
+  const delayed = active && !current;
   const retry = conflict && <button type="button" className={quiet} onClick={() => {
     setEdits(null); setAutomation(null); setProblem(''); setConflict(false); reload();
   }}>Discard edits and reload</button>;
   if (!expanded) return <div className="ai-manager"><Panel title="AI manager">
     <Escalations open={data.open} go={go} steps={steps} />
     {inbox?.data.team && <TeamManager key={data.switchRevision + ':' + data.revision}
-      inbox={inbox} assignments={data} steps={steps} go={go} locked={locked} command={command} />}
+      inbox={inbox} assignments={{ ...data, delayed }} steps={steps} go={go} locked={locked} command={command} />}
     <Err>{problem}</Err>
     {retry}
     <div className="ai-task-summary">
