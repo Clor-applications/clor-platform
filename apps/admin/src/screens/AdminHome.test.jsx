@@ -220,6 +220,15 @@ describe('Home', () => {
     expect(openScreen).toHaveBeenCalledWith('billing');
   });
 
+  it('does not quote a free trial as a zero price after the trial', async () => {
+    api.getAccountOverview.mockResolvedValue({ plan: { name: 'Trial', inGoodStanding: true, limits: {} },
+      usage: {}, companies: [], runRate: { monthly: 0, unpriced: [] }, renewal: { status: 'trialing' } });
+    render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={vi.fn()} openApp={() => {}} />);
+    const sub = within(await screen.findByRole('region', { name: 'Plan' }));
+    expect(sub.getByText('Not priced yet')).toBeInTheDocument();
+    expect(sub.queryByText(/₹0/)).toBeNull();
+  });
+
   it('puts a trial about to end and an overdue CLOR invoice at the top', async () => {
     api.getAccountOverview.mockResolvedValue({ plan: { name: 'Growth', inGoodStanding: true, limits: {} }, usage: {}, companies: [], dataHealth: { status: 'none', issues: 0, sources: [], alerts: [] },
       runRate: { monthly: null, unpriced: ['payroll'] },

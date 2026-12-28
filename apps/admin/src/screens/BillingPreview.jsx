@@ -1,5 +1,5 @@
 import { dayText } from '@ui/utils/errorWords';
-import { trialEndLabel } from './adminHomeData';
+import { accountPlanStatus, trialTiming } from './adminHomeData';
 import { RenewalPanel } from './RenewalPanel';
 import React, { useEffect, useState } from 'react';
 
@@ -97,8 +97,9 @@ export default function BillingPreview() {
   const runRate = overview?.runRate || null;
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
-  const planStatus = renewal?.status || plan?.status;
-  const planWhen = renewal?.renewsAt ? `renews ${dayText(renewal.renewsAt)}` : renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dayText(renewal.endsAt)) : null;
+  const trial = renewal?.status === 'trialing';
+  const planStatus = accountPlanStatus(plan, renewal);
+  const planWhen = renewal?.renewsAt ? `renews ${dayText(renewal.renewsAt)}` : renewal?.endsAt ? (trial ? trialTiming(renewal) : 'ends ' + dayText(renewal.endsAt)) : null;
 
   return (
     <div className="ws ws-billing-plan">
@@ -144,8 +145,8 @@ export default function BillingPreview() {
                 <p className="ws-billing-plan-name">{overview?.plan?.name || plan?.name || 'Plan unavailable'}</p>
                 {plan ? (
                   <p className="ws-billing-note">
-                    {planStatus ? planWord(planStatus) : plan.inGoodStanding === false ? 'Needs attention' : 'Active'}
-                    {planWhen ? ` · ${planWhen}` : ''}
+                    {trial && planStatus === 'expired' && planWhen ? `Your trial ${planWhen}` :
+                      (planStatus ? planWord(planStatus) : 'Needs attention') + (planWhen ? ` · ${planWhen}` : '')}
                   </p>
                 ) : null}
                 {usage ? (
@@ -161,14 +162,16 @@ export default function BillingPreview() {
             <h2 className="ws-h2">Billing summary</h2>
             {billedTo ? <p className="ws-billing-note">Billed to {billedTo}</p> : null}
             <dl className="ws-billing-amounts">
-              {runRate?.periodAmount != null ? (
+              {trial && !runRate?.monthly && !runRate?.periodAmount ? (
+                <div><dt>After the trial</dt><dd>Ask Billing for a price</dd></div>
+              ) : runRate?.periodAmount != null ? (
                 <div>
-                  <dt>{runRate.interval === 'year' ? 'Per year' : 'Per month'}<span className="ws-billing-note">Plan and add-ons before GST</span></dt>
+                  <dt>{runRate.interval === 'year' ? 'Per year' : 'Per month'}{trial && ' after trial'}<span className="ws-billing-note">Plan and add-ons before GST</span></dt>
                   <dd>{inr(runRate.periodAmount)}</dd>
                 </div>
               ) : runRate ? (
                 <div>
-                  <dt>Per month<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
+                  <dt>{trial ? 'Monthly estimate after trial' : 'Per month'}<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
                   <dd>{runRate.monthly != null ? inr(runRate.monthly) : 'Not priced yet'}</dd>
                 </div>
               ) : null}

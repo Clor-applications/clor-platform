@@ -319,10 +319,10 @@ const listQuery = z.object({
   tag: z.string().trim().max(40).optional(),
   /* Trials works its list by the date each trial ends, soonest first; every other caller keeps newest first. */
   /* 'health': the customers doing worst first (services/opsAccountHealth.ts). */
-  sort: z.enum(['created', 'trialEnd', 'health']).optional(),
+  sort: z.enum(['created', 'trialEnd', 'decisionEnd', 'health']).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   /* Only trials that end in the next so many days: where Overview's "See all" lands. */
-  trialQuote: z.enum(['all', 'saved', 'expired', 'pending', 'none']).optional(),
+  trialQuote: z.enum(['all', 'saved', 'expired', 'pending', 'blocked', 'none']).optional(),
   endingWithin: z.coerce.number().int().min(1).max(90).optional(),
 });
 const PAGE = 25;
@@ -344,6 +344,9 @@ opsRouter.get('/ops/accounts', (req, res) =>
     const trialsOnly = status === 'trialing' || status === 'stalled' || status === 'ending';
     const trialList = trialsOnly || status === 'new-week';
     if (trialQuote && !trialsOnly) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
+    if (sort === 'decisionEnd' && trialQuote !== 'blocked' && trialQuote !== 'pending') {
+      return res.status(400).json({ error: 'Choose a pending quote or another plan change to sort by decision deadline.' });
+    }
     const where: any = {};
     if (tag) {
       const tagged = await platformPrisma.accountTag.findMany({ where: { tag: { equals: tag, mode: 'insensitive' } }, select: { accountId: true } });
@@ -454,7 +457,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
       const t = new Date(r.trialEndsAt).getTime();
       return t >= now && t <= now + days * DAY;
     };
-    const quotes = trialQuote ? await trialQuotes(rows.map(r => r.id)) : null;
+    const quotes = trialQuote ? await trialQuotes(rows.map(r => r.id), req.auth!.userId, res.locals.operatorRole) : null;
     if (quotes && trialQuote !== 'all') rows = rows.filter(r => (quotes.get(r.id)?.state ?? 'none') === trialQuote);
     // Apply contact refusals and health filters before counting and paging the follow-up queue.
     if (queue) {
@@ -468,6 +471,10 @@ opsRouter.get('/ops/accounts', (req, res) =>
     if (sort === 'trialEnd') {
       const ends = (r: (typeof rows)[number]) => (r.trialEndsAt ? new Date(r.trialEndsAt).getTime() : Number.POSITIVE_INFINITY);
       rows = [...rows].sort((a, b) => ends(a) - ends(b));
+    }
+    if (sort === 'decisionEnd' && quotes) {
+      const deadline = (id: string) => quotes.get(id)?.decision?.expiresAt.getTime() ?? Number.POSITIVE_INFINITY;
+      rows.sort((a, b) => deadline(a.id) - deadline(b.id) || a.id.localeCompare(b.id));
     }
     /* Worst first; among equals the list's own order (newest first) stays. */
     if (sort === 'health') rows = [...rows].sort((a, b) => healthRank(b.health) - healthRank(a.health));
@@ -539,7 +546,7 @@ opsRouter.get('/ops/accounts/:id', (req, res) =>
     const handlers = handlerIds.length ? await platformPrisma.user.findMany({ where: { id: { in: handlerIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const handlerName = new Map(handlers.map((u) => [u.id, u.fullName || u.email]));
     const quote = sub?.status === 'trialing' && !account.suspendedAt && canReviewTrialQuote(res.locals.operatorRole)
-      ? (await trialQuotes([id])).get(id) : undefined;
+      ? (await trialQuotes([id], req.auth!.userId, res.locals.operatorRole)).get(id) : undefined;
     res.json({
       trialQuote: quote,
       incidents: hitBy.map((i) => ({ id: i.id, title: i.title, kind: i.kind, impact: i.impact, state: i.state, startsAt: i.startsAt, owner: i.ownerUserId ? handlerName.get(i.ownerUserId) || null : null })),

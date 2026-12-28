@@ -614,7 +614,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
                       id="plan"
                       title="Plan"
                       label={renewal?.status === 'trialing' ? 'Each month after the trial' : 'Each month'}
-                      figure={runRate?.monthly != null ? rupees(runRate.monthly) : null}
+                      figure={runRate?.monthly != null && (runRate.monthly !== 0 || renewal?.status !== 'trialing') ? rupees(runRate.monthly) : null}
                       emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
                       note={[
                         plan.name,

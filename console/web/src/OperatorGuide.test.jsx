@@ -456,6 +456,8 @@ it('practises a first shift with feedback, a fresh start and no outgoing message
 
 it.each([
   ['demo quote did not save', 'Price or approval', 'Billing', 'demos'],
+  ['another plan change waiting on trial', 'Price or approval', 'Billing', 'demos'],
+  ['trial quote decision pending', 'Price or approval', 'Billing', 'demos'],
   ['free trial quote', 'Price or approval', 'Billing', 'demos'],
   ['demo pricing', 'Price or approval', 'Billing', 'demos'],
   ['quote shows wrong company', 'Wrong company', 'Support', 'tickets'],
@@ -807,6 +809,27 @@ it.each([
   ['trial not opening', 'client-trial'],
 ])('keeps the right escalation for "%s"', (query, id) => {
   expect(suggestedGuides(query)[0]).toBe(id);
+});
+
+it('keeps trial approvals separate from other plan decisions in the Billing handover', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-quote" />);
+  const status = screen.getByLabelText('What does the trial show in Ops?');
+  for (const [choice, advice] of [
+    ['Quote awaiting approval', /person who asked cannot approve/],
+    ['Another plan change', /Check other change/],
+    ['Deadline passed', /confirm whether it went through/],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(screen.getByRole('status', { name: 'Suggested next step' })).toHaveTextContent(advice);
+  }
+  expect(screen.getByRole('link', { name: /Open Demo requests in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('compare the saved quote');
+  expect(note).not.toMatch(/deadline passed|another plan change|quote awaiting approval|https:/i);
 });
 
 it('gives the Viewer a read-only plan check and a private Billing note', async () => {

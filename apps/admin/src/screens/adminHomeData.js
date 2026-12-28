@@ -67,8 +67,15 @@ const inDays = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`)
 // The server rounds remaining time up. Zero already means the trial ended.
 const trialEnded = renewal => renewal.daysLeft != null && renewal.daysLeft <= 0;
 const trialTime = renewal => dayTimeText(renewal.endsAt) + ' IST';
-export function trialEndLabel(renewal) {
-  return (trialEnded(renewal) ? 'trial ended ' : 'trial ends ') + trialTime(renewal);
+export function trialTiming(renewal) {
+  return (trialEnded(renewal) ? 'ended ' : 'ends ') + trialTime(renewal);
+}
+export const trialEndLabel = renewal => 'trial ' + trialTiming(renewal);
+
+// The app access tier can stay ACTIVE on a trial or overdue plan.
+export function accountPlanStatus(plan, renewal) {
+  if (renewal?.status === 'trialing' && trialEnded(renewal)) return 'expired';
+  return renewal?.status || plan?.status || (plan?.inGoodStanding ? 'active' : null);
 }
 
 /** What the subscription itself needs said (server: subscriptionWatch). Lapsed is the plan line's, said once. */

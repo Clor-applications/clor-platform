@@ -196,6 +196,48 @@ it('preserves a trial search and quote status independently of sign-ups and open
   expect(api.accounts).toHaveBeenLastCalledWith({ status: 'trialing', sort: 'trialEnd', page: 0, endingWithin: 7, trialQuote: 'all' });
 });
 
+it('separates a different change from quote approval and opens the linked request', async () => {
+  const go = vi.fn();
+  const trialQuote = { requestId: 'lead', state: 'blocked', validThrough: '2099-02-01',
+    decision: { expiresAt: '2099-01-01T20:30:00Z', mine: false, canDecide: false } };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  render(<Trials role="SALES" go={go} />);
+  fireEvent.change(screen.getByLabelText('Trial quote status'), { target: { value: 'blocked' } });
+  const check = await screen.findByRole('button', { name: 'Check other change' });
+  expect(api.accounts).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'decisionEnd', trialQuote: 'blocked', page: 0 }));
+  expect(screen.getByText(/2 Jan 2099.*2:00.*IST/)).toBeVisible();
+  expect(screen.getByText(/Ask Billing to review/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /View quote|Extend trial/ })).toBeNull();
+  fireEvent.click(check);
+  expect(go).toHaveBeenCalledWith('demos', { from: 'trials' }, 'lead');
+});
+
+it.each([
+  [true, false, /You asked.*another reviewer/],
+  [false, true, /You can review/],
+  [false, false, /Ask Billing to review/],
+])('explains a trial decision to the assigned role without offering approval %s %s', async (mine, canDecide, prompt) => {
+  const trialQuote = { requestId: 'lead', state: 'pending', validThrough: '2099-02-01',
+    decision: { expiresAt: '2099-01-01T20:30:00Z', mine, canDecide } };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  render(<Trials role={mine || canDecide ? 'BILLING' : 'SALES'} go={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Trial quote status'), { target: { value: 'pending' } });
+  expect(await screen.findByText(prompt)).toBeVisible();
+  expect(screen.getByText(/2 Jan 2099.*2:00.*IST/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  expect(api.accounts).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'decisionEnd', trialQuote: 'pending' }));
+});
+
+it('stops suggesting review when a deadline has passed and keeps the request available', async () => {
+  const trialQuote = { requestId: 'lead', state: 'pending', validThrough: '2099-02-01',
+    decision: { expiresAt: '2020-01-01T00:00:00Z', mine: false, canDecide: true } };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  render(<Trials role="BILLING" go={vi.fn()} />);
+  expect(await screen.findByText(/Check the latest decision/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'View quote' })).toBeVisible();
+  expect(screen.queryByText(/You can review/)).toBeNull();
+});
+
 it('shows Sales pending decisions without granting account controls and hides quote actions for Support', async () => {
   const trialQuote = { requestId: 'lead', state: 'pending', validThrough: '2099-01-01' };
   api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });

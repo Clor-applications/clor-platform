@@ -1615,6 +1615,14 @@ html[data-portal='ops'] #ops-main .ops-trial-quote .ws-item-sub {
 }
 html[data-portal='ops'] #ops-main .ops-trial-quote .ws-btn { margin: 0 !important; }
 @media (max-width: 849px) {
+  html[data-portal='ops'] #ops-main .ops-trial-table td.ops-stack-actions:has(.ops-trial-quote) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  html[data-portal='ops'] #ops-main .ops-trial-table .ops-trial-quote { display: contents; }
+  html[data-portal='ops'] #ops-main .ops-trial-table .ops-trial-quote .ws-item-sub { flex: 0 0 100%; }
   html[data-portal='ops'] #ops-main .ops-trial-quote .ws-btn,
   html[data-portal='ops'] #ops-main .ops-trial-tools :is(input, select) {
     height: auto !important;

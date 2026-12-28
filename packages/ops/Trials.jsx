@@ -42,13 +42,14 @@ const appsText = (codes = []) => APPS.filter(([k]) => codes.includes(k)).map(([,
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 const SIGNUP_STATE = { PENDING: ['Awaiting setup', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
-const QUOTES = { all: 'All trials', saved: 'Saved quote', pending: 'Decision pending', expired: 'Expired quote', none: 'No saved quote' };
+const QUOTES = { all: 'All trials', saved: 'Saved quote', pending: 'Quote awaiting approval', blocked: 'Another plan change', expired: 'Expired quote', none: 'No saved quote' };
 const FILTERS = { all: 'All sign-ups', PENDING: 'Pending', CONFIRMED: 'Activated', EXPIRED: 'Expired' };
 export function Trials({ role, openAccount, openSubscription = openAccount, ending = '', activity, views, go }) {
   const [action, setAction] = useState(null);
   const [view, setView] = useQueueView(views, 'trials', activity || ending, { onlyStalled: activity === 'stalled', page: 0, within: Number(ending) || 0, q: '', status: 'all', signupPage: 0 });
   const { page, onlyStalled, within, q, status, signupPage, search = '', quote = 'all' } = view;
   const showQuotes = may(role, 'SALES', 'BILLING');
+  const byDecision = showQuotes && (quote === 'pending' || quote === 'blocked');
   const filtered = Boolean(search.trim() || (showQuotes && quote !== 'all'));
   const change = useCallback(patch => setView(current => ({ ...current, ...patch })), [setView]);
   const [now, setNow] = useState(Date.now);
@@ -58,9 +59,9 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
   }, []);
   const { data: accounts, error: accountError, reload: loadAccounts } = useQueue(
     useCallback(() => opsAccounts({
-      status: onlyStalled ? 'stalled' : 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined,
+      status: onlyStalled ? 'stalled' : 'trialing', sort: byDecision ? 'decisionEnd' : 'trialEnd', page, endingWithin: within || undefined,
       ...(search.trim() && { q: search.trim() }), ...(showQuotes && { trialQuote: quote }),
-    }), [onlyStalled, page, within, search, showQuotes, quote]),
+    }), [onlyStalled, page, within, search, showQuotes, quote, byDecision]),
     'load the trials', search.trim() ? 250 : 0,
   );
   const { data: signups, error: signupError, reload: loadSignups } = useQueue(
@@ -117,6 +118,10 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
           <input type="checkbox" checked={onlyStalled} onChange={event => change({ onlyStalled: event.target.checked, page: 0 })} />
           Stalled trials only
         </label>
+        {byDecision && <p className="ws-card-blurb">
+          {quote === 'blocked' ? 'A different request is waiting. Check it before changing the saved quote.' : 'These quotes need a second reviewer.'}
+          {' '}Earliest decision deadline first. Times are in India.
+        </p>}
         {onlyStalled && <p className="ws-card-blurb">These trials started 7 to 30 days ago and are still open. Nobody signed in after the first 24 hours. Check Renewals before calling.</p>}
         {within ? (
           <p className="ws-card-blurb">
@@ -133,7 +138,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack ops-queue-table ops-trial-table">
-              <caption className="sr-only">Accounts on a free trial, soonest to end first</caption>
+              <caption className="sr-only">Accounts on a free trial, {byDecision ? 'earliest decision first' : 'soonest to end first'}</caption>
               <thead>
                 <tr>
                   <th>Account</th>

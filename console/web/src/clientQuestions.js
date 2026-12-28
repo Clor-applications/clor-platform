@@ -277,12 +277,21 @@ export const clientQuestions = [
   },
   {
     title: 'The price changed or a quote needs approval',
-    match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval)\b/,
+    match: /\b(price|prices|pricing|quote|quotes|quotation|discount|offer|coupon|cost more|deal approval|another plan change|check other change|trial decision pending)\b/,
     id: 'client-quote', label: 'Price or approval', team: 'Billing', workspace: 'Demo requests', destination: 'demos',
     caller: 'Which apps did you ask for? Was the quote for users, employees or companies? How many, and was the price monthly or yearly? Billing will check the amount and any discount.',
     first: 'A quote is a proposed price. It does not start a paid plan or take payment. An employee count can differ from the number of people who sign in. If the screen stopped responding, do not repeat the action or promise a discount.',
     contact: 'Ask Billing to check the company’s demo request in Ops. If the error is still open, use Check saved quote after saving a price or Check subscription status after starting a plan or asking for approval. Both checks only read the record. Look for Latest request for this quote. A different plan change may also be waiting.',
     verify: 'Wait for Billing to confirm the price with tax, offer end date, next price and whether the trial changed. A pending discount needs a separate reviewer in Ops. If the request was turned down, withdrawn, expired or not applied, ask Billing to review the decision before anyone tries again.',
+    advice: {
+      label: 'What does the trial show in Ops?',
+      hint: 'Ask Sales or Billing to check Trials. A Console role does not grant permission to approve a price.',
+      choices: {
+        'Quote awaiting approval': 'Read the deadline in India time. A second Billing reviewer or Ops owner must check this exact quote in Approvals. The person who asked cannot approve it.',
+        'Another plan change': 'Open the linked demo request and choose Check other change. A separate decision is holding up this account. Do not promise the discount or submit the quote again.',
+        'Deadline passed': 'Check the latest decision on the request. Ask Billing to confirm whether it went through, then recheck the current plan, price and offer before proceeding.',
+      },
+    },
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
@@ -594,7 +603,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-role')
     || matches.find(q => q.id === 'client-plan-check')
     || matches.find(q => q.id === 'staff-prices' || q.id === 'client-seats')
-    || (/\b(quote|quotes|quotation|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
+    || (/\b(quote|quotes|quotation|another plan change|check other change|trial decision pending|demo pric(?:e|ing)|trial pric(?:e|ing))\b/.test(words) && matches.find(q => q.id === 'client-quote'))
     || (renewalOfferWords.test(words) && matches.find(q => q.id === 'client-renewal'))
     || matches.find(q => q.id === 'client-inactivity');
   return priority ? [priority] : matches;

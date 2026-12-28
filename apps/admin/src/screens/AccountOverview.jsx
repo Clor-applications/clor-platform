@@ -13,6 +13,7 @@ import { inr } from './InvoiceDocument';
 import './workspace.css';
 import './ws-plan.css';
 import { planWord } from './planWords';
+import { accountPlanStatus, trialEndLabel } from './adminHomeData';
 import { errorWords } from '@ui/utils/errorWords';
 import { Button, FieldError } from '@ui/components/ui/Primitives';
 
@@ -158,7 +159,8 @@ function AccountOwners({ owners }) {
  * What the account pays a month. Never a figure that looks like an answer when
  * it is not one: if any line has no price, this says so and names the app.
  */
-function RunRate({ rate }) {
+function RunRate({ rate, trial }) {
+  if (trial && !rate?.monthly) return <p className="ws-card-blurb">Ask Billing for the price after the trial.</p>;
   if (!rate) return null;
   if (rate.monthly == null) {
     const apps = (rate.unpriced || []).map((a) => appName(a)).join(', ');
@@ -168,9 +170,12 @@ function RunRate({ rate }) {
       </p>
     );
   }
+  const label = trial ? 'Monthly estimate after trial'
+    : rate.interval === 'year' ? 'Monthly equivalent before GST'
+    : rate.periodAmount != null ? 'Per month before GST' : 'Cost each month';
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="ws-stat-note">Cost each month</span>
+      <span className="ws-stat-note">{label}</span>
       <span className="ws-stat-value num">{inr(rate.monthly)}</span>
     </div>
   );
@@ -237,13 +242,15 @@ function Security({ security }) {
           ? all === 1
             ? 'The one active person on the account.'
             : `All ${all} active people.`
-          : `${on} of ${all} active people. The rest sign in with a password alone.`}
+          : all === 1
+            ? 'The only active person has no authenticator set up.'
+            : `${on} of ${all} active people. The rest have no authenticator set up.`}
       </p>
     </Panel>
   );
 }
 
-export default function AccountOverview({ currentCompany, onOpenCompany = null }) {
+export default function AccountOverview({ currentCompany, onOpenCompany = null, openBilling }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState('');
   const [loading, setLoading] = useState(true);
@@ -297,6 +304,8 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
   const active = users.filter((u) => u.active).length;
   const limits = data?.plan?.limits || {};
   const plan = data?.plan;
+  const trial = data?.renewal?.status === 'trialing';
+  const planStatus = accountPlanStatus(plan, data?.renewal);
   const entities = data?.entities || null;
   const health = data?.dataHealth || null;
   const runRate = data?.runRate || null;
@@ -464,15 +473,19 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
                   <Panel title="Plan">
                     <div className="flex items-center justify-between gap-2">
                       <span className="ws-stat-value">{plan?.name || 'Plan not loaded'}</span>
-                      {plan?.inGoodStanding ? (
-                        <span className="ws-pill ws-pill--ok">Active</span>
-                      ) : (
-                        <span className="ws-pill ws-pill--neutral">{plan ? planWord(plan.status) : 'Not loaded yet'}</span>
-                      )}
+                      <span className={`ws-pill ${planStatus?.toLowerCase() === 'active' && plan?.inGoodStanding ? 'ws-pill--ok' : 'ws-pill--neutral'}`}>
+                        {planStatus ? planWord(planStatus) : plan ? 'Needs attention' : 'Not loaded yet'}
+                      </span>
                     </div>
+                    {trial && data.renewal.endsAt && <p className="ws-card-blurb">Your {trialEndLabel(data.renewal)}.</p>}
                     <LimitMeter label="Companies" used={companies.length} limit={limits.maxCompanies ?? null} />
                     <LimitMeter label="Users" used={active} limit={limits.maxUsers ?? null} />
-                    <RunRate rate={runRate} />
+                    <RunRate rate={runRate} trial={trial} />
+                    {openBilling && (
+                      <button type="button" className="ws-link" onClick={openBilling}>
+                        {trial ? 'Review plan & seats' : 'Check renewal price'}
+                      </button>
+                    )}
                   </Panel>
 
                   <section className="ws-section" aria-labelledby="ws-data">
