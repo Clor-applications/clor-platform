@@ -1,3 +1,4 @@
+import { nextPlanAmount, estimateFields } from '../services/ops/planEstimate.js';
 import { trialContacts } from '../services/ops/trialContacts.js';
 import { demoPricingStatus } from '../services/ops/demoPricing.js';
 import { homeStaffChecks } from '../services/ops/staffChecks.js';
@@ -935,7 +936,7 @@ opsRouter.get('/ops/home', (req, res) =>
     /* Round 55 (renewals B): paid periods ending in the next 30 days that will renew, soonest first, with the amount and when the customer last signed in. */
     const renewalsWhere = { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: { gte: at, lte: new Date(now + 30 * DAY) } };
     const [renewalRows, renewalsDue] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: renewalsWhere, orderBy: { currentPeriodEnd: 'asc' }, take: HOME_ITEMS, select: { accountId: true, currentPeriodEnd: true, billingInterval: true, periodAmount: true, listAmount: true, offerEndsAt: true } }),
+      platformPrisma.subscription.findMany({ where: renewalsWhere, orderBy: [{ currentPeriodEnd: 'asc' }, { accountId: 'asc' }], take: HOME_ITEMS, select: estimateFields }),
       platformPrisma.subscription.count({ where: renewalsWhere }),
     ]);
     const lastSeen = renewalRows.length
@@ -979,10 +980,11 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.subscription.count({ where: { status: 'cancelled', updatedAt: yesterdayIs } }),
     ]);
     const yesterday = { signUps, demos: demosYesterday, collected: collected.reduce((total, invoice) => total + (invoice.paidAmount ?? 0), 0), invoicesPaid: collected.length, lost };
-    const [titles, declined, askers] = await Promise.all([
+    const [titles, declined, askers, suspendedRenewals] = await Promise.all([
       customerTitles([...trialRows, ...invoiceRows, ...ticketRows, ...approvalRows, ...paymentRows, ...renewalRows, ...quietRows, ...stalledRows].map((r) => r.accountId)),
       declinedTrials([...trialRows, ...stalledRows]),
       approvalRows.length ? platformPrisma.user.findMany({ where: { id: { in: [...new Set(approvalRows.map((a) => a.requestedBy))] } }, select: { id: true, fullName: true, email: true } }) : [],
+      renewalRows.length ? platformPrisma.account.findMany({ where: { id: { in: renewalRows.map(r => r.accountId) }, suspendedAt: { not: null } }, select: { id: true } }) : [],
     ]);
     const asker = new Map(askers.map((u) => [u.id, u.fullName || u.email]));
     const customer = (accountId: string | null) => (accountId ? titles.get(accountId) || 'A customer' : null);
@@ -1014,7 +1016,7 @@ opsRouter.get('/ops/home', (req, res) =>
           renewsAt: r.currentPeriodEnd,
           interval: r.billingInterval,
           /* What the next period costs before GST: the list price once the offer has run out by then. */
-          amount: r.periodAmount == null ? null : r.offerEndsAt && r.currentPeriodEnd && r.offerEndsAt <= r.currentPeriodEnd ? (r.listAmount ?? r.periodAmount) : r.periodAmount,
+          amount: suspendedRenewals.some(a => a.id === r.accountId) ? null : nextPlanAmount(r, at),
           lastActiveAt: lastSeen.get(r.accountId) || null,
         })),
       },
