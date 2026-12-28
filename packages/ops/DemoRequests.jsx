@@ -309,6 +309,8 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
   const [error, setError] = useState('');
   const [check, setCheck] = useState(false);
   const reviewButton = useRef(null);
+  const reviewSave = confirmedAt => refresh({ request, outcome, next, note: note.trim(), confirmedAt });
+  const checkLatest = () => reviewSave();
   useEffect(() => { if (check) reviewButton.current?.focus(); }, [check]);
   const today = todayInIndia();
   const needsHandover = unavailable && (next || outcome === 'NO_ANSWER');
@@ -324,7 +326,7 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
       });
       if (callback?.id !== request.id || callback.outcome !== outcome || !(Date.parse(callback.updatedAt) > Date.parse(request.updatedAt))
         || (next ? istDay(callback.followUpAt) !== next : callback.followUpAt !== null)) throw new Error();
-      refresh(callWords[outcome] + ' saved. ' + (next ? 'Next call on ' + day(callback.followUpAt) + ' (India).' : 'No further call scheduled.'));
+      reviewSave(callback.updatedAt);
     } catch (err) {
       if (hostRejected(err)) {
         reloadTeam();
@@ -342,9 +344,9 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
     }
   };
   return (
-    <WsDrawer open busy={busy} dirty={!check && Boolean(outcome || note)} onClose={check ? () => refresh() : close}
+    <WsDrawer open busy={busy} dirty={!check && Boolean(outcome || note)} onClose={check ? checkLatest : close}
       title="Record call result" description={request.company + ' · ' + request.name}
-      actions={check ? <button ref={reviewButton} className="ws-btn ws-btn--primary" type="button" onClick={() => refresh()}>Check latest history</button>
+      actions={check ? <button ref={reviewButton} className="ws-btn ws-btn--primary" type="button" onClick={checkLatest}>Check latest history</button>
         : <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={!valid || busy} type="submit" form="ops-call">Save call result</Button>}>
       <form id="ops-call" className="grid gap-4 ops-schedule" onSubmit={submit}>
         {trialNotice(request.trialContact) && <p className="ws-notice"><strong>{trialNotice(request.trialContact)}</strong>. {callbackAdvice(request.trialContact)}</p>}
@@ -396,6 +398,24 @@ function sameHandover(expected, saved) {
     && (saved.demoMinutes ?? null) === (expected.demoMinutes ?? null);
 }
 
+// The same date or staff name is insufficient. Correlate the old version,
+// the committed event and the current booking without resending the write.
+function matchesCall({ request, outcome, next, note, confirmedAt }, { request: saved, history }) {
+  const status = request.status === 'NEW' && outcome === 'REACHED' ? 'CONTACTED' : request.status;
+  const followUpAt = next ? next + 'T00:00:00+05:30' : null;
+  if (!sameHandover({ ...request, status, followUpAt }, saved)) return false;
+  // A direct acknowledgement already identifies the write. Still make sure
+  // a newer edit has not replaced the date before showing it to staff.
+  if (confirmedAt) return confirmedAt === saved.updatedAt;
+  const event = history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
+  const detail = event?.detail;
+  return event?.mine === true && detail?.demoRequestId === request.id
+    && detail.reviewedAt === request.updatedAt && detail.savedAt === saved.updatedAt
+    && detail.previous === request.followUpAt && detail.at === saved.followUpAt
+    && detail.from === request.status && detail.to === status
+    && detail.outcome === outcome && (detail.note || '') === note;
+}
+
 export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests', openAccount, quote }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
@@ -418,6 +438,8 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const [saveError, setSaveError] = useState('');
   const [creating, setCreating] = useState(false);
   const [calling, setCalling] = useState(false);
+  const pendingCall = useRef(null);
+  const [callDraft, setCallDraft] = useState(null);
   const [receipt, setReceipt] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
@@ -445,10 +467,28 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         if (current !== generation.current) return;
         if (r?.request?.id !== id || !Array.isArray(r.history)) {
           setD(null);
+          pendingCall.current = null;
+          setCallDraft(null);
           setReceipt('');
           setCalling(false);
           setError('We could not confirm this demo request. Return to your list or try again.');
           return;
+        }
+        if (!handover.current) setReceipt('');
+        if (pendingCall.current) {
+          const draft = pendingCall.current;
+          if (matchesCall(draft, r)) {
+            pendingCall.current = null;
+            setCallDraft(null);
+            setReceipt((draft.confirmedAt ? callWords[draft.outcome] + ' saved. ' : 'Saved call checked. ' + callWords[draft.outcome] + '. ') +
+              (draft.next ? 'Next call on ' + day(draft.next) + ' (India).' : 'No further call scheduled.') +
+              (r.request.trialContact?.declined ? ' Trial follow-ups stopped. Only return a requested call.' : ''));
+            returnTo.current = confirmation;
+          } else {
+            setReceipt('');
+            setCallDraft(draft);
+            returnTo.current = history;
+          }
         }
         if (handover.current) {
           const expected = handover.current;
@@ -481,6 +521,8 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         if (current !== generation.current) return;
         if ([401, 403, 404].includes(e.status)) {
           setD(null);
+          pendingCall.current = null;
+          setCallDraft(null);
           setCalling(false);
           setReceipt('');
         }
@@ -520,7 +562,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const invalidSlot = scheduled && (!owner || !slot || (slotChanged && !(slotTime > Date.now())));
   const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || ownerChanged || followUp !== wasFollowUp);
   /* Leaving the page, or closing the tab, with a change not saved asks first. */
-  useUnsavedChanges(changed);
+  useUnsavedChanges(changed || Boolean(callDraft));
   const backButton = back && <div>
     <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
       <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
@@ -531,9 +573,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const mayCreate = may(role, 'SALES', 'BILLING');
 
-  const locked = saving || stale || refreshing || Boolean(error);
-  const contactUnavailable = refreshing || error || stale || saving;
+  const locked = saving || stale || refreshing || Boolean(error || callDraft);
+  const contactUnavailable = locked;
   const lastCall = d.history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
+  const otherCall = callDraft && !refreshing && !error && lastCall?.mine === false &&
+    lastCall.detail?.reviewedAt === callDraft.request.updatedAt && lastCall.detail?.demoRequestId === r.id;
   const save = async (e) => {
     e.preventDefault();
     if (invalidSlot || blockedHost || locked || !changed) return;
@@ -634,12 +678,12 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
             requestId={r.id} account={d.account} />}
           {closed && <div className="ws-notice grid gap-2">
             <div role="status">{contactUnavailable
-              ? refreshing ? 'Checking contact status…' : 'Contact status unavailable. Refresh this request before calling.'
+              ? refreshing ? 'Checking contact status…' : callDraft && !error ? 'Hold calls. Review the call result in What the team did.' : 'Contact status unavailable. Refresh this request before calling.'
               : <>
                 {trialNotice(r.trialContact) && <strong className="block">{trialNotice(r.trialContact)}</strong>}
                 {callbackAdvice(r.trialContact)}
               </>}</div>
-            {!error && !stale && <div><button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={locked || changed} onClick={load}>
+            {!error && !stale && !callDraft && <div><button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={locked || changed} onClick={load}>
               Check contact status
             </button></div>}
             {changed && <span>Save or undo your edits before refreshing.</span>}
@@ -676,9 +720,9 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         </div>
         <aside className="ws-side">
           <Panel title="Demo and follow-up">
-            {receipt && <p ref={confirmation} tabIndex={-1} role="status" className="ws-notice">{receipt}</p>}
+            {receipt && !error && !refreshing && <p ref={confirmation} tabIndex={-1} role="status" className="ws-notice">{receipt}</p>}
             {refreshing && <p role="status">Checking the latest history…</p>}
-            {lastCall && <p className="ws-card-blurb">Last result · {callWords[lastCall.detail.outcome]} · {lastCall.operatorName || 'Staff'} · {appointmentTime(lastCall.at)}</p>}
+            {!error && !refreshing && lastCall && <p className="ws-card-blurb">Last result · {callWords[lastCall.detail.outcome]} · {lastCall.operatorName || 'Staff'} · {appointmentTime(lastCall.at)}</p>}
             {r.followUpAt && r.status !== 'NOT_A_FIT' && <div className="grid gap-2 mb-4">
               <p><strong>{callTiming(r.followUpAt)}</strong> · {day(r.followUpAt)} (India)</p>
               {mayMove && <button className="ws-btn ws-btn--quiet" type="button" disabled={locked || changed || !r.updatedAt} onClick={() => setCalling(true)}>Record call result</button>}
@@ -693,7 +737,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               </div>
             ) : (
               <form className="grid gap-4 ops-schedule" onSubmit={save}>
-                <fieldset disabled={saving || refreshing || stale} className="grid gap-4 min-w-0 border-0 p-0 m-0">
+                <fieldset disabled={locked} className="grid gap-4 min-w-0 border-0 p-0 m-0">
                 {closed ? <div><DemoPill status={r.status} /></div> : <label className="grid gap-1">
                   <span className="text-sm font-semibold">Status</span>
                   <select className="ui-select" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -778,10 +822,28 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
               </form>
             )}
           </Panel>
-          <ExplorePanel id={r.id} pass={d.explore} allowSend={!declined && status !== 'NOT_A_FIT'} mayAct={mayMove && Boolean(r.email)} onChange={load} />
+          <ExplorePanel id={r.id} pass={d.explore} allowSend={!locked && !declined && status !== 'NOT_A_FIT'} mayAct={mayMove && Boolean(r.email)} onChange={load} />
           <Panel title="What the team did" labelledBy="demo-history-title">
             <div ref={history} tabIndex={-1} role="group" aria-labelledby="demo-history-title">
-              {d.history.length ? (
+              {callDraft && <div className="ws-notice grid gap-2 mb-3" style={{ overflowWrap: 'anywhere' }}>
+                <strong role="alert">{callDraft.confirmedAt ? 'The request changed after your save.' : 'Your call result is unconfirmed.'} Hold the call.</strong>
+                {refreshing ? <p>Checking the request. Nothing will be sent.</p>
+                  : error ? <p>History is unavailable. Keep your draft and check again.</p>
+                  : otherCall ? <p>{lastCall.operatorName || 'Another team member'} recorded a result for this call. Confirm who will call next before discarding your draft.</p>
+                  : <p>Compare your draft with the latest activity below. Check with the person responsible before recording anything again.</p>}
+                <p><strong>{callDraft.confirmedAt ? 'Your earlier result' : 'Your draft'}</strong> · {callWords[callDraft.outcome]} · {callDraft.next ? 'Next call on ' + day(callDraft.next) + ' (India)' : 'No further call scheduled'}</p>
+                {callDraft.note && <p style={{ whiteSpace: 'pre-wrap' }}>{callDraft.note}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="ws-btn ws-btn--quiet" disabled={refreshing} onClick={load}>Check again</button>
+                  <button type="button" className="ws-btn ws-btn--quiet" disabled={refreshing} onClick={() => {
+                    pendingCall.current = null;
+                    setCallDraft(null);
+                    returnTo.current = history;
+                    load();
+                  }}>{callDraft.confirmedAt ? 'Use latest request' : 'Discard draft and reload'}</button>
+                </div>
+              </div>}
+              {callDraft && (error || refreshing) ? null : d.history.length ? (
                 <ul className="ws-list">
                   {d.history.map((e) => (
                     <li key={e.id}>
@@ -815,10 +877,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         </aside>
       </div>
 
-      {calling && mayMove && <CallResult request={r} unavailable={unavailable} reloadTeam={reloadTeam} close={() => setCalling(false)} refresh={message => {
+      {calling && mayMove && <CallResult request={r} unavailable={unavailable} reloadTeam={reloadTeam} close={() => setCalling(false)} refresh={draft => {
+        pendingCall.current = draft;
+        setCallDraft(draft.confirmedAt ? null : draft);
         setCalling(false);
-        returnTo.current = message ? confirmation : history;
-        setReceipt(message || '');
+        setReceipt('');
         countsChanged();
         load();
       }} />}

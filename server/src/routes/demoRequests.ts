@@ -629,11 +629,18 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id/setup', requireOperatorRole('S
 opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
   outsideTenant('ops: one demo request', async () => {
     const id = String(req.params.id);
-    // Read the quote, its latest decision and any other blocking request from
-    // one snapshot. A client may be checking after losing a confirmation.
-    const { r, waiting, decision } = await platformPrisma.$transaction(async tx => {
-      const r = await tx.demoRequest.findUnique({ where: { id } });
-      if (!r?.quoteId || !r.quote || !r.accountId) return { r, waiting: null, decision: null };
+    // A lost response must be checked against the history for the same
+    // request version, including any change to the linked trial.
+    const { r, waiting, decision, events } = await platformPrisma.$transaction(async tx => {
+      const lead = await tx.demoRequest.findUnique({ where: { id } });
+      if (!lead) return { r: null, events: [], waiting: null, decision: null };
+      const [r] = await withContactChecks([lead], tx);
+      const events = await tx.operatorAuditEvent.findMany({
+        where: { detail: { path: ['demoRequestId'], equals: id } },
+        orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 50,
+        select: { id: true, operatorUserId: true, action: true, at: true, detail: true },
+      });
+      if (!r.quoteId || !r.quote || !r.accountId) return { r, events, waiting: null, decision: null };
       const now = new Date();
       const waiting = r.quoteConvertedAt ? null : await waitingFor(r.accountId, tx, now);
       const last = canReviewTrialQuote(res.locals.operatorRole) ? await tx.opsApproval.findFirst({
@@ -644,11 +651,10 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
       const decision = last && (!r.quoteConvertedAt || last.status === 'APPROVED') ? {
         id: last.id, requestedAt: last.createdAt, expiresAt: last.expiresAt, status: statusOf(last, now), decidedAt: last.decidedAt,
       } : null;
-      return { r, waiting, decision };
+      return { r, events, waiting, decision };
     }, { isolationLevel: 'RepeatableRead' });
     if (!r) return res.status(404).json({ error: 'No such request' });
     res.setHeader('Cache-Control', 'private, no-store');
-    const events = await platformPrisma.operatorAuditEvent.findMany({ where: { detail: { path: ['demoRequestId'], equals: id } }, orderBy: { at: 'desc' }, take: 50 });
     const people = await platformPrisma.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.operatorUserId))] } }, select: { id: true, fullName: true } });
     const who = new Map(people.map((p) => [p.id, p.fullName]));
     const account = r.accountId ? await platformPrisma.account.findUnique({ where: { id: r.accountId }, select: { id: true, name: true, code: true } }) : null;
@@ -660,8 +666,11 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
       expired: expired(saved.validThrough), pending: Boolean(waiting), approvalId: waiting?.id ?? null, decision,
       otherPending: Boolean(waiting && canReviewTrialQuote(res.locals.operatorRole) && waiting.id !== decision?.id) } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
-    const [withName] = await withContactChecks([r]);
-    res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
+    const history = events.map(e => ({
+      id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail,
+      ...(e.action === 'DEMO_CALLBACK_RECORDED' && { mine: e.operatorUserId === req.auth!.userId }),
+    }));
+    res.json({ request: shape(r), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history });
   }),
 );
 
@@ -698,6 +707,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
       if (!changed.count) return null;
       await audit(req, 'DEMO_CALLBACK_RECORDED', {}, {
         demoRequestId: id, outcome, previous: r.followUpAt, at: followUpAt, from: r.status, to: status, note: note || undefined,
+        reviewedAt: r.updatedAt.toISOString(), savedAt: updatedAt.toISOString(),
       }, { tx, customerLog: false });
       return { id, updatedAt, outcome, followUpAt, status };
     });

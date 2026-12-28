@@ -26,6 +26,18 @@ Use disposable staff accounts and leads. No real client needs to be contacted.
 3. Choose **Record call result**. **No answer** requires another date. **Spoke to client** can finish the callback or set another date. **No call needed** clears this callback only. Check the result in **What the team did**. The staff note must stay out of the filtered export. Check that the demo time, reminders, access and billing stay unchanged.
 4. Have a colleague change the date while the form is open. Also interrupt a reply after saving. Choose **Check latest history** before retrying. Confirm one entry per saved result and no messages sent. A read-only operator can check the result but cannot change it.
 
+## Check a call after an interrupted save
+
+Use a disposable request and a second authorised staff member. Leave outbound delivery off. Give the request an overdue callback, a booked demo and a linked trial with its own follow-up. Record the booking time and duration, both owners and both callback dates.
+
+1. Record **No answer**, a new date in India and a short staff note. Lose the response after the service saves it. Choose **Check latest history**. The original operator must see **Saved call checked** with the right date. Check that the entry appears once. A second check only reads the request.
+2. Open another callback in two sessions. Have a colleague save the same result, note and date first. The second operator should see who recorded it and their own draft beside the history. Check that email, phone and another save are unavailable. Compare the entries, agree who will call, then choose **Discard draft and reload**. The colleague’s result must remain.
+3. Fail the history read, then choose **Check again**. Retain the draft on a temporary failure. Remove the details if access is revoked. If an old history entry lacks the original version or the appointment was edited, keep the result unconfirmed.
+4. If the save was acknowledged but another edit replaced it before the refresh, verify the warning, compare the earlier date with the current one and choose **Use latest request**. Verify a stopped trial stays stopped. The call result must leave the booking and the trial follow-up untouched. Check the staff note stays out of the export.
+5. As a Console Viewer, search for **call result unconfirmed**. Choose **Another person recorded it**. Explain why a second call could upset the client and who will check the outcome. Prepare a note for Sales. The search text and client details must stay out of the copy. Verify no message was sent.
+
+Publish the service before the Ops update. Only new call entries record the request version before and after the change. Prior entries remain visible for manual review. Publish the Console guide separately.
+
 ## Release order
 
 Apply the additive platform migration `20270114090000_operator_demo_views` before the API. Verify the operator routes before publishing the shared web app. On rollback, restore the older web app first and leave the new table intact. Check an approved signed-in Sales user and a read-only user after publication.

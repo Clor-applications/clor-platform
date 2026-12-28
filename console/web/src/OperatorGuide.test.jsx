@@ -664,6 +664,19 @@ it('moves directly to help search and returns focus without leaving private text
   expect(input).toHaveValue('');
 });
 
+it.each(['call result unconfirmed', 'check latest history', 'saved call checked'])('explains how Sales can verify a lost callback result for %s', query => {
+  const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
+  expect(answer).toMatchObject({ id: 'client-demo', team: 'Sales', destination: 'demos' });
+  expect(answer.advice.hint).toContain('Check latest history');
+  expect(answer.advice.choices['Another person recorded it']).toContain('named colleague');
+  expect(answer.advice.choices['Result unconfirmed']).toContain('Check again');
+  expect(answer.advice.choices['Access lost']).toContain('authorised Sales lead');
+  expect(answer.advice.choices['Saved call checked']).toContain('Do not record it twice');
+  expect(answer.note).toContain('before another call');
+  expect(answer.verify).toContain('pause calls');
+  expect(answer.verify).toContain('owner and next date');
+});
+
 it('helps a first-time operator check a missed callback after trial setup', () => {
   const [answer] = operatorQuestions('waiting for a callback', Object.keys(guides).map(path => ({ path })));
   expect(answer.id).toBe('client-demo');

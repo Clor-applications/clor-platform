@@ -580,6 +580,22 @@ describe('Calls after account setup', () => {
     expect(api.set).not.toHaveBeenCalled();
   });
 
+  it('holds an acknowledged call when a later edit replaced the saved date before refresh', async () => {
+    const save = await start('NO_ANSWER');
+    fireEvent.change(screen.getByLabelText('Next call (India)'), { target: { value: '2099-03-01' } });
+    api.call.mockResolvedValue({ callback: { id: linked.id, updatedAt: '2026-01-03T12:00:00Z',
+      followUpAt: '2099-02-28T18:30:00Z', outcome: 'NO_ANSWER' } });
+    api.one.mockResolvedValue({ request: { ...linked, updatedAt: '2026-01-03T12:01:00Z', followUpAt: '2099-03-04T18:30:00Z' }, history: [] });
+    fireEvent.click(save);
+    expect(await screen.findByText(/request changed after your save/)).toBeVisible();
+    expect(screen.queryByText(/No answer saved/)).toBeNull();
+    expect(screen.queryByRole('link', { name: asha.email })).toBeNull();
+    expect(screen.getByLabelText('Follow up on')).toHaveValue('2099-03-05');
+    fireEvent.click(screen.getByRole('button', { name: 'Use latest request' }));
+    expect(await screen.findByRole('link', { name: asha.email })).toBeVisible();
+    expect(api.call).toHaveBeenCalledOnce();
+  });
+
   it.each([409, 503, 0])('checks a changed or uncertain result before another attempt (%s)', async status => {
     const save = await start('REACHED');
     if (status) api.call.mockRejectedValue({ status });
@@ -592,6 +608,54 @@ describe('Calls after account setup', () => {
     expect(api.call).toHaveBeenCalledTimes(1);
     expect(api.one).toHaveBeenCalledTimes(2);
   });
+
+  it.each(['saved', 'offline', 'different person', 'old record', 'another edit', 'note', 'date', 'booking', 'owner', 'outcome', 'no evidence'])(
+    'checks the exact result after an interrupted callback without calling again (%s)', async mode => {
+      const save = await start('NO_ANSWER');
+      fireEvent.change(screen.getByLabelText('Next call (India)'), { target: { value: '2099-03-01' } });
+      fireEvent.change(screen.getByLabelText('Staff note (optional)'), { target: { value: '  After lunch  ' } });
+      const saved = { ...linked, updatedAt: '2026-01-04T11:00:00Z', followUpAt: '2099-02-28T18:30:00.000Z' };
+      const detail = { demoRequestId: linked.id, from: linked.status, to: linked.status, reviewedAt: linked.updatedAt, savedAt: saved.updatedAt,
+        previous: linked.followUpAt, at: saved.followUpAt, outcome: 'NO_ANSWER', note: 'After lunch' };
+      const event = { id: 'call', mine: true, action: 'DEMO_CALLBACK_RECORDED', at: saved.updatedAt, detail, operatorName: 'Ravi Sales' };
+      if (mode === 'different person') event.mine = false;
+      if (mode === 'old record') delete detail.reviewedAt;
+      if (mode === 'another edit') saved.updatedAt = '2026-01-04T11:10:00Z';
+      if (mode === 'note') detail.note = 'Check first';
+      if (mode === 'date') saved.followUpAt = '2099-03-01T18:30:00Z';
+      if (mode === 'booking') saved.demoMinutes = 60;
+      if (mode === 'owner') saved.assignedToUserId = 'u-new';
+      if (mode === 'outcome') detail.outcome = 'REACHED';
+      api.call.mockRejectedValue({ status: 503 });
+      if (mode === 'offline') api.one.mockRejectedValueOnce(new Error('offline'));
+      api.one.mockResolvedValue({ request: saved, history: mode === 'no evidence' ? [] : [event] });
+      fireEvent.click(save);
+      fireEvent.click(await screen.findByRole('button', { name: 'Check latest history' }));
+      if (mode === 'offline') {
+        expect(await screen.findByText(/Contact status unavailable/)).toBeVisible();
+        expect(screen.queryByRole('link', { name: asha.email })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      }
+      if (mode === 'saved' || mode === 'offline') {
+        const receipt = await screen.findByText(/Saved call checked/);
+        expect(receipt).toHaveTextContent('No answer. Next call on 1 Mar 2099');
+        expect(receipt).toHaveFocus();
+        expect(screen.queryByText(/Your call result is unconfirmed/)).toBeNull();
+      } else {
+        await waitFor(() => expect(screen.getByRole('group', { name: 'What the team did' })).toHaveFocus());
+        expect(screen.getByText(/Your call result is unconfirmed/)).toBeVisible();
+        expect(screen.getByText('After lunch')).toBeVisible();
+        if (mode === 'different person') expect(screen.getByText(/Ravi Sales recorded a result for this call/)).toBeVisible();
+        expect(screen.queryByRole('link', { name: asha.email })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Record call result' })).toBeDisabled();
+        expect(screen.queryByText(/Saved call checked/)).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Discard draft and reload' }));
+        expect(await screen.findByRole('link', { name: asha.email })).toBeVisible();
+        expect(screen.queryByText(/Your call result is unconfirmed/)).toBeNull();
+      }
+      expect(api.call).toHaveBeenCalledOnce();
+      expect(api.set).not.toHaveBeenCalled();
+    });
 
   it('clears the old details when access is lost', async () => {
     const save = await start('CLOSED');

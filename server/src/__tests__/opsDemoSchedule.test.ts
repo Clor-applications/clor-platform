@@ -187,7 +187,19 @@ it('keeps a linked callback in every queue, records one outcome and retains the 
   expect(detail.request).toMatchObject({ status: 'ACCOUNT_CREATED', accountId: sales.accountId, demoAt: appointment.at, followUpAt: null, note: null });
   const history = detail.history.filter(e => e.action === 'DEMO_CALLBACK_RECORDED');
   expect(history).toHaveLength(2);
-  expect(history[0].detail).toMatchObject({ outcome: 'REACHED', note: 'Confirmed setup', at: null });
+  expect(history[0]).toMatchObject({ mine: false, detail: {
+    outcome: 'REACHED', note: 'Confirmed setup', at: null, reviewedAt: follow.updatedAt, savedAt: detail.request.updatedAt,
+  } });
+  const author = (await request(app).get(url + lead.id).set(next.h).expect(200)).body;
+  const calls = author.history.filter(e => e.action === 'DEMO_CALLBACK_RECORDED');
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toMatchObject({ id: history[0].id, mine: true });
+  expect(calls[0]).not.toHaveProperty('operatorUserId');
+  expect(calls[1]).toMatchObject({ mine: true, detail: {
+    previous: due, outcome: 'NO_ANSWER', at: follow.followUpAt, reviewedAt: moved.updatedAt, savedAt: follow.updatedAt,
+  } });
+  const exported = await request(app).post(url + 'export').set(sales.h).send({ source, expected: 1, hidden: [] }).expect(200);
+  expect(JSON.stringify(exported.body.rows)).not.toContain('Confirmed setup');
   await patch(next, lead.id, detail.request.updatedAt, { appointment: 'done' }).expect(200);
   expect((await account()).total).toBe(0);
   expect((await list('mine', next)).total).toBe(0);

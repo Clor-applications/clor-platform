@@ -133,13 +133,23 @@ export const clientQuestions = [
   },
   {
     title: 'A client needs a demo or a call back',
-    match: /\b(demo|demos|walkthrough|call ?back|reschedule|appointment)\b/,
+    match: /\b(demo|demos|walkthrough|call ?back|reschedule|appointment|call result|check latest history|saved call checked)\b/,
     id: 'client-demo', label: 'Book a demo', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
     caller: 'Which app is this about? Are you waiting for a call, or do you have a demo booked? What day, time and time zone did you agree on?',
     first: 'A callback is a day to get in touch, shown in India time. A demo is a guided tour booked for a specific time. A demo request alone does not create a trial.',
     contact: 'Ask Sales to check the existing request, the person responsible and the latest call result, even if the trial has started. Choose Check contact status. If trial follow-ups stopped, return only a call the client asked for. If Renewals shows another date, agree who will call. Console cannot book or place calls.',
-    verify: 'Wait for Sales to confirm who will call and when. If nobody answered, Sales can set a new date in Record call result. If saving was interrupted, check What the team did before saving again. The booking stays separate.',
-    note: 'Please check Demo requests for the latest call result and any booked demo. Confirm who will contact the client and when. Keep the existing trial and booking unchanged unless the client asks.',
+    advice: {
+      label: 'What does Sales see after recording a call?',
+      hint: 'If the save was interrupted, ask Sales to choose Check latest history. This only checks the request.',
+      choices: {
+        'Saved call checked': 'The result matches. Ask Sales to confirm the next call date in India time, or that no further call is due. Do not record it twice.',
+        'Another person recorded it': 'Even identical results can belong to different people. Pause calls. Ask the named colleague to confirm what happened and who will call next.',
+        'Result unconfirmed': 'Keep the draft open. Compare it with What the team did. Choose Check again if the connection failed. Ask the Sales lead to resolve a difference before discarding the draft.',
+        'Access lost': 'Ask an authorised Sales lead to check the existing request. Keep client details private. Do not create another request.',
+      },
+    },
+    verify: 'Check the owner and next date in What the team did and My work. If the two disagree, pause calls and ask Sales to reconcile them. The booking stays separate.',
+    note: 'Please check Demo requests for the latest call result and any booked demo. Resolve any duplicate or unconfirmed result before another call. Confirm who will contact the client and when. Keep the existing trial and booking unchanged unless the client asks.',
   },
   {
     title: 'A customer has gone quiet or a trial has stalled',
