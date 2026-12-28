@@ -54,7 +54,7 @@ jobs:
         run: |
           docker build -f docker/api.cloudrun.Dockerfile -t clor-api:arm server &
           API=$!
-          docker build -f console/api/Dockerfile -t clor-console:arm console/api
+          docker build --build-arg CONSOLE_REVISION="$(git rev-parse HEAD)" -f console/api/Dockerfile -t clor-console:arm console/api
           wait "$API"
           test "$(docker image inspect -f '{{.Architecture}}' clor-api:arm)" = arm64
           test "$(docker image inspect -f '{{.Architecture}}' clor-console:arm)" = arm64

@@ -15,5 +15,10 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY migrations ./migrations
 COPY scripts/check-database.sql ./scripts/check-database.sql
+# The value travels with this build, independent of mutable server settings.
+ARG CONSOLE_REVISION
+RUN if [ -n "$CONSOLE_REVISION" ]; then \
+      echo "$CONSOLE_REVISION" | grep -Eq '^[0-9a-f]{40}$' && printf '%s' "$CONSOLE_REVISION" > dist/console-revision; \
+    fi
 USER node
 CMD ["node", "dist/index.js"]
