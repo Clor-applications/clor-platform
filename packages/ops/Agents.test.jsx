@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Agents } from './Agents';
 import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
@@ -36,7 +36,7 @@ it('builds an agent from a job, previews locally and saves only after explicit c
 
 it('rejects an unassigned question and uses a live report for the saved starter', async () => {
   const go = vi.fn();
-  opsAgentReport.mockResolvedValue({ at: new Date().toISOString(), revision: null, results: [{ id: basic.id, rows: [{ check: 'support', count: 4 }] }] });
+  opsAgentReport.mockResolvedValue({ expiresAt: new Date(Date.now() + 60000).toISOString(), at: new Date().toISOString(), revision: null, results: [{ id: basic.id, rows: [{ check: 'support', count: 4 }] }] });
   render(<Agents go={go} id="support" />);
   await screen.findByLabelText('Agent question');
   expect(button('Review support enquiries')).toBeVisible();
@@ -61,4 +61,70 @@ it('can pause a report and preserves the revision reviewed', async () => {
   expect(opsSaveAgent).toHaveBeenCalledWith(expect.objectContaining({
     id: 'support', revision: null, agent: expect.objectContaining({ schedule: 'paused' }),
   }));
+});
+
+const report = rows => ({ at: new Date().toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString(),
+  results: [{ id: basic.id, rows }], revision: null });
+
+it('shows a priority alongside unavailable checks without claiming a clear queue', async () => {
+  opsAgents.mockResolvedValue({ ...team, latest: report([{ check: 'support', count: 4 }, { check: 'trial', count: null }]) });
+  render(<Agents go={vi.fn()} />);
+  expect(await screen.findByText('Urgent tickets · 4')).toBeVisible();
+  expect(screen.getByText(/Incomplete report/)).toHaveTextContent('Trial follow-up');
+  expect(screen.queryByText(/below the review threshold/)).toBeNull();
+});
+
+it('keeps unassigned and delayed checks distinct from zero and opens the owner review', async () => {
+  const go = vi.fn();
+  opsAgents.mockResolvedValue({ ...team, latest: report([{ check: 'support', count: 0 }, { check: 'trial', count: null },
+    { check: 'renewal', count: null, delayed: true }]) });
+  render(<Agents go={go} id="support" />);
+  expect(await screen.findByText('Check overdue')).toBeVisible();
+  expect(screen.getByText('Not delegated')).toBeVisible();
+  expect(screen.getByText('0')).toBeVisible();
+  expect(screen.queryByText(/below the review threshold/)).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Delegate work' })[0]);
+  expect(go).toHaveBeenCalledWith('aiWorkspace', { section: 'Delegate work' });
+  expect(opsSaveAgent).not.toHaveBeenCalled();
+});
+
+it('retires an on-demand reply when waking after expiry without falling back to a scheduled report', async () => {
+  opsAgents.mockResolvedValue({ ...team, latest: report([{ check: 'support', count: 7 }]) });
+  const result = report([{ check: 'support', count: 5 }]);
+  opsAgentReport.mockResolvedValue(result);
+  render(<Agents go={vi.fn()} id="support" />);
+  await screen.findByText('7');
+  fireEvent.click(button('Show urgent tickets'));
+  await screen.findByText('5');
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(result.expiresAt));
+  try {
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(screen.queryByText('5')).toBeNull();
+    expect(screen.queryByText('7')).toBeNull();
+    expect(screen.getByText(/No current report/)).toBeVisible();
+  } finally { clock.mockRestore(); }
+});
+
+it('keeps a failed refresh separate from the last scheduled check', async () => {
+  opsAgents.mockResolvedValue({ ...team, latest: report([{ check: 'support', count: 7 }]) });
+  opsAgentReport.mockRejectedValueOnce(new Error('Check failed')).mockResolvedValue(report([{ check: 'support', count: 3 }]));
+  render(<Agents go={vi.fn()} id="support" />);
+  await screen.findByText('7');
+  fireEvent.click(button('Show urgent tickets'));
+  await screen.findByRole('alert');
+  expect(screen.queryByText('7')).toBeNull();
+  fireEvent.click(button('Try again'));
+  expect(await screen.findByText('3')).toBeVisible();
+  expect(opsAgentReport).toHaveBeenCalledTimes(2);
+  expect(opsSaveAgent).not.toHaveBeenCalled();
+});
+
+it('shows actual work below the alert level and a true zero separately', async () => {
+  const agents = [{ ...basic, threshold: 3 }, { ...basic, id: 'owner2', name: 'Backup' }];
+  const latest = report([{ check: 'support', count: 2 }]);
+  latest.results.push({ id: 'owner2', rows: [{ check: 'support', count: 0 }] });
+  opsAgents.mockResolvedValue({ ...team, agents, latest });
+  render(<Agents go={vi.fn()} />);
+  expect(await screen.findByText(/Below the review threshold/)).toHaveTextContent('Urgent tickets · 2');
+  expect(screen.getByText('No items at the last check.')).toBeVisible();
 });
