@@ -266,7 +266,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
   const retryButton = React.useRef(null);
   const receipt = React.useRef(null);
   const retrying = React.useRef(false);
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (working) return;
     const target = delivery.retry ? retryButton.current : retrying.current || notice ? receipt.current : null;
     retrying.current = Boolean(delivery.retry);

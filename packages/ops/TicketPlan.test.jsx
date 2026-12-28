@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { TicketPage } from './Tickets';
@@ -215,6 +216,32 @@ async function transfer(row = overdue) {
   expect(screen.getByText(/Next owner/)).toHaveTextContent('Dev');
   expect(api.opsPlanTicket).not.toHaveBeenCalled();
 }
+
+it('places focus on the owner as soon as the choices appear', async () => {
+  const frames = [];
+  render(<Profiler id="ticket" onRender={() => {
+    const picker = document.getElementById('tk-owner');
+    if (picker) frames.push(document.activeElement === picker);
+  }}><TicketPage me={me} id="a" /></Profiler>);
+  fireEvent.click(await button('Hand over ticket'));
+  await screen.findByLabelText('Who will take this ticket?');
+  expect(frames[0]).toBe(true);
+});
+
+it('leaves focus in a reply started while the owner list loads', async () => {
+  let finish;
+  api.opsTicketOwners.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Hand over ticket'));
+  const reply = screen.getAllByRole('textbox').find(el => el.tagName === 'TEXTAREA');
+  reply.focus();
+  fireEvent.change(reply, { target: { value: 'Checking the agreed time' } });
+  finish({ owners: [saved.assignedTo] });
+  await screen.findByLabelText('Who will take this ticket?');
+  expect(reply).toHaveFocus();
+  expect(reply).toHaveValue('Checking the agreed time');
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+});
 
 it('reviews an overdue promise without rescheduling and confirms the transfer by keyboard', async () => {
   api.opsPlanTicket.mockResolvedValue({ ticket: moved });

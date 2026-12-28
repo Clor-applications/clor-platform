@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useLayoutEffect, useRef } from 'react';
 import { opsTicketOwners, opsPlanTicket, opsTicket } from './api';
 import { ticketActions, ticketDeadline } from './ticketActions';
 import './ticket-plan.css';
@@ -20,7 +20,7 @@ export default function TicketPlan({ ticket, me, canAct, busy, refreshing, run }
   const returnTo = useRef('');
   const remove = useRef(null);
   const submit = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (review) heading.current?.focus();
     else if (returnTo.current === 'clear') remove.current?.focus();
     else if (returnTo.current === 'schedule' || returnTo.current === 'transfer') submit.current?.focus();
@@ -32,7 +32,9 @@ export default function TicketPlan({ ticket, me, canAct, busy, refreshing, run }
   const [recheck, setRecheck] = useState(null);
   const picker = useRef(null);
   const checkButton = useRef(null);
-  useEffect(() => {
+  // The action button disappears while the team lookup completes. Give
+  // focus to its replacement before paint unless staff have moved on.
+  useLayoutEffect(() => {
     if (refreshing || document.activeElement !== document.body) return;
     if (recheck) checkButton.current?.focus();
     else if (owners && !review) picker.current?.focus();
