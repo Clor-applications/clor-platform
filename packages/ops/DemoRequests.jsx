@@ -78,13 +78,32 @@ const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', m
 const demoQuery = view => ({ status: view.status, ...dateFilters(view), ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) });
 const demoColumns = hidden => [
   ['Received (IST)', r => istDay(r.createdAt), 'date'],
-  ['Name', 'name'], ['Email or phone', 'contact'], ['Company', 'company'], ['City', 'city'], ['Source', 'source'],
+  ['Name', 'name'], ['Email or phone', r => r.contact ?? (r.email || r.phone)], ['Company', 'company'], ['City', 'city'], ['Source', 'source'],
   ['Apps', r => appsText(r.apps), 'apps'], ['Size', r => SIZE[r.companySize] || r.companySize, 'size'],
   ['Users', 'users', 'users'], ['Looked after by', r => r.assignedToName || 'Nobody yet', 'owner'],
   ['Demo (IST)', r => r.demoAt && istInput(r.demoAt).replace('T', ' ')], ['Minutes', 'demoMinutes'],
   ['Follow up (IST)', r => r.followUpAt && istDay(r.followUpAt)], ['Status', r => DEMO_STATUS[r.status] || r.status],
   ['Trial follow-up (IST)', r => trialNotice(r.trialContact)],
 ].filter(([, , key]) => !hidden.includes(key));
+
+function DemoExport({ data, view, hidden, refresh }) {
+  if (!data.requests.length) return null;
+  const review = data.exportReview;
+  const valid = (item, count) => !!item?.version && Number.isInteger(item.stopped) && item.stopped >= 0 && item.stopped <= count;
+  if (!valid(review?.page, data.requests.length) || (data.total <= 5000 && !valid(review?.all, data.total))) {
+    return <span role="status">Refresh the list before exporting. If this persists, ask Support to check the update.</span>;
+  }
+  return <FilteredExport data={data} visible={data.requests} refresh={refresh} allowPage
+    fileName="clor-demo-requests" subject={data.total === 1 ? 'demo request' : 'demo requests'} columns={demoColumns(hidden)}
+    description="Includes contact details. Private notes and hidden columns stay out."
+    scopeNote={scope => {
+      const count = review[scope].stopped;
+      return count ? <><strong>{count} {count === 1 ? 'client declined' : 'clients declined'} trial follow-ups.</strong> Skip trial calls for those clients. Only return a call they specifically requested.</>
+        : 'Check the latest request and trial contact choice before calling.';
+    }}
+    load={scope => opsExportDemos({ ...demoQuery(view), expected: data.total, hidden, scope,
+      ...(scope === 'page' && { page: data.page }), reviewedVersion: review[scope].version })} />;
+}
 
 export function DemoPill({ status }) {
   const tone = status === 'ACCOUNT_CREATED' ? 'ws-pill ws-pill--ok' : status === 'NEW' ? 'ws-pill ws-pill--warn' : status === 'NOT_A_FIT' ? 'ws-pill ws-pill--off' : 'ws-pill';
@@ -208,11 +227,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
         </div>
         {ready && <div className="flex flex-wrap gap-3 items-center">
           <button type="button" className="ws-link" onClick={refresh}>Refresh list</button>
-          {canAdd && <FilteredExport data={data} visible={data.requests} refresh={refresh}
-            sameRecord={(shown, row) => trialNotice(shown.trialContact) === trialNotice(row.trialContact)}
-            fileName="clor-demo-requests" subject={data.total === 1 ? 'demo request' : 'demo requests'} columns={demoColumns(hidden)}
-            description="Includes contact details and current trial follow-ups. Check the latest request before calling. Private notes and hidden columns stay out."
-            load={() => opsExportDemos({ ...demoQuery(view), expected: data.total, hidden })} />}
+          {canAdd && <DemoExport data={data} view={view} hidden={hidden} refresh={refresh} />}
         </div>}
       </div>
       <Err onRetry={() => { setFailure(null); setTick((n) => n + 1); }}>{error}</Err>

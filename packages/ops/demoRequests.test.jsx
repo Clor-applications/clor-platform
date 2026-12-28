@@ -497,8 +497,40 @@ describe('Calls after account setup', () => {
     return screen.getByRole('button', { name: 'Save call result' });
   };
 
-  it('stops a stale call list when only the trial refusal changed', async () => {
+  it('defaults to the reviewed demo page and shows stopped trial follow-ups for the chosen scope', async () => {
+    const exportReview = { page: { stopped: 0, version: 'here' }, all: { stopped: 1, version: 'everywhere' } };
+    api.list.mockResolvedValue({ total: 26, page: 1, pageSize: 25, counts: {}, requests: [linked], exportReview });
+    api.export.mockRejectedValue({ status: 409 });
+    api.views.mockResolvedValue({ settings: { views: [] } });
+    render(<DemoRequests role="SALES" initial={{ page: 1, source: 'Fair', hide: 'size' }} onFilters={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    expect(screen.getByRole('radio', { name: /This page only/ })).toBeChecked();
+    expect(screen.queryByText(/1 client declined/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /All matching rows/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/1 client declined trial follow-ups/);
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await screen.findByRole('button', { name: 'Refresh results' });
+    expect(api.export).toHaveBeenCalledWith({ source: 'Fair', status: 'all', scope: 'all', expected: 26, reviewedVersion: 'everywhere', hidden: ['size'] });
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    await screen.findByRole('button', { name: 'Refresh results' });
+    expect(api.export).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, scope: 'page', reviewedVersion: 'here' }));
+  });
+
+  it('withholds a download when the service cannot confirm which demo list was checked', async () => {
     api.list.mockResolvedValue({ total: 1, page: 0, pageSize: 25, counts: {}, requests: [linked] });
+    render(<DemoRequests role="SALES" />);
+    await screen.findByText(asha.company);
+    expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
+    expect(screen.getByText(/refresh the list before exporting/i)).toBeVisible();
+    expect(api.export).not.toHaveBeenCalled();
+  });
+
+  it('stops a stale call list when only the trial refusal changed', async () => {
+    api.list.mockResolvedValue({ total: 1, page: 0, pageSize: 25, counts: {}, requests: [linked],
+      exportReview: { page: { version: 'one', stopped: 0 }, all: { version: 'all', stopped: 0 } } });
     api.export.mockResolvedValue({ rows: [{ ...linked, trialContact: { declined: true, demo: '2026-01-03', next: null } }] });
     render(<DemoRequests role="SALES" openRequest={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
