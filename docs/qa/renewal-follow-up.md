@@ -87,3 +87,18 @@ The platform service must be released before the web app. Refresh older Ops tabs
 ## Rollout and recovery
 
 This change depends on the payment review branch. Apply the additive platform migration `20270111100000_renewal_follow_up` after its dependencies, then deploy the matching server and web app. Keep one version of the reminder workers active. Confirm the account choices and queued emails before enabling delivery. Retain the audit trail and unique email keys. If rollback is needed, pause outbound reminder jobs and retries first. Older workers cannot enforce the new choices. Revert the app and server while retaining the additive data. Reconcile pending messages against current choices and payment status before restarting.
+
+## A shift change with two callbacks
+
+Sales checks **My work → Needs handover** when a colleague leaves a shift or loses access. Finance handles the same renewal checks. A trial or renewal has one owner for its current period. A linked demo has its own host. Moving one leaves the other in place.
+
+Use a disposable company, a Sales operator, a Finance colleague and a previous host. Keep external delivery disabled. Simulate lost responses only in the local test service.
+
+1. Give the previous host a trial follow-up and a separate demo callback for yesterday, plus a timed demo for tomorrow. Remove the previous host’s staff access. Check all three rows. The two callbacks should flag the shared date. The booking shows its own time and duration. Check the latest conversation and client contact choices. Agree who will make the call before either person acts.
+2. On the trial, choose **Review handover → Hand over follow-up**. For work without an owner use **Choose owner**. Select Finance and choose **Review owner**. Check the company, period, original date in India and new name. **Keep editing** returns to the choice. **Confirm owner** leaves the overdue date, staff note, previous contact, reminders, bill and booking unchanged. It sends no message. Tell the new owner directly.
+3. Lose the response after saving. Choose **Check saved owner**. A changed period, changed date, newer version, refusal or different owner must not show success. Check Open follow-ups and Declined before calling. If two staff compete on the same version, expect one owner change. A recipient who lost sign-in, authenticator or role access cannot receive it. A read-only operator and Support cannot assign renewals.
+4. Open the booked demo and change **Looked after by**. Check the new host, time, duration and callback date before saving. If interrupted, choose **Check saved handover**. Verify the host and dates before acting. A mismatch keeps the draft available for comparison. Only discard it after review. On a clash keep the original booking and agree on another host or time.
+5. Ask the new owner to confirm the three rows under **Assigned to me**. An empty handover list cannot confirm a call happened. Record the outcome separately. Rehearse with a paid renewal and no linked demo too. Compare the Admin Centre renewal, reminder preferences and issued invoice before and after. No staff notes or names should appear there.
+6. Repeat after the customer declines. The trial or renewal must stay out of open work. Check the separate demo request before returning a specifically requested call. In Console, search **Trial needs handover** and try **Both** and **Declined**. Have a Viewer explain why handing over work does not authorise another call.
+
+Release the platform service before Ops. Publish Console guidance separately. The transfer action uses the existing period record. It adds no new scheduled jobs or billing operations.

@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { RenewalWork } from './RenewalWork';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
-vi.mock('./api', () => ({ opsFollowUps: api.get, opsSaveFollowUp: api.save }));
+const api = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), team: vi.fn() }));
+vi.mock('./api', () => ({ opsFollowUps: api.get, opsSaveFollowUp: api.save, opsFollowUpTeam: api.team }));
 const item = { accountId: 'a1', cycle: 'renewal:2030-01-01', date: '2030-01-01', version: 3, status: 'active',
   mine: true, name: 'Bright Textiles', owner: 'Priya', total: 118000, subtotal: 100000, tax: 18000, delivery: [],
   enabled: true, fromHour: 9, untilHour: 19 };
 beforeEach(() => {
+  api.team.mockReset().mockResolvedValue({ team: [{ userId: 'old', name: 'Priya' }, { userId: 'new', name: 'Dev' }] });
   api.get.mockReset().mockResolvedValue({ items: [item] });
   api.save.mockReset().mockResolvedValue({ version: 4 });
 });
@@ -156,4 +157,80 @@ it('identifies payment checks in the list and keeps declined follow-ups closed',
   expect(await screen.findByText(/Customer declined/)).toBeVisible();
   expect(screen.queryByLabelText('Action')).toBeNull();
   expect(api.save).not.toHaveBeenCalled();
+});
+
+
+const due = { ...item, ownerId: 'old', next: '2024-03-31', note: 'Asked for one call' };
+const moved = { ...due, version: 4, ownerId: 'new', owner: 'Dev', mine: false };
+async function reviewOwner(row = due) {
+  api.get.mockResolvedValue({ items: [row] });
+  render(<RenewalWork role="SALES" />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  fireEvent.click(await screen.findByText(row.ownerId ? 'Hand over follow-up' : 'Choose owner'));
+  const select = await screen.findByLabelText('New owner');
+  if (row.ownerId) expect(screen.queryByRole('option', { name: 'Priya' })).toBeNull();
+  expect(screen.getByText('Review owner')).toBeDisabled();
+  fireEvent.change(select, { target: { value: 'new' } });
+  fireEvent.click(screen.getByText('Review owner'));
+  expect(await screen.findByText('Give this follow-up to Dev?')).toHaveFocus();
+  expect(api.save).not.toHaveBeenCalled();
+}
+
+it('keeps the original contact date and protects a separate demo from an owner change', async () => {
+  const row = { ...due, trial: true, trialContact: { demo: '2024-04-01' } };
+  await reviewOwner(row);
+  expect(screen.getByText('Overdue').parentElement).toHaveTextContent('31 Mar 2024');
+  expect(screen.getByText(/stays with its host/)).toBeVisible();
+  fireEvent.click(screen.getByText('Keep editing'));
+  expect(screen.getByLabelText('New owner')).toHaveFocus();
+  fireEvent.click(screen.getByText('Review owner'));
+  api.save.mockResolvedValue(moved);
+  fireEvent.click(screen.getByText('Confirm owner'));
+  expect(await screen.findByText(/Dev now owns/)).toHaveTextContent('31 Mar 2024');
+  expect(api.save).toHaveBeenCalledWith('a1', { action: 'TRANSFER', ownerId: 'new', previousOwnerId: 'old', cycle: item.cycle, version: 3 });
+});
+
+it.each(['lost', 'different owner', 'different account', 'changed date', 'new period', 'declined', 'new version'])('checks a transfer once without repeating it after %s', async mode => {
+  await reviewOwner();
+  const current = { ...moved };
+  if (mode === 'different owner') current.ownerId = 'other';
+  if (mode === 'different account') current.accountId = 'other';
+  if (mode === 'changed date') current.next = '2024-04-01';
+  if (mode === 'new period') current.cycle = 'renewal:2030-02-01';
+  if (mode === 'declined') current.declined = true;
+  if (mode === 'new version') current.version++;
+  if (mode === 'lost') api.save.mockRejectedValueOnce(new Error('offline'));
+  else api.save.mockResolvedValueOnce(current);
+  fireEvent.click(screen.getByText('Confirm owner'));
+  const check = await screen.findByText('Check saved owner');
+  expect(screen.queryByText('Confirm owner')).toBeNull();
+  api.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ items: [current] });
+  fireEvent.click(check);
+  await screen.findByText(/Could not check the current owner/);
+  fireEvent.click(check);
+  expect(await screen.findByText(mode === 'lost' ? /Saved record checked.*Dev now owns/ : /Owner change unconfirmed.*Open follow-ups/)).toBeVisible();
+  expect(api.save).toHaveBeenCalledOnce();
+});
+
+it('handles a failed team check and no eligible replacement', async () => {
+  api.team.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ team: [{ userId: 'old', name: 'Priya' }] });
+  api.get.mockResolvedValue({ items: [due] });
+  render(<RenewalWork role="BILLING" />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  fireEvent.click(await screen.findByText('Hand over follow-up'));
+  fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
+  expect(await screen.findByText(/No other staff available/)).toBeVisible();
+  expect(screen.getByText('Review owner')).toBeDisabled();
+  fireEvent.click(screen.getByText('Back to follow-up'));
+  expect(await screen.findByText('Hand over follow-up')).toBeVisible();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it.each(['READ_ONLY', 'SUPPORT', 'DECLINED'])('hides handover controls for %s', async who => {
+  api.get.mockResolvedValue({ items: [{ ...due, declined: who === 'DECLINED' }] });
+  render(<RenewalWork role={who === 'DECLINED' ? 'SALES' : who} />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  await screen.findByText('Contact history');
+  expect(screen.queryByText('Hand over follow-up')).toBeNull();
+  expect(api.team).not.toHaveBeenCalled();
 });

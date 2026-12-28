@@ -36,6 +36,7 @@ export const opsDealQuote = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/dea
 export const opsDealCheck = (id, startsOn) => apiFetch(`/ops/accounts/${enc(id)}/deal/check${q({ startsOn })}`, o);
 export const opsSetDeal = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal`, { ...o, method: 'POST', body });
 export const opsFollowUps = params => apiFetch('/ops/invoicing/follow-ups' + q(params), o);
+export const opsFollowUpTeam = () => apiFetch('/ops/invoicing/follow-ups/team', o);
 export const opsSaveFollowUp = (id, body) => apiFetch('/ops/invoicing/follow-ups/' + encodeURIComponent(id), { ...o, method: 'POST', body });
 export const opsSubscriptions = (params) => apiFetch(`/ops/subscriptions${q(params)}`, o);
 /* Two-person approval (server: routes/opsApprovals.ts). */

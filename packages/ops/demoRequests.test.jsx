@@ -254,6 +254,41 @@ describe('staff demo schedule', () => {
     }));
   });
 
+  it.each(['saved', 'owner', 'time', 'duration', 'callback', 'status', 'account', 'note'])('reads a lost handover and checks the saved booking and callback (%s)', async mode => {
+    const original = { ...booked, followUpAt: '2030-05-09T00:00:00+05:30' };
+    const fresh = { ...original, assignedToUserId: 'u-leela', assignedToName: 'Leela', note: 'Call after lunch', updatedAt: '2026-12-21T08:12:00.000Z' };
+    if (mode === 'owner') fresh.assignedToUserId = 'else';
+    if (mode === 'time') fresh.demoAt = '2030-05-08T06:30:00.000Z';
+    if (mode === 'duration') fresh.demoMinutes = 30;
+    if (mode === 'callback') fresh.followUpAt = null;
+    if (mode === 'status') fresh.status = 'CONTACTED';
+    if (mode === 'account') fresh.accountId = 'another';
+    if (mode === 'note') fresh.note = 'Changed note';
+    api.one.mockResolvedValueOnce({ request: original, history: [] }).mockResolvedValue({ request: fresh, history: [] });
+    api.team.mockResolvedValue({ team: [{ userId: 'u-leela', name: 'Leela' }] });
+    api.set.mockRejectedValueOnce(new Error('offline'));
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    await screen.findByText(/Ravi Sales cannot take new work/);
+    await pickOption(screen.getByLabelText('Looked after by'), 'Leela');
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Call after lunch' } });
+    expect(screen.getByText(/Ravi Sales → Leela/)).toHaveTextContent(/45 min.*Callback/);
+    click('Save status and note');
+    const check = await screen.findByText('Check saved handover');
+    expect(screen.getByText('Save status and note').closest('button')).toBeDisabled();
+    expect(screen.queryByRole('link', { name: asha.email })).toBeNull();
+    fireEvent.click(check);
+    if (mode === 'saved') {
+      expect(await screen.findByText(/Saved owner checked/)).toHaveFocus();
+      expect(screen.getByLabelText('Follow up on')).toHaveValue('2030-05-09');
+    } else {
+      expect(await screen.findByText(/differs from your edits/)).toBeVisible();
+      expect(screen.queryByText(/Saved owner checked/)).toBeNull();
+      expect(screen.getByLabelText('Note')).toHaveValue('Call after lunch');
+      expect(screen.getByText('Discard my edits and reload')).toBeVisible();
+    }
+    expect(api.set).toHaveBeenCalledTimes(1);
+  });
+
   it('allows cancellation without reassigning the inaccessible host', async () => {
     api.one.mockResolvedValue({ request: booked, history: [] });
     api.team.mockResolvedValue({ team: [] });

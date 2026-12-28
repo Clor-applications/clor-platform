@@ -138,7 +138,7 @@ export function operatorQuestions(query, screens) {
   const routineCall = client.some(c => c.id === 'client-callback') && /\boverdue (?:support )?call alert\b/.test(words);
   const other = questions.filter(q => {
     // Keep ordinary handovers separate from incident escalation.
-    if (q.contactQuestion && client.some(c => c.id === 'client-departure' || c.id === 'staff-ticket-owner') && !/\b(incident|warning|on duty|on call)\b/.test(words)) return false;
+    if (q.contactQuestion && client.some(c => c.id === 'client-departure' || c.id === 'staff-ticket-owner' || c.id === 'staff-sales-owner') && !/\b(incident|warning|on duty|on call)\b/.test(words)) return false;
     if (routineCall && q.path === '/monitoring' && !q.match.test(words.replace(/\boverdue (?:support )?call alert\b/g, ''))) return false;
     if (q.path === '/integrations' && client.some(c => c.path === q.path)) return false;
     if (client.length && !explicitRelease && ['/releases', '/pulls', '/sign-in'].includes(q.path)) return false;

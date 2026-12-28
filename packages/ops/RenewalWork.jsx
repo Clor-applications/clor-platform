@@ -1,3 +1,4 @@
+import FollowUpOwner from './FollowUpOwner';
 import { demoNotice } from './trialContact';
 import React, { useCallback, useEffect, useState } from 'react';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
@@ -22,7 +23,7 @@ const time = v => new Date(v).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolk
 const checkPayment = item => item.invoice?.status === 'ISSUED' && item.invoice.paymentStarted && !item.invoice.held;
 const blocked = item => item.paused || item.invoice?.held || item.invoice?.status === 'VOID';
 
-function instruction(item) {
+function instruction(item, transfer = false) {
   if (item.declined && blocked(item)) return 'Follow-ups are off. Keep them off while the account or invoice is under review. Ask Billing to check before contacting the customer.';
   if (item.declined) return 'Customer declined. Leave reminders off unless they ask to resume.';
   if (item.invoice?.held) return 'Finance is checking payment. Do not ask the customer to pay again.';
@@ -32,6 +33,7 @@ function instruction(item) {
   if (item.status === 'past_due') return 'Check the overdue balance with Finance before following up.';
   if (item.total === 0 && !item.invoice) return 'The offer covers this period. Do not request payment. If the renewal date has passed, ask Billing to check access.';
   if (item.priceChanged || item.attention) return 'Compare the previous price with the next bill before contacting the customer.';
+  if (transfer) return '';
   if (item.trial && item.trialContact?.demo) return 'Check Demo requests for the current owner and call result. Agree who will call before contacting the client.';
   if (item.trial) return 'Check whether the customer needs help getting started or choosing a plan.';
   if (!item.enabled) return 'Reminder emails are off. Respect the customer’s contact preferences.';
@@ -40,6 +42,7 @@ function instruction(item) {
 
 function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice, openDemo }) {
   const [action, setAction] = useState('');
+  const [assigning, assign] = useState(false);
   const [note, setNote] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,8 +91,13 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice, o
     }
   };
   const editable = canEdit && !(item.declined && blocked(item));
+  const canAssign = editable && !item.declined && item.ownerId !== undefined && !action && !busy && !uncertain && !note && !next;
+  if (assigning && canAssign) return <FollowUpOwner item={item} caution={instruction(item, true)} onDone={onDone} onClose={onClose} cancel={() => assign(false)} />;
   return <WsDrawer open title={item.trial ? 'Trial follow-up' : 'Renewal follow-up'} description={item.name} onClose={onClose} busy={busy} dirty={Boolean(note || next)}
     footer={editable && <div className="ws flex flex-wrap justify-end gap-2">
+      {canAssign && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => assign(true)}>
+        {item.ownerId ? 'Hand over follow-up' : 'Choose owner'}
+      </button>}
       {uncertain ? <button type="button" className="ws-btn ws-btn--primary" disabled={busy} onClick={check}>
         {busy ? 'Checking…' : 'Check saved follow-up'}
       </button> : <button className="ws-btn ws-btn--primary" disabled={busy || !valid} onClick={submit}>

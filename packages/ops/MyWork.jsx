@@ -1,4 +1,4 @@
-import { trialNotice, demoNotice } from './trialContact';
+import { trialNotice, demoNotice, sameCallDay } from './trialContact';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
@@ -197,8 +197,11 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             <span className="ws-item-sub">{handoverTeam[row.kind]}</span>
             {row.owner && <span className="ws-item-sub">Previously {row.owner}</span>}
           </> : row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}
-          {row.kind === 'demo' && trialNotice(row.trialContact) && <div className="ws-item-sub"><strong>{trialNotice(row.trialContact)}</strong></div>}
-          {row.kind === 'renewal' && demoNotice(row.trialContact) && <div className="ws-item-sub">{demoNotice(row.trialContact)}</div>}
+          {sameCallDay(row.trialContact) && !row.demoMinutes
+            ? <div className="ws-item-sub"><strong>Trial and demo callbacks share this date. Agree who will call.</strong></div>
+            : row.kind === 'demo' && trialNotice(row.trialContact)
+              ? <div className="ws-item-sub"><strong>{trialNotice(row.trialContact)}</strong></div>
+              : row.kind === 'renewal' && demoNotice(row.trialContact) && <div className="ws-item-sub">{demoNotice(row.trialContact)}</div>}
           <Ownership row={row} />
           {row.followUp && <div className="ws-item-sub">{row.followUp.contactAt ? 'Last contact ' + date.format(new Date(row.followUp.contactAt)) : 'No contact recorded'}</div>}
           </div>

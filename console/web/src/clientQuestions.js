@@ -295,6 +295,26 @@ export const clientQuestions = [
     note: 'Please compare the saved quote with the requested apps and trial access. Check whether the quantity counts users, employees or companies. Compare today’s price, tax and discounts. Confirm the offer end date, next price, trial or paid status, any pending approval and who will contact the client.',
   },
   {
+    title: 'Who takes over a demo, trial or renewal?',
+    match: /\b(?:check saved (?:owner|handover)|hand over follow up|(?:demo|trial|renewal|sales|callback) (?:owner|host unavailable|needs handover|hand ?over|transfer)|(?:transfer|reassign|hand over|assign) (?:a |the )?(?:demo|trial|renewal|sales callback))\b/,
+    id: 'staff-sales-owner', label: 'Change sales owner', team: 'Sales', workspace: 'My work', destination: 'my-work',
+    caller: 'Did you ask for a call, book a demonstration, or agree to both? What date and time did you agree on? We will check who is handling it before anyone calls.',
+    first: 'Open Ops → My work → Needs handover with Sales. A demo and its callback share a host. The same client’s trial or renewal can have a different owner. A handover does not give permission to call.',
+    advice: {
+      label: 'Which work is waiting?',
+      hint: 'Choose what Sales can see. Console only explains the steps.',
+      choices: {
+        'Demo booking': 'In Demo requests, check Looked after by. Keep the agreed time, duration and callback date. If interrupted, choose Check saved handover. Ask the host about a clash before changing the time.',
+        'Trial or renewal': 'Sales or Finance can choose Hand over follow-up or Choose owner. Review the name and date, then Confirm owner. If interrupted, use Check saved owner before trying again.',
+        'Both': 'Check each owner and date separately. Ask them to agree who will make one call. Never move a booking just to remove a warning.',
+        'Declined': 'Keep regular follow-ups off. Return only a separate call the client specifically requested. Check the booking with Sales.',
+      },
+    },
+    contact: 'Ask Sales to confirm the named colleague. If nobody is available, ask the Sales lead for cover. Ask Finance about a payment under review. Do not ask for another payment.',
+    verify: 'Ask the new owner to check Assigned to me and confirm the original dates in India. A clear handover list does not prove a call took place. Check the call result separately.',
+    note: 'Please check the current owners of the booking and follow-up separately. Confirm the original dates, latest result and contact choices. Agree who will respond. No call or change to reminders requested.',
+  },
+  {
     title: 'A support ticket needs a new owner',
     match: /\b(needs handover|hand ?over (?:a |the )?(?:support )?ticket|assign (?:a |the )?(?:support )?ticket|ticket (?:owner|handover|needs a new owner)|reassign (?:a |the )?(?:support )?ticket|support handover|change ticket owner)\b/,
     id: 'staff-ticket-owner', label: 'Change ticket owner', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -606,6 +626,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'staff-export' || q.id === 'staff-demo-export' || q.id === 'staff-users-export' || q.id === 'client-import')
     || matches.find(q => q.id === 'client-departure')
     || matches.find(q => q.id === 'staff-invoice-schedule' && !booksWords.test(words))
+    || matches.find(q => q.id === 'staff-sales-owner')
     || matches.find(q => q.id === 'staff-ticket-owner')
     || matches.find(q => q.id === 'client-callback')
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))

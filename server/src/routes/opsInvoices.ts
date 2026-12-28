@@ -1,3 +1,4 @@
+import { workOwners } from '../services/ops/workOwners.js';
 import { Router } from 'express';
 import { adjustSubscriptionCredits, availableSubscriptionCredits, mayUseSubscriptionCredits, subscriptionCredits } from '../billing/subscriptionCredits.js';
 import type { Request, Response } from 'express';
@@ -515,7 +516,14 @@ opsInvoicesRouter.get('/ops/invoicing/follow-ups', (req, res) =>
     const parsed = followUpQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Check the follow-up filter and page.' });
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json(await followUps(parsed.data, req.auth!.userId));
+    res.json(await followUps(parsed.data, req.auth!.userId, ['SALES', 'BILLING', 'SUPER_ADMIN'].includes(res.locals.operatorRole)));
+  }),
+);
+
+opsInvoicesRouter.get('/ops/invoicing/follow-ups/team', requireOperatorRole('SALES', 'BILLING'), (_req, res) =>
+  outsideTenant('ops: eligible renewal owners', async () => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ team: await workOwners('renewal') });
   }),
 );
 

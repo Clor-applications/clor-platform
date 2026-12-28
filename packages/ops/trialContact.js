@@ -1,6 +1,9 @@
 // Only compare the explicitly linked trial. An email match cannot establish
 // that the demo contact and an account owner are the same person.
 const date = value => new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+export function sameCallDay(check) {
+  return Boolean(check?.demo && !check.declined && check.demo === check.next);
+}
 export function trialNotice(check) {
   if (check?.declined) return 'Trial follow-ups stopped';
   return check?.next ? 'Trial follow-up planned for ' + date(check.next) : '';

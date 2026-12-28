@@ -310,3 +310,15 @@ it('updates visible work without overlapping requests, pauses in hidden tabs and
   await tick(60000);
   expect(work).toHaveBeenCalledTimes(3);
 });
+
+
+it('flags a shared callback date on both tasks, without treating the demo booking as a third call', async () => {
+  const base = { ...follow, trialContact: { demo: '2030-05-08', next: '2030-05-08', declined: false }, dueAt: '2030-05-07T18:30:00Z' };
+  const demo = { ...base, id: 'd1', title: 'Client', kind: 'demo', followUp: null };
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([base, demo, { ...demo, demoMinutes: 30 }, {
+    ...base, id: 'other', trialContact: { demo: '2030-05-08', next: '2030-05-09' },
+  }]));
+  render(<MyWork me={{ ...me, role: 'SALES' }} go={vi.fn()} />);
+  expect(await screen.findAllByText(/callbacks share this date/)).toHaveLength(2);
+  expect(screen.getByText(/Demo callback scheduled for/)).toBeVisible();
+});

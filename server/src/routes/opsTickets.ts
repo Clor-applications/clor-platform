@@ -1,3 +1,4 @@
+import { lockWorkOwner, workOwners } from '../services/ops/workOwners.js';
 import { transcriptionConfigured } from '../services/aiWorkspace/transcribe.js';
 import { draftHandler } from './aiWorkspace.js';
 import { draftAvailable } from '../services/aiWorkspace/support.js';
@@ -6,7 +7,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
-import { operatorUserIds, requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
@@ -208,21 +209,11 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
   }),
 );
 
-const supportAccess = () => ({
-  isActive: true, totpEnabledAt: { not: null },
-  OR: [{ id: { in: [...operatorUserIds()] } }, { platformOperator: { active: true, role: { in: ['SUPPORT', 'SUPER_ADMIN'] } } }],
-});
-
 opsTicketsRouter.get('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'), (req, res) =>
   outsideTenant('ops: eligible ticket owners', async () => {
     res.set('Cache-Control', 'private, no-store');
-    const users = await platformPrisma.user.findMany({
-      where: supportAccess(), select: { id: true, fullName: true, email: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
-    });
-    res.json({ owners: users.map(u => {
-      const duplicate = users.some(other => other.id !== u.id && other.fullName === u.fullName);
-      return { id: u.id, name: !u.fullName ? u.email : duplicate ? u.fullName + ' (' + u.email + ')' : u.fullName };
-    }) });
+    const team = await workOwners('ticket');
+    res.json({ owners: team.map(({ userId, name }) => ({ id: userId, name })) });
   }),
 );
 
@@ -253,7 +244,7 @@ opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'
     const result = await platformPrisma.$transaction(async tx => {
       let note = 'Follow-up removed. The ticket stayed open.';
       if (plan.action !== 'clear') {
-        const owner = await tx.user.findFirst({ where: { ...supportAccess(), id: plan.assignedOperatorId }, select: { fullName: true } });
+        const owner = await lockWorkOwner(tx, 'ticket', plan.assignedOperatorId);
         if (!owner) return 'unavailable';
         const due = plan.action === 'schedule' ? new Date(plan.dueAt) : t.followUpAt;
         const task = plan.action === 'schedule' ? plan.task : t.followUpAction;

@@ -1,3 +1,4 @@
+import { lockWorkOwner } from '../services/ops/workOwners.js';
 import { z } from 'zod';
 import type { Subscription } from '../generated/platform/index.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
@@ -15,18 +16,25 @@ export const querySchema = z.object({
   page: z.coerce.number().int().min(0).max(10000).default(0),
   q: z.string().trim().max(100).default(''),
 }).strict();
-export const updateSchema = z.object({
+const recordSchema = z.object({
   action: z.enum(['CLAIM', 'CONTACT', 'DECLINE', 'REOPEN']),
   cycle: z.string().min(1).max(50), version: z.number().int().nonnegative(),
   note: z.string().trim().min(5).max(500).optional(), next: z.iso.date().optional(),
 }).strict();
+
+export const updateSchema = z.discriminatedUnion('action', [
+  recordSchema,
+  recordSchema.pick({ cycle: true, version: true }).extend({
+    action: z.literal('TRANSFER'), ownerId: z.string().min(1).max(64), previousOwnerId: z.string().min(1).max(64).nullable(),
+  }).strict(),
+]);
 
 type Item = Subscription & {
   ownerId: string | null; version: number | null; owner: string | null; contactAt: Date | null;
   nextAt: Date | null; note: string | null; refusedAt: Date | null; attention: boolean;
 };
 
-export async function followUps(query: z.infer<typeof querySchema>, actor: string, now = new Date()) {
+export async function followUps(query: z.infer<typeof querySchema>, actor: string, canAssign = false, now = new Date()) {
   const { view, page, q } = query;
   const size = 25;
   // Page after excluding closed cycles. Period keys follow the same India
@@ -65,7 +73,7 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
     return {
       accountId: r.accountId, name, code, cycle, version: r.version ?? 0, status: r.status,
       next: r.nextAt && istDate(r.nextAt), owner: r.ownerId ? r.owner || 'Assigned staff' : null,
-      mine: r.ownerId === actor, contactAt: r.contactAt, declined: Boolean(r.refusedAt), note: r.note,
+      ...(canAssign && { ownerId: r.ownerId }), mine: r.ownerId === actor, contactAt: r.contactAt, declined: Boolean(r.refusedAt), note: r.note,
       attention: r.attention, priceChanged, ...customer,
       enabled: !r.refusedAt && !customer.paused && !customer.invoice?.held && customer.invoice?.status !== 'VOID'
         && (customer.trial ? pref.trials : pref.renewals && r.status === 'active' && !inv?.remindersOff), fromHour: pref.fromHour, untilHour: pref.untilHour,
@@ -78,9 +86,10 @@ export async function followUps(query: z.infer<typeof querySchema>, actor: strin
 }
 
 export async function recordFollowUp(accountId: string, actor: string, input: z.infer<typeof updateSchema>, now = new Date()) {
-  const { action, cycle, version, note, next } = input;
+  const { action, cycle, version } = input;
+  const { note, next } = input.action === 'TRANSFER' ? {} : input;
   const stale = () => new PaymentsError('The plan or follow-up changed. Refresh before continuing.', 409);
-  if (action !== 'CLAIM' && !note) throw new PaymentsError('Record the reason in at least five characters.', 400);
+  if (action !== 'CLAIM' && action !== 'TRANSFER' && !note) throw new PaymentsError('Record the reason in at least five characters.', 400);
   if (next && action !== 'CONTACT' && action !== 'REOPEN') throw new PaymentsError('Choose a date only for a requested follow-up.', 400);
   if ((action === 'CONTACT' && !next) || (next && next < istDate(now))) throw new PaymentsError('Choose today or a later date for the next conversation.', 400);
   return db.$transaction(async tx => {
@@ -93,6 +102,23 @@ export async function recordFollowUp(accountId: string, actor: string, input: z.
     const key = { accountId, cycle };
     const row = await tx.renewalFollowUp.findUnique({ where: { accountId_cycle: key } });
     if ((row?.version ?? 0) !== version || Boolean(row?.refusedAt) !== (action === 'REOPEN')) throw stale();
+    if (input.action === 'TRANSFER') {
+      const { ownerId, previousOwnerId } = input;
+      if ((row?.ownerId ?? null) !== previousOwnerId || ownerId === previousOwnerId) throw stale();
+      const owner = await lockWorkOwner(tx, 'renewal', ownerId);
+      if (!owner) throw new PaymentsError('That colleague is unavailable. Check the team before assigning work.', 409);
+      // Assignment must never record contact, change a deadline or restart reminders.
+      const saved = await tx.renewalFollowUp.upsert({
+        where: { accountId_cycle: key }, create: { ...key, ownerId },
+        update: { ownerId, version: { increment: 1 } },
+      });
+      const nextDate = saved.nextAt && istDate(saved.nextAt);
+      await tx.operatorAuditEvent.create({ data: { operatorUserId: actor, targetAccountId: accountId,
+        action: 'RENEWAL_TRANSFER', detail: { cycle, version: saved.version, previousOwnerId, ownerId,
+          note: 'Assigned to ' + (owner.fullName || 'Staff') + (nextDate ? ' · Next contact ' + nextDate + ' (India)' : ' · No callback scheduled'),
+          next: nextDate } } });
+      return { ...key, ownerId, version: saved.version, next: nextDate };
+    }
     if (!['CLAIM','REOPEN'].includes(action) && row?.ownerId !== actor) throw new PaymentsError('Assign this follow-up to yourself first.', 403);
     if ((action === 'CONTACT' || action === 'REOPEN') && (invoice?.paymentReviewId || sub.status === 'paused' || invoice?.status === 'VOID'
         || await tx.account.count({ where: { id: accountId, suspendedAt: { not: null } } })))

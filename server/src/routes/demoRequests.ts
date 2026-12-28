@@ -1,3 +1,4 @@
+import { lockWorkOwner, workOwners } from '../services/ops/workOwners.js';
 import { trialContacts } from '../services/ops/trialContacts.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
@@ -14,7 +15,7 @@ import cors from 'cors';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
-import { operatorUserIds, requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { demoRequestLimiter } from '../middleware/rateLimit.js';
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
@@ -354,7 +355,6 @@ const contactMatches = (db: PlatformDb, { email, phone }: z.infer<typeof findLea
   });
 const leadRoles = ['SALES', 'SUPPORT', 'BILLING'] as const;
 const leadWriters = requireOperatorRole(...leadRoles);
-const hostRoles = ['SUPER_ADMIN', ...leadRoles];
 opsDemoRequestsRouter.post('/ops/demo-requests/find', leadWriters, (req, res) =>
   outsideTenant('ops: check existing leads', async () => {
     const parsed = findLead.safeParse(req.body);
@@ -538,34 +538,13 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
 /** Who a lead can be given to: CLOR staff who can act (not read-only). Before /:id so "team" is not read as an id. */
 opsDemoRequestsRouter.get('/ops/demo-requests/team', (req, res) =>
   outsideTenant('ops: demo request team', async () => {
-    const owners = operatorUserIds();
-    const staff = await platformPrisma.user.findMany({
-      where: {
-        isActive: true, totpEnabledAt: { not: null },
-        OR: [{ id: { in: [...owners] } }, { platformOperator: { active: true, role: { in: hostRoles } } }],
-      },
-      select: { id: true, fullName: true, email: true, platformOperator: { select: { role: true } } },
-    });
+    const team = await workOwners('demo');
     res.set('Cache-Control', 'private, no-store');
-    res.json({ me: req.auth!.userId, team: staff.map(s => ({
-      userId: s.id, name: s.fullName || s.email, role: owners.has(s.id) ? 'SUPER_ADMIN' : s.platformOperator?.role,
-    })).sort((a, b) => a.name.localeCompare(b.name)) });
+    res.json({ me: req.auth!.userId, team: team.sort((a, b) => a.name.localeCompare(b.name)) });
   }),
 );
 
 const unavailableHost = { code: 'DEMO_HOST_UNAVAILABLE', error: 'This person cannot take new work. Choose another team member and save the request first.' };
-
-// Serialize bookings even for a host with no slots. Keep access stable until the handover commits.
-async function lockDemoHost(tx: PlatformDb, host: string) {
-  const users = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "User" WHERE id = ${host} AND "isActive" AND "totpEnabledAt" IS NOT NULL FOR NO KEY UPDATE`;
-  if (!users.length) return false;
-  if (operatorUserIds().has(host)) return true;
-  const staff = await tx.$queryRaw<{ userId: string }[]>`
-    SELECT "userId" FROM "PlatformOperator"
-    WHERE "userId" = ${host} AND active AND role = ANY(${hostRoles}::text[]) FOR SHARE`;
-  return staff.length > 0;
-}
 
 async function matchingTrial(email: string) {
   const signup = await platformPrisma.trialSignup.findFirst({
@@ -709,7 +688,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
     const saved = await platformPrisma.$transaction(async tx => {
       const r = await tx.demoRequest.findUnique({ where: { id } });
       if (!r?.followUpAt || !CALLBACK_STATUSES.includes(r.status) || +r.updatedAt !== Date.parse(reviewedAt)) return null;
-      if (followUpAt && r.assignedToUserId && !await lockDemoHost(tx, r.assignedToUserId)) return 'staff';
+      if (followUpAt && r.assignedToUserId && !await lockWorkOwner(tx, 'demo', r.assignedToUserId)) return 'staff';
       const status = outcome === 'REACHED' && r.status === 'NEW' ? 'CONTACTED' : r.status;
       const updatedAt = new Date(Math.max(Date.now(), +r.updatedAt + 1));
       const changed = await tx.demoRequest.updateMany({
@@ -781,7 +760,7 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     const result = await platformPrisma.$transaction(async (tx) => {
       const newCall = followUpAt && followUpAt.getTime() !== r.followUpAt?.getTime();
       if (host && (handingOff || booking || newCall)) {
-        if (!await lockDemoHost(tx, host)) return 'staff';
+        if (!await lockWorkOwner(tx, 'demo', host)) return 'staff';
         if ((handingOff || booking) && demoAt && demoMinutes) {
           const others = await tx.demoRequest.findMany({
             where: { id: { not: id }, assignedToUserId: host, demoAt: {
