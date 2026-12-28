@@ -15,6 +15,15 @@ describe('marks', () => {
     expect(marksFor(['scripts/release.sh', 'deploy/cloudrun.service.yaml', 'cloudbuild.cloudrun.yaml'])).toEqual(['RELEASE']);
     expect(marksFor(['server/src/middleware/operator.ts', 'server/src/routes/auth.ts'])).toEqual(['ACCESS']);
     expect(marksFor(['console/api/src/app.ts'])).toEqual(['ACCESS']);
+    for (const file of ['server/src/routes/opsCommunications.ts', 'packages/ops/Communications.jsx', 'packages/ops/CallReplay.jsx', 'packages/ops/CustomerSuccess.jsx', 'packages/ops/Monitoring.jsx', 'packages/ops/Assignments.jsx', 'packages/ops/TeamManager.jsx', 'packages/ops/Responsibilities.jsx', 'packages/ops/Enquiries.jsx', 'packages/ops/Knowledge.jsx', 'packages/platform/clorKnowledge.js', 'packages/ops/teamRequest.js', 'server/src/services/aiWorkspace/monitor.ts']) {
+      expect(marksFor([file])).toEqual(['AI_WORKSPACE']);
+    }
+    for (const name of ['ops_communications', 'ops_replay_rls', 'ops_whatsapp_replies', 'ai_workspace_usage', 'ai_workspace_tasks', 'ai_workspace_responsibilities']) {
+      expect(marksFor(['server/prisma/platform/migrations/20270120090000_' + name + '/migration.sql'])).toEqual(['AI_WORKSPACE', 'MIGRATION']);
+    }
+    expect(marksFor(['server/src/routes/opsAssistants.ts', 'packages/ops/OpsAssistants.jsx'])).toEqual(['AI_WORKSPACE']);
+    expect(marksFor(['server/src/routes/aiWorkspace.ts', 'packages/ops/SupportDraft.jsx'])).toEqual(['AI_WORKSPACE']);
+    expect(marksFor(['server/prisma/platform/migrations/20270119090000_ai_workspace/migration.sql'])).toEqual(['AI_WORKSPACE', 'MIGRATION']);
     expect(marksFor(['apps/accounting/src/App.jsx'])).toEqual(['BOOKS']);
     expect(marksFor(['apps/people/src/Home.jsx', 'scripts/release-notes.mjs', 'docs/x.md'])).toEqual([]);
   });

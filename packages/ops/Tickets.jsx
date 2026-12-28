@@ -1,3 +1,4 @@
+import { SupportDraft } from './SupportDraft';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { confirmDialog } from '@ui/components/ui/notify';
@@ -9,6 +10,7 @@ import { ticketActions, ticketDeadline } from './ticketActions';
 import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
 import { useTicketSend } from '@ui/components/ui/useTicketSend';
+import { CallReplay } from './CallReplay';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
@@ -434,6 +436,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                 </li>
               ))}
             </ol>
+            {canAct && t.id === id && t.calls && <CallReplay key={t.id + t.calls} ticket={t} />}
             {canAct && t.id === id && t.hasScreenshot && <TicketScreenshot key={t.id} busy={busy} load={() => opsTicketScreenshot(t.id)} />}
             {canAct ? (
               <form className="ops-ticket-send grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy && !delivery.retry && body.trim() && (internal || t.status !== 'CLOSED')) send(false); }}>
@@ -442,6 +445,9 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                   <button type="button" className="ws-btn ws-btn--quiet justify-self-start" disabled={working}
                     onClick={() => setReviewDraft(false)}>I reviewed the conversation</button>
                 </div>}
+                {t.canDraft && t.id === id && t.status === 'OPEN' && !internal && !busy && !body &&
+                  t.messages.filter(m => !m.internal).at(-1)?.fromStaff === false &&
+                  <SupportDraft key={t.updatedAt} ticket={t} onUse={text => { setReply(text); setSavedReplyId(''); }} />}
                 {!internal && !busy ? (
                   <SavedReplyPicker
                     ticketId={id}
