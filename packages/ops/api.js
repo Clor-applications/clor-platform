@@ -260,6 +260,8 @@ export const opsAiCosts = body => apiFetch('/ops/assistants/costs', { ...o, meth
 export const opsAssistants = () => apiFetch('/ops/assistants', o);
 export const opsPreviewDraft = body => apiFetch('/ops/assistants/preview', { ...o, method: 'POST', body });
 export const opsReviewDraft = (id, body) => apiFetch('/ops/assistants/' + enc(id) + '/review', { ...o, method: 'POST', body });
+export const opsDraftSettings = (accountId, orgId, body) =>
+  apiFetch('/ops/accounts/' + enc(accountId) + '/companies/' + enc(orgId) + '/support-drafts', body ? { ...o, method: 'PUT', body } : o);
 export const opsDraftActivity = () => apiFetch('/ops/insights/ai-workspace', o);
 export const opsSwitches = () => apiFetch('/ops/switches', o);
 export const opsSetSwitch = (name, body) => apiFetch(`/ops/switches/${enc(name)}`, { ...o, method: 'PUT', body });

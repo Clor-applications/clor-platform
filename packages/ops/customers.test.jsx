@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => Object.fromEntries(
-  ['opsAccounts', 'opsAccount', 'opsCancelSubscription', 'opsChangeApps', 'opsCustomerActivity', 'opsCustomerPayments', 'opsCustomerRequests', 'opsCustomerUsers', 'opsExtendTrial', 'opsGrantPlan', 'opsReinstate', 'opsReopenSubscription', 'opsResendInvitation', 'opsSendResetLink', 'opsSignOutEverywhere', 'opsSuspend', 'opsUnlockUser', 'opsResetAuthenticator', 'opsRetryEmails', 'opsCustomerConnections', 'opsAccountEntitlements', 'opsTags', 'opsInvoices', 'opsSeatChanges', 'opsTakeBackSeats', 'opsEndAddOn', 'opsNotes'].map((k) => [k, vi.fn()]),
+  ['opsAccounts', 'opsAccount', 'opsDraftSettings', 'opsCancelSubscription', 'opsChangeApps', 'opsCustomerActivity', 'opsCustomerPayments', 'opsCustomerRequests', 'opsCustomerUsers', 'opsExtendTrial', 'opsGrantPlan', 'opsReinstate', 'opsReopenSubscription', 'opsResendInvitation', 'opsSendResetLink', 'opsSignOutEverywhere', 'opsSuspend', 'opsUnlockUser', 'opsResetAuthenticator', 'opsRetryEmails', 'opsCustomerConnections', 'opsAccountEntitlements', 'opsTags', 'opsInvoices', 'opsSeatChanges', 'opsTakeBackSeats', 'opsEndAddOn', 'opsNotes'].map((k) => [k, vi.fn()]),
 ));
 vi.mock('./api', () => api);
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -96,6 +96,20 @@ describe('a customer’s page', () => {
     expect(screen.getByText('asha@rao.in')).toBeInTheDocument();
     expect(screen.getByText(/Branches: Head office \(Karnataka\)/)).toBeInTheDocument();
     expect(screen.getByText('Nobody has signed in yet')).toBeInTheDocument();
+    expect(screen.queryByText('Support draft settings')).toBeNull();
+    expect(api.opsDraftSettings).not.toHaveBeenCalled();
+  });
+
+  it('loads support draft settings only when the Ops owner opens a company', async () => {
+    api.opsAccount.mockResolvedValue(detail());
+    api.opsDraftSettings.mockResolvedValue({ asOf: '2026-12-28T01:00:00Z', enabled: false, dailyLimit: 20,
+      ticketDailyLimit: null, used: 0, changes: [], recent: [] });
+    render(<CustomerPage id="a1" tab="overview" role="SUPER_ADMIN" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    const open = await screen.findByRole('button', { name: 'Support draft settings' });
+    expect(api.opsDraftSettings).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    expect(await screen.findByLabelText('Daily draft limit')).toHaveValue(20);
+    expect(api.opsDraftSettings).toHaveBeenCalledWith('a1', 'o1');
   });
 
   it('says how the customer is doing: the word, each reason, and what to do next', async () => {

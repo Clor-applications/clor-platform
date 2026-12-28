@@ -503,6 +503,7 @@ export function buildApp() {
   app.use('/api', opsInvoicesRouter);
   app.use('/api', opsHealthRouter);
   app.use('/api', opsTicketsRouter);
+  app.use('/api', aiWorkspaceRouter);
   app.use('/api', opsSupportGrantsRouter);
   app.use('/api', opsNotesRouter);
   app.use('/api', opsBreachesRouter);
@@ -572,7 +573,6 @@ export function buildApp() {
   app.use('/api', peopleTimeRulesRouter);
   app.use('/api', peopleCompanyChoicesRouter);
   app.use('/api', peopleEngagementRouter);
-  app.use('/api', aiWorkspaceRouter);
   app.use('/api', automationsRouter);
   app.use('/api', peopleInvitesRouter);
   app.use('/api', peopleLettersRouter);

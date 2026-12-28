@@ -2,23 +2,17 @@
 
 Support drafts are off by default. The pilot runs inside the existing platform server. It uses local English template matching and needs no external model, network service or API key.
 
-## Enable for one test company
+## Staff access and company consent
 
-1. Apply the pending platform migrations in order, through `20270125090000_ai_workspace_responsibilities`, including the AI Workspace row-level policies. Deploy the API before Admin Centre. Check that the existing Owner permission sync has finished and refresh older open tabs.
-2. An Ops owner opens **Platform → AI Workspace** and chooses **Allow support drafts**. The existing operator verification applies.
-3. A company Owner or AI Workspace editor opens **Admin Centre → Apps → AI Workspace**, enables suggestions and saves a daily limit. Leave the per-ticket limit blank for this test. The default is 20 drafts per company. The allowed range is 1–50. Usage resets at midnight in India.
-4. On an open company ticket whose last public message came from a customer, a Support operator opens **Suggest reply**. The reply field must be empty. Try **Discard**, then request a new suggestion and choose **Use in reply**. Confirm the reply is editable and no message has been sent.
-5. Review the activity counters in Ops and the draft outcomes and settings history in Admin Centre. Check another company without consent has no suggestion button.
+AI Workspace is for CLOR staff in Ops. Customer accounts, including owners and administrators, have no workspace page, assignable permission or settings API. Staff access follows the Ops roles below. The public Ask CLOR chatbot runs separately.
 
-## Company permissions and history
+1. Apply the platform migrations through `20270125090000_ai_workspace_responsibilities` and deploy the API before the web app.
+2. In **Ops → Customers → Accounts**, open the account overview. Only the Ops owner can open **Support draft settings** for a company. Check the company name and code before editing.
+3. Verify the customer’s agreement to support suggestions outside the workspace. Check the confirmation and enter the ticket or agreement reference when enabling drafts or changing limits while enabled. Keep customer content out of this field. The server records the owner’s attestation in the Ops audit log. It does not verify the underlying agreement.
+4. The Ops owner also needs to allow support drafts under **Platform → AI Workspace**. Both switches default to off. Each save requires fresh operator verification and the latest settings revision.
+5. On an open ticket with a public customer message last, use **Suggest reply** in an empty editor. Try **Discard**, then **Use in reply** with a fresh suggestion. Check that nothing was sent and a company without consent has no suggestion button.
 
-Under **Roles → Permissions → Settings → AI Workspace**, assign **View** to see company usage, draft outcomes and settings. Add **Edit** to manage consent and limits. Both must come from company-wide assignments. The Owner role receives both through the normal permission sync. Custom roles that previously relied on Company Profile need an explicit grant. Branch-only assignments, temporary support sessions and outside access restricted to selected apps cannot administer this company-wide feature.
-
-- **Daily limit per ticket** is optional. It applies to one ticket across all support operators and must be between 1 and the company limit. Leaving it blank keeps the company limit as the only cap. Existing companies retain their previous consent and limits on upgrade.
-- Saving changes invalidates pending previews. Usage remains counted until midnight IST, even after disabling and re-enabling suggestions. Lowering the daily limit below current usage leaves zero remaining. Manual replies stay available.
-- The settings API requires the revision from the latest read, including a null revision for the first save. If another editor saves first, discard the outdated edits and review the new settings. Each change and its audit record are written together.
-- **Draft history** covers today, seven days or 30 days by creation date in India. Use the outcome filter to check pending, expired, chosen and discarded drafts. **Settings history** shows up to ten recent changes. These views omit ticket content and operator identifiers. People with the appropriate audit permissions can review the actor in Company activity.
-- These controls cover support reply suggestions for this company. Internal Ops assistants and their costs remain under Ops control.
+The daily company limit defaults to 20 and accepts 1–50. The optional daily ticket cap cannot exceed the company limit. Changes invalidate pending previews and preserve usage until midnight IST. The owner can review 30 days of outcomes and the ten most recent Ops setting changes without ticket content.
 
 ## Limits and review
 
@@ -29,7 +23,7 @@ Under **Roles → Permissions → Settings → AI Workspace**, assign **View** t
 
 ## Pause and recover
 
-Use **Ops → Platform → AI Workspace → Turn off support drafts** to block further requests and reviews. A company can also withdraw consent independently. Already copied text stays in the normal reply editor. Staff can continue replying manually. Re-enable only after verifying opt-in, a fresh preview and the separate manual send step on a test ticket.
+Use **Ops → Platform → AI Workspace → Turn off support drafts** to block further requests and reviews. When a customer withdraws consent, the Ops owner must turn off suggestions for that company immediately. Disabling needs no consent reference. Already copied text stays in the normal reply editor. Staff can continue replying manually. Re-enable only after verifying opt-in, a fresh preview and the separate manual send step on a test ticket.
 
 ## Founder, Sales and Finance pilot
 

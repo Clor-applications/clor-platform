@@ -90,7 +90,7 @@ export function AiWorkspace({ me, go }) {
           {setting.updatedAt && <span className="ws-item-sub"> · Changed {when(setting.updatedAt)}</span>}
         </div>
         <p className="ws-card-blurb">In Tickets, support staff can review a suggested reply before copying it into the editor. Sending is always a separate step.</p>
-        <p className="ws-card-blurb">Each company opts in and sets a daily limit in Admin Centre → Apps → AI Workspace. Turning this off blocks new suggestions and invalidates pending previews.</p>
+        <p className="ws-card-blurb">Record verified consent and set limits in Ops → Customers → Accounts → Overview → Support draft settings. Turning this off blocks new suggestions and invalidates pending previews.</p>
         {owner ? <button type="button" className={'ws-btn justify-self-start ' + (setting.open ? 'ws-btn--danger' : 'ws-btn--primary')}
           disabled={busy} onClick={toggle}>{busy ? 'Saving…' : setting.open ? 'Turn off support drafts' : 'Allow support drafts'}</button>
           : <p className="ws-item-sub">Only an Ops owner can change this setting.</p>}
