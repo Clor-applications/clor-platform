@@ -1,5 +1,5 @@
 import { useQueue, useQueueView } from './useQueue';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
@@ -66,13 +66,59 @@ function Outcome({ request: a }) {
 
 const needsCheck = e => !e?.status || e.status === 408 || e.status === 409 || e.status >= 500;
 
+// Measure remaining time from the server read, even on a device with the
+// wrong clock. A deadline calls for a read, never an assumed decision.
+async function readApprovals(...args) {
+  const start = Date.now();
+  const result = await opsApprovals(...args);
+  const offset = result.checkedAt ? start - Date.parse(result.checkedAt) : 0;
+  return { ...result, approvals: result.approvals.map(a => ({ ...a, deadline: Date.parse(a.expiresAt) + offset })) };
+}
+
+const pastDue = a => a?.status === 'PENDING' && !(a.deadline > Date.now());
+
+function useDeadlines(data) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!data) return;
+    let timer;
+    const update = () => {
+      clearTimeout(timer);
+      tick(n => n + 1);
+      const now = Date.now();
+      const next = Math.min(...data.approvals.filter(a => a.status === 'PENDING' && a.deadline > now).map(a => a.deadline));
+      if (Number.isFinite(next)) timer = setTimeout(update, Math.min(next - now, 2147483647));
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
+  }, [data]);
+}
+
+function Deadline({ request }) {
+  const source = request.terms?.deadlineSource;
+  if (request.status === 'EXPIRED' || pastDue(request)) {
+    const label = source === 'quote' ? 'Quote deadline' : source === 'offer' ? 'Offer deadline' : 'Decision deadline';
+    return <time dateTime={request.expiresAt}>{label} {when(request.expiresAt)} IST</time>;
+  }
+  const label = source === 'quote' ? 'Quote expires' : source === 'offer' ? 'Offer ends' : 'Decision due';
+  return <time dateTime={request.expiresAt}>{label} {when(request.expiresAt)} IST</time>;
+}
+
 export function Approvals({ openCustomer, views, id, back, backLabel = 'All approvals' }) {
   const [{ tab, page }, setView] = useQueueView(id ? undefined : views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
   const [recovery, setRecovery] = useState(null);
   const detail = id || recovery;
-  const fetchPage = useCallback(() => detail ? opsApprovals('all', 0, detail) : opsApprovals(tab, page), [tab, page, detail]);
+  const fetchPage = useCallback(() => detail ? readApprovals('all', 0, detail) : readApprovals(tab, page), [tab, page, detail]);
   const { data: d, error, reload: load } = useQueue(fetchPage, 'load the approvals');
+  useDeadlines(d);
   const [step, setStep] = useState(null);
+  const elapsed = pastDue(step?.a);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limit, setLimit] = useState('');
   const rowBusy = useRowBusy();
@@ -85,6 +131,7 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
     load();
   };
   const doStep = async (note) => {
+    if (pastDue(step.a)) return checkOutcome(step.a);
     let r;
     try {
       r = await opsApprovalStep(step.a.id, step.k, note);
@@ -107,6 +154,7 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
       cancelLabel: 'Keep it waiting',
     });
     if (!ok) return;
+    if (pastDue(a)) return checkOutcome(a);
     await rowBusy.run(a.id, async () => {
       try {
         await opsApprovalStep(a.id, 'withdraw');
@@ -137,7 +185,7 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
           crumbs={['Trust']}
           title="Approvals"
           description={d ? `Deals over ${d.limit}% off, and apps given free or cheaper by hand, wait here until someone other than the person who asked approves them.` : 'Deals over the limit, and apps given free by hand, wait here for a second person.'}
-          counts={d ? `${d.waiting} waiting · Limit ${d.limit}% · Requests expire after ${d.expiresHours} hours` : null}
+          counts={d ? `${detail ? '' : d.waiting + ' waiting · '}Limit ${d.limit}% · Up to ${d.expiresHours} hours to decide` : null}
           actions={
             d?.canChangeLimit ? (
               <button
@@ -198,7 +246,7 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
                       {a.kindWord ? <span> · {a.kindWord}</span> : null}
                       {!a.terms && a.discountPercent != null ? <span className="tabular-nums"> · {a.kind === 'GRANT' && a.discountPercent === 100 ? 'free' : `${a.discountPercent}% off`}</span> : null}
                     </span>
-                    {a.terms ? <DealTerms terms={a.terms} status={a.status} /> : <span className="ws-item-sub" style={{ color: 'rgb(var(--ws-ink))' }}>{a.summary}</span>}
+                    {a.terms ? <DealTerms terms={a.terms} status={pastDue(a) ? 'EXPIRED' : a.status} /> : <span className="ws-item-sub" style={{ color: 'rgb(var(--ws-ink))' }}>{a.summary}</span>}
                     <span className="ws-item-sub">
                       Requested by {a.mine ? 'you' : a.askedBy} · {when(a.createdAt)}
                     </span>
@@ -206,15 +254,18 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
                       {a.reason}
                     </span>
                     <span className="ws-item-sub">
-                      <span className={PILL[a.status] || 'ws-pill'}>{a.statusWord}</span>
-                      {a.status === 'PENDING' ? ` · until ${when(a.expiresAt)} IST` : ''}
+                      <span className={PILL[a.status] || 'ws-pill'}>{pastDue(a) ? 'Check status' : a.statusWord}</span>
+                      {(a.status === 'PENDING' || a.status === 'EXPIRED') && <> · <Deadline request={a} /></>}
                       {a.decidedBy && a.status !== 'CANCELLED' ? ` · by ${a.decidedBy}, ${when(a.decidedAt)}` : ''}
                       {a.decisionNote ? ` · “${a.decisionNote}”` : ''}
                       {a.result?.error ? ` · ${a.result.error}` : ''}
                     </span>
-                    {!recovery && <span className="ws-item-sub"><Outcome request={a} /></span>}
+                    {!recovery && <span className="ws-item-sub">{pastDue(a)
+                      ? 'The deadline has passed. Check the result before asking again.' : <Outcome request={a} />}</span>}
                   </div>
-                  {!recovery && (a.canDecide || a.canWithdraw) ? (
+                  {!recovery && pastDue(a) ? (
+                    <button type="button" className="ws-btn ws-btn--quiet" onClick={() => checkOutcome(a)}>Check current status</button>
+                  ) : !recovery && (a.canDecide || a.canWithdraw) ? (
                     <span className="ws-item-actions inline-flex flex-wrap gap-2">
                       {a.canDecide ? (
                         <>
@@ -242,8 +293,10 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
       </div>
       <ReasonDrawer
         open={Boolean(step)}
+        ready={!elapsed}
+        expired={elapsed}
         title={step ? `${STEP[step.k].title}: ${step.a.customer}` : ''}
-        what={step ? STEP[step.k].what(step.a) : ''}
+        what={step && !elapsed ? STEP[step.k].what(step.a) : ''}
         confirmLabel={step ? STEP[step.k].title : ''}
         tone={step?.k === 'reject' ? 'danger' : 'primary'}
         reasonOptional={step ? STEP[step.k].optional : false}
@@ -251,7 +304,9 @@ export function Approvals({ openCustomer, views, id, back, backLabel = 'All appr
         onConfirm={doStep}
         modal
       >
-        {step?.a.terms && <DealTerms terms={step.a.terms} />}
+        {step && <p><Deadline request={step.a} /></p>}
+        {elapsed && <p role="alert" className="ws-notice">The deadline has passed. Close this review and check the current status before asking again.</p>}
+        {step?.a.terms && <DealTerms terms={step.a.terms} status={elapsed ? 'EXPIRED' : 'PENDING'} />}
       </ReasonDrawer>
       <ReasonDrawer open={limitOpen} title="Approval limit" confirmLabel="Save limit" ready={limitOk} dirty={Boolean(d) && limit !== String(d.limit)} onClose={() => setLimitOpen(false)} onConfirm={saveLimit}>
         <div className="grid gap-1">

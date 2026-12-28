@@ -32,6 +32,7 @@ const approvalTerms = z.object({
   draftInvoice: z.boolean(),
   reviewedRenewal: amount.nullable(),
   quoteId: z.string().uuid().optional(),
+  deadlineSource: z.enum(['quote', 'offer']).optional(),
   trialDays: z.number().nullable().optional(),
   startsOn: z.string().date().nullable().optional(),
   reviewedPrice: z.object({
@@ -84,7 +85,7 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
     res.setHeader('Cache-Control', 'private, no-store');
     res.json({
       limit: settings.discountPercent,
-      expiresHours: EXPIRES_HOURS,
+      checkedAt: now, expiresHours: EXPIRES_HOURS,
       waiting, total, pageSize, page: page.data ?? 0,
       canChangeLimit: role === 'SUPER_ADMIN',
       approvals: rows.map((r) => {
@@ -102,6 +103,7 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
             units: unitWord(terms.data.reviewedPrice.plan.unit, terms.data.reviewedPrice.quantity),
             renewal: terms.data.reviewedRenewal,
             endsTrial: Boolean(terms.data.quoteId),
+            deadlineSource: terms.data.deadlineSource,
             trialDays: terms.data.status === 'trialing' ? terms.data.trialDays : null,
             startsOn: terms.data.startsOn, draftInvoice: terms.data.draftInvoice,
           } : null,
@@ -132,7 +134,7 @@ async function open(id: string, me: string): Promise<Opened> {
   const s = statusOf(a);
   if (s === 'EXPIRED') {
     if (a.status === 'PENDING') await platformPrisma.opsApproval.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
-    return { error: `This request waited more than ${EXPIRES_HOURS} hours and has expired. Ask again, with the prices as they are now.`, status: 409 };
+    return { error: `This request expired. Check the current terms with the customer before asking again.`, status: 409 };
   }
   if (s !== 'PENDING') return { error: `This request is already ${(STATUS_WORDS[s] || s).toLowerCase()}.`, status: 409 };
   return { a, self: a.requestedBy === me };

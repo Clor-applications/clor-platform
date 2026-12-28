@@ -27,6 +27,17 @@ Use a second disposable trial. Keep the monthly list price at ₹900, set a 40% 
 4. Test a deal that requests an invoice draft. Interrupt the result update after the draft is created. The plan must remain approved. Check Invoices for the customer and period before drafting anything. Never repeat the plan change to produce an invoice.
 5. Race two reviewers, withdraw a pending request, change an offer and let a grant expire during the write. The competing action must leave no extra plan changes or offer uses. For a failed request, check the current subscription and agree any new terms with the customer before asking again.
 
+## A quote or offer ends before the decision
+
+Use the disposable trial and a 40% discount for two months on the ₹900 plan. Keep mail in the test service.
+
+1. Save a quote valid through tomorrow in India. Have Billing ask for approval. Compare the deadline in Overview, the saved quote, Approvals and the confirmation. Expect 11:59 pm India time on the final day, even with the device set to Los Angeles. Only a different authorised reviewer can approve.
+2. Repeat with an earlier offer end. Leave the decision open across that time. Confirm **Approve** is disabled, any draft note is preserved and the page stops prompting for an authenticator code. Close the review and use **Check current status**. Verify zero change requests, a trial still in progress and zero redemptions. Expiry must release the account for a new quote.
+3. Agree a new quote with an available offer. Approve once before the new deadline. Check ₹540 per month, ₹900 after the offer, one redemption and no payment or invoice. For a customer already holding the offer, confirm the end of enrolment for new customers does not shorten the normal decision window.
+4. During a local pricing test, change the discount, duration, end time or available places between preview and redemption. Confirm the service rolls back the entire sale, including its claim on the quote. Ask Billing to check current terms before submitting again.
+
+The earlier deadline applies to new requests. Previously stored requests retain their deadline. If the offer changes later, use Approvals to withdraw an unusable pending request and agree the new terms. Publish the service before the web app.
+
 ## Release and recovery
 
 Review after #662. Release the API before the web client. There is no new migration. The earlier API can refuse a comparison for an expired quote or unavailable offer. If the comparison is incorrect, pause conversions and restore the previous client and API. Review any completed sale with Billing using the account code and audit log. Reverting the software does not reverse a subscription.

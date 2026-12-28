@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { changedPrice, checkQuote, expired, priceTerms, type SavedQuote } from '../services/ops/demoQuotes.js';
+import { changedPrice, checkQuote, expired, priceTerms, quoteExpiry, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -711,11 +711,20 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
 
       /* Count the customer on the offer first, conditionally, so the last place cannot be taken twice. */
       if (offer && !sameOffer) {
+        // Pricing happened before the transaction. Check the actual terms
+        // at redemption without rejecting another eligible customer's use.
+        const at = new Date();
         const taken = await tx.offer.updateMany({
-          where: { id: offer.id, archivedAt: null, pausedAt: null, ...(offer.maxRedemptions != null ? { redemptions: { lt: offer.maxRedemptions } } : {}) },
+          where: {
+            id: offer.id, code: offer.code, kind: offer.kind, value: offer.value, durationPeriods: offer.durationPeriods,
+            planCodes: { equals: offer.planCodes }, periods: { equals: offer.periods },
+            archivedAt: null, pausedAt: null, startsAt: { lte: at }, OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+            maxRedemptions: offer.maxRedemptions,
+            ...(offer.maxRedemptions != null ? { redemptions: { lt: offer.maxRedemptions } } : {}),
+          },
           data: { redemptions: { increment: 1 } },
         });
-        if (!taken.count) throw new DealError(`${offer.code} has just been used up or paused. Choose another offer.`, 409);
+        if (!taken.count) throw new DealError(`${offer.code} changed or is no longer available. Check the current offer before trying again.`, 409);
       }
 
       const keep = new Map((before?.items || []).map((i) => [i.appCode, i]));
@@ -840,9 +849,24 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
           kind: 'DEAL', accountId: id, customerName, payload, summary, discountPercent: Math.round(discountShare(q.deal)), reason: v.reason,
         }, async tx => {
           await expectPlanUnchanged(tx, id, basedOn ?? null);
-          if (!quoteId) return;
-          const latest = await availableQuote(tx, id, quoteId);
-          if (!checkQuote(latest?.quote, q.deal, q.renewal)) throw changedPrice();
+          // An existing customer keeps this offer when it closes to new customers.
+          // For a new redemption, recheck eligibility after the account lock.
+          let offerEnd: Date | null = null;
+          if (q.offer && !q.held) {
+            const fresh = await tx.offer.findUnique({ where: { id: q.offer.id } });
+            if (!fresh) throw changedPrice();
+            const problem = offerProblem(fresh as DealOffer, q.plan, q.deal.period);
+            if (problem) throw new DealError(problem, 409);
+            offerEnd = fresh.endsAt;
+          }
+          if (quoteId) {
+            const latest = await availableQuote(tx, id, quoteId);
+            const saved = latest?.quote as SavedQuote | null;
+            if (!checkQuote(saved, q.deal, q.renewal)) throw changedPrice();
+            const end = quoteExpiry(saved!.validThrough);
+            if (!offerEnd || end <= offerEnd) return { at: end, source: 'quote' };
+          }
+          return offerEnd ? { at: offerEnd, source: 'offer' } : null;
         });
         /* The check above is a quick answer; askApproval makes it again under a lock, for two asking at once. */
         if (!approval) return res.status(409).json({ error: ALREADY_WAITING });

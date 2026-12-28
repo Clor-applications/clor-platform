@@ -19,7 +19,7 @@ import { audit } from '../../routes/ops.js';
  * waiting, and each request keeps the plan's version when it was asked: one
  * changed directly since is refused when it is approved.
  *
- * A request lasts EXPIRES_HOURS. One that is not decided by then is shown as
+ * A request lasts up to EXPIRES_HOURS, with earlier quote or offer deadlines. It is then shown as
  * expired and cannot be approved: ask again, with the prices as they are then.
  */
 export const APPROVALS_KEY = 'ops.approvals';
@@ -127,7 +127,9 @@ export async function lockApprovalAccount(tx: PlatformDb, accountId: string) {
 /** Whether a change to this customer's plan is already waiting (a quick answer; askApproval asks again under the lock). */
 export const waitingFor = (accountId: string, tx: PlatformDb = platformPrisma, now = new Date()) => tx.opsApproval.findFirst({ where: { accountId, kind: { in: [...APPROVAL_KINDS] }, status: 'PENDING', expiresAt: { gt: now } }, select: { id: true } });
 
-export async function askApproval(req: Request, input: { kind: ApprovalKind; accountId: string | null; customerName: string; payload: unknown; summary: string; discountPercent: number | null; reason: string }, recheck?: (tx: PlatformDb) => Promise<void>) {
+type DealDeadline = { at: Date; source: 'offer' | 'quote' };
+
+export async function askApproval(req: Request, input: { kind: ApprovalKind; accountId: string | null; customerName: string; payload: unknown; summary: string; discountPercent: number | null; reason: string }, recheck?: (tx: PlatformDb) => Promise<DealDeadline | null>) {
   const data = {
     kind: input.kind,
     accountId: input.accountId,
@@ -142,7 +144,13 @@ export async function askApproval(req: Request, input: { kind: ApprovalKind; acc
     if (input.accountId) {
       await lockApprovalAccount(tx, input.accountId);
       if (await waitingFor(input.accountId, tx)) return null;
-      await recheck?.(tx);
+      // Use the same stored deadline for the queue, the account lock and
+      // final approval. No background job needs to clear a lapsed request.
+      const earlier = await recheck?.(tx);
+      if (earlier && earlier.at < data.expiresAt) {
+        data.expiresAt = earlier.at;
+        data.payload = { ...data.payload, deadlineSource: earlier.source };
+      }
     }
     return tx.opsApproval.create({ data });
   });
