@@ -10,7 +10,7 @@ The only accepted response is a complete permutation of the batch. The owner’s
 
 ## Verify without AWS
 
-From the repository root, run `bash deploy/n8n/check-compose.sh` to verify the merged AWS configuration with empty test environment files. The pull request test imports a copy with temporary credentials into a network-isolated container. It checks the saved connections and exercises rejected credentials, a valid request and an invalid batch. The ARM64 test runs with the pilot’s 768 MiB and one CPU limits. It times 24 successive eight-lead batches against the API’s two-second timeout and reports peak memory where available. The container is discarded.
+From the repository root, run `bash deploy/n8n/check-compose.sh` to verify the merged AWS configuration with synthetic values that check which services receive each file. The pull request test imports a copy with temporary credentials into a network-isolated container. It checks the saved connections and exercises rejected credentials, a valid request and an invalid batch. The ARM64 test runs with the pilot’s 768 MiB and one CPU limits. It times 24 successive eight-lead batches against the API’s two-second timeout and reports peak memory where available. The container is discarded.
 
 For an additional offline check using Node 24 or later, install the matching libraries outside the application.
 
