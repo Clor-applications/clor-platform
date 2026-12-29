@@ -76,13 +76,19 @@ function TeamInbox({ data, go, disabled, preview }) {
     ...payments.map(r => ({ key: 'review-' + r.id, desk: 'Finance', title: r.number || 'Invoice under review',
       why: 'Check the payment before any reminder.', action: 'Review payment', open: () => go('invoices', {}, r.id) })),
   ];
-  const drafts = ['sales', 'finance'].flatMap(kind => data[kind].map(row => {
+  const candidates = ['sales', 'finance'].flatMap(kind => data[kind].map(row => {
     const prepared = team.work.find(item => item.kind === kind && item.id === row.id && item.updatedAt === row.updatedAt);
     const sales = kind === 'sales';
     return { row, kind, prepared, title: sales ? row.company || 'Sales enquiry' : row.number,
       when: sales ? row.followUpAt || row.createdAt : row.dueDate,
       purpose: sales ? (row.status === 'DEMO_DONE' ? 'Ask for demo feedback' : 'Arrange a demo') : 'Confirm payment of ' + inr(row.total) };
-  })).sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
+  }));
+  // Keep Finance in its chronological slots. Only Sales can be reordered.
+  const chronological = [...candidates].sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
+  let salesIndex = 0;
+  const drafts = team.salesRanked
+    ? chronological.map(item => item.kind === 'sales' ? candidates[salesIndex++] : item)
+    : chronological;
   const ready = drafts.filter(d => d.prepared && !d.prepared.held);
   const held = drafts.filter(d => d.prepared?.held);
   const next = ready[0] || drafts.find(d => !d.prepared);

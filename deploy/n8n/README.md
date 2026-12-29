@@ -1,0 +1,32 @@
+# Private Sales pilot
+
+**Prepared only.** The normal AWS release does not copy this overlay. No n8n process, public endpoint, additional scheduler or AWS resource is required for normal Ops behaviour.
+
+## What happens on a check
+
+The existing 15-minute Ops team job can request an order for two to eight eligible Sales drafts. It requires internal assistants, the built-in Sales agent scheduled every 15 minutes with Sales assigned, and the private connection. A held Sales item skips the whole batch. Only stage and a flag for 24 hours past follow-up (or creation for an unscheduled enquiry) leave the API. The workflow prioritises overdue items, then new enquiries, post-demo feedback and contacted leads. Ties retain the source order.
+
+The only accepted response is a complete permutation of the batch. The owner’s review list uses it while record versions, membership, roster and switch revision still match. Finance keeps its slots. Review and send permissions do not change. The workflow cannot call CLOR, contact leads, change records, set prices or approve drafts. A two-second timeout or invalid result keeps the normal queue order.
+
+## Verify without AWS
+
+From the repository root, run `bash deploy/n8n/check-compose.sh` to verify the merged AWS configuration with empty test environment files. The pull request test imports a copy with temporary credentials into a network-isolated container. It checks the saved connections and exercises rejected credentials, a valid request and an invalid batch. The container is discarded.
+
+For an additional offline check using Node 24 or later, install the matching libraries outside the application.
+
+```sh
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit @n8n/workflow-sdk@0.43.17 n8n-workflow@2.50.16 @n8n/tournament@1.17.3
+NODE_PATH="$tools/node_modules" node deploy/n8n/verify.cjs
+```
+
+## Activation plan for the existing AWS host
+
+1. Before activation, check available memory, peak API usage, free space, the host backup policy and Docker Compose version. The sidecar has a 1 GiB memory limit and one CPU. If headroom is insufficient, leave it off. No instance resize, new service, public route, ingress rule or paid model is part of this pilot.
+2. After separate activation approval and deployment of the Ops code, place `docker-compose.override.yml` beside the production `/opt/clor/docker-compose.yml`. Create an empty root-only `/opt/clor/ops-sales.env` with mode 0600 before loading the overlay. Confirm with `docker compose config --quiet`. Never print merged production secrets. Keep the override in the host configuration inventory for future rebuilds.
+3. Start only `ops-n8n` with Docker Compose. Check the service is reachable only over the private network and host loopback. Use an authenticated Systems Manager port-forwarding session to access localhost port 5678 and complete owner setup. Keep the editor private. Preserve the encrypted credential store and its encryption key in the protected volume. Do not enable public MCP access or pass CLOR database credentials into n8n.
+4. Import `sales-follow-ups.json` as an inactive workflow. In the n8n credential manager create a dedicated Header Auth credential named CLOR Sales. Set the header name to `X-CLOR-Sales-Key` with a fresh random 32-byte hex value. Bind it to Sales batch. Never put it into the workflow JSON, tickets or console logs. Check both branches, test with synthetic leads, then publish on the private instance. Keep execution data saving disabled.
+5. Only after the private workflow test succeeds, put `OPS_N8N_SALES_TARGET=sidecar` and the matching `OPS_N8N_SALES_TOKEN` into the API-only environment file through protected provisioning. Do not use the shared jobs token or shared secrets file. Recreate the API under the existing release controls. Check readiness, then verify the next scheduled review and inspect the API logs for fallback warnings. No customer send is part of acceptance.
+6. Roll back by clearing the two settings, recreating the API and verifying ordinary ordering. Stop the sidecar, retain its volume and remove the optional override when retiring it. Do not delete workflow history or backups during rollback.
+
+For a host-based development API only, target `local` uses loopback with port 5678 or `OPS_N8N_LOCAL_PORT`. The sidecar address and path are fixed. The API does not follow redirects.

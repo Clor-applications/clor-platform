@@ -1,3 +1,4 @@
+import { ranking, rankSales } from './salesRouting.js';
 import { runAgents } from './agents.js';
 import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
@@ -54,6 +55,7 @@ const workItem = z.object({
   held: z.boolean(), question: question.optional(),
 });
 const plan = z.object({
+  salesRanking: ranking.optional(),
   revision: z.string().datetime(), at: z.string().datetime(), work: z.array(workItem).max(16),
   urgent: z.object({ incidents: z.number(), support: z.number(), payments: z.number() }),
 });
@@ -146,7 +148,8 @@ export async function prepareTeam(now = new Date()) {
       }
     }
     // Never persist the source text, invoice values, names or addresses.
-    const value = { at: now.toISOString(), revision, work, urgent: {
+    const salesRanking = await rankSales(queues.sales ?? [], work, now);
+    const value = { at: now.toISOString(), revision, work, ...(salesRanking && { salesRanking }), urgent: {
       incidents: urgent.incidents.length, support: urgent.support.length, payments: urgent.payments.length,
     } };
     const latest = await switchState('opsCopilots');

@@ -1,0 +1,133 @@
+{
+  "name": "CLOR Sales · Prioritise follow-ups",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a72d7583-4bc2-41ea-8473-c821ed7f5846",
+      "name": "Sales batch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "clor-sales-v1",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "54d9dd9c-43cc-4eee-95da-51c050a797e8",
+      "notes": "Bind a dedicated Header Auth credential before publishing. This workflow receives only stage and overdue flags."
+    },
+    {
+      "id": "a16d3570-10aa-4008-8d78-6d0f5ec6132d",
+      "name": "Check batch",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "65a32048-307f-407c-bd62-a3a20f6c62ad",
+              "leftValue": "={{ (() => {\n  const input = $('Sales batch').first().json.body;\n  return !!input && input.version === 1 && Object.keys(input).length === 2\n    && Array.isArray(input.leads) && input.leads.length >= 2 && input.leads.length <= 8\n    && input.leads.every(lead => !!lead && Object.keys(lead).length === 2\n      && ['NEW', 'CONTACTED', 'DEMO_DONE'].includes(lead.stage) && typeof lead.overdue === 'boolean');\n})() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1cb357df-2ed3-47d3-b44b-035bbb61bafc",
+      "name": "Return sales order",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        580,
+        -110
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => {\n  const leads = $('Sales batch').first().json.body.leads;\n  const score = lead => (lead.overdue ? 3 : 0) + ['CONTACTED', 'DEMO_DONE', 'NEW'].indexOf(lead.stage);\n  const order = leads.map((lead, index) => index)\n    .sort((a, b) => score(leads[b]) - score(leads[a]) || a - b);\n  return { version: 1, order };\n})() }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "373ede69-d1c6-49cf-8589-70ba39f5955d",
+      "name": "Reject invalid batch",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        580,
+        110
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"invalid_batch\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Sales batch": {
+      "main": [
+        [
+          {
+            "node": "Check batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check batch": {
+      "main": [
+        [
+          {
+            "node": "Return sales order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 10
+  }
+}

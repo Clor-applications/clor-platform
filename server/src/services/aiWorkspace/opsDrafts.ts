@@ -6,6 +6,7 @@ import { istDate } from '../../utils/istDate.js';
 import { switchState } from '../platformSwitches.js';
 import { DraftError, todayIST } from './support.js';
 import { founderBrief } from './brief.js';
+import { orderedSales } from './salesRouting.js';
 import { localModel, suggest } from './localModel.js';
 
 const MAX_PER_DAY = 30;
@@ -40,11 +41,12 @@ export async function dashboard(operator: string, role: string) {
     db.operatorAuditEvent.count({ where: count(operator) }),
     owner || role === 'SALES' ? db.priceBook.findFirst({ where: { status: 'PUBLISHED' }, select: { version: true } }) : null,
   ]);
+  const sorted = queues.sales && run?.salesRanking ? await orderedSales(queues.sales, run.work, run.salesRanking) : undefined;
   if (await requireEnabled() !== revision) throw changed();
   const { sales, finance, reviewed } = queues;
-  const team = owner ? { lastRun: run?.at ?? null, urgent, reviewed,
+  const team = owner ? { ...(sorted && { salesRanked: true }), lastRun: run?.at ?? null, urgent, reviewed,
     work: run?.work.map(({ id, kind, updatedAt, held }) => ({ id, kind, updatedAt, held })) ?? [] } : null;
-  return { brief, sales, finance, team, used, limit: MAX_PER_DAY, prices: prices?.version ?? null, modelConfigured: Boolean(localModel()) };
+  return { brief, sales: sorted ?? sales, finance, team, used, limit: MAX_PER_DAY, prices: prices?.version ?? null, modelConfigured: Boolean(localModel()) };
 }
 
 // A slow model response must never validate an old enquiry, invoice or switch.

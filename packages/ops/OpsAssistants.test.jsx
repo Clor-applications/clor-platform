@@ -114,3 +114,20 @@ it('shows owner decisions first and skips held or changed records when choosing 
   await waitFor(() => expect(screen.queryByText('Review next draft')).toBeNull());
   expect(copy).not.toHaveBeenCalled();
 });
+
+it('honours the Sales order inside the existing Finance slots without opening a draft', async () => {
+  const older = { ...lead, id: 'earlier', company: 'Earlier demo', createdAt: '2026-12-20T03:00:00.000Z' };
+  const invoice = { ...finance[0], dueDate: '2026-12-25T03:00:00.000Z' };
+  const work = [lead, older, invoice].map(row => ({
+    kind: row === invoice ? 'finance' : 'sales', id: row.id, updatedAt: now, held: false,
+  }));
+  const team = { salesRanked: true, lastRun: now, reviewed: 0, work, urgent: { incidents: [], support: [], payments: [] } };
+  opsAssistants.mockResolvedValue({ ...data, sales: [lead, older], finance: [invoice], team });
+  show('SUPER_ADMIN');
+  expect(await screen.findByText('Next draft · Pilot company')).toBeVisible();
+  fireEvent.click(screen.getByText('All follow-ups (3)'));
+  const labels = screen.getAllByRole('button', { name: /^(Pilot company|Earlier demo|CLOR\/001)$/ }).map(node => node.textContent);
+  expect(labels).toEqual(['Pilot company', 'CLOR/001', 'Earlier demo']);
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+});
