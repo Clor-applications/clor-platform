@@ -131,3 +131,22 @@ it('honours the Sales order inside the existing Finance slots without opening a 
   expect(opsPreviewDraft).not.toHaveBeenCalled();
   expect(opsReviewDraft).not.toHaveBeenCalled();
 });
+
+it('keeps private triage reasons beside review links without sending or preparing a draft', async () => {
+  const urgent = {
+    incidents: [{ id: 'a', title: 'Mail queue', firstSeenAt: now, signal: 'unacknowledged' }],
+    support: [{ id: 't1', number: 10, updatedAt: now, signal: 'follow_up' },
+      { id: 't2', number: 11, updatedAt: now, signal: 'unassigned' }],
+    payments: [{ id: 'i', number: 'CLOR/002', updatedAt: now, signal: 'past_due' }],
+  };
+  opsAssistants.mockResolvedValue({ ...data, team: { lastRun: now, urgent, work: [], reviewed: 0 } });
+  show('SUPER_ADMIN');
+  expect(await screen.findByText(/Unacknowledged · Critical/)).toBeVisible();
+  expect(screen.getByText(/Follow-up due · Last updated/)).toBeVisible();
+  expect(screen.getByText(/Unassigned · Last updated/)).toBeVisible();
+  expect(screen.getByText(/Past due · Verify payment/)).toBeVisible();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Review ticket' })[0]);
+  expect(go).toHaveBeenCalledWith('tickets', {}, 't1');
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+});

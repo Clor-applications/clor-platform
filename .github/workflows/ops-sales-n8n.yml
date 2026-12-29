@@ -1,10 +1,13 @@
-name: Ops Sales n8n pilot
+name: Ops n8n pilot
 on:
   pull_request:
     paths:
       - 'deploy/n8n/**'
       - '.github/workflows/ops-sales-n8n.yml'
       - 'server/src/services/aiWorkspace/salesRouting.ts'
+      - 'server/src/services/aiWorkspace/triage.ts'
+      - 'server/src/services/aiWorkspace/privateWorkflow.ts'
+      - 'server/src/services/aiWorkspace/team.ts'
 permissions:
   contents: read
 jobs:

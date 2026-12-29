@@ -1,0 +1,133 @@
+{
+  "name": "CLOR Ops · Review urgent work",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b908a18c-a1cd-4bfe-b037-40a78e462542",
+      "name": "Team batch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "clor-triage-v1",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "fd77e626-30ae-4270-b4e2-387a547467c8",
+      "notes": "Use dedicated CLOR Triage header authentication. Only the status codes of eligible staff queues are accepted."
+    },
+    {
+      "id": "9aa3af1e-4b08-408e-aaf6-4eec2e06f3b2",
+      "name": "Check batch",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "bb0407b5-6481-42f2-a1e8-e0c0d0e29da7",
+              "leftValue": "={{ (() => {\n  const input = $('Team batch').first().json.body;\n  if (!input || input.version !== 1 || Object.keys(input).length !== 2) return false;\n  const q = input.queues;\n  if (!q || typeof q !== 'object' || Array.isArray(q)) return false;\n  const priority = {\n    incidents: ['unacknowledged', 'seen'],\n    support: ['follow_up', 'unassigned', 'reply', 'assigned'],\n    payments: ['past_due', 'pending']\n  };\n  const lanes = Object.keys(q);\n  return lanes.length > 0 && lanes.every(k =>\n    Object.keys(priority).includes(k) && Array.isArray(q[k]) && q[k].length >= 1 && q[k].length <= 3\n      && q[k].every(signal => priority[k].includes(signal)));\n})() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4770daf0-13bf-487e-bb93-33d8203f6bae",
+      "name": "Return review order",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        580,
+        -110
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => {\n  const q = $('Team batch').first().json.body.queues;\n  const priority = {\n    incidents: ['unacknowledged', 'seen'],\n    support: ['follow_up', 'unassigned', 'reply', 'assigned'],\n    payments: ['past_due', 'pending']\n  };\n  const orders = {};\n  for (const k of Object.keys(q)) {\n    const score = i => priority[k].indexOf(q[k][i]);\n    orders[k] = q[k].map((_, i) => i).sort((a, b) => score(a) - score(b) || a - b);\n  }\n  return { version: 1, orders };\n})() }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "9a060695-9613-4b92-bac0-5538293875b3",
+      "name": "Reject invalid batch",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        580,
+        110
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"invalid_batch\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Team batch": {
+      "main": [
+        [
+          {
+            "node": "Check batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check batch": {
+      "main": [
+        [
+          {
+            "node": "Return review order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 10
+  }
+}

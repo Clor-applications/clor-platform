@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
-import { changed, source, readTeam, candidates, exceptions, preparedQuestion } from './team.js';
+import { changed, source, readTeam, candidates, ownerExceptions, preparedQuestion } from './team.js';
 import { istDate } from '../../utils/istDate.js';
 import { switchState } from '../platformSwitches.js';
 import { DraftError, todayIST } from './support.js';
@@ -33,11 +33,12 @@ export async function dashboard(operator: string, role: string) {
   const revision = await requireEnabled();
   const now = new Date();
   const owner = role === 'SUPER_ADMIN';
+  const saved = owner ? readTeam(now, revision) : Promise.resolve(null);
   const [brief, queues, run, urgent, used, prices] = await Promise.all([
     owner ? founderBrief(now) : null,
     candidates(now, role),
-    owner ? readTeam(now, revision) : null,
-    owner ? exceptions() : null,
+    saved,
+    owner ? saved.then(plan => ownerExceptions(now, plan)) : null,
     db.operatorAuditEvent.count({ where: count(operator) }),
     owner || role === 'SALES' ? db.priceBook.findFirst({ where: { status: 'PUBLISHED' }, select: { version: true } }) : null,
   ]);

@@ -65,16 +65,18 @@ function Queue({ kind, rows, disabled, preview, go }) {
   </Panel>;
 }
 
+const ticketStatus = { follow_up: 'Follow-up due', unassigned: 'Unassigned', reply: 'Awaiting reply' };
+
 function TeamInbox({ data, go, disabled, preview }) {
   const { team, brief } = data;
   const { incidents, support, payments } = team.urgent;
   const urgent = [
     ...incidents.map(r => ({ key: 'alert-' + r.id, desk: 'Operations', title: r.title,
-      why: 'Critical alert since ' + clock(r.firstSeenAt), action: 'Check alerts', open: () => go('alerts', {}) })),
+      why: (r.signal === 'unacknowledged' ? 'Unacknowledged · Critical since ' : 'Critical alert since ') + clock(r.firstSeenAt), action: 'Check alerts', open: () => go('alerts', {}) })),
     ...support.map(r => ({ key: 'ticket-' + r.id, desk: 'Support', title: 'Urgent ticket T-' + r.number,
-      why: 'Last updated ' + clock(r.updatedAt), action: 'Review ticket', open: () => go('tickets', {}, r.id) })),
+      why: (ticketStatus[r.signal] ? ticketStatus[r.signal] + ' · ' : '') + 'Last updated ' + clock(r.updatedAt), action: 'Review ticket', open: () => go('tickets', {}, r.id) })),
     ...payments.map(r => ({ key: 'review-' + r.id, desk: 'Finance', title: r.number || 'Invoice under review',
-      why: 'Check the payment before any reminder.', action: 'Review payment', open: () => go('invoices', {}, r.id) })),
+      why: r.signal === 'past_due' ? 'Past due · Verify payment before any reminder.' : 'Check the payment before any reminder.', action: 'Review payment', open: () => go('invoices', {}, r.id) })),
   ];
   const candidates = ['sales', 'finance'].flatMap(kind => data[kind].map(row => {
     const prepared = team.work.find(item => item.kind === kind && item.id === row.id && item.updatedAt === row.updatedAt);

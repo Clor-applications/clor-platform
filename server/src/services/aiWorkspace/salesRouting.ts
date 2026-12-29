@@ -1,4 +1,4 @@
-import { request } from 'node:http';
+import { connection, post } from './privateWorkflow.js';
 import { z } from 'zod';
 import { listAgents } from './agents.js';
 
@@ -10,16 +10,6 @@ export const ranking = z.object({
 });
 type Ranking = z.infer<typeof ranking>;
 const response = ranking.pick({ order: true }).extend({ version: z.literal(1) }).strict();
-
-function connection() {
-  const target = process.env.OPS_N8N_SALES_TARGET;
-  const token = process.env.OPS_N8N_SALES_TOKEN;
-  if (!token || !/^[a-f0-9]{64}$/i.test(token)) return;
-  if (target !== 'local' && target !== 'sidecar') return;
-  const port = target === 'local' ? Number(process.env.OPS_N8N_LOCAL_PORT || 5678) : 5678;
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) return;
-  return { hostname: target === 'local' ? '127.0.0.1' : 'ops-n8n', port, token };
-}
 
 async function activeSales() {
   const team = await listAgents();
@@ -35,35 +25,8 @@ function valid(order: number[], size: number) {
   return order.length === size && new Set(order).size === size && order.every(index => index < size);
 }
 
-function post({ hostname, port, token }: NonNullable<ReturnType<typeof connection>>, body: string) {
-  return new Promise<unknown>((resolve, reject) => {
-    // Use a direct private connection, without HTTP proxies or redirects.
-    const req = request({ hostname, port, method: 'POST', agent: false,
-      path: '/webhook/clor-sales-v1', signal: AbortSignal.timeout(2000),
-      headers: { 'Content-Type': 'application/json', 'X-CLOR-Sales-Key': token },
-    }, res => {
-      res.on('error', reject);
-      if (res.statusCode !== 200 || !/^application\/json\b/i.test(res.headers['content-type'] || '')) {
-        res.destroy();
-        return reject(new Error('Sales workflow unavailable'));
-      }
-      let data = '';
-      res.setEncoding('utf8');
-      res.on('data', chunk => {
-        data += chunk;
-        if (data.length > 1024) res.destroy(new Error('Oversized response'));
-      });
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-      });
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
 export async function rankSales(leads: Lead[], work: Work[], now: Date): Promise<Ranking | undefined> {
-  const config = connection();
+  const config = connection('sales');
   if (!config || leads.length < 2 || leads.length > 8 || work.some(w => w.kind === 'sales' && w.held)) return;
   try {
     const roster = await activeSales();
@@ -83,7 +46,7 @@ export async function rankSales(leads: Lead[], work: Work[], now: Date): Promise
 
 export async function orderedSales<T extends Lead>(leads: T[], work: Work[], result: Ranking) {
   const prior = work.filter(w => w.kind === 'sales');
-  if (!connection() || prior.length !== leads.length || !valid(result.order, leads.length) ||
+  if (!connection('sales') || prior.length !== leads.length || !valid(result.order, leads.length) ||
       !prior.every((w, i) => !w.held && w.id === leads[i].id && w.updatedAt === leads[i].updatedAt.toISOString()) ||
       await activeSales() !== result.roster) return;
   return result.order.map(index => leads[index]);

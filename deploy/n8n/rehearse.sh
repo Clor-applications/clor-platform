@@ -31,7 +31,9 @@ PLATFORM_DATABASE_URL=$base/clor_platform
 CLOR_N8N_ISOLATED_TEST=yes
 ENV
 key=$(openssl rand -hex 32)
+triage=$(openssl rand -hex 32)
 printf 'OPS_N8N_SALES_TARGET=sidecar\nOPS_N8N_SALES_TOKEN=%s\n' "$key" > ops-sales.env
+printf 'OPS_N8N_TRIAGE_TARGET=sidecar\nOPS_N8N_TRIAGE_TOKEN=%s\n' "$triage" >> ops-sales.env
 docker volume create "$original" >/dev/null
 docker volume create "$restored" >/dev/null
 dc up -d --wait db
@@ -60,9 +62,9 @@ check_sales() {
   dc exec -T app node --input-type=module - "$1" < "$pilot/rehearsal.mjs"
 }
 migrate
-printf '%s' "$key" | dc run --rm -T --no-deps -v "$pilot:/pilot:ro" \
+printf '%s\n%s' "$key" "$triage" | dc run --rm -T --no-deps -v "$pilot:/pilot:ro" \
   -e CLOR_N8N_ISOLATED_TEST=yes --entrypoint node ops-n8n /pilot/smoke.cjs --seed-only
-unset key
+unset key triage
 dc up -d --no-deps app ops-n8n
 ready app 8080 ready
 ready ops-n8n 5678 healthz/readiness

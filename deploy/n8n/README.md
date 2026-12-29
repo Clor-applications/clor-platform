@@ -1,4 +1,4 @@
-# Private Sales pilot
+# Private Ops pilot
 
 **Prepared only.** The normal AWS release does not copy this overlay. No n8n process, public endpoint, additional scheduler or AWS resource is required for normal Ops behaviour.
 
@@ -7,6 +7,18 @@
 The existing 15-minute Ops team job can request an order for two to eight eligible Sales drafts. It requires internal assistants, the built-in Sales agent scheduled every 15 minutes with Sales assigned, and the private connection. A held Sales item skips the whole batch. Only stage and a flag for 24 hours past follow-up (or creation for an unscheduled enquiry) leave the API. The workflow prioritises overdue items, then new enquiries, post-demo feedback and contacted leads. Ties retain the source order.
 
 The only accepted response is a complete permutation of the batch. The owner’s review list uses it while record versions, membership, roster and switch revision still match. Finance keeps its slots. Review and send permissions do not change. The workflow cannot call CLOR, contact leads, change records, set prices or approve drafts. A two-second timeout or invalid result keeps the normal queue order.
+
+## Owner review in My AI team
+
+The optional `team-triage.json` workflow uses the existing 15-minute check. Each built-in agent must be scheduled and assigned the corresponding check. Manual, paused and custom agents do not send data. It works on the three oldest entries already shown per queue, preserves ties and leaves the separate Sales and Finance draft list alone.
+
+| Agent | Assigned check | First to review |
+| --- | --- | --- |
+| Operations | Critical incidents | Unacknowledged alerts |
+| Support | Urgent open tickets | Due follow-ups, then unassigned tickets, then replies owed |
+| Finance | Payment reviews | Invoices past their due date in India |
+
+Only queue names and fixed status labels leave the API. No identifiers, amounts, timestamps, titles, ticket messages or instructions are sent. The response can only reorder the supplied rows within each queue. A timeout, a malformed response, changed records or a changed roster restores normal ordering. No automatic acknowledgement, assignment, payment decision, reminder or message is possible. Report thresholds and approval rules stay in Ops.
 
 ## Verify without AWS
 
@@ -30,7 +42,7 @@ The estimate reserves 768 MiB for n8n, 1,400 MiB for the staged API, the current
 
 The ARM64 pull request job runs the real API image with four empty databases and the private Sales overlay. It uses two internal Docker networks and synthetic credentials. It measures migration and API startup peaks with one serving API, one staged API and n8n. The staging test caps the extra API at 1,400 MiB. It does not replay customer traffic or measure live production peaks.
 
-The job stops n8n, checks the API fallback, copies the stopped volume into a separate empty volume, then requires the compiled Ops service to rank the same synthetic batch through the restored credential. It checks that disabling assistants stops routing. Temporary archives include the test encryption key and are discarded on the runner. Never use this CI archive process to store real keys.
+The job stops n8n, checks the API fallback, copies the stopped volume into a separate empty volume, then requires the compiled Ops service to rank the same synthetic batch through the restored credential. It also exercises all three urgent queues before and after recovery. It checks that disabling assistants stops routing. Temporary archives include the test encryption key and are discarded on the runner. Never use this CI archive process to store real keys.
 
 ## Recovery before activation
 
@@ -44,6 +56,10 @@ Database backups do not cover the local n8n volume. If no protected backup is av
 4. Import `sales-follow-ups.json` as an inactive workflow. In the n8n credential manager create a dedicated Header Auth credential named CLOR Sales. Set the header name to `X-CLOR-Sales-Key` with a fresh random 32-byte hex value. Bind it to Sales batch. Never put it into the workflow JSON, tickets or console logs. Check both branches, test with synthetic leads, then publish on the private instance. Keep execution data saving disabled.
 5. Only after the private workflow test succeeds, put `OPS_N8N_SALES_TARGET=sidecar` and the matching `OPS_N8N_SALES_TOKEN` into the API-only environment file through protected provisioning. Do not use the shared jobs token or shared secrets file. Recreate the API under the existing release controls. Check readiness, then verify the next scheduled review and inspect the API logs for fallback warnings. No customer send is part of acceptance.
 6. Roll back by clearing the two settings, recreating the API and verifying ordinary ordering. Stop the sidecar, retain its volume and remove the optional override when retiring it. Do not delete workflow history or backups during rollback.
+
+## Enable or pause triage independently
+
+Import `team-triage.json` inactive. Bind a new Header Auth credential named CLOR Triage to Team batch with header `X-CLOR-Triage-Key` and a separate random 32-byte hex value. Test synthetic inputs and rejection of the Sales key before publishing on the private instance. In the same API-only `ops-sales.env`, set `OPS_N8N_TRIAGE_TARGET=sidecar` and `OPS_N8N_TRIAGE_TOKEN` through protected provisioning. Recreate the API through release controls. Verify the next scheduled check on the owner page. Clear only these two settings and recreate the API to disable triage without disabling Sales. The two integrations are off by default.
 
 ## Private editor
 
