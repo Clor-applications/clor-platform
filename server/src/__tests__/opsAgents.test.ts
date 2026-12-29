@@ -11,7 +11,7 @@ const path = '/api/ops/assistants/agents';
 const agent = { name: 'Care lead', description: 'Review the urgent support queue.', instructions: 'Check the oldest first. NOTE_PRIVATE',
   checks: ['support'], threshold: 2, schedule: 'every15m', starter: 'Show urgent tickets' };
 
-it('restricts creation, scopes reports, respects pauses and protects concurrent owner edits', async () => {
+it('restricts creation, scopes reports, respects pauses and protects concurrent owner edits', async ({ onTestFinished }) => {
   const owner = await staff('SUPER_ADMIN');
   const support = await staff('SUPPORT');
   const customer = await company('customer');
@@ -39,6 +39,7 @@ it('restricts creation, scopes reports, respects pauses and protects concurrent 
     await toggle(true);
     const ticket = await db.supportTicket.create({ data: { accountId: customer.accountId, orgId: customer.orgId,
       openedByUserId: customer.userId, subject: 'PRIVATE_TICKET', priority: 'URGENT' } });
+    onTestFinished(async () => { await db.supportTicket.delete({ where: { id: ticket.id } }); });
     const result = await report().expect(200);
     expect(result.body.results).toEqual([{ id, rows: [{ check: 'support', count: expect.any(Number) }] }]);
     expect(result.body.results[0].rows[0].count).toBeGreaterThan(0);

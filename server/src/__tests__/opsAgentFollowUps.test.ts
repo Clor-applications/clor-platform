@@ -18,7 +18,7 @@ afterAll(async () => {
   await new Promise(done => app.close(done));
 });
 
-it('persists scheduled checks, escalates once and closes only on a fresh zero at or after the deadline', async () => {
+it('persists scheduled checks, escalates once and closes only on a fresh zero at or after the deadline', async ({ onTestFinished }) => {
   const owner = await staff('SUPER_ADMIN');
   const other = await staff('SUPPORT');
   const customer = await company('followup');
@@ -35,6 +35,7 @@ it('persists scheduled checks, escalates once and closes only on a fresh zero at
   await send({ ...start, switchRevision: past.toISOString() }).expect(409);
   const ticket = await db.supportTicket.create({ data: { accountId: customer.accountId, orgId: customer.orgId,
     openedByUserId: customer.userId, subject: 'PRIVATE_TICKET', priority: 'URGENT' } });
+  onTestFinished(async () => { await db.supportTicket.delete({ where: { id: ticket.id } }); });
   const { id } = (await send(start).expect(200)).body;
   await send(start).expect(409);
   await runAgents('support');
@@ -67,7 +68,6 @@ it('persists scheduled checks, escalates once and closes only on a fresh zero at
   expect(recent[0]).toMatchObject({ id, firstCount: first.firstCount, lastCount: 0, runs: 4, outcome: 'clear' });
   expect(JSON.stringify(recent)).not.toContain('PRIVATE_TICKET');
   expect((await db.supportTicket.findUniqueOrThrow({ where: { id: ticket.id } })).status).toBe('OPEN');
-  await db.supportTicket.delete({ where: { id: ticket.id } });
 }, 90000);
 
 it('guards deadline edits, stops, agent changes and withdrawn delegation', async () => {

@@ -38,7 +38,7 @@ it('keeps model input fixed, coalesces requests, and rejects invented prices and
   }
 });
 
-it('gates daily totals, sales leads and overdue invoices and rechecks each reviewed draft', async () => {
+it('gates daily totals, sales leads and overdue invoices and rechecks each reviewed draft', async ({ onTestFinished }) => {
   const owner = await staff('SUPER_ADMIN');
   const sales = await staff('SALES');
   const finance = await staff('BILLING');
@@ -75,6 +75,7 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     expect((await morning())?.value).toMatchObject({ at: cutoff.toISOString() });
     const ticket = await db.supportTicket.create({ data: { accountId: customer.accountId,
       orgId: customer.orgId, openedByUserId: customer.userId, priority: 'URGENT', subject: 'Private case' } });
+    onTestFinished(async () => { await db.supportTicket.delete({ where: { id: ticket.id } }); });
     await prepareTeam();
     const stored = await plan();
     expect(JSON.stringify(stored?.value)).not.toMatch(/Private case|Pilot company|@|Ignore rules|CLOR\/26|123456/);
