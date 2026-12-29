@@ -2,10 +2,11 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AiWorkspace } from './AiWorkspace';
-import { opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
+import { opsAgents, opsAgentReport, opsAssignChecks, opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
 import { interpretRequest } from './teamRequest';
 
 vi.mock('./api', () => ({
+  opsAgents: vi.fn(), opsAgentReport: vi.fn(), opsAssignChecks: vi.fn(),
   opsAssignments: vi.fn(), opsAssignmentCommand: vi.fn(), opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsSwitches: vi.fn(),
   opsAiHealth: vi.fn().mockResolvedValue(null), opsDraftActivity: vi.fn().mockResolvedValue(null),
 }));
@@ -198,4 +199,107 @@ it('answers follow-ups from the visible counts without dispatching or drafting',
   expect(report().getByRole('status')).toHaveTextContent('Sales · 1 open');
   expect(opsAssignmentCommand).not.toHaveBeenCalled();
   expect(opsPreviewDraft).not.toHaveBeenCalled();
+});
+
+async function openManager(schedule = 'every15m') {
+  opsAgents.mockResolvedValue({ enabled: true, revision: null, agents: [
+    { id: 'finance', name: 'Finance', checks: ['reviews', 'finance'], schedule },
+    { id: 'care', name: 'Care lead', checks: ['support'], schedule },
+  ] });
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByLabelText('Ask your AI manager');
+  expect(opsAgents).not.toHaveBeenCalled();
+}
+
+it('reads only the requested checks from the named agent without assigning or dispatching work', async () => {
+  await openManager();
+  opsAgentReport.mockResolvedValue({ revision: null, switchRevision: at, at, results: [
+    { id: 'finance', rows: [{ check: 'reviews', count: 0 }, { check: 'finance', count: 13 }] },
+  ] });
+  ask('Can you ask Finance to check payment reviews?');
+  expect(await screen.findByText('Payment reviews · 0')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Agent request' })).queryByText(/Overdue invoices/)).toBeNull();
+  expect(opsAgents).toHaveBeenCalledWith();
+  expect(opsAgentReport).toHaveBeenCalledWith('finance');
+  click('Open agent');
+  expect(go).toHaveBeenCalledWith('agents', {}, 'finance');
+  ask('Check those again');
+  expect(await screen.findByText('Payment reviews · 0')).toBeVisible();
+  expect(opsAgentReport).toHaveBeenLastCalledWith('finance');
+  ask('Have Care lead check trials');
+  expect(await screen.findByText('Not assigned · Trial follow-up')).toBeVisible();
+  expect(opsAgentReport).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Run selected checks')).toBeNull();
+  expect(opsAssignChecks).not.toHaveBeenCalled();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
+
+it('previews only additions, cancels on edit and saves once with all three revisions', async () => {
+  await openManager();
+  opsAssignChecks.mockResolvedValue({ id: 'care', revision: at });
+  const words = 'Assign urgent tickets, trials and payment reviews to CARE lead';
+  ask(words);
+  expect(await screen.findByText('Add · Trial follow-up, Payment reviews')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Agent request' })).getByText(/Every 15 minutes/)).toBeVisible();
+  click('Cancel');
+  ask(words);
+  await screen.findByText('Confirm assignment');
+  fireEvent.change(screen.getByLabelText('Ask your AI manager'), { target: { value: 'do it' } });
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  expect(opsAssignChecks).not.toHaveBeenCalled();
+  ask(words);
+  await screen.findByText('Confirm assignment');
+  click('Confirm assignment');
+  expect(await screen.findByText('Assigned · Trial follow-up, Payment reviews')).toBeVisible();
+  expect(opsAssignChecks).toHaveBeenCalledTimes(1);
+  expect(opsAssignChecks).toHaveBeenCalledWith('care', {
+    checks: ['trial', 'reviews'], revision: null, switchRevision: at, assignmentRevision: at,
+  });
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
+
+it('discards stale confirmations and stale reports', async () => {
+  await openManager();
+  opsAssignChecks.mockRejectedValueOnce({ status: 409 });
+  ask('Have Care lead monitor onboarding');
+  await screen.findByText('Confirm assignment');
+  click('Confirm assignment');
+  expect(await screen.findByText(/Settings changed/)).toBeVisible();
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  opsAgentReport.mockResolvedValue({ revision: at, switchRevision: at, results: [{ id: 'care', rows: [{ check: 'support', count: 45 }] }] });
+  ask('Care lead, check urgent tickets');
+  expect(await screen.findByText(/team changed/)).toBeVisible();
+  expect(screen.queryByText('Urgent tickets · 45')).toBeNull();
+});
+
+it.each([
+  ['paused', 'Assign trials to Finance', /agent is paused/],
+  ['manual', 'Ask Finance to monitor onboarding', /only runs on demand/],
+  ['every15m', 'Assign renewals to Finance', /Off in Delegate work/],
+  ['every15m', 'Assign invoices to Finance', /Already assigned/],
+  ['every15m', 'Assign trials to Care', /exact name/],
+  ['every15m', 'Assign onboarding to Finance and Care lead', /Try “Ask Sales/],
+  ['every15m', 'Do not assign trials to Finance', /Try “Ask Sales/],
+  ['every15m', 'Ask Finance to check invoices and send reminders', /Try “Ask Sales/],
+])('keeps %s request safe for %s', async (schedule, words, message) => {
+  await openManager(schedule);
+  ask(words);
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  expect(screen.queryByText('Run selected checks')).toBeNull();
+  expect(opsAgentReport).not.toHaveBeenCalled();
+  expect(opsAssignChecks).not.toHaveBeenCalled();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
+
+it('keeps team requests on the dashboard and follows ranked tickets without calling them oldest', async () => {
+  opsAssistants.mockResolvedValue({ ...dashboard, team: { ...dashboard.team, urgent: {
+    ...urgent, support: [{ ...urgent.support[0], signal: 'follow_up' }],
+  } } });
+  await openManager();
+  ask('Could you get the team to check urgent tickets?');
+  click('Open priority ticket', report());
+  expect(go).toHaveBeenCalledWith('tickets', {}, 'ticket');
+  expect(opsAgents).not.toHaveBeenCalled();
 });

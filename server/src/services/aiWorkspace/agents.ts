@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { platformPrisma as db } from '../../utils/platformPrisma.js';
+import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
 import { switchState } from '../platformSwitches.js';
+import { grants, grantsKey, lockAssistants } from './agentPolicy.js';
 import { snapshot } from './brief.js';
 import { DraftError } from './support.js';
 
@@ -26,6 +27,9 @@ type Agent = z.infer<typeof agent>;
 const roster = z.array(agent).max(30);
 const revision = z.string().datetime().nullable();
 export const saveAgentInput = z.object({ id: z.string().min(1).max(64).optional(), revision, agent: fields }).strict();
+export const assignChecksInput = z.object({
+  checks: fields.shape.checks, revision, switchRevision: z.string().datetime(), assignmentRevision: revision,
+}).strict();
 const rows = z.array(z.object({ check: queue, count: z.number().int().nonnegative().nullable() }));
 const reports = z.object({
   revision, switchRevision: z.string(), at: z.string().datetime(),
@@ -67,18 +71,46 @@ export async function saveAgent(actor: string, input: z.infer<typeof saveAgentIn
       throw new DraftError(400, 'Choose a unique agent name.');
     }
     const next = { ...input.agent, id: input.id ?? randomUUID() };
-    const value = input.id ? team.agents.map(a => a.id === next.id ? next : a) : [...team.agents, next];
-    const updatedAt = new Date(Math.max(Date.now(), team.revision ? Date.parse(team.revision) + 1 : 0));
-    const data = { value, updatedAt, updatedByUserId: actor };
-    const changed = team.revision
-      ? await tx.platformSetting.updateMany({ where: { key, updatedAt: new Date(team.revision) }, data })
-      : await tx.platformSetting.createMany({ data: [{ key, ...data }], skipDuplicates: true });
-    if (!changed.count) throw stale();
-    await tx.operatorAuditEvent.create({ data: {
-      operatorUserId: actor, action: input.id ? 'OPS_AGENT_UPDATED' : 'OPS_AGENT_CREATED',
-      detail: { agentId: next.id, checks: next.checks, schedule: next.schedule, threshold: next.threshold },
-    } });
-    return { id: next.id, revision: updatedAt.toISOString() };
+    return persist(tx, actor, team, next, !input.id);
+  });
+}
+
+async function persist(tx: PlatformDb, actor: string, team: ReturnType<typeof read>, next: Agent, creating: boolean) {
+  const value = creating ? [...team.agents, next] : team.agents.map(a => a.id === next.id ? next : a);
+  const updatedAt = new Date(Math.max(Date.now(), team.revision ? Date.parse(team.revision) + 1 : 0));
+  const data = { value, updatedAt, updatedByUserId: actor };
+  const changed = team.revision
+    ? await tx.platformSetting.updateMany({ where: { key, updatedAt: new Date(team.revision) }, data })
+    : await tx.platformSetting.createMany({ data: [{ key, ...data }], skipDuplicates: true });
+  if (!changed.count) throw stale();
+  await tx.operatorAuditEvent.create({ data: {
+    operatorUserId: actor, action: creating ? 'OPS_AGENT_CREATED' : 'OPS_AGENT_UPDATED',
+    detail: { agentId: next.id, checks: next.checks, schedule: next.schedule, threshold: next.threshold },
+  } });
+  return { id: next.id, revision: updatedAt.toISOString() };
+}
+
+// A manager confirmation may only append checks. Never accept agent settings,
+// schedule changes, free text or a new delegation from this command.
+export async function assignChecks(actor: string, id: string, input: z.infer<typeof assignChecksInput>) {
+  return db.$transaction(async tx => {
+    const active = await lockAssistants(tx);
+    if (!active) throw new DraftError(403, 'Internal Ops assistants are off.');
+    const team = read(await tx.platformSetting.findUnique({ where: { key } }));
+    const policy = await tx.platformSetting.findUnique({ where: { key: grantsKey } });
+    if (input.switchRevision !== active.updatedAt.toISOString() || input.revision !== team.revision ||
+        input.assignmentRevision !== (policy?.updatedAt.toISOString() ?? null)) throw stale();
+    const current = team.agents.find(a => a.id === id);
+    if (!current) throw new DraftError(404, 'Agent not found.');
+    if (current.schedule === 'paused') throw new DraftError(403, 'This agent is paused.');
+    const allowed = grants.safeParse(policy?.value);
+    for (const check of input.checks) {
+      if (current.checks.includes(check)) throw stale();
+      if ((check === 'onboarding' || check === 'trial' || check === 'renewal') && !(allowed.success && allowed.data[check])) {
+        throw new DraftError(403, 'Enable this check in Delegate work first.');
+      }
+    }
+    return persist(tx, actor, team, { ...current, checks: [...current.checks, ...input.checks] }, false);
   });
 }
 
@@ -90,10 +122,10 @@ async function collect(agents: Agent[], now: Date) {
     incidents: current.incidents, support: current.support, reviews: current.reviews,
     sales: current.leads, finance: current.invoices, onboarding: null, trial: null, renewal: null,
   };
-  const policy = await db.platformSetting.findUnique({ where: { key: 'ops.ai.assignments' } });
-  const grants = z.object({ onboarding: z.boolean(), trial: z.boolean(), renewal: z.boolean() }).safeParse(policy?.value);
-  if (grants.success) {
-    const allowed = (['onboarding', 'trial', 'renewal'] as const).filter(k => grants.data[k]);
+  const policy = await db.platformSetting.findUnique({ where: { key: grantsKey } });
+  const allowedGrants = grants.safeParse(policy?.value);
+  if (allowedGrants.success) {
+    const allowed = (['onboarding', 'trial', 'renewal'] as const).filter(k => allowedGrants.data[k]);
     const tasks = await db.opsAiTask.groupBy({ by: ['agent'], where: {
       agent: { in: allowed }, closedAt: null, reviewedAt: null, OR: [{ watchingAt: null }, { escalatedAt: { not: null } }],
     }, _count: true });

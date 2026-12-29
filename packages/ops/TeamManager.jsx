@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { ArrowUp, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
 import { Reference } from './Knowledge';
-import { day, when } from './kit';
-import { names } from './teamRequest';
+import { day, errorWords, when } from './kit';
+import { agentLabels, names, schedules } from './teamRequest';
+import { agentRequest, planAgent } from './agentRequest';
+import { opsAssignChecks } from './api';
 import { largestQueue, planReport } from './teamModel';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
@@ -40,7 +42,9 @@ function managerRow(key, { data, preview, disabled }, assignments, steps, go) {
     const first = team.urgent[queue][0];
     const detail = first && (key === 'incidents' ? first.title :
       key === 'support' ? 'Ticket T-' + first.number : first.number || 'Payment needs verification');
-    return { count, morning, detail, action: first && action,
+    const ranked = key === 'support' && first?.signal;
+    return { count, morning, detail, action: ranked ? 'Open priority ticket' : first && action,
+      reason: ranked ? 'Review the highest priority urgent ticket first.' : undefined,
       run: () => key === 'incidents' ? go(page, {}) : go(page, {}, first.id) };
   }
   if (key === 'sales' || key === 'finance') {
@@ -83,15 +87,29 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   async function ask(words) {
     if (busy || !words.trim()) return;
     setDone('');
-    const next = planReport(words, plan?.queues);
+    const request = agentRequest(words, plan);
+    const next = request?.error ? request : request ? planAgent(request, assignments) : planReport(words, plan?.queues);
     if (next instanceof Promise) {
       setThinking(true);
       setPlan(null);
       try { setPlan(await next); }
+      catch (err) { setPlan({ error: errorWords(err, 'check this request') }); }
       finally { setThinking(false); }
     } else setPlan(next);
     setQuery('');
   }
+  async function confirmAssignment() {
+    if (busy || query || !plan?.preview) return;
+    setRunning(true);
+    try {
+      await opsAssignChecks(plan.agent.id, plan.preview);
+      setPlan({ agent: plan.agent, message: 'Assigned · ' + plan.message });
+    } catch (err) {
+      setPlan({ agent: plan.agent, message: err.status === 409 ? 'Settings changed. Refresh and ask again.' :
+        errorWords(err, 'assign these checks') });
+    } finally { setRunning(false); }
+  }
+
   async function dispatch() {
     if (busy || !selected.length) return;
     setRunning(true);
@@ -110,15 +128,29 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   return <>
     <form className="ai-question" onSubmit={e => { e.preventDefault(); ask(query); }}>
       <input aria-label="Ask your AI manager" autoComplete="off" maxLength={300} disabled={busy}
-        className="ui-input ai-query" placeholder="Ask about work or products"
-        value={query} onChange={e => setQuery(e.target.value)} />
+        className="ui-input ai-query" placeholder="Ask a question or assign work"
+        value={query} onChange={e => { setQuery(e.target.value); if (plan?.preview) setPlan(null); }} />
       <button className={primary} type="submit" disabled={!query.trim() || busy} aria-label="Ask manager"><ArrowUp size={18} aria-hidden="true" /></button>
     </form>
     {thinking && <p role="status">Checking your question…</p>}
-    {!thinking && !rows.length && <div className="ai-prompts">
+    {!thinking && !plan?.agent && !rows.length && <div className="ai-prompts">
       {examples.map(([Icon, label, words]) => <button type="button" key={words} title={words} disabled={busy} onClick={() => ask(words)}>
         <Icon size={15} aria-hidden="true" />{label}
       </button>)}
+    </div>}
+    {plan?.agent && <div className="grid gap-2" role="region" aria-label="Agent request">
+      <div role="status">
+        <strong className="break-words">{plan.agent.name}</strong>
+        <span className="ws-item-sub"> · {plan.at ? when(plan.at) + ' IST' : schedules[plan.agent.schedule]}</span>
+        {plan.message && <p>{plan.preview && 'Add · '}{plan.message}</p>}
+        {plan.counts?.map(row => <p key={row.check}>{agentLabels[row.check]} · {row.count}</p>)}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {plan.preview ? <button type="button" className={primary} disabled={busy} onClick={confirmAssignment}>
+          {running ? 'Saving…' : 'Confirm assignment'}
+        </button> : <button type="button" className={quiet} disabled={busy || Boolean(query.trim())} onClick={() => go('agents', {}, plan.agent.id)}>Open agent</button>}
+        <button type="button" className={quiet} disabled={busy} onClick={() => setPlan(null)}>{plan.preview ? 'Cancel' : 'Clear'}</button>
+      </div>
     </div>}
     {plan?.article && <Reference article={plan.article} />}
     {plan?.error && <p role="status">{plan.error} No changes made.</p>}
@@ -129,7 +161,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
         <button className={quiet} type="button" disabled={busy} onClick={() => { setPlan(null); setDone(''); setQuery(''); }}>Clear report</button>
       </div>
       {plan.source && <span className="ws-item-sub">{plan.source}</span>}
-      {first && plan.view === 'reason' && <p>{reasons[first.key]}</p>}
+      {first && plan.view === 'reason' && <p>{first.reason || reasons[first.key]}</p>}
       {hasMetrics && <p className="ws-item-sub">Queue counts at {when(brief.current.at)} IST
         {plan.compare && (brief.morning ? ' · Compared with ' + when(brief.morning.at) : ' · Morning snapshot pending')}</p>}
       {selected.length > 0 && <p className="ws-item-sub">Task activity today · IST · {assignments.delayed ? 'Team checks overdue' : 'Last full check ' + when(assignments.lastRun)}</p>}

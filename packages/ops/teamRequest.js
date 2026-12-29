@@ -15,6 +15,8 @@ export const names = {
   incidents: 'Critical alerts', support: 'Urgent tickets', reviews: 'Payment reviews',
   onboarding: 'Onboarding', trial: 'Trial follow-up', renewal: 'Renewals', sales: 'Sales', finance: 'Finance',
 };
+export const agentLabels = { ...names, sales: 'Due sales enquiries', finance: 'Overdue invoices' };
+export const schedules = { manual: 'On demand', every15m: 'Every 15 minutes', paused: 'Paused' };
 const all = Object.keys(topics);
 const summary = /\b(?:brief(?:ing)?|priorit(?:y|ies|ise|ize)|attention|daily report|what did (?:the team|you) do|overview|summary|summari[sz]e|everything|all (?:teams?|agents?|queues?|work)|changed|since (?:this )?morning|most important|urgent|pending|what(?:s| is)? (?:next|first|waiting)|what should i|what do i need|what do we need|what is on my plate|whats on my plate|where should i start|how did we do|start my day|how (?:are we|is the team) doing)\b/;
 const unsafe = /\b(?:send|sent|contact|notify|message|call|whatsapp|sms|stop|approve|accept|reject|charge|refund|discount|delete|remove|cancel|pay|publish|set prices?|mark|resolve|close|activate|suspend|disable|enable|grant|revoke|change|extend|upgrade|downgrade|schedule|transfer|ignore|bypass|export|download)\b/;

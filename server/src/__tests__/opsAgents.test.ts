@@ -63,3 +63,49 @@ it('restricts creation, scopes reports, respects pauses and protects concurrent 
     await db.platformSetting.deleteMany({ where: { key: { in: ['ops.ai.agents', 'ops.ai.agentReports', 'ops.ai.team', 'switch.opsCopilots'] } } });
   }
 }, 90000);
+
+it('adds confirmed checks only to the current active roster and preserves delegation and agent settings', async () => {
+  const owner = await staff('SUPER_ADMIN');
+  const customer = await company('checks');
+  const support = await staff('SUPPORT');
+  const toggle = (open: boolean) => request(app).put('/api/ops/switches/opsCopilots').set(owner.h).send({ open }).expect(200);
+  const policy = '/api/ops/assistants/assignments';
+  const list = async () => (await request(app).get(path).set(owner.h).expect(200)).body;
+  try {
+    await toggle(true);
+    const { switchRevision } = (await request(app).get(policy).set(owner.h).expect(200)).body;
+    const saved = (await request(app).post(path).set(owner.h).send({ revision: null, agent }).expect(200)).body;
+    const url = path + '/' + saved.id + '/checks';
+    const input = { revision: saved.revision, switchRevision, assignmentRevision: null, checks: ['trial', 'reviews'] };
+    const assign = (patch: object) => request(app).post(url).set(owner.h).send({ ...input, ...patch });
+    for (const headers of [at(customer), support.h, bearer(owner)]) {
+      await request(app).post(url).set(headers).send(input).expect(403);
+    }
+    for (const patch of [{ checks: [] }, { checks: ['sales', 'sales'] }, { checks: ['send'] }, { schedule: 'manual' }, { prompt: 'private' }]) {
+      await assign(patch).expect(400);
+    }
+    await assign({}).expect(403);
+    const grants = { onboarding: false, trial: true, renewal: false };
+    const delegated = (await request(app).post(policy).set(owner.h).send({ action: 'delegate', revision: null, grants }).expect(200)).body;
+    const assignmentRevision = delegated.revision;
+    await assign({}).expect(409);
+    await assign({ assignmentRevision, switchRevision: new Date(0).toISOString() }).expect(409);
+    await assign({ assignmentRevision, checks: ['support'] }).expect(409);
+    await assign({ assignmentRevision, checks: ['renewal'] }).expect(403);
+    const { revision } = (await assign({ assignmentRevision }).expect(200)).body;
+    await assign({ assignmentRevision, checks: ['finance'] }).expect(409);
+    const roster = await list();
+    expect(roster.agents.find((a: any) => a.id === saved.id)).toEqual({ ...agent, id: saved.id, checks: ['support', 'trial', 'reviews'] });
+    expect((await request(app).get(policy).set(owner.h)).body).toMatchObject({ revision: assignmentRevision, grants });
+    const events = await db.operatorAuditEvent.findMany({ where: { operatorUserId: owner.userId, action: 'OPS_AGENT_UPDATED' } });
+    expect(events).toHaveLength(1);
+    expect(events[0].detail).toEqual({ agentId: saved.id, checks: ['support', 'trial', 'reviews'], schedule: agent.schedule, threshold: agent.threshold });
+    const paused = (await request(app).post(path).set(owner.h).send({ id: saved.id, revision, agent: { ...agent, schedule: 'paused' } }).expect(200)).body;
+    await assign({ assignmentRevision, revision: paused.revision }).expect(403);
+    await toggle(false);
+    await request(app).post(path + '/support/checks').set(owner.h).send({ ...input, assignmentRevision, revision: paused.revision }).expect(403);
+  } finally {
+    await db.platformSetting.deleteMany({ where: { key: { in: ['ops.ai.agents', 'ops.ai.assignments', 'ops.ai.responsibilities',
+      'ops.ai.assignmentRun', 'switch.opsCopilots'] } } });
+  }
+}, 90000);

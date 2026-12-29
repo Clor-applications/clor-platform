@@ -8,13 +8,11 @@ import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
 import { Err, Loading, errorWords, when } from './kit';
 import { EnquiryDesk } from './Enquiries';
 import { FinanceDesk } from './OpsAssistants';
-import { interpretRequest, names } from './teamRequest';
+import { interpretRequest, agentLabels as labels, schedules } from './teamRequest';
 import { largestQueue, planReport } from './teamModel';
 
 const primary = 'ws-btn ws-btn--primary';
 const quiet = 'ws-btn ws-btn--quiet';
-const labels = { ...names, sales: 'Due sales enquiries', finance: 'Overdue invoices' };
-const schedules = { manual: 'On demand', every15m: 'Every 15 minutes', paused: 'Paused' };
 const empty = { name: '', description: '', instructions: '', checks: [], threshold: 1,
   starter: 'What needs my attention?', schedule: 'manual' };
 const links = { sales: 'demos', finance: 'invoices', support: 'tickets', incidents: 'alerts', reviews: 'payments' };
