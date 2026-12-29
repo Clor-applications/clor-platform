@@ -1,4 +1,5 @@
-import { assignChecks, assignChecksInput, listAgents, runAgents, saveAgent, saveAgentInput } from '../services/aiWorkspace/agents.js';
+import { followUpInput } from '../services/aiWorkspace/agentFollowUps.js';
+import { assignChecks, assignChecksInput, agentDirectory, manageFollowUp, runAgents, saveAgent, saveAgentInput } from '../services/aiWorkspace/agents.js';
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
@@ -27,7 +28,7 @@ function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
   };
 }
 
-opsAssistantsRouter.get('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), staffOnly(() => listAgents()));
+opsAssistantsRouter.get('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), staffOnly(() => agentDirectory()));
 
 opsAssistantsRouter.post('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp, staffOnly(req => {
   const parsed = saveAgentInput.safeParse(req.body);
@@ -40,6 +41,13 @@ opsAssistantsRouter.post('/ops/assistants/agents/:id/checks', requireOperatorRol
     const parsed = assignChecksInput.safeParse(req.body);
     if (!parsed.success) throw new DraftError(400, 'Choose valid agent checks.');
     return assignChecks(req.auth!.userId, String(req.params.id), parsed.data);
+  }));
+
+opsAssistantsRouter.post('/ops/assistants/agents/:id/follow-ups', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp,
+  staffOnly(req => {
+    const parsed = followUpInput.safeParse(req.body);
+    if (!parsed.success) throw new DraftError(400, 'Check the follow-up and deadline.');
+    return manageFollowUp(req.auth!.userId, String(req.params.id), parsed.data);
   }));
 
 opsAssistantsRouter.get('/ops/assistants/agents/:id/report', requireOperatorRole('SUPER_ADMIN'),

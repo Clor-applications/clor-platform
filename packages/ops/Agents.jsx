@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { ArrowLeft, ArrowRight, Clock3, Pencil, RefreshCw, ShieldCheck, WandSparkles } from 'lucide-react';
+import { AgentFollowUps } from './AgentFollowUps';
 import { AgentIcon, AiHeader } from './AiLayout';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
@@ -217,7 +218,7 @@ function Builder({ team, original, go }) {
   </>;
 }
 
-function AgentChat({ team, agent, go, me }) {
+function AgentChat({ team, agent, go, me, reload, refreshing }) {
   const [work, setWork] = useState('');
   const tools = { sales: 'Prepare sales follow-ups', support: 'Review support enquiries', finance: 'Prepare reminders' };
   const [question, setQuestion] = useState('');
@@ -264,6 +265,7 @@ function AgentChat({ team, agent, go, me }) {
         <Err>{problem}</Err>
       </div>
     </Panel>
+    <AgentFollowUps team={team} agent={agent} reload={reload} refreshing={refreshing} />
     {enabled && agent.checks.some(k => tools[k]) && <>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Review work">
         {agent.checks.filter(k => tools[k]).map(k => <button type="button" key={k} className={quiet}
@@ -291,7 +293,7 @@ function AgentPage({ go, id, create, editing, me }) {
   const selected = data.agents.find(a => a.id === id);
   if (id && !selected) return <p role="alert">Agent unavailable. <button className="ops-link" onClick={() => go('agents')}><ArrowLeft size={15} aria-hidden="true" />All agents</button></p>;
   if (create || editing) return <Builder team={data} original={selected} go={go} />;
-  if (selected) return <AgentChat key={selected.id} team={data} agent={selected} go={go} me={me} />;
+  if (selected) return <AgentChat key={selected.id} team={data} agent={selected} go={go} me={me} reload={reload} refreshing={refreshing} />;
   return <>
     <AiHeader title="Agents" create={() => go('createAgent')}>
       <button type="button" className={quiet} disabled={refreshing} onClick={reload}>
@@ -299,6 +301,7 @@ function AgentPage({ go, id, create, editing, me }) {
       </button>
     </AiHeader>
     {!data.enabled && <p className="ws-notice">Internal assistants are off. <button className="ops-link" onClick={() => go('aiWorkspace')}>Open My AI team</button></p>}
+    <AgentFollowUps team={data} go={go} />
     <div className="ops-agent-grid">{data.agents.map(agent =>
       <AgentCard key={agent.id} agent={agent} latest={data.latest} go={go} />
     )}</div>

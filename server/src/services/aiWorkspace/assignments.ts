@@ -101,6 +101,10 @@ async function reconcile(command?: { actor: string; input: Command }) {
       const updatedAt = new Date(Math.max(+now, policy.revision ? Date.parse(policy.revision) + 1 : 0));
       const data = { value: enabled, updatedAt, updatedByUserId: command!.actor };
       await tx.platformSetting.upsert({ where: { key }, create: { key, ...data }, update: data });
+      const revoked = agents.filter(a => policy.grants[a] && !enabled[a]);
+      if (revoked.length) await tx.opsAgentFollowUp.updateMany({
+        where: { closedAt: null, queue: { in: revoked } }, data: { closedAt: now, outcome: 'removed' },
+      });
       const approval = { value: { agents: managed, revision: updatedAt.toISOString() }, updatedByUserId: command!.actor };
       await tx.platformSetting.upsert({ where: { key: responsibilityKey },
         create: { key: responsibilityKey, ...approval }, update: approval });

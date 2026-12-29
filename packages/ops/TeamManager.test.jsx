@@ -303,3 +303,11 @@ it('keeps team requests on the dashboard and follows ranked tickets without call
   expect(go).toHaveBeenCalledWith('tickets', {}, 'ticket');
   expect(opsAgents).not.toHaveBeenCalled();
 });
+
+it('opens due follow-ups without running a check', async () => {
+  opsAssistants.mockResolvedValue({ ...dashboard, team: { ...dashboard.team, followUpsDue: 2 } });
+  await openManager();
+  click('Follow-ups due · 2');
+  expect(go).toHaveBeenCalledWith('agents');
+  expect(opsAgentReport).not.toHaveBeenCalled();
+});

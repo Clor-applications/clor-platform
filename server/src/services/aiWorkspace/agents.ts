@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
 import { switchState } from '../platformSwitches.js';
-import { grants, grantsKey, lockAssistants } from './agentPolicy.js';
+import { lockAssistants } from './agentPolicy.js';
+import { changeFollowUp, followUpInput, followUps, queuePolicy, queues, recordFollowUps, teamVersions } from './agentFollowUps.js';
 import { snapshot } from './brief.js';
 import { DraftError } from './support.js';
 
@@ -10,7 +11,6 @@ import { DraftError } from './support.js';
 // permission, model prompt or customer communication.
 const key = 'ops.ai.agents';
 const reportsKey = 'ops.ai.agentReports';
-const queues = ['sales', 'support', 'finance', 'reviews', 'incidents', 'onboarding', 'trial', 'renewal'] as const;
 const queue = z.enum(queues);
 type Queue = z.infer<typeof queue>;
 const fields = z.object({
@@ -28,7 +28,7 @@ const roster = z.array(agent).max(30);
 const revision = z.string().datetime().nullable();
 export const saveAgentInput = z.object({ id: z.string().min(1).max(64).optional(), revision, agent: fields }).strict();
 export const assignChecksInput = z.object({
-  checks: fields.shape.checks, revision, switchRevision: z.string().datetime(), assignmentRevision: revision,
+  checks: fields.shape.checks, ...teamVersions,
 }).strict();
 const rows = z.array(z.object({ check: queue, count: z.number().int().nonnegative().nullable() }));
 const reports = z.object({
@@ -58,11 +58,21 @@ export async function listAgents() {
   const saved = reports.safeParse(last?.value);
   const latest = active.open && saved.success && saved.data.revision === team.revision &&
     saved.data.switchRevision === active.updatedAt?.toISOString() ? saved.data : null;
-  return { ...team, enabled: active.open, latest };
+  return { ...team, enabled: active.open, switchRevision: active.updatedAt?.toISOString(), latest };
+}
+
+export async function agentDirectory() {
+  const team = await listAgents();
+  if (!team.enabled) return team;
+  const tasks = await followUps();
+  const active = await switchState('opsCopilots');
+  if (!active.open || active.updatedAt?.toISOString() !== team.switchRevision) throw stale();
+  return { ...team, followUps: tasks };
 }
 
 export async function saveAgent(actor: string, input: z.infer<typeof saveAgentInput>) {
   return db.$transaction(async tx => {
+    await lockAssistants(tx);
     const team = read(await tx.platformSetting.findUnique({ where: { key } }));
     if (input.revision !== team.revision) throw stale();
     if (input.id && !team.agents.some(a => a.id === input.id)) throw new DraftError(404, 'Agent not found.');
@@ -83,6 +93,12 @@ async function persist(tx: PlatformDb, actor: string, team: ReturnType<typeof re
     ? await tx.platformSetting.updateMany({ where: { key, updatedAt: new Date(team.revision) }, data })
     : await tx.platformSetting.createMany({ data: [{ key, ...data }], skipDuplicates: true });
   if (!changed.count) throw stale();
+  if (!creating && team.agents.find(a => a.id === next.id)?.checks.some(k => !next.checks.includes(k))) {
+    await tx.opsAgentFollowUp.updateMany({
+      where: { agentId: next.id, closedAt: null, queue: { notIn: next.checks } },
+      data: { closedAt: updatedAt, outcome: 'removed' },
+    });
+  }
   await tx.operatorAuditEvent.create({ data: {
     operatorUserId: actor, action: creating ? 'OPS_AGENT_CREATED' : 'OPS_AGENT_UPDATED',
     detail: { agentId: next.id, checks: next.checks, schedule: next.schedule, threshold: next.threshold },
@@ -90,28 +106,36 @@ async function persist(tx: PlatformDb, actor: string, team: ReturnType<typeof re
   return { id: next.id, revision: updatedAt.toISOString() };
 }
 
-// A manager confirmation may only append checks. Never accept agent settings,
-// schedule changes, free text or a new delegation from this command.
-export async function assignChecks(actor: string, id: string, input: z.infer<typeof assignChecksInput>) {
+async function withAgent<T>(id: string, input: z.infer<typeof assignChecksInput> | z.infer<typeof followUpInput>,
+  apply: (tx: PlatformDb, team: ReturnType<typeof read>, agent: Agent, allowed: Queue[]) => Promise<T>) {
   return db.$transaction(async tx => {
     const active = await lockAssistants(tx);
     if (!active) throw new DraftError(403, 'Internal Ops assistants are off.');
     const team = read(await tx.platformSetting.findUnique({ where: { key } }));
-    const policy = await tx.platformSetting.findUnique({ where: { key: grantsKey } });
+    const policy = await queuePolicy(tx);
     if (input.switchRevision !== active.updatedAt.toISOString() || input.revision !== team.revision ||
-        input.assignmentRevision !== (policy?.updatedAt.toISOString() ?? null)) throw stale();
+        input.assignmentRevision !== policy.assignmentRevision) throw stale();
     const current = team.agents.find(a => a.id === id);
     if (!current) throw new DraftError(404, 'Agent not found.');
+    return apply(tx, team, current, policy.allowed);
+  });
+}
+
+// A manager confirmation may only append checks. Never accept agent settings,
+// schedule changes, free text or a new delegation from this command.
+export async function assignChecks(actor: string, id: string, input: z.infer<typeof assignChecksInput>) {
+  return withAgent(id, input, (tx, team, current, allowed) => {
     if (current.schedule === 'paused') throw new DraftError(403, 'This agent is paused.');
-    const allowed = grants.safeParse(policy?.value);
     for (const check of input.checks) {
       if (current.checks.includes(check)) throw stale();
-      if ((check === 'onboarding' || check === 'trial' || check === 'renewal') && !(allowed.success && allowed.data[check])) {
-        throw new DraftError(403, 'Enable this check in Delegate work first.');
-      }
+      if (!allowed.includes(check)) throw new DraftError(403, 'Enable this check in Delegate work first.');
     }
     return persist(tx, actor, team, { ...current, checks: [...current.checks, ...input.checks] }, false);
   });
+}
+
+export async function manageFollowUp(actor: string, id: string, input: z.infer<typeof followUpInput>) {
+  return withAgent(id, input, (tx, _team, current, allowed) => changeFollowUp(tx, actor, current, allowed, input));
 }
 
 // Read only aggregate staff workload. Existing delegation remains the sole
@@ -122,16 +146,16 @@ async function collect(agents: Agent[], now: Date) {
     incidents: current.incidents, support: current.support, reviews: current.reviews,
     sales: current.leads, finance: current.invoices, onboarding: null, trial: null, renewal: null,
   };
-  const policy = await db.platformSetting.findUnique({ where: { key: grantsKey } });
-  const allowedGrants = grants.safeParse(policy?.value);
-  if (allowedGrants.success) {
-    const allowed = (['onboarding', 'trial', 'renewal'] as const).filter(k => allowedGrants.data[k]);
+  const policy = await queuePolicy(db);
+  const allowed = (['onboarding', 'trial', 'renewal'] as const).filter(k => policy.allowed.includes(k));
+  if (allowed.length) {
     const tasks = await db.opsAiTask.groupBy({ by: ['agent'], where: {
       agent: { in: allowed }, closedAt: null, reviewedAt: null, OR: [{ watchingAt: null }, { escalatedAt: { not: null } }],
     }, _count: true });
     for (const check of allowed) counts[check] = tasks.find(t => t.agent === check)?._count ?? 0;
   }
-  return agents.map(a => ({ id: a.id, rows: a.checks.map(check => ({ check, count: counts[check] })) }));
+  const results = agents.map(a => ({ id: a.id, rows: a.checks.map(check => ({ check, count: counts[check] })) }));
+  return { results, assignmentRevision: policy.assignmentRevision };
 }
 
 export async function runAgents(id?: string) {
@@ -146,11 +170,22 @@ export async function runAgents(id?: string) {
   if (!selected.length) return;
   if (selected[0].schedule === 'paused') throw new DraftError(403, 'This agent is paused.');
   const now = new Date();
-  const results = await collect(selected, now);
-  const latest = await switchState('opsCopilots');
-  if (!latest.open || +latest.updatedAt! !== +active.updatedAt ||
-      read(await db.platformSetting.findUnique({ where: { key } })).revision !== team.revision) throw stale();
+  const { results, assignmentRevision } = await collect(selected, now);
   const value = { at: now.toISOString(), revision: team.revision, switchRevision: active.updatedAt.toISOString(), results };
-  if (!id) await db.platformSetting.upsert({ where: { key: reportsKey }, create: { key: reportsKey, value }, update: { value } });
+  if (id) {
+    const latest = await switchState('opsCopilots');
+    if (!latest.open || latest.updatedAt?.toISOString() !== value.switchRevision ||
+        read(await db.platformSetting.findUnique({ where: { key } })).revision !== team.revision ||
+        (await queuePolicy(db)).assignmentRevision !== assignmentRevision) throw stale();
+    return value;
+  }
+  await db.$transaction(async tx => {
+    const locked = await lockAssistants(tx);
+    if (locked?.updatedAt.toISOString() !== value.switchRevision ||
+        read(await tx.platformSetting.findUnique({ where: { key } })).revision !== team.revision ||
+        (await queuePolicy(tx)).assignmentRevision !== assignmentRevision) throw stale();
+    await recordFollowUps(tx, now, results);
+    await tx.platformSetting.upsert({ where: { key: reportsKey }, create: { key: reportsKey, value }, update: { value } });
+  }, { timeout: 15000 });
   return value;
 }

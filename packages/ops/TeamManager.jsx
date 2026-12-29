@@ -126,6 +126,9 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   }
 
   return <>
+    {inbox.data.team.followUpsDue > 0 && <button className="ops-link" type="button" onClick={() => go('agents')}>
+      Follow-ups due · {inbox.data.team.followUpsDue}
+    </button>}
     <form className="ai-question" onSubmit={e => { e.preventDefault(); ask(query); }}>
       <input aria-label="Ask your AI manager" autoComplete="off" maxLength={300} disabled={busy}
         className="ui-input ai-query" placeholder="Ask a question or assign work"

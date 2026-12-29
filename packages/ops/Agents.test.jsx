@@ -2,9 +2,9 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Agents } from './Agents';
-import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
+import { opsAgentFollowUp, opsAgents, opsAgentReport, opsSaveAgent } from './api';
 
-vi.mock('./api', () => ({ opsAgents: vi.fn(), opsSaveAgent: vi.fn(), opsAgentReport: vi.fn() }));
+vi.mock('./api', () => ({ opsAgentFollowUp: vi.fn(), opsAgents: vi.fn(), opsSaveAgent: vi.fn(), opsAgentReport: vi.fn() }));
 const basic = { id: 'support', name: 'Support', description: 'Urgent requests', checks: ['support'], instructions: 'Check the oldest ticket first.',
   threshold: 1, schedule: 'every15m', starter: 'Show urgent tickets' };
 const team = { agents: [basic], revision: null, enabled: true, latest: null };
@@ -98,4 +98,64 @@ it('checks model-selected work against the agent assignment before loading a rep
     expect(opsAgentReport).toHaveBeenCalledExactlyOnceWith('support');
     expect(opsSaveAgent).not.toHaveBeenCalled();
   } finally { vi.unstubAllGlobals(); }
+});
+
+const due = '2030-01-09T04:30:00.000Z';
+const task = { id: 't1', version: 1, agentId: 'support', queue: 'support', dueAt: due, firstCount: 4,
+  lastCount: 2, lastCheckedAt: '2026-12-30T03:00:00.000Z' };
+const withTasks = (active = [], recent = []) => ({ ...team, switchRevision: 'switch', followUps: {
+  active, recent, allowed: ['support'], assignmentRevision: null,
+} });
+const versions = { switchRevision: 'switch', revision: null, assignmentRevision: null };
+
+it('saves a future IST deadline only on confirmation, then reloads tracked progress', async () => {
+  opsAgents.mockResolvedValueOnce(withTasks()).mockResolvedValue(withTasks([task]));
+  opsAgentFollowUp.mockResolvedValue({ id: task.id });
+  render(<Agents id="support" go={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Set deadline' }));
+  change('Deadline (IST)', '2000-01-01T10:00');
+  fireEvent.click(button('Save deadline'));
+  expect(await screen.findByText(/future deadline/)).toBeVisible();
+  expect(opsAgentFollowUp).not.toHaveBeenCalled();
+  change('Deadline (IST)', '2030-01-09T10:00');
+  fireEvent.click(button('Save deadline'));
+  expect(await screen.findByText(/4 initially · 2 at last check/)).toBeVisible();
+  expect(opsAgentFollowUp).toHaveBeenCalledWith('support', { ...versions, action: 'start', queue: 'support', dueAt: due });
+  expect(screen.queryByText('Set deadline')).toBeNull();
+  expect(opsAgentReport).not.toHaveBeenCalled();
+  fireEvent.click(button('Reschedule'));
+  expect(screen.getByLabelText('Deadline (IST)')).toHaveValue('2030-01-09T10:00');
+  change('Deadline (IST)', '2030-01-10T10:00');
+  fireEvent.click(button('Save deadline'));
+  await screen.findByText('Reschedule');
+  expect(opsAgentFollowUp).toHaveBeenLastCalledWith('support', {
+    ...versions, action: 'reschedule', id: task.id, version: 1, dueAt: '2030-01-10T04:30:00.000Z',
+  });
+});
+
+it('requires confirmation to stop tracking and discards a stale edit', async () => {
+  opsAgents.mockResolvedValueOnce(withTasks([task])).mockResolvedValue(withTasks([], [{ ...task, outcome: 'clear', closedAt: due }]));
+  opsAgentFollowUp.mockRejectedValueOnce({ status: 409 });
+  render(<Agents id="support" go={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop tracking' }));
+  fireEvent.click(button('Cancel'));
+  expect(opsAgentFollowUp).not.toHaveBeenCalled();
+  fireEvent.click(button('Stop tracking'));
+  fireEvent.click(button('Confirm stop'));
+  expect(opsAgentFollowUp).toHaveBeenCalledWith('support', { ...versions, action: 'stop', id: task.id, version: 1 });
+  expect(await screen.findByText(/Follow-ups changed/)).toBeVisible();
+  fireEvent.click(await screen.findByText('Recent follow-ups (1)'));
+  expect(screen.getByText('Queue clear')).toBeVisible();
+  expect(screen.queryByText('Confirm stop')).toBeNull();
+});
+
+it('links escalations to the responsible agent and keeps the team list read-only', async () => {
+  const go = vi.fn();
+  opsAgents.mockResolvedValue(withTasks([{ ...task, dueAt: task.lastCheckedAt, escalatedAt: task.lastCheckedAt }]));
+  render(<Agents go={go} />);
+  expect(await screen.findByText('Needs review')).toBeVisible();
+  fireEvent.click(button('Support'));
+  expect(go).toHaveBeenCalledWith('agents', {}, 'support');
+  expect(screen.queryByText('Stop tracking')).toBeNull();
+  expect(opsAgentFollowUp).not.toHaveBeenCalled();
 });
