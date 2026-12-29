@@ -5,7 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { setTimeout: pause } = require('node:timers/promises');
 const assert = require('node:assert/strict');
 const source = require('./sales-follow-ups.json');
-const key = randomBytes(32).toString('hex');
+const seedOnly = process.argv[2] === '--seed-only';
 const id = 'clorSalesFixture';
 const credential = { id: 'testSalesFixture', name: 'Test key' };
 const path = 'http://127.0.0.1:5678/webhook/clor-sales-v1';
@@ -13,6 +13,8 @@ const cli = (...args) => execFileSync('n8n', args, { stdio: 'inherit', timeout: 
 
 async function smoke() {
   assert.equal(process.env.CLOR_N8N_ISOLATED_TEST, 'yes');
+  const key = seedOnly ? readFileSync(0, 'utf8').trim() : randomBytes(32).toString('hex');
+  assert.ok(/^[0-9a-f]{64}$/.test(key));
   assert.equal(source.active, false);
   source.id = id;
   source.nodes.find(n => n.type === 'n8n-nodes-base.webhook').credentials = { httpHeaderAuth: credential };
@@ -25,6 +27,7 @@ async function smoke() {
   const [saved] = require('/tmp/check.json');
   assert.deepEqual(saved.connections, source.connections);
   cli('publish:workflow', '--id=' + id);
+  if (seedOnly) return;
   const server = spawn('n8n', ['start'], { stdio: 'inherit' });
   try {
     const send = async (leads, token = key) => fetch(path, { method: 'POST', signal: AbortSignal.timeout(6000),

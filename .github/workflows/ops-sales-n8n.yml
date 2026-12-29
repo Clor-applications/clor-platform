@@ -29,3 +29,14 @@ jobs:
             -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
             -e N8N_TEMPLATES_ENABLED=false -e N8N_COMMUNITY_PACKAGES_ENABLED=false \
             --entrypoint node "$image" /pilot/smoke.cjs
+  release-rehearsal:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the API for a disposable ARM64 release
+        run: docker build -f docker/api.cloudrun.Dockerfile -t clor-api:pilot server
+      - name: Rehearse API staging, Sales fallback and recovery on private networks
+        run: bash deploy/n8n/rehearse.sh

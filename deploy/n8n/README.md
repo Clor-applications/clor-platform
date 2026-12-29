@@ -26,6 +26,12 @@ Run `bash deploy/n8n/test-host.sh` offline. Inspect the exact remote script with
 
 The estimate reserves 768 MiB for n8n, 1,400 MiB for the staged API, the current API’s observed growth to peak and 384 MiB for other growth. Swap is excluded. The pilot also budgets 6 GiB free on Docker’s disk and one CPU of spare capacity by 15-minute load. These are planning assumptions. The staged API has no enforced memory limit. A restart resets the API peak, and a snapshot can miss bursts. A hold or missing measurement calls for investigation. Repeat during busy periods, check release peaks and confirm backup coverage independently before deciding.
 
+## Release and recovery rehearsal
+
+The ARM64 pull request job runs the real API image with four empty databases and the private Sales overlay. It uses two internal Docker networks and synthetic credentials. It measures migration and API startup peaks with one serving API, one staged API and n8n. The staging test caps the extra API at 1,400 MiB. It does not replay customer traffic or measure live production peaks.
+
+The job stops n8n, checks the API fallback, copies the stopped volume into a separate empty volume, then requires the compiled Ops service to rank the same synthetic batch through the restored credential. It checks that disabling assistants stops routing. Temporary archives include the test encryption key and are discarded on the runner. Never use this CI archive process to store real keys.
+
 ## Recovery before activation
 
 Database backups do not cover the local n8n volume. If no protected backup is available, rehearse a clean rebuild on a disposable volume before activation. The checked-in JSON is the source of truth. Keep all new edits in version control and execution saving off. After a loss, keep routing disabled, repeat owner setup, import the reviewed workflow, rotate the dedicated credential at both ends and repeat synthetic acceptance before reconnecting. A rebuild cannot recover unexported edits, user accounts or local history. If these must survive, arrange a tested encrypted backup first. Never restore a stale credential into a running integration.

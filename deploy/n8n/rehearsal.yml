@@ -1,0 +1,33 @@
+# CI only. Pair with docker-compose.override.yml in a unique, disposable project.
+x-api: &api
+  image: clor-api:pilot
+  env_file: [ci.env]
+  mem_limit: 1400m
+  memswap_limit: 1400m
+  cpus: 1
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: clor_ci
+      POSTGRES_PASSWORD: clor_ci
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "clor_ci", "-h", "localhost"]
+      interval: 2s
+      retries: 30
+  app:
+    <<: *api
+  staged:
+    <<: *api
+    environment:
+      DB_POOL_MAIN: 2
+      DB_POOL_PLATFORM: 2
+      DB_POOL_PEOPLE: 2
+      DB_POOL_PAYROLL: 2
+networks:
+  default:
+    internal: true
+volumes:
+  ops_sales_state:
+    external: true
+    name: ${TEST_STATE:?CI volume required}
