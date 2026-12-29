@@ -20,6 +20,12 @@ npm install --prefix "$tools" --ignore-scripts --no-fund --no-audit @n8n/workflo
 NODE_PATH="$tools/node_modules" node deploy/n8n/verify.cjs
 ```
 
+## Check the existing host
+
+Run `bash deploy/n8n/test-host.sh` offline. Inspect the exact remote script with `bash deploy/n8n/check-host.sh --preview`. With an authenticated CLOR AWS CLI session, `bash deploy/n8n/check-host.sh --live` resolves the serving instance from the Mumbai stack and runs that fixed inspection via Systems Manager. It reads host counters and Docker metadata without reading customer data, changing the host or starting n8n.
+
+The estimate reserves 1,024 MiB for n8n, 1,400 MiB for the staged API, the current API’s observed growth to peak and 384 MiB for other growth. Swap is excluded. The pilot also budgets 6 GiB free on Docker’s disk and one CPU of spare capacity by 15-minute load. These are planning assumptions. The staged API has no enforced memory limit. A restart resets the API peak, and a snapshot can miss bursts. A hold or missing measurement calls for investigation. Repeat during busy periods, check release peaks and confirm backup coverage independently before deciding.
+
 ## Activation plan for the existing AWS host
 
 1. Before activation, check available memory, peak API usage, free space, the host backup policy and Docker Compose version. The sidecar has a 1 GiB memory limit and one CPU. If headroom is insufficient, leave it off. No instance resize, new service, public route, ingress rule or paid model is part of this pilot.
