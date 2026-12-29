@@ -14,6 +14,8 @@ import json
 config = json.load(open("merged.json"))
 services = config["services"]
 instance = services["ops-n8n"]
+assert int(instance["mem_limit"]) == int(instance["memswap_limit"]) == 768 * 1024**2
+assert float(instance["cpus"]) == 1
 assert config["networks"]["sales_only"]["internal"]
 assert set(instance["networks"]) == {"sales_only"}
 assert set(services["app"]["networks"]) == {"sales_only", "default"}

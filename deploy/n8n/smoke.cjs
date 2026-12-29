@@ -1,6 +1,6 @@
 // Run only in the disposable test container. It has no network or live volume.
 const { spawn, execFileSync } = require('node:child_process');
-const { writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { randomBytes } = require('node:crypto');
 const { setTimeout: pause } = require('node:timers/promises');
 const assert = require('node:assert/strict');
@@ -41,6 +41,21 @@ async function smoke() {
     const valid = await send(leads);
     assert.equal(valid.status, 200);
     assert.deepEqual(await valid.json(), { version: 1, order: [2, 1, 0] });
+    const full = [...leads, ...leads, leads[0], leads[1]];
+    let slowest = 0;
+    for (let i = 0; i < 24; i++) {
+      const started = performance.now();
+      const batch = await send(full);
+      assert.equal(batch.status, 200);
+      assert.deepEqual(await batch.json(), { version: 1, order: [2, 5, 1, 4, 7, 0, 3, 6] });
+      slowest = Math.max(slowest, performance.now() - started);
+    }
+    console.log('24 full Sales batches. Slowest response (ms)', Math.ceil(slowest));
+    assert.ok(slowest < 2000, 'Exceeded the API timeout');
+    const peakPath = '/sys/fs/cgroup/memory.peak';
+    if (existsSync(peakPath)) {
+      console.log('Container peak (MiB)', Math.ceil(Number(readFileSync(peakPath, 'utf8')) / 1048576));
+    }
     const invalid = await send([...leads, { stage: 'CLOSED', overdue: true }]);
     assert.equal(invalid.status, 400);
     assert.deepEqual(await invalid.json(), { error: 'invalid_batch' });

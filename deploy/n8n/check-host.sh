@@ -55,7 +55,7 @@ review() {
       printf "API cgroup MiB now %d, peak %d, OOM kills %d\n", v["current"], v["peak"], v["oom"]
       # Allow the live API to return to its observed peak. Budget one more
       # API for release staging, the sidecar limit and an operating margin.
-      need=1024+1400+384+(v["peak"]-v["current"])
+      need=768+1400+384+(v["peak"]-v["current"])
       printf "Estimated release headroom after reserves %+d MiB\n", v["MemAvailable"]-need
       if (v["cpus"] < 2 || v["SwapFree"] > v["SwapTotal"] || v["MemAvailable"] > v["MemTotal"] || v["peak"] < v["current"] ||
           v["MemAvailable"] < need || v["disk"] < 6144 || v["oom"] > 0 ||

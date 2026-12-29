@@ -28,8 +28,9 @@ expect() {
 
 expect 0 "$baseline"
 expect 0 "${baseline/2.40.3/v5.6.1}"
-expect 1 "${baseline/3100/2800}"
-expect 1 "${baseline/600/850}"
+expect 0 "${baseline/3100/2752}"
+expect 1 "${baseline/3100/2751}"
+expect 1 "${baseline/600/1000}"
 expect 1 "${baseline/7000/4096}"
 expect 1 "${baseline/free/busy}"
 expect 1 "${baseline/oom=0/oom=1}"
