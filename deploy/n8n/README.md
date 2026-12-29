@@ -40,9 +40,28 @@ Database backups do not cover the local n8n volume. If no protected backup is av
 
 1. Before activation, check available memory, peak API usage, free space, the host backup policy and Docker Compose version. The sidecar has a 768 MiB memory limit without swap and one CPU. If headroom is insufficient, leave it off. No instance resize, new service, public route, ingress rule or paid model is part of this pilot.
 2. After separate activation approval and deployment of the Ops code, place `docker-compose.override.yml` beside the production `/opt/clor/docker-compose.yml`. Create an empty root-only `/opt/clor/ops-sales.env` with mode 0600 before loading the overlay. Confirm with `docker compose config --quiet`. Never print merged production secrets. Keep the override in the host configuration inventory for future rebuilds.
-3. Start only `ops-n8n` with Docker Compose. Check the service is reachable only over the private network and host loopback. Use an authenticated Systems Manager port-forwarding session to access localhost port 5678 and complete owner setup. Keep the editor private. Preserve the encrypted credential store and its encryption key in the protected volume. Do not enable public MCP access or pass CLOR database credentials into n8n.
+3. Start only `ops-n8n` with Docker Compose. Check that no ports are published. Use the private editor procedure below and complete owner setup. Keep the editor private. Preserve the encrypted credential store and its encryption key in the protected volume. Do not enable public MCP access or pass CLOR database credentials into n8n.
 4. Import `sales-follow-ups.json` as an inactive workflow. In the n8n credential manager create a dedicated Header Auth credential named CLOR Sales. Set the header name to `X-CLOR-Sales-Key` with a fresh random 32-byte hex value. Bind it to Sales batch. Never put it into the workflow JSON, tickets or console logs. Check both branches, test with synthetic leads, then publish on the private instance. Keep execution data saving disabled.
 5. Only after the private workflow test succeeds, put `OPS_N8N_SALES_TARGET=sidecar` and the matching `OPS_N8N_SALES_TOKEN` into the API-only environment file through protected provisioning. Do not use the shared jobs token or shared secrets file. Recreate the API under the existing release controls. Check readiness, then verify the next scheduled review and inspect the API logs for fallback warnings. No customer send is part of acceptance.
 6. Roll back by clearing the two settings, recreating the API and verifying ordinary ordering. Stop the sidecar, retain its volume and remove the optional override when retiring it. Do not delete workflow history or backups during rollback.
+
+## Private editor
+
+Use an authorised Systems Manager session on the serving EC2 instance. In `/opt/clor`, run the following checks. The first command must show no port bindings. The second prints the private address to use for this session. Resolve it again after any recreation.
+
+```sh
+docker port "$(docker compose ps -q ops-n8n)"
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q ops-n8n)"
+```
+
+On the operator workstation, set `SERVER` to the stack’s current `ApiServerId` and `EDITOR_IP` to that container address. Use the [Session Manager remote host tunnel](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) with the Session Manager plugin installed.
+
+```sh
+aws ssm start-session --region ap-south-1 --target "${SERVER:?}" \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters "host=${EDITOR_IP:?},portNumber=5678,localPortNumber=5678"
+```
+
+Open `http://localhost:5678` on the workstation. Close the tunnel after setup. Keep the editor off public routes. The rehearsal checks the host-to-container connection and the absence of published ports. It does not use an AWS session.
 
 For a host-based development API only, target `local` uses loopback with port 5678 or `OPS_N8N_LOCAL_PORT`. The sidecar address and path are fixed. The API does not follow redirects.

@@ -26,7 +26,7 @@ assert config["networks"]["sales_only"]["internal"]
 assert set(instance["networks"]) == {"sales_only"}
 assert set(services["app"]["networks"]) == {"sales_only", "default"}
 assert all("sales_only" not in svc["networks"] for key, svc in services.items() if key not in {"ops-n8n", "app"})
-assert len(instance["ports"]) == 1 and instance["ports"][0]["host_ip"] == "127.0.0.1"
+assert not instance.get("ports") and not instance.get("network_mode")
 assert not instance.get("env_file") and not instance.get("privileged")
 assert len(instance["volumes"]) == 1 and instance["volumes"][0]["type"] == "volume"
 expected = {"app": ["api", "secrets", "sales"], "console": ["console"], "ticker": ["secrets"],

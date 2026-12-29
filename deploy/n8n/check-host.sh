@@ -18,8 +18,8 @@ root=$(docker info --format '{{.DockerRootDir}}')
 test -d "$root"
 df -Pk "$root" | awk 'NR==2 {print "disk=" int($4 / 1024)}'
 printf 'compose=%s\n' "$(docker compose version --short)"
-listeners=$(ss -H -ltn 'sport = :5678')
-if [ -n "$listeners" ]; then echo port=busy; else echo port=free; fi
+pilot=$(docker ps -q --filter label=com.docker.compose.project=clor --filter label=com.docker.compose.service=ops-n8n)
+if [ -n "$pilot" ]; then echo pilot=running; else echo pilot=absent; fi
 app=$(docker ps -q --filter label=com.docker.compose.project=clor --filter label=com.docker.compose.service=app)
 test -n "$app"
 pid=$(docker inspect --format '{{.State.Pid}}' "$app")
@@ -44,10 +44,10 @@ review() {
       split("cpus MemTotal MemAvailable SwapTotal SwapFree disk current oom", fields, " ")
       for (i in fields) if (v[fields[i]] !~ /^[0-9]+$/) bad=1
       if (bad || v["load15"] !~ /^[0-9]+([.][0-9]+)?$/ || v["arch"] !~ /^(aarch64|x86_64)$/ ||
-          v["port"] !~ /^(busy|free)$/ || v["compose"] !~ /^v?[0-9]+[.][0-9]+[.][0-9]+([-+][a-zA-Z0-9.-]+)?$/) {
+          v["pilot"] !~ /^(running|absent)$/ || v["compose"] !~ /^v?[0-9]+[.][0-9]+[.][0-9]+([-+][a-zA-Z0-9.-]+)?$/) {
         print "HOLD - incomplete or invalid host metrics"; exit 2
       }
-      printf "%s, %d CPUs, 15-minute load %s, Compose %s, port 5678 %s\n", v["arch"], v["cpus"], v["load15"], v["compose"], v["port"]
+      printf "%s, %d CPUs, 15-minute load %s, Compose %s, pilot %s\n", v["arch"], v["cpus"], v["load15"], v["compose"], v["pilot"]
       printf "MiB available %d of %d, swap used %d, Docker disk free %d\n", v["MemAvailable"], v["MemTotal"], v["SwapTotal"]-v["SwapFree"], v["disk"]
       if (v["peak"] !~ /^[0-9]+$/) {
         print "HOLD - API peak unavailable"; exit 2
@@ -59,7 +59,7 @@ review() {
       printf "Estimated release headroom after reserves %+d MiB\n", v["MemAvailable"]-need
       if (v["cpus"] < 2 || v["SwapFree"] > v["SwapTotal"] || v["MemAvailable"] > v["MemTotal"] || v["peak"] < v["current"] ||
           v["MemAvailable"] < need || v["disk"] < 6144 || v["oom"] > 0 ||
-          v["load15"] >= v["cpus"]-1 || v["port"] != "free" || v["compose"] !~ /^v?(2|5)[.]/) {
+          v["load15"] >= v["cpus"]-1 || v["pilot"] != "absent" || v["compose"] !~ /^v?(2|5)[.]/) {
         print "HOLD - review capacity or host compatibility"; exit 1
       }
       print "Snapshot within budget. Verify peak traffic, backups and staging before activation."

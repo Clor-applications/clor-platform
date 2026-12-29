@@ -10,8 +10,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:5678:5678"
+    # No published ports. The host reaches the editor on the internal bridge.
     environment:
       TZ: Asia/Kolkata
       GENERIC_TIMEZONE: Asia/Kolkata

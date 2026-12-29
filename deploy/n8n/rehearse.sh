@@ -97,5 +97,13 @@ test "$actual" = "$restored"
 ready ops-n8n 5678 healthz/readiness
 check_sales restored
 ready app 8080 ready
-curl --fail --silent --show-error --max-time 5 -o /dev/null http://127.0.0.1:5678/healthz/readiness
-echo "Loopback editor port reachable"
+# Systems Manager forwards to this address from the EC2 host. An internal-only
+# Docker network does not reliably support host port publishing.
+editor=$(dc ps -q ops-n8n)
+test -z "$(docker port "$editor")"
+ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$editor")
+[[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+for path in healthz/readiness ""; do
+  curl --fail --silent --show-error --max-time 5 -o /dev/null "http://$ip:5678/$path"
+done
+echo "Host can reach the private editor with no published port"
