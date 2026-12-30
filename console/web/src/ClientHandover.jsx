@@ -46,6 +46,7 @@ export function CallerExample({ question }) {
   return <div className="con-caller-example">
     <strong>What you can say</strong>
     <p>{question.caller}</p>
+    {question.advice && <StatusAdvice key={question.id} {...question.advice} />}
     {question.id === 'client-payment' && <StatusAdvice label="What does the CLOR invoice say?" choices={invoiceAdvice}
       hint="Ask the account owner to open Admin Centre → Invoices. Choosing here only shows advice." />}
     {(question.id === 'client-ticket' || question.id === 'client-check') && <StatusAdvice key={question.id}

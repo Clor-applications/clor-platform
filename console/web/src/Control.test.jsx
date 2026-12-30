@@ -68,6 +68,35 @@ describe('platform control page', () => {
     expect(screen.queryByRole('link', { name: /Console access/ })).toBeNull();
   });
 
+  it('guides a Viewer through price and access checks without sending or changing anything', async () => {
+    await act(async () => { show('VIEWER', 'operations'); });
+    const choose = screen.getByLabelText('What does the client need?');
+    const advice = () => screen.getByRole('status', { name: 'Suggested next step' });
+    fireEvent.change(choose, { target: { value: 'Missing or sample prices' } });
+    expect(screen.getByRole('link', { name: /Open Demo pricing/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demoPricing');
+    const prices = screen.getByLabelText('What does Demo pricing show?');
+    fireEvent.change(prices, { target: { value: 'Sample prices' } });
+    expect(advice()).toHaveTextContent(/never send/i);
+    fireEvent.change(prices, { target: { value: 'Could not check prices' } });
+    expect(advice()).toHaveTextContent(/Refresh prices/);
+    expect(advice()).not.toHaveTextContent(/publish a price book/);
+    fireEvent.click(screen.getByText('Prepare a note for Finance'));
+    expect(screen.getByText(/Please check published plans/)).toBeVisible();
+    fireEvent.change(choose, { target: { value: 'Review member access' } });
+    expect(screen.queryByText(/Please check published plans/)).toBeNull();
+    const usage = screen.getByLabelText('What does Usage show?');
+    expect(usage).toHaveValue('');
+    fireEvent.change(usage, { target: { value: 'Never signed in' } });
+    expect(advice()).toHaveTextContent(/invitation/i);
+    fireEvent.change(usage, { target: { value: 'Away for 30 days or more' } });
+    expect(advice()).toHaveTextContent(/check with the member/i);
+    fireEvent.change(usage, { target: { value: 'Seat counts unavailable' } });
+    expect(advice()).toHaveTextContent(/Try again/);
+    expect(screen.getByRole('link', { name: /Open Support tickets/ })).toHaveAttribute('href', 'https://ops.clor.in/#/tickets');
+    expect(api.runTests).not.toHaveBeenCalled();
+    expect(api.stage).not.toHaveBeenCalled();
+  });
+
   it('offers a staff handover without changing a customer or requesting a release', async () => {
     await act(async () => { show('VIEWER', 'operations'); });
     const choose = screen.getByLabelText('What does the client need?');

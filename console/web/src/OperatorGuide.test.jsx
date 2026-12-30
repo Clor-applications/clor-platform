@@ -163,6 +163,19 @@ it.each([
   ['first invoice missing', 'client-first-invoice', 'customers'],
   ['new subscription interrupted', 'client-first-invoice', 'customers'],
   ['stalled trial quote', 'client-quote', 'demos'],
+  ['no price book is published', 'staff-prices', 'demoPricing'],
+  ['no published plan is available for demo quotes', 'staff-prices', 'demoPricing'],
+  ['could not check demo prices', 'staff-prices', 'demoPricing'],
+  ['can I quote sample prices?', 'staff-prices', 'demoPricing'],
+  ['practice estimate', 'staff-prices', 'demoPricing'],
+  ['quote from a different company with sample prices', 'client-privacy', 'tickets'],
+  ['charged twice with sample prices', 'client-payment', 'payments'],
+  ['Review access', 'client-seats', 'tickets'],
+  ['unused seat', 'client-seats', 'tickets'],
+  ['member never signed in', 'client-seats', 'tickets'],
+  ['away for 30+ days', 'client-seats', 'tickets'],
+  ['seat counts could not be loaded', 'client-seats', 'tickets'],
+  ['wrong company in unused seats', 'client-privacy', 'tickets'],
   ['overdue call alert', 'client-callback', 'tickets'],
   ['missed support callback', 'client-callback', 'tickets'],
   ['Request a billing callback', 'client-callback', 'tickets'],
@@ -236,6 +249,8 @@ it('lists each client call once in help and in the shortcut picker', () => {
 
 it('keeps staff recovery and unrelated questions out of customer billing', () => {
   const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions('staff not signing in to Console', screens)).toMatchObject([{ path: '/sign-in' }]);
+  expect(suggestedGuides('staff not signing in to Console')).toEqual(['sign-in']);
   expect(operatorQuestions('console login failed', screens)).toMatchObject([{ path: '/sign-in' }]);
   for (const query of ['lost my phone and authenticator', 'paid leave', 'bank reconciliation', 'Books vendor payment']) {
     expect(operatorQuestions(query, screens).some(q => q.team === 'Billing')).toBe(false);
@@ -680,4 +695,78 @@ it('matches client consequences and role-specific actions only on the available 
   expect(matches.getByRole('link')).toHaveAttribute('href', '/releases');
   rerender(show('VIEWER'));
   expect(matches.queryByRole('link')).toBeNull();
+});
+
+it.each([
+  ['Sample prices', 'staff-prices'],
+  ['no price book yet', 'staff-prices'],
+  ['no suitable plan', 'staff-prices'],
+  ['Seats in use', 'client-seats'],
+  ['Not signing in', 'client-seats'],
+])('keeps the Home and page answers in sync for %s', (text, id) => {
+  expect(suggestedGuides(text)).toEqual([id]);
+  const [answer] = operatorQuestions(text, Object.keys(guides).map(path => ({ path })));
+  expect(answer.id).toBe(id);
+  expect(answer.advice.label).toBeTruthy();
+  expect(clientHelpHref(answer)).toBe('/control?task=operations&question=' + id);
+});
+
+it.each([
+  'showing old plan after upgrading', 'wrong plan after approval', 'approved quote still on trial', 'upgrade not showing',
+  'refresh billing', 'my plan has not changed', 'where is my new plan?',
+  'Books paid subscription still on trial', 'a paid plan still shows free trial',
+  'plan and seats still shows trial', 'subscription approved but still showing trial',
+  'the trial is still showing after upgrade', 'new plan missing after approval',
+])('helps a new operator check the agreed plan for "%s" in both search boxes', query => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)).toMatchObject([{ id: 'client-plan-check', destination: 'customers', team: 'Billing' }]);
+  expect(suggestedGuides(query)).toEqual(['client-plan-check']);
+});
+
+it.each([
+  ['wrong company after upgrade not showing', 'client-privacy'],
+  ['charged twice for a paid plan still showing trial', 'client-payment'],
+  ['I paid twice but the plan has not changed', 'client-payment'],
+  ['money left my account but still on trial', 'client-payment'],
+  ['still on trial how many days left', 'client-trial'],
+  ['I paid plan fee but still on trial', 'client-payment'],
+  ['paid subscription invoice but still on trial', 'client-payment'],
+  ['already paid but still on trial', 'client-payment'],
+  ['wrong plan after approval and invoice under review', 'client-payment'],
+  ['can I quote a trial price', 'client-quote'],
+  ['trial not opening', 'client-trial'],
+])('keeps the right escalation for "%s"', (query, id) => {
+  expect(suggestedGuides(query)[0]).toBe(id);
+});
+
+it('gives the Viewer a read-only plan check and a private Billing note', async () => {
+  const user = userEvent.setup();
+  const { ClientHelp } = await import('./ClientHandover');
+  render(<ClientHelp initialQuestion="client-plan-check" />);
+  expect(screen.getByText(/Refresh billing/)).toBeVisible();
+  const status = screen.getByLabelText('What does Plan & seats show?');
+  const advice = () => screen.getByRole('status', { name: 'Suggested next step' });
+  for (const [choice, text] of [
+    ['Free trial', /approval/i], ['Active with nothing unpaid', /estimate/i],
+    ['Price or seats differ', /before GST/], ['Could not load', /Support/],
+    ['Money left the account', /do not pay again/i],
+  ]) {
+    await user.selectOptions(status, choice);
+    expect(advice()).toHaveTextContent(text);
+  }
+  expect(screen.getByRole('link', { name: /Open Accounts in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/customers');
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toMatch(/approved quote/i);
+  expect(note).not.toMatch(/money left|payment confirmed|https:/i);
+  await user.selectOptions(screen.getByLabelText('What does the client need?'), 'Free trial');
+  expect(screen.queryByText(note)).toBeNull();
+  expect(screen.queryByLabelText('What does Plan & seats show?')).toBeNull();
+});
+
+it('names the Ops Accounts screen for every account handover', () => {
+  const questions = clientQuestions.filter(q => q.destination === 'customers');
+  expect(questions.map(q => q.id)).toContain('client-first-invoice');
+  for (const question of questions) expect(question.workspace).toBe('Accounts');
 });
