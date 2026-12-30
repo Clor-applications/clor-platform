@@ -46,8 +46,8 @@ export type PeopleRecipeKey =
   | 'birthdays' | 'anniversaries' | 'wishNudge' | 'holidayHeadsUp';
 
 /** The app whose Automations screen lists a recipe, and whose switch (features) gates the daily job's run of it. */
-export type AutomationModule = 'people' | 'attendance' | 'payroll' | 'workspace';
-export const MODULES: readonly AutomationModule[] = ['people', 'attendance', 'payroll', 'workspace'];
+export type AutomationModule = 'people' | 'attendance' | 'payroll' | 'workspace' | 'accounting';
+export const MODULES: readonly AutomationModule[] = ['people', 'attendance', 'payroll', 'workspace', 'accounting'];
 /** A People recipe is saved under its own key; another module's under `module.key` (`payroll.payslipReady`). */
 export type RecipeKey = PeopleRecipeKey | `${Exclude<AutomationModule, 'people'>}.${string}`;
 

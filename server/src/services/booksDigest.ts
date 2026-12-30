@@ -1,6 +1,11 @@
 import { prisma } from '../utils/prisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
-import { notifyPermissionOnce } from './notifications.js';
+import { booksRules } from './booksAutomations.js';
+import { automationsFor, recordRun } from './people/engagement/automations.js';
+import { adminUserIds } from './roleGuards.js';
+import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
+import { addDays } from '../utils/istDate.js';
+import { notifyUsersOnce, notifyPermissionOnce } from './notifications.js';
 import { exclusive, leaseFor } from './jobLease.js';
 import { appLive } from './principalAllowed.js';
 import { registerJob } from './jobRegistry.js';
@@ -36,32 +41,75 @@ export async function booksDigestFor(orgId: string, now = new Date()) {
   };
 }
 
+async function digestCompany(accountId: string, orgId: string, now: Date) {
+  if (await appLive(accountId, orgId, 'accounting')) return 0;
+  const settings = await automationsFor(orgId);
+  const rule = (key: keyof typeof booksRules) => settings[booksRules[key].id];
+  let sent = 0;
+  async function record(key: keyof typeof booksRules, count: number) {
+    sent += count;
+    if (count) await recordRun(accountId, orgId, booksRules[key].id, count, [], now);
+  }
+  if (rule('overdue').on || rule('payables').on) {
+    const d = await booksDigestFor(orgId, now);
+    if (rule('overdue').on && d.overdue.count) {
+      await record('overdue', await notifyPermissionOnce(accountId, orgId, 'SALES::Invoices::VIEW', {
+        kind: 'books.overdue',
+        title: `${d.overdue.count} invoice${d.overdue.count === 1 ? '' : 's'} overdue`,
+        body: `${money(d.overdue.amount)} past due date`,
+        link: { app: 'accounting', screen: 'invoices' },
+        dedupeKey: 'books.overdue',
+      }));
+    }
+    if (rule('payables').on && d.payable.count) {
+      await record('payables', await notifyPermissionOnce(accountId, orgId, 'PURCHASE::Bills::VIEW', {
+        kind: 'books.payables',
+        title: `${d.payable.count} payable${d.payable.count === 1 ? '' : 's'} due this week`,
+        body: `${money(d.payable.amount)} to schedule`,
+        link: { app: 'accounting', screen: 'bills' },
+        dedupeKey: 'books.payables',
+      }));
+    }
+  }
+
+  // These two checks span all branches. Only company-wide administrators
+  // receive them. Neither check approves, posts or sends a customer document.
+  if (!rule('drafts').on && !rule('approvals').on) return sent;
+  const admins = [...await adminUserIds(platformPrisma, accountId, orgId)];
+  if (!admins.length) return sent;
+  const drafts = rule('drafts');
+  if (drafts.on && drafts.n) {
+    const count = await prisma.invoice.count({ where: {
+      accountId, orgId, status: { equals: 'Draft', mode: 'insensitive' },
+      date: { gte: '0001-01-01', lte: addDays(istToday(now), -drafts.n) },
+    } });
+    if (count) await record('drafts', await notifyUsersOnce(accountId, orgId, admins, {
+      kind: 'books.drafts', title: `${count} draft invoice${count === 1 ? '' : 's'} awaiting review`,
+      body: 'Review the drafts before issuing them.', link: { app: 'accounting', screen: 'invoices' },
+      dedupeKey: 'books.drafts',
+    }));
+  }
+  const approvals = rule('approvals');
+  if (approvals.on && approvals.n) {
+    const count = await prisma.approvalRequest.count({ where: {
+      accountId, orgId, status: 'PENDING', createdAt: { lte: new Date(now.getTime() - approvals.n * 86_400_000) },
+    } });
+    if (count) await record('approvals', await notifyUsersOnce(accountId, orgId, admins, {
+      kind: 'books.approvals', title: `${count} Books approval${count === 1 ? '' : 's'} waiting`,
+      body: 'Check who needs to review the pending requests.', link: { app: 'accounting', screen: 'approvals' },
+      dedupeKey: 'books.approvals',
+    }));
+  }
+  return sent;
+}
+
 export async function runBooksDigest(now = new Date()) {
-  const orgs = await platformPrisma.org.findMany({ select: { id: true, accountId: true } });
+  const orgs = await outsideTenant('Books reminders: list companies', () =>
+    platformPrisma.org.findMany({ select: { id: true, accountId: true } }));
   let sent = 0;
   for (const o of orgs) {
     try {
-      /* Only for companies that have Accounting (A-48): a lapsed or closing company gets no reminders about its books. */
-      if (await appLive(o.accountId, o.id, 'accounting')) continue;
-      const d = await booksDigestFor(o.id, now);
-      if (d.overdue.count) {
-        sent += await notifyPermissionOnce(o.accountId, o.id, 'SALES::Invoices::VIEW', {
-          kind: 'books.overdue',
-          title: `${d.overdue.count} invoice${d.overdue.count === 1 ? '' : 's'} overdue`,
-          body: `${money(d.overdue.amount)} past due date`,
-          link: { app: 'accounting', screen: 'invoices' },
-          dedupeKey: 'books.overdue',
-        });
-      }
-      if (d.payable.count) {
-        sent += await notifyPermissionOnce(o.accountId, o.id, 'PURCHASE::Bills::VIEW', {
-          kind: 'books.payables',
-          title: `${d.payable.count} payable${d.payable.count === 1 ? '' : 's'} due this week`,
-          body: `${money(d.payable.amount)} to schedule`,
-          link: { app: 'accounting', screen: 'bills' },
-          dedupeKey: 'books.payables',
-        });
-      }
+      sent += await runInTenant(o.id, () => digestCompany(o.accountId, o.id, now));
     } catch (e) {
       console.error(`[books-digest] ${o.id}:`, e instanceof Error ? e.message : e);
     }

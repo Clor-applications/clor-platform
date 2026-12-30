@@ -70,7 +70,7 @@ export async function usersHoldingRoles(accountId: string, orgId: string, roleId
 }
 
 /** The app a kind of notice is about, for a person from another firm let into some apps only; null when it is the company's own. */
-const NOTICE_APPS: Record<string, string[]> = { people: ['people', 'attendance'], attendance: ['attendance', 'people'], reader: ['attendance', 'people'], payroll: ['payroll'], approval: ['accounting'] };
+const NOTICE_APPS: Record<string, string[]> = { people: ['people', 'attendance'], attendance: ['attendance', 'people'], reader: ['attendance', 'people'], payroll: ['payroll'], approval: ['accounting'], books: ['accounting'] };
 const noticeApps = (kind: string) => NOTICE_APPS[String(kind).split('.')[0]] || null;
 
 /**

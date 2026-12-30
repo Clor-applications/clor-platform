@@ -4,6 +4,8 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { authorize } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
+import { appLive } from '../services/principalAllowed.js';
+import { userIsAdmin } from '../services/roleGuards.js';
 import { recordAudit } from '../services/auditTrail.js';
 import { PEOPLE_MODULE, PEOPLE_RESOURCE, peopleRouteOk } from '../services/people/guards.js';
 import { ATTENDANCE_MODULE, ATTENDANCE_RESOURCE, attendanceRouteOk } from '../services/attendance/guards.js';
@@ -34,6 +36,21 @@ automationsRouter.use(base, requireAuth, requireTenantContext);
 
 type Access = { ok: (req: Request, res: Response) => Promise<boolean>; module: string; resource: string; wholeCompany?: boolean; refusal: string };
 const ACCESS: Partial<Record<AutomationModule, Access>> = {
+  accounting: {
+    ok: async (req, res) => {
+      if (!orgMatches(req, res)) return false;
+      const { accountId, orgId } = req.tenant!;
+      const refusal = await appLive(accountId, orgId, 'accounting');
+      if (refusal) {
+        res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
+        return false;
+      }
+      if (await userIsAdmin(accountId, orgId, req.auth!.userId)) return true;
+      res.status(403).json({ error: 'Only company administrators can manage Books reminders.' });
+      return false;
+    },
+    module: 'SETTINGS', resource: 'Company Profile', refusal: 'Only company administrators can change Books reminders.',
+  },
   people: { ok: peopleRouteOk, module: PEOPLE_MODULE, resource: PEOPLE_RESOURCE.employees, wholeCompany: true, refusal: 'Only HR, for the whole company, can do this.' },
   attendance: { ok: attendanceRouteOk, module: ATTENDANCE_MODULE, resource: ATTENDANCE_RESOURCE.shifts, refusal: 'Only whoever sets attendance rules can change these.' },
   payroll: { ok: payrollRouteOk, module: PAYROLL_MODULE, resource: PAYROLL_RESOURCE.settings, refusal: 'Only whoever sets up payroll can change these.' },
