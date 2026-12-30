@@ -252,8 +252,11 @@ export const opsAttachCall = (ticket, body) => apiFetch(callsPath(ticket), { ...
 export const opsAccessCall = (ticket, id, remove) => apiFetch(callsPath(ticket) + '/' + enc(id) + (remove ? '' : '/replay'), { ...o, method: remove ? 'DELETE' : 'POST', body: {} });
 
 export const opsEnquiries = (kind, page) => apiFetch('/ops/assistants/enquiries' + q({ kind, page }), o);
+export const opsAssistantPricing = () => apiFetch('/ops/assistants/pricing', o);
 export const opsAgents = () => apiFetch('/ops/assistants/agents', o);
 export const opsSaveAgent = body => apiFetch('/ops/assistants/agents', { ...o, method: 'POST', body });
+export const opsAssignChecks = (id, body) => apiFetch('/ops/assistants/agents/' + enc(id) + '/checks', { ...o, method: 'POST', body });
+export const opsAgentFollowUp = (id, body) => apiFetch('/ops/assistants/agents/' + enc(id) + '/follow-ups', { ...o, method: 'POST', body });
 export const opsAgentReport = id => apiFetch('/ops/assistants/agents/' + enc(id) + '/report', o);
 export const opsAssignments = () => apiFetch('/ops/assistants/assignments', o);
 export const opsAssignmentCommand = body => apiFetch('/ops/assistants/assignments', { ...o, method: 'POST', body });

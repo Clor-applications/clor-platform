@@ -1,3 +1,6 @@
+import { prepareTriage, reviewTriage, triagePlan } from './triage.js';
+import { ranking, rankSales } from './salesRouting.js';
+import { checkEnquiries, enquiryChecks } from './enquiryChecks.js';
 import { runAgents } from './agents.js';
 import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
@@ -54,6 +57,7 @@ const workItem = z.object({
   held: z.boolean(), question: question.optional(),
 });
 const plan = z.object({
+  checks: enquiryChecks.optional(), salesRanking: ranking.optional(), triage: triagePlan.optional(),
   revision: z.string().datetime(), at: z.string().datetime(), work: z.array(workItem).max(16),
   urgent: z.object({ incidents: z.number(), support: z.number(), payments: z.number() }),
 });
@@ -109,16 +113,46 @@ export async function candidates(now: Date, role: string) {
   return { sales, finance, reviewed: reviewed.length };
 }
 
-export async function exceptions() {
+async function exceptions(now: Date) {
   const [incidents, support, payments] = await Promise.all([
     db.opsAlert.findMany({ where: { severity: 'critical', resolvedAt: null },
-      orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }], take: 3, select: { id: true, title: true, firstSeenAt: true } }),
+      orderBy: [{ firstSeenAt: 'asc' }, { id: 'asc' }], take: 3,
+      select: { id: true, title: true, firstSeenAt: true, acknowledgedAt: true } }),
     db.supportTicket.findMany({ where: { priority: 'URGENT', status: 'OPEN' },
-      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: 3, select: { id: true, number: true, updatedAt: true } }),
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: 3,
+      select: { id: true, number: true, updatedAt: true, assignedOperatorId: true, followUpAt: true,
+        lastCustomerAt: true, lastStaffAt: true } }),
     db.billingInvoice.findMany({ where: { status: 'ISSUED', paymentReviewId: { not: null } },
-      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: 3, select: { id: true, number: true, updatedAt: true } }),
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], take: 3,
+      select: { id: true, number: true, updatedAt: true, dueDate: true } }),
   ]);
-  return { incidents, support, payments };
+  const today = todayIST(+now);
+  return {
+    incidents: incidents.map(({ acknowledgedAt, ...record }) => ({
+      record, id: record.id, version: acknowledgedAt ?? record.firstSeenAt, signal: acknowledgedAt ? 'seen' : 'unacknowledged',
+    })),
+    support: support.map(({ assignedOperatorId, followUpAt, lastCustomerAt, lastStaffAt, ...record }) => ({
+      record, id: record.id, version: record.updatedAt,
+      signal: followUpAt && followUpAt <= now ? 'follow_up' : !assignedOperatorId ? 'unassigned' :
+        !lastStaffAt || (lastCustomerAt && lastCustomerAt > lastStaffAt) ? 'reply' : 'assigned',
+    })),
+    payments: payments.map(({ dueDate, ...record }) => ({
+      record, id: record.id, version: record.updatedAt, signal: dueDate && dueDate < today ? 'past_due' : 'pending',
+    })),
+  };
+}
+
+export async function ownerExceptions(now: Date, saved: Awaited<ReturnType<typeof readTeam>>) {
+  const inbox = await exceptions(now);
+  const orders = await reviewTriage(inbox, saved?.triage);
+  function view<T>(items: { record: T; signal: string }[], order?: number[]) {
+    return order ? order.map(i => ({ ...items[i].record, signal: items[i].signal })) : items.map(i => i.record);
+  }
+  return {
+    incidents: view(inbox.incidents, orders?.incidents),
+    support: view(inbox.support, orders?.support),
+    payments: view(inbox.payments, orders?.payments),
+  };
 }
 
 export async function prepareTeam(now = new Date()) {
@@ -129,7 +163,7 @@ export async function prepareTeam(now = new Date()) {
       return;
     }
     const revision = setting.updatedAt.toISOString();
-    const [queues, urgent] = await Promise.all([candidates(now, 'SUPER_ADMIN'), exceptions()]);
+    const [queues, urgent] = await Promise.all([candidates(now, 'SUPER_ADMIN'), exceptions(now)]);
     const work: z.infer<typeof workItem>[] = [];
     // Bound the number of concurrent lookups and model calls on a shared server.
     for (const kind of ['sales', 'finance'] as const) {
@@ -146,7 +180,10 @@ export async function prepareTeam(now = new Date()) {
       }
     }
     // Never persist the source text, invoice values, names or addresses.
-    const value = { at: now.toISOString(), revision, work, urgent: {
+    const [salesRanking, triage, checks] = await Promise.all([
+      rankSales(queues.sales ?? [], work, now), prepareTriage(urgent), checkEnquiries(now),
+    ]);
+    const value = { at: now.toISOString(), revision, work, ...(checks && { checks }), ...(salesRanking && { salesRanking }), ...(triage && { triage }), urgent: {
       incidents: urgent.incidents.length, support: urgent.support.length, payments: urgent.payments.length,
     } };
     const latest = await switchState('opsCopilots');

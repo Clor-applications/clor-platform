@@ -2862,3 +2862,23 @@ model OpsAiTask {
   @@unique([accountId, cycle, agent, reason])
   @@index([closedAt, reviewedAt, dueAt])
 }
+
+/// One owner-requested follow-up per agent and queue until closed.
+/// Stores aggregate progress only. The migration enforces open uniqueness.
+model OpsAgentFollowUp {
+  id            String    @id @default(cuid())
+  agentId       String
+  queue         String
+  dueAt         DateTime
+  createdAt     DateTime  @default(now())
+  version       Int       @default(1)
+  runs          Int       @default(0)
+  firstCount    Int?
+  lastCount     Int?
+  lastCheckedAt DateTime?
+  escalatedAt   DateTime?
+  closedAt      DateTime?
+  outcome       String?
+
+  @@index([closedAt, dueAt])
+}

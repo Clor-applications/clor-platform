@@ -22,11 +22,33 @@ const checks = [
 ];
 const provider = source => source === 'local-model' ? 'Local model' : 'Template';
 
-function Brief({ brief, go }) {
-  const { current, morning, advice } = brief;
-  return <Panel title="Founder’s daily briefing">
+const outcomes = { paid: 'Renewals paid', active: 'Trials converted', setup: 'Companies set up', returned: 'Customers returned' };
+
+function Brief({ brief, go, refresh, locked }) {
+  const { current, morning, advice, work } = brief;
+  const completed = work && Object.entries(outcomes).filter(([key]) => work.completed[key]);
+  const urgent = current.incidents || current.support || current.reviews;
+  const next = !urgent && work?.decisions ? 'Review pending approvals.' :
+    !urgent && work?.due ? 'Check overdue agent follow-ups.' : advice.text;
+  return <Panel title="Today’s priorities" action={refresh && <button type="button" className={quiet}
+    disabled={locked} onClick={refresh}>Refresh briefing</button>}>
     <div className="grid gap-3">
-      <div><strong>{advice.text}</strong> <span className="ws-item-sub">· {provider(advice.source)}</span></div>
+      <div><strong>{next}</strong> {next === advice.text && advice.source === 'local-model' && <span className="ws-item-sub">· Local model</span>}</div>
+      {work && <>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={quiet} onClick={() => go('approvals')}>For your approval · {work.decisions}</button>
+          <button type="button" className={quiet} onClick={() => go('agents')}>Follow-ups due · {work.due}</button>
+          {work.nextExpiry && <span className="ws-item-sub">First approval expires {clock(work.nextExpiry)}</span>}
+          {work.awaiting > 0 && <span className="ws-item-sub">Awaiting another reviewer · {work.awaiting}</span>}
+        </div>
+        <div>
+          <h3 className="font-semibold">Completed today</h3>
+          <p className="ws-item-sub">{[
+            ...completed.map(([key, label]) => label + ' ' + work.completed[key]),
+            work.cleared ? 'Queues cleared ' + work.cleared : '',
+          ].filter(Boolean).join(' · ') || 'No verified completions yet.'}</p>
+        </div>
+      </>}
       <p className="ws-item-sub">Updated {clock(current.at)} · {morning ? 'Morning snapshot at ' + clock(morning.at) : 'Morning snapshot pending · scheduled from 8:30 am IST'}</p>
       <table className="w-full text-sm">
         <thead><tr><th className="text-left">Work queue</th><th className="text-right">Morning</th><th className="text-right">Now</th></tr></thead>
@@ -65,24 +87,34 @@ function Queue({ kind, rows, disabled, preview, go }) {
   </Panel>;
 }
 
-function TeamInbox({ data, go, disabled, preview }) {
+const ticketStatus = { follow_up: 'Follow-up due', unassigned: 'Unassigned', reply: 'Awaiting reply' };
+
+function TeamInbox({ data, go, disabled, preview, onEnquiries }) {
   const { team, brief } = data;
   const { incidents, support, payments } = team.urgent;
+  const attention = team.attention;
+  const reviews = onEnquiries && attention && (attention.sales > 0 || attention.support > 0);
   const urgent = [
     ...incidents.map(r => ({ key: 'alert-' + r.id, desk: 'Operations', title: r.title,
-      why: 'Critical alert since ' + clock(r.firstSeenAt), action: 'Check alerts', open: () => go('alerts', {}) })),
+      why: (r.signal === 'unacknowledged' ? 'Unacknowledged · Critical since ' : 'Critical alert since ') + clock(r.firstSeenAt), action: 'Check alerts', open: () => go('alerts', {}) })),
     ...support.map(r => ({ key: 'ticket-' + r.id, desk: 'Support', title: 'Urgent ticket T-' + r.number,
-      why: 'Last updated ' + clock(r.updatedAt), action: 'Review ticket', open: () => go('tickets', {}, r.id) })),
+      why: (ticketStatus[r.signal] ? ticketStatus[r.signal] + ' · ' : '') + 'Last updated ' + clock(r.updatedAt), action: 'Review ticket', open: () => go('tickets', {}, r.id) })),
     ...payments.map(r => ({ key: 'review-' + r.id, desk: 'Finance', title: r.number || 'Invoice under review',
-      why: 'Check the payment before any reminder.', action: 'Review payment', open: () => go('invoices', {}, r.id) })),
+      why: r.signal === 'past_due' ? 'Past due · Verify payment before any reminder.' : 'Check the payment before any reminder.', action: 'Review payment', open: () => go('invoices', {}, r.id) })),
   ];
-  const drafts = ['sales', 'finance'].flatMap(kind => data[kind].map(row => {
+  const candidates = ['sales', 'finance'].flatMap(kind => data[kind].map(row => {
     const prepared = team.work.find(item => item.kind === kind && item.id === row.id && item.updatedAt === row.updatedAt);
     const sales = kind === 'sales';
     return { row, kind, prepared, title: sales ? row.company || 'Sales enquiry' : row.number,
       when: sales ? row.followUpAt || row.createdAt : row.dueDate,
       purpose: sales ? (row.status === 'DEMO_DONE' ? 'Ask for demo feedback' : 'Arrange a demo') : 'Confirm payment of ' + inr(row.total) };
-  })).sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
+  }));
+  // Keep Finance in its chronological slots. Only Sales can be reordered.
+  const chronological = [...candidates].sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
+  let salesIndex = 0;
+  const drafts = team.salesRanked
+    ? chronological.map(item => item.kind === 'sales' ? candidates[salesIndex++] : item)
+    : chronological;
   const ready = drafts.filter(d => d.prepared && !d.prepared.held);
   const held = drafts.filter(d => d.prepared?.held);
   const next = ready[0] || drafts.find(d => !d.prepared);
@@ -97,6 +129,14 @@ function TeamInbox({ data, go, disabled, preview }) {
             ['On hold', held.length], ['Reviewed today', team.reviewed]].map(([label, n]) =>
             <div key={label}><dt className="ws-item-sub">{label}</dt><dd className="text-xl font-semibold tabular-nums">{n}</dd></div>)}
         </dl>
+        {reviews && <div className="flex flex-wrap gap-2">
+          {attention.sales > 0 && <button type="button" className={quiet} onClick={() => onEnquiries('salesReview')}>
+            Review unscheduled leads ({attention.sales})
+          </button>}
+          {attention.support > 0 && <button type="button" className={quiet} onClick={() => onEnquiries('supportReview')}>
+            Review overdue tickets ({attention.support})
+          </button>}
+        </div>}
         {urgent.length > 0 && <div>
           <h3 className="font-semibold">Needs your attention</h3>
           <ul className="ws-list ai-urgent">{urgent.map(item => <li className="ws-item flex-wrap justify-between" key={item.key}>
@@ -110,7 +150,7 @@ function TeamInbox({ data, go, disabled, preview }) {
           <div><strong>Next draft · {next.title}</strong><p className="ws-item-sub">{next.purpose}</p></div>
           <button type="button" className={primary} disabled={disabled} onClick={() => preview(next.kind, next.row)}>Review next draft</button>
         </div>}
-        {!urgent.length && !drafts.length && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
+        {!reviews && !urgent.length && !drafts.length && !brief.work?.decisions && !brief.work?.due && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
       </Panel>
     </div>
     <details>
@@ -146,16 +186,27 @@ export function FinanceDesk({ go }) {
 }
 
 function Assistants({ go, expand, onEnquiries }) {
+  const briefing = useRef(null);
   const { data, loading, refreshing, reload, error } = useRequest(opsAssistants, []);
   if (error) return <Err onRetry={reload}>{errorWords(error, 'load the assistants')}</Err>;
   if (loading || !data) return <Loading />;
+  function openBrief() {
+    if (!briefing.current) return;
+    briefing.current.open = true;
+    briefing.current.querySelector('summary').focus();
+  }
   return <DraftReview data={data} refreshing={refreshing} reload={reload}>
     {({ preview, disabled, panel }) => <>
-      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled, onEnquiries }} />}
-      {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
+      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled, onEnquiries, openBrief }} />}
+      {data.team && <details ref={briefing}>
+        <summary className="cursor-pointer font-semibold">Daily briefing
+          {data.brief.work && <span className="ws-item-sub font-normal"> · For approval {data.brief.work.decisions} · Follow-ups due {data.brief.work.due}</span>}
+        </summary>
+        <Brief brief={data.brief} go={go} refresh={reload} locked={disabled || refreshing} />
+      </details>}
+      {data.team ? <TeamInbox data={data} go={go} onEnquiries={onEnquiries} disabled={disabled} preview={preview} />
         : data.brief && <Brief brief={data.brief} go={go} />}
       {panel}
-      {data.team && <details><summary className="cursor-pointer font-semibold">Daily briefing</summary><Brief brief={data.brief} go={go} /></details>}
       {!data.team && data.sales && <Queue kind="sales" rows={data.sales} go={go} disabled={disabled} preview={preview} />}
       {!data.team && data.finance && <Queue kind="finance" rows={data.finance} go={go} disabled={disabled} preview={preview} />}
     </>}

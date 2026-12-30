@@ -2,10 +2,11 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AiWorkspace } from './AiWorkspace';
-import { opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
+import { opsAssistantPricing, opsAgents, opsAgentReport, opsAssignChecks, opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
 import { interpretRequest } from './teamRequest';
 
 vi.mock('./api', () => ({
+  opsAssistantPricing: vi.fn().mockResolvedValue({ plans: [] }), opsAgents: vi.fn(), opsAgentReport: vi.fn(), opsAssignChecks: vi.fn(),
   opsAssignments: vi.fn(), opsAssignmentCommand: vi.fn(), opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsSwitches: vi.fn(),
   opsAiHealth: vi.fn().mockResolvedValue(null), opsDraftActivity: vi.fn().mockResolvedValue(null),
 }));
@@ -163,6 +164,7 @@ it('offers staff a searchable public guide with a safe no-match state', async ()
   click('Clear');
   click('Plans and pricing');
   expect(screen.getByText(/published plans/)).toBeVisible();
+  expect(await screen.findByText(/No matching published plan/)).toBeVisible();
   expect(opsPreviewDraft).not.toHaveBeenCalled();
 });
 
@@ -199,3 +201,169 @@ it('answers follow-ups from the visible counts without dispatching or drafting',
   expect(opsAssignmentCommand).not.toHaveBeenCalled();
   expect(opsPreviewDraft).not.toHaveBeenCalled();
 });
+
+async function openManager(schedule = 'every15m') {
+  opsAgents.mockResolvedValue({ enabled: true, revision: null, agents: [
+    { id: 'finance', name: 'Finance', checks: ['reviews', 'finance'], schedule },
+    { id: 'care', name: 'Care lead', checks: ['support'], schedule },
+  ] });
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByLabelText('Ask your AI manager');
+  expect(opsAgents).not.toHaveBeenCalled();
+}
+
+it('reads only the requested checks from the named agent without assigning or dispatching work', async () => {
+  await openManager();
+  opsAgentReport.mockResolvedValue({ revision: null, switchRevision: at, at, results: [
+    { id: 'finance', rows: [{ check: 'reviews', count: 0 }, { check: 'finance', count: 13 }] },
+  ] });
+  ask('Can you ask Finance to check payment reviews?');
+  expect(await screen.findByText('Payment reviews · 0')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Agent request' })).queryByText(/Overdue invoices/)).toBeNull();
+  expect(opsAgents).toHaveBeenCalledWith();
+  expect(opsAgentReport).toHaveBeenCalledWith('finance');
+  click('Open agent');
+  expect(go).toHaveBeenCalledWith('agents', {}, 'finance');
+  ask('Check those again');
+  expect(await screen.findByText('Payment reviews · 0')).toBeVisible();
+  expect(opsAgentReport).toHaveBeenLastCalledWith('finance');
+  ask('Have Care lead check trials');
+  expect(await screen.findByText('Not assigned · Trial follow-up')).toBeVisible();
+  expect(opsAgentReport).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Run selected checks')).toBeNull();
+  expect(opsAssignChecks).not.toHaveBeenCalled();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
+
+it('previews only additions, cancels on edit and saves once with all three revisions', async () => {
+  await openManager();
+  opsAssignChecks.mockResolvedValue({ id: 'care', revision: at });
+  const words = 'Assign urgent tickets, trials and payment reviews to CARE lead';
+  ask(words);
+  expect(await screen.findByText('Add · Trial follow-up, Payment reviews')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Agent request' })).getByText(/Every 15 minutes/)).toBeVisible();
+  click('Cancel');
+  ask(words);
+  await screen.findByText('Confirm assignment');
+  fireEvent.change(screen.getByLabelText('Ask your AI manager'), { target: { value: 'do it' } });
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  expect(opsAssignChecks).not.toHaveBeenCalled();
+  ask(words);
+  await screen.findByText('Confirm assignment');
+  click('Confirm assignment');
+  expect(await screen.findByText('Assigned · Trial follow-up, Payment reviews')).toBeVisible();
+  expect(opsAssignChecks).toHaveBeenCalledTimes(1);
+  expect(opsAssignChecks).toHaveBeenCalledWith('care', {
+    checks: ['trial', 'reviews'], revision: null, switchRevision: at, assignmentRevision: at,
+  });
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
+
+it('discards stale confirmations and stale reports', async () => {
+  await openManager();
+  opsAssignChecks.mockRejectedValueOnce({ status: 409 });
+  ask('Have Care lead monitor onboarding');
+  await screen.findByText('Confirm assignment');
+  click('Confirm assignment');
+  expect(await screen.findByText(/Settings changed/)).toBeVisible();
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  opsAgentReport.mockResolvedValue({ revision: at, switchRevision: at, results: [{ id: 'care', rows: [{ check: 'support', count: 45 }] }] });
+  ask('Care lead, check urgent tickets');
+  expect(await screen.findByText(/team changed/)).toBeVisible();
+  expect(screen.queryByText('Urgent tickets · 45')).toBeNull();
+});
+
+it.each([
+  ['paused', 'Assign trials to Finance', /agent is paused/],
+  ['manual', 'Ask Finance to monitor onboarding', /only runs on demand/],
+  ['every15m', 'Assign renewals to Finance', /Off in Delegate work/],
+  ['every15m', 'Assign invoices to Finance', /Already assigned/],
+  ['every15m', 'Assign trials to Care', /exact name/],
+  ['every15m', 'Assign onboarding to Finance and Care lead', /Try “Ask Sales/],
+  ['every15m', 'Do not assign trials to Finance', /Try “Ask Sales/],
+  ['every15m', 'Ask Finance to check invoices and send reminders', /Try “Ask Sales/],
+])('keeps %s request safe for %s', async (schedule, words, message) => {
+  await openManager(schedule);
+  ask(words);
+  expect(await screen.findByText(message)).toBeVisible();
+  expect(screen.queryByText('Confirm assignment')).toBeNull();
+  expect(screen.queryByText('Run selected checks')).toBeNull();
+  expect(opsAgentReport).not.toHaveBeenCalled();
+  expect(opsAssignChecks).not.toHaveBeenCalled();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+});
+
+it('keeps team requests on the dashboard and follows ranked tickets without calling them oldest', async () => {
+  opsAssistants.mockResolvedValue({ ...dashboard, team: { ...dashboard.team, urgent: {
+    ...urgent, support: [{ ...urgent.support[0], signal: 'follow_up' }],
+  } } });
+  await openManager();
+  ask('Could you get the team to check urgent tickets?');
+  click('Open priority ticket', report());
+  expect(go).toHaveBeenCalledWith('tickets', {}, 'ticket');
+  expect(opsAgents).not.toHaveBeenCalled();
+});
+
+it('opens due follow-ups without running a check', async () => {
+  opsAssistants.mockResolvedValue({ ...dashboard, team: { ...dashboard.team, followUpsDue: 2 } });
+  await openManager();
+  click('Follow-ups due · 2');
+  expect(go).toHaveBeenCalledWith('agents');
+  expect(opsAgentReport).not.toHaveBeenCalled();
+});
+
+it('opens the owner briefing by question, links to decisions and keeps the briefing read-only', async () => {
+  const work = { completed: { active: 2, paid: 1 }, cleared: 3, decisions: 4, awaiting: 2, due: 1, nextExpiry: at };
+  opsAssistants.mockResolvedValue({ ...dashboard, brief: { ...dashboard.brief, work } });
+  await openManager();
+  const summary = screen.getByText('Daily briefing');
+  expect(summary.closest('details').open).toBe(false);
+  ask('Show me my daily briefing');
+  expect(summary.closest('details').open).toBe(true);
+  expect(screen.getByText('Renewals paid 1 · Trials converted 2 · Queues cleared 3')).toBeVisible();
+  expect(screen.getByText(/First approval expires/)).toBeVisible();
+  expect(screen.getByText('Awaiting another reviewer · 2')).toBeVisible();
+  click('For your approval · 4');
+  expect(go).toHaveBeenCalledWith('approvals');
+  click('Follow-ups due · 1');
+  expect(go).toHaveBeenCalledWith('agents');
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsAgentReport).not.toHaveBeenCalled();
+});
+
+it('answers pricing questions from the matching published plans and clears previous prices on error', async () => {
+  const monthly = { basePrice: 120500, extraUnitPrice: 5000 };
+  const plan = { code: 'b', name: 'Example Books', unit: 'USER', includedUnits: 2, apps: ['accounting'], monthly, gstApplies: true };
+  opsAssistantPricing.mockResolvedValueOnce({ version: 7, gst: { charged: true, ratePercent: 18 },
+    plans: [plan, { ...plan, code: 'p', apps: ['payroll'], name: 'Example Payroll' }] }).mockRejectedValueOnce(new Error('offline'));
+  await openManager();
+  ask('How much does Books cost per month?');
+  expect(await screen.findByText('Example Books')).toBeVisible();
+  expect(screen.getByText('Monthly · ₹1,205 + ₹50 per extra user')).toBeVisible();
+  expect(screen.getByText('2 users included · Plus 18% GST')).toBeVisible();
+  expect(screen.queryByText('Example Payroll')).toBeNull();
+  expect(opsAssistantPricing).toHaveBeenCalledWith();
+  click('Refresh prices');
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+  expect(screen.queryByText('Example Books')).toBeNull();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+});
+
+it('lets Billing look up internal controls but keeps unknown policies unanswered', async () => {
+  render(<AiWorkspace me={{ role: 'BILLING' }} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Knowledge' }));
+  click('Approval rules');
+  expect(screen.getByText(/cannot approve it/)).toBeVisible();
+  expect(screen.getByText('Source · Ops → Approvals')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Search CLOR knowledge'), { target: { value: 'What is the Books refund policy?' } });
+  expect(screen.getByText(/No verified answer/)).toBeVisible();
+  expect(screen.queryByText('CLOR Books')).toBeNull();
+  expect(opsAssistantPricing).not.toHaveBeenCalled();
+});
+
+it.each(['What is our refund policy for Payroll?', 'What is the retention policy for invoices?', 'Who approves refunds?'])(
+  'keeps unsupported policy questions out of reports and actions for %s', words => {
+    expect(interpretRequest(words)).toEqual({ error: expect.stringMatching(/No verified policy/) });
+  });

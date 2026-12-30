@@ -150,3 +150,44 @@ it('preserves callback ownership and checks the saved timestamp before claiming 
   expect(await screen.findByText(/Could not confirm/)).toBeVisible();
   expect(screen.queryByText(/Saved in My work/)).toBeNull();
 });
+
+it('lets owners review missed leads and late tickets without contacting customers or taking over staff work', async () => {
+  vi.spyOn(api, 'opsAssignments').mockResolvedValue({
+    revision: null, lastRun: at, open: [], grants: { trial: false, onboarding: false, renewal: false }, report: [],
+  });
+  api.opsAssistants.mockResolvedValue({
+    sales: [], finance: [], used: 30, limit: 30,
+    team: { work: [], urgent: { incidents: [], support: [], payments: [] }, reviewed: 0, attention: { sales: 1, support: 1 } },
+    brief: { current: { at, leads: 0, invoices: 0, reviews: 0, incidents: 0, support: 0 }, morning: null, advice: { text: 'Check the queue.' } },
+  });
+  api.opsEnquiries.mockImplementation(async kind => kind === 'salesReview' ?
+    { ...sales, kind, items: [{ ...lead, status: 'DEMO_DONE' }] } :
+    { ...support, kind, items: [{ ...ticket, deadline: at, delegated: true, canDraft: false }] });
+  renderDesk('SUPER_ADMIN');
+  fireEvent.click(await screen.findByRole('button', { name: 'Review unscheduled leads (1)' }));
+  expect(await screen.findByText('Demo completed')).toBeVisible();
+  expect(api.opsEnquiries).toHaveBeenCalledWith('salesReview', 0);
+  expect(screen.queryByText('Preview sales draft')).toBeNull();
+  click('Plan follow-up');
+  expect(screen.getByText('Save in My work')).toBeVisible();
+  expect(api.opsSetDemoStatus).not.toHaveBeenCalled();
+  click('Overdue tickets');
+  expect(await screen.findByText('Reply overdue')).toBeVisible();
+  expect(api.opsEnquiries).toHaveBeenCalledWith('supportReview', 0);
+  expect(screen.getByText(/Assigned to staff/)).toBeVisible();
+  expect(screen.queryByText('Plan follow-up')).toBeNull();
+  click('Open ticket');
+  expect(go).toHaveBeenCalledWith('tickets', {}, ticket.id);
+  expect(api.opsSupportDraft).not.toHaveBeenCalled();
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+});
+
+it('distinguishes a missing scheduled check from a clear queue', async () => {
+  await openDesk('SUPER_ADMIN');
+  api.opsEnquiries.mockResolvedValue({ kind: 'supportReview', items: [], page: 0, at, unavailable: true });
+  click('Overdue tickets');
+  expect(await screen.findByText(/No current check/)).toBeVisible();
+  expect(screen.queryByText('Nothing due in this queue.')).toBeNull();
+  expect(screen.queryByText('Plan follow-up')).toBeNull();
+});

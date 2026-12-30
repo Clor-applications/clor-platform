@@ -114,3 +114,39 @@ it('shows owner decisions first and skips held or changed records when choosing 
   await waitFor(() => expect(screen.queryByText('Review next draft')).toBeNull());
   expect(copy).not.toHaveBeenCalled();
 });
+
+it('honours the Sales order inside the existing Finance slots without opening a draft', async () => {
+  const older = { ...lead, id: 'earlier', company: 'Earlier demo', createdAt: '2026-12-20T03:00:00.000Z' };
+  const invoice = { ...finance[0], dueDate: '2026-12-25T03:00:00.000Z' };
+  const work = [lead, older, invoice].map(row => ({
+    kind: row === invoice ? 'finance' : 'sales', id: row.id, updatedAt: now, held: false,
+  }));
+  const team = { salesRanked: true, lastRun: now, reviewed: 0, work, urgent: { incidents: [], support: [], payments: [] } };
+  opsAssistants.mockResolvedValue({ ...data, sales: [lead, older], finance: [invoice], team });
+  show('SUPER_ADMIN');
+  expect(await screen.findByText('Next draft · Pilot company')).toBeVisible();
+  fireEvent.click(screen.getByText('All follow-ups (3)'));
+  const labels = screen.getAllByRole('button', { name: /^(Pilot company|Earlier demo|CLOR\/001)$/ }).map(node => node.textContent);
+  expect(labels).toEqual(['Pilot company', 'CLOR/001', 'Earlier demo']);
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+});
+
+it('keeps private triage reasons beside review links without sending or preparing a draft', async () => {
+  const urgent = {
+    incidents: [{ id: 'a', title: 'Mail queue', firstSeenAt: now, signal: 'unacknowledged' }],
+    support: [{ id: 't1', number: 10, updatedAt: now, signal: 'follow_up' },
+      { id: 't2', number: 11, updatedAt: now, signal: 'unassigned' }],
+    payments: [{ id: 'i', number: 'CLOR/002', updatedAt: now, signal: 'past_due' }],
+  };
+  opsAssistants.mockResolvedValue({ ...data, team: { lastRun: now, urgent, work: [], reviewed: 0 } });
+  show('SUPER_ADMIN');
+  expect(await screen.findByText(/Unacknowledged · Critical/)).toBeVisible();
+  expect(screen.getByText(/Follow-up due · Last updated/)).toBeVisible();
+  expect(screen.getByText(/Unassigned · Last updated/)).toBeVisible();
+  expect(screen.getByText(/Past due · Verify payment/)).toBeVisible();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Review ticket' })[0]);
+  expect(go).toHaveBeenCalledWith('tickets', {}, 't1');
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+});

@@ -6,14 +6,13 @@ import { registerJob } from '../jobRegistry.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 import { DraftError, todayIST } from './support.js';
 import { recordOutcomes, recentCompletions, supervision } from './responsibilities.js';
+import { grants, grantsKey as key, lockAssistants } from './agentPolicy.js';
 import { requireEnabled } from './opsDrafts.js';
 
-const key = 'ops.ai.assignments';
 const responsibilityKey = 'ops.ai.responsibilities';
 const runKey = 'ops.ai.assignmentRun';
 const agents = ['onboarding', 'trial', 'renewal'] as const;
 type Agent = typeof agents[number];
-const grants = z.object({ onboarding: z.boolean(), trial: z.boolean(), renewal: z.boolean() }).strict();
 const selection = z.array(z.enum(agents)).max(agents.length).refine(list => new Set(list).size === list.length);
 const responsibilities = z.object({ agents: selection, revision: z.string().datetime() }).strict();
 const revision = z.string().datetime().nullable();
@@ -79,9 +78,7 @@ async function eligible(client: PlatformDb, now: Date, enabled: z.infer<typeof g
 // the task changes and the permission change or review together.
 async function reconcile(command?: { actor: string; input: Command }) {
   return db.$transaction(async tx => {
-    const [active] = await tx.$queryRaw<{ updatedAt: Date }[]>`
-      SELECT "updatedAt" FROM "PlatformSetting" WHERE key='switch.opsCopilots'
-      AND "value"->'open'='true'::jsonb FOR UPDATE`;
+    const active = await lockAssistants(tx);
     if (!active) {
       if (command) throw new DraftError(403, 'Internal Ops assistants are off.');
       return;
@@ -104,6 +101,10 @@ async function reconcile(command?: { actor: string; input: Command }) {
       const updatedAt = new Date(Math.max(+now, policy.revision ? Date.parse(policy.revision) + 1 : 0));
       const data = { value: enabled, updatedAt, updatedByUserId: command!.actor };
       await tx.platformSetting.upsert({ where: { key }, create: { key, ...data }, update: data });
+      const revoked = agents.filter(a => policy.grants[a] && !enabled[a]);
+      if (revoked.length) await tx.opsAgentFollowUp.updateMany({
+        where: { closedAt: null, queue: { in: revoked } }, data: { closedAt: now, outcome: 'removed' },
+      });
       const approval = { value: { agents: managed, revision: updatedAt.toISOString() }, updatedByUserId: command!.actor };
       await tx.platformSetting.upsert({ where: { key: responsibilityKey },
         create: { key: responsibilityKey, ...approval }, update: approval });

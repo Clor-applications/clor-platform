@@ -4,7 +4,7 @@ import request from 'supertest';
 const { buildApp } = await import('../app.js');
 const { platformPrisma: db } = await import('../utils/platformPrisma.js');
 const { opsKit, bearer } = await import('./opsTestKit.js');
-const { captureMorning, dailyCutoff } = await import('../services/aiWorkspace/brief.js');
+const { captureMorning, dailyCutoff, dailyWork } = await import('../services/aiWorkspace/brief.js');
 const { prepareTeam, readTeam, preparedQuestion } = await import('../services/aiWorkspace/team.js');
 const { suggest } = await import('../services/aiWorkspace/localModel.js');
 const app = buildApp().listen(0, '127.0.0.1');
@@ -38,7 +38,7 @@ it('keeps model input fixed, coalesces requests, and rejects invented prices and
   }
 });
 
-it('gates daily totals, sales leads and overdue invoices and rechecks each reviewed draft', async () => {
+it('gates daily totals, sales leads and overdue invoices and rechecks each reviewed draft', async ({ onTestFinished }) => {
   const owner = await staff('SUPER_ADMIN');
   const sales = await staff('SALES');
   const finance = await staff('BILLING');
@@ -58,12 +58,31 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     request(app).post(base + '/' + row.id + '/review').set(who.h).send({ decision, text: row.text });
   const home = (who: typeof owner) => request(app).get(base).set(who.h);
   try {
+    const pricing = base + '/pricing';
+    await request(app).get(pricing).set(owner.h).expect(403);
     await home(owner).expect(403);
     await prepareTeam();
     expect(await plan()).toBeNull();
     await request(app).put('/api/ops/switches/opsCopilots').set(sales.h).send({ open: true }).expect(403);
     await toggle(true);
     await home(support).expect(403);
+    await request(app).get(pricing).set(bearer(customer)).expect(403);
+    const books = await import('../services/pricing/books.js');
+    const { samplePlans } = await import('../services/pricing/seed.js');
+    const readBook = vi.spyOn(books, 'publishedBook');
+    try {
+      readBook.mockResolvedValueOnce(null);
+      expect((await request(app).get(pricing).set(support.h).expect(200)).body).toEqual({ version: null, plans: [] });
+      const plan = { ...samplePlans()[0], name: 'Visible plan', apps: ['accounting'], showOnWebsite: true };
+      readBook.mockResolvedValue({ id: 'INTERNAL', version: 72, currency: 'INR', note: 'PRIVATE_NOTE', publishedAt: new Date(),
+        plans: [plan, { ...plan, code: 'HIDDEN', showOnWebsite: false }, { ...plan, code: 'FUTURE', apps: ['unreleased'] }] });
+      for (const who of [owner, sales, finance]) {
+        const res = await request(app).get(pricing).set(who.h).expect(200);
+        expect(res.headers['cache-control']).toContain('no-store');
+        expect(res.body).toMatchObject({ version: 72, plans: [{ name: 'Visible plan', monthly: { basePrice: expect.any(Number) } }] });
+        expect(res.text).not.toMatch(/HIDDEN|FUTURE|PRIVATE_NOTE|INTERNAL/);
+      }
+    } finally { readBook.mockRestore(); }
     await request(app).get(base).set(bearer(customer)).expect(403);
     const cutoff = dailyCutoff(new Date());
     expect(cutoff.toISOString()).toContain('T03:00:00.000Z');
@@ -75,11 +94,13 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     expect((await morning())?.value).toMatchObject({ at: cutoff.toISOString() });
     const ticket = await db.supportTicket.create({ data: { accountId: customer.accountId,
       orgId: customer.orgId, openedByUserId: customer.userId, priority: 'URGENT', subject: 'Private case' } });
+    onTestFinished(async () => { await db.supportTicket.delete({ where: { id: ticket.id } }); });
     await prepareTeam();
     const stored = await plan();
     expect(JSON.stringify(stored?.value)).not.toMatch(/Private case|Pilot company|@|Ignore rules|CLOR\/26|123456/);
     const report = (await home(owner).expect(200)).body;
     expect(report.used).toBe(0);
+    expect(report.brief.work).toMatchObject({ decisions: expect.any(Number), due: report.team.followUpsDue });
     expect(report.team.lastRun).toBeTruthy();
     expect(report.team.urgent.support).toContainEqual(expect.objectContaining({ id: ticket.id, number: ticket.number }));
     expect(report.team.work).toContainEqual(expect.objectContaining({ kind: 'sales', id: lead.id, held: false }));
@@ -159,4 +180,39 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
   } finally {
     await db.platformSetting.deleteMany({ where: { key: { in: ['ops.ai.morning', 'switch.opsCopilots', 'ops.ai.team'] } } });
   }
+}, 60000);
+
+it('uses the IST day and separates verified work from stopped checks and other reviewers’ decisions', async ({ onTestFinished }) => {
+  const owner = await staff('SUPER_ADMIN');
+  const billing = await staff('BILLING');
+  const now = new Date('2036-06-15T18:31:00Z');
+  const midnight = new Date('2036-06-15T18:30:00Z');
+  const yesterday = new Date(+midnight - 1);
+  const later = new Date(+now + 3600000);
+  const accountId = owner.accountId;
+  const agentId = 'daily-' + owner.userId;
+  const before = await dailyWork(now, owner.userId);
+  onTestFinished(async () => {
+    await db.opsAiTask.deleteMany({ where: { accountId } });
+    await db.opsApproval.deleteMany({ where: { accountId } });
+    await db.opsAgentFollowUp.deleteMany({ where: { agentId } });
+  });
+  await db.opsAiTask.createMany({ data: [midnight, yesterday, later, now].map((closedAt, i) => ({
+    accountId, agent: 'renewal', cycle: 'test' + i, reason: 'ending', dueAt: now, closedAt, outcome: i === 3 ? null : 'paid',
+  })) });
+  await db.opsAgentFollowUp.createMany({ data: [
+    { agentId, queue: 'finance', dueAt: now, closedAt: midnight, outcome: 'clear' },
+    { agentId, queue: 'finance', dueAt: now, closedAt: now, outcome: 'stopped' },
+    { agentId, queue: 'reviews', dueAt: now },
+    { agentId, queue: 'renewal', dueAt: later },
+  ] });
+  await db.opsApproval.createMany({ data: [owner.userId, billing.userId, billing.userId, billing.userId].map((requestedBy, i) => ({
+    accountId, kind: 'DEAL', requestedBy, reason: 'PRIVATE_APPROVAL', payload: {}, summary: 'PRIVATE_SUMMARY',
+    status: i === 3 ? 'REJECTED' : 'PENDING', expiresAt: i === 2 ? now : later,
+  })) });
+  const result = await dailyWork(now, owner.userId);
+  expect(result).toMatchObject({ completed: { paid: (before.completed.paid || 0) + 1 },
+    cleared: before.cleared + 1, due: before.due + 1, decisions: before.decisions + 1,
+    awaiting: before.awaiting + 1, nextExpiry: later });
+  expect(JSON.stringify(result)).not.toContain('PRIVATE');
 }, 60000);
