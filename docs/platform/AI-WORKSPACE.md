@@ -133,6 +133,14 @@ An agreed follow-up that is due goes directly to the owner. Escalations appear a
 
 The default is template wording. To use a model, run a local-only chat completion server in the API's network namespace. Set `OPS_AI_LOCAL_MODEL` to the installed model alias and `OPS_AI_LOCAL_PORT` to the loopback port (default 11434). Restart the API. The adapter uses POST to `http://127.0.0.1:<port>/v1/chat/completions`, refuses redirects and has a 6.5 second timeout. Keep cloud routing disabled on the model server. No provider token or model installation is bundled.
 
+Before enabling a model, run the following from the server directory in the same network namespace as the API. Use the installed local alias and port.
+
+```sh
+OPS_AI_LOCAL_MODEL=qwen3:4b-instruct OPS_AI_LOCAL_PORT=11434 node --import tsx src/scripts/checkOpsWording.ts
+```
+
+This checks the fixed prompts without reading tickets or recording test usage. Review accepted wording before activation. A rejected answer or failed request returns a nonzero exit code. The Support prompt is an internal priority check. Ticket replies still use the consent-controlled templates. A successful test on a laptop only confirms the model on that laptop.
+
 Only a predefined writing instruction goes to inference. The model never receives raw messages, customer identifiers, amounts or queue totals. The server supplies the verified invoice details separately. Failed or rejected suggestions use a template. Generic phrases are cached per task and model for an hour, with a one-minute retry window after failure. The screen labels the wording source on each preview. Clear the model setting and restart to return to templates.
 
 ### Acceptance checks

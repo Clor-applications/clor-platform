@@ -5,7 +5,11 @@ import { type Attempt, metered, reportedTokens } from './meter.js';
 const tasks = {
   intro: ['ask what time works for a product demo', 'What time would work for a short demo?', /\b(demo|demonstration)\b/i],
   follow: ['ask if there are questions after a product demo', 'Do you have any questions after the demo?', /\b(questions?|feedback)\b/i],
-  payment: ['ask if you could confirm the status of your payment', 'Could you please confirm the payment status?', /^(?=.*\byou\b)(?=.*\bstatus\b).*\bpayment\b/i],
+  // The sender is CLOR. Allow a status enquiry only, never a request for
+  // money, proof or the status of the sender's own payment.
+  payment: ['ask the recipient to confirm their payment status using the words "your payment status"',
+    'Could you please confirm the payment status?',
+    /^(?:Can|Could|Would) you (?:please )?(?:confirm|check) (?:(?:your|the) payment status|the status of (?:your|the) payment)\?$/],
   incidents: ['review critical alerts first', 'Check the oldest unresolved critical alert first.', /\balerts?\b/i],
   support: ['review urgent support tickets', 'Check which urgent support ticket has waited the longest.', /\btickets?\b/i],
   reviews: ['resolve payment reviews before collection', 'Resolve payment reviews before following up on invoices.', /\bpayment reviews?\b/i],
@@ -69,6 +73,22 @@ async function generate(model: string, task: Task, attempt: Attempt): Promise<Su
 
 export function validWording(task: Task, text: string) {
   const question = ['intro', 'follow', 'payment'].includes(task);
-  return /^[A-Z][A-Za-z ,’'-]{14,145}[.?]$/.test(text) && text.endsWith('?') === question &&
+  return text.split(/\s+/).length < 20 && /^[A-Z][A-Za-z ,’'-]{14,145}[.?]$/.test(text) && text.endsWith('?') === question &&
     tasks[task][2].test(text) && !/\b(not|never|ignore|skip|owner|customer|password|credentials?|otp|pins?|bank|card|account|link|click|transfer|pay|discount|price|cost|fee|free|offer|guarantee|send|share|provide|call|immediately|today|tomorrow|will|must|overcharge|refund|cancel|penalty|suspend|legal)\b/i.test(text);
+}
+
+// Exercise the same fixed tasks, timeout and validation as production without
+// reading records, filling the cache or recording synthetic usage in Ops.
+export async function checkLocalWording() {
+  const model = localModel();
+  if (!model) throw new Error('Set OPS_AI_LOCAL_MODEL to a local model alias.');
+  const results = [];
+  for (const task of Object.keys(tasks) as Task[]) {
+    const attempt: Attempt = { tokens: null, outcome: 'failed' };
+    const start = performance.now();
+    const suggestion = await generate(model, task, attempt).catch(() => null);
+    results.push({ task, ms: Math.round(performance.now() - start), tokens: attempt.tokens,
+      result: suggestion ? 'accepted' : attempt.outcome, wording: suggestion?.text ?? '' });
+  }
+  return results;
 }

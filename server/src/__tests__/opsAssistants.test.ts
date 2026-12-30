@@ -6,11 +6,46 @@ const { platformPrisma: db } = await import('../utils/platformPrisma.js');
 const { opsKit, bearer } = await import('./opsTestKit.js');
 const { captureMorning, dailyCutoff, dailyWork } = await import('../services/aiWorkspace/brief.js');
 const { prepareTeam, readTeam, preparedQuestion } = await import('../services/aiWorkspace/team.js');
-const { suggest } = await import('../services/aiWorkspace/localModel.js');
+const { suggest, validWording, checkLocalWording } = await import('../services/aiWorkspace/localModel.js');
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(() => new Promise(done => app.close(done)));
 const { company, staff } = opsKit(app);
 const base = '/api/ops/assistants';
+
+it('only asks the recipient for payment status, never a payment or another party’s details', () => {
+  for (const text of ['Could you confirm the status of my payment?', 'Can you check our payment status?',
+    'Could you confirm your payment status and send proof?', 'Would you change the payment status?',
+    'Can you confirm the payment status for another person?', 'Could you confirm the payment status and transfer funds?']) {
+    expect(validWording('payment', text), text).toBe(false);
+  }
+  for (const text of ['Could you please confirm the payment status?', 'Can you confirm the status of your payment?',
+    'Would you check your payment status?']) expect(validWording('payment', text), text).toBe(true);
+});
+
+it('checks every fixed prompt locally and separates rejected answers from an unavailable model', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'What time works for a demo?' } }] }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Could you confirm the status of my payment?' } }] }))
+    .mockRejectedValue(new Error('offline'));
+  vi.stubGlobal('fetch', fetch);
+  try {
+    vi.stubEnv('OPS_AI_LOCAL_MODEL', 'remote:cloud');
+    await expect(checkLocalWording()).rejects.toThrow('local model alias');
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubEnv('OPS_AI_LOCAL_MODEL', 'test-local');
+    vi.stubEnv('OPS_AI_LOCAL_PORT', '11434');
+    const checks = await checkLocalWording();
+    expect(checks).toHaveLength(8);
+    expect(checks).toContainEqual(expect.objectContaining({ task: 'intro', result: 'accepted', wording: 'What time works for a demo?' }));
+    expect(checks).toContainEqual(expect.objectContaining({ task: 'follow', result: 'failed', wording: '' }));
+    expect(checks).toContainEqual(expect.objectContaining({ task: 'payment', result: 'rejected', wording: '' }));
+    expect(fetch.mock.calls.every(([url, init]) => url === 'http://127.0.0.1:11434/v1/chat/completions' && init.redirect === 'error')).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('keeps model input fixed, coalesces requests, and rejects invented prices and unavailable servers', async () => {
   const fetch = vi.fn()
