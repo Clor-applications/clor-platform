@@ -221,7 +221,10 @@ export default function DeveloperHome({ me, go, notifications }) {
     </div>
     <CheckSummary overview={overview} go={go} />
     <div className="con-home-quick">
-      {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
+      <div className="con-home-lookups">
+        <HomeLink go={go} href="/monitoring?focus=ticket" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find by ticket <ArrowRight size={16} aria-hidden="true" /></HomeLink>
+        {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
+      </div>
       <form role="search" aria-label="Search the Knowledge base" onSubmit={(event) => {
         event.preventDefault();
         const query = event.currentTarget.elements.namedItem('developer-knowledge-search').value.trim();

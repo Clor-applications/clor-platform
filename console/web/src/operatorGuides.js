@@ -67,7 +67,7 @@ export const guides = {
     purpose: 'Find an alert or an existing incident and collect enough detail for an engineer.',
     steps: [
       'Match the time and affected service. An alarm is an automatic warning. An incident records the steps staff have taken.',
-      'Open the existing incident first. Under Investigate an issue, choose the symptom and copy the issue brief for the internal support case.',
+      'Have a ticket number? Use Find incidents to see who is handling it. Otherwise choose the symptom under Investigate an issue and copy the brief for Support.',
       'Include the app, time with time zone and request ID if shown. An engineer can look it up. Leave out passwords, sign-in codes and private records.',
     ],
     verify: 'Check for a clear alarm and ask support to retest the original action. For payments, check the receipt before anyone retries.',

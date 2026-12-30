@@ -59,6 +59,15 @@ Use a disposable account with one old ticket waiting for the client and 101 newe
 4. In Ops search the same number from the top bar and open it with Enter. Check **Tickets → All statuses** too. Verify a private staff note stays out of Admin Centre. Solved tickets can reopen on a reply. Closed tickets require a new question referencing the old number if help is still needed.
 5. In Console choose **Manage operations → Existing ticket**. Explain the status and next action to the caller. Prepare the note for Support and check that the search text and customer details stay out. No message should be sent.
 
+## Find an engineering update by ticket number
+
+1. In a disposable environment, link T-72 and T-721 to one open incident. Link T-72 to an older verified incident too. Add 50 newer unrelated verified records. Keep a second test ticket unlinked. Use a Viewer, an Engineer and private sample data.
+2. From **Daily overview → Find by ticket**, enter T-72. Repeat from the page guide under **Existing ticket**. Check that the guide opens a blank field. No ticket number should appear in the URL. Confirm the two records appear with the open investigation first. The search result must omit T-721, notes and error codes. Use **Open incident in a new tab** for the current record. Check that the Viewer can read progress without editing it.
+3. Check the handling person and next update against the active incident. If there is no confirmed contact, ask the engineer on duty, then the shift lead. Check a disconnected alarm feed. Ticket history alone cannot prove service health. A service test cannot confirm a client reply. Ask Support to check the same ticket in Ops.
+4. Test the unlinked number, a failed read, a slow response after changing the number and a five-minute-old result. Only a successful empty check may say there is no linked incident. Check that practice records cannot give instructions to contact real staff. Confirm that nobody has received a message and ticket ownership has stayed the same.
+
+Deploy the Console service before its web interface. This lookup uses the existing incident history, with a maximum of 50 exact matches. Older results give a summary. Only records also available in the current incident list have an open link.
+
 ## Recover a lost ticket confirmation
 
 Apply the platform migration `20270117090000_support_submissions`, then deploy the updated platform API before the web apps. Older clients can still send, but only a request carrying its original reference can recover the earlier result. Use a disposable account and a test mailbox or simulated mail. Keep customer text, images, phone numbers and sign-in details out of the test record.

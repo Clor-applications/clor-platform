@@ -296,3 +296,6 @@
 .con-shift-note p[tabindex]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; scroll-margin-block: 80px; }
 .con-shift-note pre { margin-bottom: 10px; }
 .con-shift-note .ui-btn { white-space: normal; max-width: 100%; }
+
+.con-home-lookups { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.con-home-lookups .con-home-quick-link { flex: 1 1 auto; }
