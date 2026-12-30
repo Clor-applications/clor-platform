@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-db40627 - 2026-12-30
+
+API revision `aws:db40627`. Previous release `rel-8905779` (roll back there).
+
+- #811 Books transaction, approval, inventory and ledger fixes with the platform API
+
 ## rel-fa60063 - 2026-12-28
 
 API revision `aws:fa60063`. Previous release `rel-19a9313` (roll back there).
