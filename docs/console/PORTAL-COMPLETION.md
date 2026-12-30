@@ -4,13 +4,19 @@ The goal stays open until each workflow works for the intended role and there is
 
 ## Inventory
 
-Source inventory at e625c273 on 27 December 2026 UTC. The 91 entries include secondary screens and tabs. Visibility depends on role. Keep the route lists aligned with console/web/src/App.jsx, packages/ops/opsRoutes.jsx and apps/admin/manifest.jsx. An inventory entry means a route exists.
+Source inventory at bea4460c on 28 December 2026 UTC. The 93 entries (16 Console, 48 Ops and 29 Admin Centre) include secondary screens and tabs. Visibility depends on role. Keep the route lists aligned with console/web/src/App.jsx, packages/ops/opsRoutes.jsx and apps/admin/manifest.jsx. An inventory entry means a route exists.
 
 | Portal | Areas to exercise |
 | --- | --- |
 | Console | Daily overview, Platform control, Notifications, Monitoring & fixes, Explore, Integrations, Agent skills, Knowledge base, Releases, Pull requests, Audit log, Members, Your sign-in, Overview, Change timeline, Release health. Also check sign-in, authenticator setup and code entry. |
-| Ops | Overview, My work, Workflows, Insights, Accounts, Companies, Users, Subscriptions, Renewals, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, App catalogue, Sample company, Forms on clor.in. |
-| Admin Centre | Home, Company activity, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Plan & seats, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Keys & tokens, Account settings, Data & closing, Close company. |
+| Ops | Overview, My work, Workflows, Insights, Accounts, Companies, Users, Subscriptions, Renewals, Tickets, Saved replies, Trials, Demo requests, Demo pricing, Explore links, Platform checks, Background jobs, Plugins and integrations, Broken connections, Access refused, AI Workspace, Feature switches, Alerts, Status page, Announcements, Email addresses, Email templates, Email log, Text messages, Staff audit log, Access requests, Approvals, Data breaches, Staff and roles, Pricing, Custom plans, Offers, Invoices, Proformas, TDS certificates, Vendor documents, Payments, Subscription credits, Tax, Invoice settings, App catalogue, Sample company, Forms on clor.in. |
+| Admin Centre | Home, Company activity, Inbox, Support, Companies, Branches, Company setups, Company profile, Apps, Integrations, Automations, AI Workspace, Email notifications, Members, Roles, Outside access, Invitations, Permissions, Support access, Plan & seats, Usage, Invoices, Single sign-on, Sign-in rules, Audit log, Keys & tokens, Account settings, Data & closing, Close company. |
+
+### AI Workspace checks
+
+- [ ] With a practice company, compare the company permission and daily limits in Admin Centre with the global Support reply assistant in Ops. Check a viewer, a company-wide editor and a branch-only role. Use separate test tickets for off, paused, expired and daily limit states. Verify that selecting a draft leaves the public conversation unchanged until a person sends a reply.
+- [ ] In Console, try “Suggest reply missing” and “Customer success” as a Viewer. Explain who can act, prepare a private note without sending it and confirm the next check. Verify that a reported charge or exposure of another company’s records takes priority.
+- [ ] In Ops, check the Customer success lists as Sales and Support. Verify that a refused trial is absent before pagination and still visible in Accounts. Confirm the next step with the existing owner before recording a follow-up. Repeat with internal assistants disabled.
 
 ## Blueprint and review audit, 27 December 2026 UTC
 
