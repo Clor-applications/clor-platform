@@ -87,6 +87,16 @@ export const clientQuestions = [
     note: 'Please check the demo view, visible columns, date range and result count. Confirm permission before downloading again. No contact list is attached.',
   },
   {
+    title: 'The client has not received a company takeover link',
+    match: /\b(start a client|client setup (?:link|email|invitation)|company setups|take ?over (?:email|link|invitation)|client company invitation)\b/,
+    id: 'client-company-start', label: 'Client takeover email', team: 'Support', workspace: 'Email log', destination: 'emailLog',
+    caller: 'Did your accountant invite you to take ownership of a new company, or send a checklist for one you already use? Please keep the email link, sign-in codes and passwords private.',
+    first: 'Accepting creates the company and gives the person who invited them outside access as an Accountant. Ask the firm’s owner or administrator to refresh Admin Centre → Company setups → Client companies. Check the company and address privately. For a checklist, use Company setup on Home.',
+    contact: 'If the email is waiting, let CLOR finish. Ask Support to check the latest attempt in the Ops email log. An accepted email can still be in spam. For a stopped or expired link, agree who will follow up. Only the firm should issue a replacement. The old link then stops working.',
+    verify: 'Confirm the firm sees Taken over and the client can open the right company. If setup is incomplete, keep the ticket open and ask Support to check the original company. Do not start a second company or ask for the link.',
+    note: 'Please check the latest client takeover email with the firm and confirm who will follow up. Check whether the company already exists before replacing any link. No second invitation requested.',
+  },
+  {
     title: 'A setup step is stuck or the assignment notice is missing',
     match: /\b(set ?up (?:step|problem|assignment|notice|ticket|help|request|follow up)|(?:stuck|blocked) (?:in |on )?(?:company )?set ?up|(?:company set ?up|onboarding|checklist) (?:is )?(?:stuck|blocked)|my open steps|assign(?:ed|ing)? (?:a |the )?set ?up step)\b/,
     id: 'client-setup-step', label: 'Blocked setup step', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -376,6 +386,7 @@ export function clientMatches(query) {
     || matches.find(q => q.id === 'client-followup' && !/\b(invitation|accountant|invite|access)\b/.test(words))
     || matches.find(q => q.id === 'client-stop')
     || matches.find(q => q.id === 'client-invoice-email' && !booksWords.test(words))
+    || matches.find(q => q.id === 'client-company-start')
     || matches.find(q => q.id === 'client-first-invoice')
     || matches.find(q => q.id === 'client-check')
     || matches.find(q => q.id === 'client-setup-step')

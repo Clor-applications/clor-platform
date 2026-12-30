@@ -410,11 +410,18 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer, views }) {
                     <span>{m.templateLabel}
                     <span className="ws-item-sub" style={{ display: 'block' }}>{m.subject}</span></span>
                   </td>
-                  <td data-label="Status"><span className={mailTone(m.status)}>{MAIL_STATUS[m.status] || m.status}</span></td>
+                  <td data-label="Status" style={{ whiteSpace: 'normal' }}>
+                    <span className={mailTone(m.status)}>{m.setupDelivery === 'waiting' ? 'Email waiting' : MAIL_STATUS[m.status] || m.status}</span>
+                    {m.template === 'company_start.invite' && <div className="ws-item-sub">
+                      {m.setupDelivery === 'waiting' ? 'Client setup · Wait for the current attempt before sending again.'
+                        : m.status === 'SENT' ? 'Client setup · Ask the firm to confirm takeover in Company setups.'
+                        : 'Ask the firm to check the latest link in Company setups. Replacing a link stops the old one.'}
+                    </div>}
+                  </td>
                   <td className="hidden sm:table-cell" data-label="Why" style={{ whiteSpace: 'normal', maxWidth: 360 }}>{m.reason || '—'}</td>
                   {canResend ? (
                     <td className="num ops-stack-actions">
-                      {m.status === 'FAILED' || m.status === 'QUEUED' ? (
+                      {(m.status === 'FAILED' || m.status === 'QUEUED') && (m.template !== 'company_start.invite' || m.setupDelivery === 'stopped') ? (
                         <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setResend(m)}>Resend</button>
                       ) : null}
                     </td>

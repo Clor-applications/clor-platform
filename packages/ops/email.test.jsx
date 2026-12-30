@@ -136,3 +136,12 @@ describe('Email log', () => {
     expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull();
   });
 });
+
+it('explains a client setup retry and prevents a competing manual send', async () => {
+  api.opsEmailLog.mockResolvedValue({ total: 1, page: 0, pageSize: 50, messages: [
+    { id: 'm1', to: 'asha@example.test', template: 'company_start.invite', templateLabel: 'Client setup', status: 'FAILED', setupDelivery: 'waiting', at: '2026-12-27T05:00:00Z' },
+  ] });
+  render(<EmailLog role="SUPPORT" />);
+  expect(await screen.findByText(/Email waiting/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Resend' })).toBeNull();
+});

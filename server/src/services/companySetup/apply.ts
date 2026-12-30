@@ -40,6 +40,9 @@ export const forgetSampleCapture = () => {
   sampleCache = null;
 };
 
+export const pendingAreas = (keys: string[]) =>
+  Object.fromEntries(keys.map(k => [k, { status: 'pending' } satisfies AreaState]));
+
 /** Record a start for a company already made (U4, U6 make the company first, or later on proof). */
 export async function createStart(input: { accountId: string; userId: string; orgId: string | null; source: 'sample' | 'setup'; setupId?: string | null; areas: unknown; clientEmail?: string | null; companyName?: string | null; status?: string }) {
   const keys = orderAreas(input.areas);
@@ -48,7 +51,7 @@ export async function createStart(input: { accountId: string; userId: string; or
     const saved = new Set((setup.areas as string[]) || []);
     for (const k of keys.filter((k) => !saved.has(k))) keys.splice(keys.indexOf(k), 1);
   }
-  const areaStatus = Object.fromEntries(keys.map((k) => [k, { status: 'pending' } satisfies AreaState]));
+  const areaStatus = pendingAreas(keys);
   return scoped(() =>
     platformPrisma.companyStart.create({
       data: {

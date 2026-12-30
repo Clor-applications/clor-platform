@@ -109,6 +109,9 @@ it.each([
 });
 
 it.each([
+  ['client setup link expired', 'client-company-start', 'emailLog'],
+  ['start a client email stopped', 'client-company-start', 'emailLog'],
+  ['wrong company on client setup link', 'client-privacy', 'tickets'],
   ['company setup step blocked', 'client-setup-step', 'tickets'],
   ['missing setup assignment notice', 'client-setup-step', 'tickets'],
   ['onboarding is blocked', 'client-setup-step', 'tickets'],

@@ -115,7 +115,7 @@ companySetupsRouter.get('/accounts/client-starts', requireAuth, async (req, res,
 
 companySetupsRouter.post('/accounts/client-starts/:id/resend', requireAuth, async (req, res, next) => {
   try {
-    const { start, token } = await resendClientStart({ ...who(req), id: String(req.params.id) });
+    const { start, token } = await resendClientStart({ ...who(req), id: String(req.params.id), sendCount: req.body?.sendCount });
     res.json({ start, ...(isDevOrTest() ? { devToken: token } : {}) });
   } catch (err) {
     fail(res, next, err);
@@ -124,7 +124,7 @@ companySetupsRouter.post('/accounts/client-starts/:id/resend', requireAuth, asyn
 
 companySetupsRouter.post('/accounts/client-starts/:id/cancel', requireAuth, async (req, res, next) => {
   try {
-    await cancelClientStart({ ...who(req), id: String(req.params.id) });
+    await cancelClientStart({ ...who(req), id: String(req.params.id), sendCount: req.body?.sendCount });
     res.json({ cancelled: true });
   } catch (err) {
     fail(res, next, err);
@@ -200,6 +200,8 @@ companyStartLinksRouter.post('/company-starts/accept', ...signupLimiter, async (
 
 companyStartLinksRouter.post('/company-starts/accept-signed-in', requireAuth, async (req, res, next) => {
   try {
+    // An identity provider trusted for one company cannot authorise creation of a different one.
+    if (req.auth?.ssoOrgId) return res.status(403).json({ code: 'SSO_ACCOUNT_WIDE', error: 'This sign-in only opens one company. Sign in with your CLOR password to add a company.' });
     res.json(await acceptClientStart({ token: req.body?.token, signedInUserId: req.auth!.userId }));
   } catch (err) {
     failLink(res, next, err);

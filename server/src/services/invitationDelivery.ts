@@ -27,6 +27,24 @@ export async function beforeInvitation(mail: {
   accountId: string | null; templateKey: string; relatedId: string | null; relatedType: string | null;
   toEmail: string; createdAt: Date;
 }) {
+  if (mail.templateKey === 'company_start.invite' && mail.relatedType === 'CompanyStart') {
+    const stopped = 'The client link changed or expired. Check Company setups.';
+    const { accountId, relatedId } = mail;
+    if (!accountId || !relatedId) return stopped;
+    return outsideTenant('mail: check the firm and the current client link', async () => {
+      const current = await platformPrisma.companyStart.findFirst({
+        where: { accountId, id: relatedId.split(':')[0], source: 'setup', clientEmail: mail.toEmail,
+          status: 'waiting', expiresAt: { gt: new Date() }, tokenHash: { not: null } },
+        select: { id: true, sendCount: true, lastSentAt: true, createdByUserId: true, setupId: true },
+      });
+      if (!current) return stopped;
+      const { unavailableClientStarts } = await import('./companySetup/clientEligibility.js');
+      if ((await unavailableClientStarts(accountId, [current])).size) return stopped;
+      // Old mail contained only the start ID. Only the first issue is unambiguous.
+      if (relatedId === current.id && current.sendCount === 1 && current.lastSentAt && current.lastSentAt <= mail.createdAt) return null;
+      return relatedId === invitationIssue(current) ? null : stopped;
+    });
+  }
   if (mail.templateKey !== 'account.invited' || mail.relatedType !== 'AccountInvitation') return null;
   const stopped = 'The invitation was replaced, withdrawn, used or expired. Check Invitations.';
   const { accountId } = mail;
