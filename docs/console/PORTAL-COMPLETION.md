@@ -18,7 +18,7 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 
 | Journey | Review references | Repeatable exercise |
 | --- | --- | --- |
-| Work due today | #658, #690, #691, #697, #700 | [Ownership, queues and overdue work](../qa/ops-workload.md) |
+| Work due today | #658, #690, #691, #697, #700 | [Ownership, queues and overdue work](../qa/ops-workload.md), [competing plans and completed replies](../qa/ops-workload.md#complete-a-reply-without-losing-the-next-promise) |
 | Demo to subscription | #659, #662, #663, #684, #687, #693, #707, #729 | [Free trial and demo](../qa/ops-demo-to-trial.md), [quote handoff](../qa/trial-quote-handoff.md), [expired offers](../qa/ops-quote-recheck.md) |
 | Client onboarding | #661, #679, #681, #694, #699, #703 | Resume setup after a change of owner and confirm a first record in each subscribed app. |
 | Support to resolution | #664, #682, #696, #700, #701, #704 | [Resolution across portals](../qa/support-resolution.md) and [private screenshots](../qa/support-screenshot.md) |

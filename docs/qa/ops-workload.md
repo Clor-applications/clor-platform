@@ -30,3 +30,15 @@ The server checks access on each request. The additional browser check runs when
 3. As the second staff member, open **My work → Needs handover**. Check that both dates appear. In the original tab try to move the booking or the callback. The save must stop, refresh the team and preserve the draft. Check that no new call history appears.
 4. Open the saved request. The current host should be marked unavailable. Try **Record call result → No answer**. Confirm the explanation about choosing a replacement. Closing a callback or cancelling a booking must still work without assigning new work.
 5. Choose a replacement with the keyboard under **Looked after by**. Keep both dates and save. Check that both entries move to the new person's My work. A stale tab must not overwrite the handover. Confirm that a booking conflict keeps the original dates and host.
+
+## Complete a reply without losing the next promise
+
+Use two authorised Support test accounts and a disposable company. Capture mail locally. Run the interrupted response exercise only in an isolated test service.
+
+1. In two sessions open the same unassigned ticket. Each operator plans **Reply to the client** for themselves from the same version. Save together. Expect one owner and one conflict. Use **Check latest ticket** before contacting anyone. Only the winner should see the item in **Assigned to me**.
+2. On the test service, advance past the scheduled time. Check **My work → Workload report → Support** and the staff alert for that ticket. A private note leaves the deadline intact. Review the owner and the due time in India before sending the public reply.
+3. Send a public reply and interrupt the first response after the service saves it. Choose **Retry same reply**. Expect one public message and one request to the mail service. The reply deadline should be gone. Keep the ticket with its owner under **Waiting on client**. Refresh the workload report and check the next alert scan. Do not count the ticket as overdue.
+4. Plan **Check for a client reply**. As the client, open that ticket in Admin Centre. Check that no private note, staff owner or internal deadline appears. Respond and return to My work. The original owner should see **Reply** and the client message, with no old reminder. A failed client check also leaves the case open for Support.
+5. Repeat with a separate **Call the client** or **Check with Engineering** promise. A reply must keep these tasks. Repeat an earlier submission after scheduling another follow-up. The newer action and due time must stay unchanged. Check that Read-only staff can see the plan but cannot edit it.
+
+The service update goes first. Older clients that omit the reviewed ticket version cannot complete a reply task by sending an ordinary message. No existing historical deadlines are deleted in bulk.

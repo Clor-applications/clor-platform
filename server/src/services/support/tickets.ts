@@ -316,6 +316,7 @@ export async function customerReply(t: SupportTicket, userId: string, body: stri
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
       data: { status: 'OPEN', lastCustomerAt: now, solvedAt: null, updatedAt: now,
+        ...(t.followUpAction === 'CHECK_CLIENT' && clearFollowUp),
         ...(t.checkState === 'PASSED' ? clearConfirmation : {}) },
     });
     if (!changed.count) throw ticketChanged();
@@ -347,7 +348,10 @@ export async function customerCheck(t: SupportTicket, userId: string, result: 'P
     const now = nextTime(t);
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
-      data: { ...(passed && clearFollowUp), status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
+      // A failed check is also a reply. Keep the case open and preserve any
+      // separate promise to call, answer or consult Engineering.
+      data: { ...((passed || t.followUpAction === 'CHECK_CLIENT') && clearFollowUp),
+        status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
         checkedAt: now, lastCustomerAt: now, updatedAt: now },
     });
     if (!changed.count) throw ticketChanged();
@@ -385,7 +389,10 @@ export async function staffReply(t: SupportTicket, operatorId: string, input: {
       if (!internal) {
         const changed = await tx.supportTicket.updateMany({
           where: { id: t.id, updatedAt: t.updatedAt, status: { not: 'CLOSED' } },
-          data: { ...(solve && clearFollowUp), status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
+          // Finish a reviewed reply task in the same write as the public
+          // message. A legacy request without a revision cannot retire a plan.
+          data: { ...((solve || (reviewedAt && t.followUpAction === 'REPLY')) && clearFollowUp),
+            status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
             assignedOperatorId: t.assignedOperatorId || operatorId,
             ...(!solve && t.checkState === 'PASSED' && clearConfirmation),
             ...(requestCheck ? { checkState: 'PENDING', checkRequestedAt: now, checkedAt: null } : {}) },

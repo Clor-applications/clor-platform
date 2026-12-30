@@ -261,6 +261,17 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
   const [reviewDraft, setReviewDraft] = useState(false);
   const busy = working || needsRefresh || reviewDraft || Boolean(delivery.retry);
   const [notice, setNotice] = useState('');
+  const retryButton = React.useRef(null);
+  const receipt = React.useRef(null);
+  const retrying = React.useRef(false);
+  useEffect(() => {
+    if (working) return;
+    const target = delivery.retry ? retryButton.current : retrying.current ? receipt.current : null;
+    retrying.current = Boolean(delivery.retry);
+    // The send and retry buttons replace each other. Restore keyboard focus
+    // only if the operator has not moved to another control during the save.
+    if (document.activeElement === document.body) target?.focus();
+  }, [delivery.retry, working]);
   const canAct = may(me?.role, 'SUPPORT');
 
   const loadTicket = useCallback(() => {
@@ -320,6 +331,8 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     }
   };
   const refresh = () => run(() => opsTicket(id), 'Showing the latest ticket.', 'refresh');
+  const replyDue = t?.followUp?.action === 'REPLY';
+  const checkingReply = t?.followUp?.action === 'CHECK_CLIENT';
   const send = (solve, requestCheck = false) =>
     run(async () => {
       const r = await delivery.send({
@@ -334,7 +347,8 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     }, r => {
       if (internal) return r.replayed ? 'This private note was already saved. It stays visible only to staff.' : 'Note added. The customer does not see it.';
       if (r.replayed) return 'The reply was already saved. No second email was requested. Check the email log for delivery.';
-      return r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
+      const deliveryNotice = r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
+      return replyDue && !solve && r.ticket?.followUp === null ? 'Reply task completed. ' + deliveryNotice : deliveryNotice;
     }, 'message');
 
   const pending = t?.followUp && ticketActions[t.followUp.action] + ' · ' + ticketDeadline(t.followUp.dueAt);
@@ -342,7 +356,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
   const sendAndSolve = async () => {
     if (pending && !await confirmDialog({
       title: 'Send reply and mark ' + t.code + ' solved?',
-      message: removal + '. To keep the task, choose Send reply instead.',
+      message: removal + (replyDue ? '. To leave the ticket open, choose Send reply instead.' : '. To keep the task, choose Send reply instead.'),
       confirmLabel: 'Send and mark solved', cancelLabel: 'Keep editing',
     })) return;
     send(true);
@@ -351,7 +365,9 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
     const approved = await confirmDialog({
       title: 'Send this check to ' + t.openedBy.name + '?',
       message: body.trim() + '\n\nThe customer will see these words and can confirm success or report a failure. Make sure the check cannot repeat a payment or create a duplicate.' +
-        (pending ? '\n\nIf the client confirms success, this task leaves My work. ' + pending : ''),
+        (replyDue ? '\n\nSending this check completes the reply task. ' + pending
+          : checkingReply ? '\n\nA client reply or check result completes the reminder. A failed check keeps the ticket open.'
+            : pending ? '\n\nIf the client confirms success, this task leaves My work. ' + pending : ''),
       confirmLabel: 'Send for checking', cancelLabel: 'Keep editing',
     });
     if (approved) send(false, true);
@@ -411,7 +427,7 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
             </div>
           }
         />
-        {notice ? <p role="status" className="ws-notice">{notice}</p> : null}
+        {notice ? <p ref={receipt} role="status" tabIndex={-1} className="ws-notice">{notice}</p> : null}
         <Err>{error}</Err>
         <div className="ws-layout">
           <div className="ws-main">
@@ -459,6 +475,12 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                   <input type="checkbox" checked={internal} disabled={working || Boolean(delivery.retry)} onChange={(e) => setInternal(e.target.checked)} />
                   <span>Internal note: the customer does not see it</span>
                 </label>
+                {replyDue && !delivery.retry && <p className="ws-card-blurb">{internal
+                  ? 'A private note keeps the reply task scheduled.'
+                  : 'Sending a reply completes the reply task for ' + (t.assignedTo?.name || 'Support') + ' due ' + ticketDeadline(t.followUp.dueAt) + '. The ticket stays open unless you mark it solved.'}</p>}
+                {checkingReply && !internal && !delivery.retry && <p className="ws-card-blurb">
+                  A client reply or check result completes this reminder. A failed check keeps the ticket open for Support.
+                </p>}
                 {staffTask && !internal && !delivery.retry && <div className="grid gap-1">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={keepWithSupport} disabled={busy}
@@ -469,9 +491,9 @@ function TicketConversation({ id, back, backLabel = 'All tickets', openCustomer,
                     ? 'After Send reply, the client will see “With CLOR”. The staff task stays in My work.'
                     : 'After Send reply, the client will see “Waiting for you”. Use this when you need an answer. The staff task stays scheduled.'}</p>
                 </div>}
-                {delivery.retry ? <div className="grid gap-2">
-                  <p className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
-                  <button type="button" className="ws-btn ws-btn--primary" disabled={working || needsRefresh}
+                {delivery.retry ? <div key="retry" className="grid gap-2">
+                  <p id="ticket-retry-help" className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
+                  <button ref={retryButton} aria-describedby="ticket-retry-help" type="button" className="ws-btn ws-btn--primary" disabled={working || needsRefresh}
                     onClick={() => send(delivery.retry.solve, delivery.retry.requestCheck)}>
                     {internal ? 'Retry private note' : delivery.retry.solve ? 'Retry reply and mark solved' : delivery.retry.requestCheck ? 'Retry request to check' : 'Retry same reply'}
                   </button>
