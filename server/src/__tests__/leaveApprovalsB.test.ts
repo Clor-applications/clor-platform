@@ -142,10 +142,14 @@ describe('leave approvals: remind, a question sent back, decided by HR, take bac
     expect(await days()).toBe(0);
     expect(await whats(hr, r.id)).toContain('TAKEN_BACK');
     await att(hr, 'post', `/leave/requests/${r.id}/take-back`, {}).expect(409);
-    /* Started leave is cancelled or shortened instead. */
-    const started = (await att(hr, 'post', '/leave/requests', { employeeId: emp.id, leaveTypeId: plain.id, fromDate: plus(today, -1), toDate: plus(today, 1), reason: 'Ill' }).expect(201)).body.request;
-    const decided = await att(hr, 'post', `/leave/requests/${started.id}/approve`, {});
-    if (decided.status === 200) expect((await att(hr, 'post', `/leave/requests/${started.id}/take-back`, {}).expect(409)).body.code).toBe('STARTED');
+    /* Started leave cannot be taken back. Keep this request in the default calendar
+       period, including on 31 Dec and 1 Jan when a split needs explicit consent.
+       Two or more dates ensure at least one working day even on a Sunday. */
+    const fromDate = today.endsWith('-01-01') ? today : plus(today, -1);
+    const toDate = today.endsWith('-12-31') ? today : plus(today, 1);
+    const started = (await att(hr, 'post', '/leave/requests', { employeeId: emp.id, leaveTypeId: plain.id, fromDate, toDate, reason: 'Ill' }).expect(201)).body.request;
+    await att(hr, 'post', `/leave/requests/${started.id}/approve`, {}).expect(200);
+    expect((await att(hr, 'post', `/leave/requests/${started.id}/take-back`, {}).expect(409)).body.code).toBe('STARTED');
   });
 
   it('leave still waiting when its first day passed is closed as not approved only once the company turns it on', async () => {
