@@ -7,6 +7,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const posted = vi.fn();
+const createAccount = vi.fn();
 const chartRead = vi.fn();
 const info = vi.fn();
 const reversed = vi.fn();
@@ -14,6 +15,7 @@ let signedIn = true;
 const errors = vi.fn();
 
 vi.mock('../api/ledger', () => ({
+  createLedgerAccount: (...a) => createAccount(...a),
   getLedgerAccounts: (...a) => chartRead(...a),
   postJournalEntry: (...a) => posted(...a),
   reverseJournalEntry: (...a) => reversed(...a),
@@ -43,6 +45,7 @@ beforeEach(() => {
   posted.mockReset().mockResolvedValue({ entry: { id: 'srv-jv-1' } });
   reversed.mockReset().mockResolvedValue({ entry: { id: 'srv-rev-1' } });
   errors.mockReset();
+  createAccount.mockReset().mockRejectedValue(new Error('Sync refused'));
   signedIn = true;
 });
 
@@ -85,6 +88,16 @@ describe('posting a manual journal to the ledger', () => {
     expect(patch).toEqual({});
     expect(errors).toHaveBeenCalledTimes(1);
     expect(String(errors.mock.calls[0][0])).toMatch(/period is locked/);
+  });
+
+  it.each([56, 99])('stops a numbered transfer if account %i cannot sync', async (accountId) => {
+    const patch = await postJournalToLedger({
+      chartRows: chart,
+      entry: { ...entry, requestedNumber: undefined, lines: [entry.lines[0], { accountId, debit: 0, credit: 25000 }] },
+    });
+    expect(patch).toEqual({ failed: true });
+    expect(posted).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('Transfer was not saved'));
   });
 
   it('stops a numbered journal save when allocation fails', async () => {
