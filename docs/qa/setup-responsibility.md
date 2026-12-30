@@ -22,3 +22,16 @@ When combining with the support escalation review, preserve the separate enginee
 4. Clear a problem with an outstanding reply. The reply should still appear. Confirm a completed check with an unresolved problem stays in Follow-up. Once the problem and reply are resolved, the step should leave that list. Check keyboard focus after a row disappears.
 5. Remove the responsible administrator from an unfinished step. Use Follow-up to reassign it. Switch companies with the drawer open and check that no names, problems or tickets carry over. Retry an unavailable personal list without presenting another person's steps as yours.
 6. Check narrow, tablet and desktop widths. Verify the active filter by its checkmark, the owner and problem by their text, and that the controls fit without horizontal scrolling.
+
+## Check invitation delivery after a handover
+
+The administrator assigned to invitations checks Home after a handover and each day while invitations are open. Use a disposable company and captured mail.
+
+1. Invite a colleague, then assign the invitation step to a second account administrator. Keep a separate pending invitation in another company. Simulate a stopped email for the first colleague and a queued retry for someone else in this company.
+2. Confirm Home shows the account total separately from the stopped email count. The assigned step stays open even if two administrators have already joined. Check that a member cannot read the summary or review list.
+3. Choose **Check invitation emails** using the keyboard. Verify the company and the latest request for each address. Expect stopped messages first, unconfirmed messages next and queued messages last. Check search and pagination. Expired, withdrawn, accepted and superseded links must stay out. **Show all invitations** returns to account history.
+4. Verify the address and contact Support about stopped mail. For unknown delivery, check with the recipient. For queued mail, wait and use **Refresh invitations**. No new email or link should appear. The delivery list offers no resend for a queued message. An intentional resend after review invalidates the earlier link.
+5. Confirm the service handoff removes the row on refresh. Check setup again. A handoff does not prove inbox receipt or acceptance. After the person joins, verify their company, branch and app access. Repeating an unchanged request during handover must preserve one valid invitation while the original sender remains authorised.
+6. Open Console help for an expired invitation as a Viewer. Verify that the guidance covers the handover, what refresh does and when to involve Support. Never share a link or sign-in code.
+
+Release the server first. With an older summary, the new client should direct an administrator to pending invitations without claiming that mail was sent.

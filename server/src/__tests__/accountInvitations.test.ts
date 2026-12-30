@@ -299,7 +299,7 @@ describe('invitations', () => {
     await accept(tokenFor(email)).expect(200);
     const token = (await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body.token;
     const m = { token, orgId: o.orgId, branchId: o.branchId };
-    for (const view of ['all', 'search', 'summary']) {
+    for (const view of ['all', 'search', 'summary', 'delivery']) {
       await request(app).get('/api/account/invitations').query({ view, ...(view === 'search' ? { q: 'ab' } : {}) }).set(at(m)).expect(403);
     }
     expect((await request(app).post('/api/account/invitations').set(at(m)).send({ email: mail('x'), grants: [{ orgId: o.orgId }] }).expect(403)).body.code).toBe('ACCOUNT_ROLE_REQUIRED');
@@ -363,6 +363,40 @@ describe('invitations', () => {
     await accept(tokenFor(email)).expect(410);
   });
 
+  it('hands over a stopped invitation without sending again and checks only its current email', async () => {
+    const o = await owner('handover');
+    const admin = mail('next');
+    const grants = [{ orgId: o.orgId, branchIds: [o.branchId] }];
+    await invite(o, { email: admin, grants, accountRole: 'ADMIN' }).expect(201);
+    await accept(tokenFor(admin)).expect(200);
+    const { token } = (await request(app).post('/api/auth/login').send({ email: admin, password: PASSWORD }).expect(200)).body;
+    const next = { ...o, token, email: admin, userId: (jwt.decode(token) as { userId: string }).userId };
+    const body = { email: mail('teammate'), grants };
+    const { invitation } = (await invite(o, body).expect(201)).body;
+    const work = '/api/orgs/' + o.orgId + '/setup-work';
+    await request(app).post(work).set(at(o)).send({ step: 'invite', version: 0, action: 'assign', ownerId: next.userId }).expect(200);
+    const assigned = (await request(app).get(work).set(at(next)).expect(200)).body;
+    expect(assigned.steps).toContainEqual(expect.objectContaining({ step: 'invite', ownerId: next.userId }));
+    const read = async (view: string, page = 1) => (await request(app).get('/api/account/invitations').set(at(next))
+      .query({ view, pageSize: 1, page }).expect(200)).body;
+    const update = (id: string, status: string, nextAttemptAt: Date | null = null) => outsideTenant('test invitation delivery', () =>
+      platformPrisma.emailOutbox.updateMany({ where: { accountId: o.accountId, relatedId: id + ':1' }, data: { status, nextAttemptAt } }));
+    await update(invitation.id, 'FAILED');
+    expect(await read('summary')).toEqual({ pendingHere: true, pendingCount: 1, pendingDeliveryHere: { sent: 0, waiting: 0, stopped: 1, unknown: 0 } });
+    expect((await invite(next, body).expect(201)).body).toMatchObject({ alreadyPending: true, invitation: { id: invitation.id, sendCount: 1 } });
+    expect(sent.filter(m => m.to === body.email)).toHaveLength(1);
+    const other = (await invite(o, { email: mail('queued'), grants }).expect(201)).body.invitation;
+    await update(other.id, 'FAILED', new Date(Date.now() + 60000));
+    expect((await read('summary')).pendingDeliveryHere).toEqual({ sent: 0, waiting: 1, stopped: 1, unknown: 0 });
+    expect(await read('delivery')).toMatchObject({ total: 2, invitations: [{ id: invitation.id, delivery: 'stopped' }] });
+    expect(await read('delivery', 2)).toMatchObject({ total: 2, invitations: [{ id: other.id, delivery: 'waiting' }] });
+    await update(invitation.id, 'SENT');
+    expect(await read('delivery')).toMatchObject({ total: 1, invitations: [{ id: other.id }] });
+    await accept(tokenFor(body.email)).expect(200);
+    expect((await read('summary')).pendingDeliveryHere).toEqual({ sent: 0, waiting: 1, stopped: 0, unknown: 0 });
+    expect(sent.filter(m => m.to === body.email)).toHaveLength(1);
+  });
+
   it('searches beyond 200 with literal email punctuation, account scope, stable pages and company setup totals', async () => {
     const o = await owner('history'), other = await owner('separate');
     const now = Date.now(), stamp = rnd();
@@ -399,7 +433,10 @@ describe('invitations', () => {
     expect((await read({ email: oldest }, other).expect(200)).body.total).toBe(0);
     expect((await read({ view: 'open' }).expect(200)).body.total).toBe(4);
     expect((await read({ view: 'pending' }).expect(200)).body.total).toBe(2);
-    expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: true, pendingCount: 2 });
+    expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: true, pendingCount: 2, pendingDeliveryHere: { stopped: 0, waiting: 0, unknown: 1, sent: 0 } });
+    const review = (await read({ view: 'delivery' }).expect(200)).body;
+    expect(review).toMatchObject({ total: 1, invitations: [{ email: oldest, delivery: 'unknown' }] });
+    expect((await read({ view: 'delivery' }, other).expect(200)).body.invitations).toEqual([]);
     await request(app).post('/api/account/invitations/' + exact.invitations[0].id + '/revoke').set(at(o)).expect(200);
     expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 1 });
     expect((await read({ view: 'summary' }, other).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 0 });

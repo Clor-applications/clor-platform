@@ -1,3 +1,4 @@
+import { invitationCheck } from './setupInvitations';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight } from '@ui/components/ui/lineIcons';
 
@@ -21,13 +22,13 @@ import './workspace.css';
 const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || (m.companies || []).some((c) => c.isAdmin);
 
 /** The steps, each done or not, from what the server returned. Pure, for the tests. */
-export function setupSteps({ tenantId, overview, profile, directory, invitations, pendingHere, policy, profileRestricted, policyRestricted, subscriptions, checks }) {
+export function setupSteps({ tenantId, overview, profile, directory, invitations, pendingHere, pendingDeliveryHere, policy, profileRestricted, policyRestricted, subscriptions, checks }) {
   const company = (overview?.companies || []).find((c) => c.orgId === tenantId);
   const members = directory?.members || [];
   const here = members.map((m) => ({ ...m, place: (m.companies || []).find((c) => c.orgId === tenantId) })).filter((m) => m.place && m.status === 'ACTIVE');
   const privileged = members.filter((m) => m.status === 'ACTIVE' && isPrivileged(m));
-  const pending = pendingHere ?? (invitations || []).some(i => i.status === 'PENDING'
-    && (i.grants || i.companies || []).some(grant => grant.orgId === tenantId));
+  const check = invitationCheck(tenantId, { invitations, pendingHere, pendingDeliveryHere });
+  const { pending } = check;
   // Membership can stay active when the person's sign-in has been switched
   // off. Keep them on the team and review the existing record before inviting.
   const disabled = here.filter(m => m.canSignIn === false);
@@ -48,14 +49,17 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
       screen: 'company',
       done: !profileRestricted && Boolean(company && !details.length),
     },
-    {
+    check.params ? {
+      key: 'invite', title: 'Check invitation emails', text: check.title + '. ' + check.text,
+      screen: 'invitations', params: check.params, done: false,
+    } : {
       key: 'invite',
       title: 'Invite your team',
       text: 'Bring in the people who will work here.',
       screen: 'members',
       params: { add: 'people' },
-      done: here.length > 1 || pending,
-      result: pending && here.length <= 1 ? 'Invitation sent. Check Invitations for acceptance.' : 'Team members have joined this company.',
+      done: here.length > 1 || Boolean(check.sent),
+      result: check.sent ? 'Sent to the email service. Check Invitations for acceptance.' : 'Team members have joined this company.',
     },
     {
       key: 'access',
@@ -105,7 +109,7 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
         listInvitations({ view: 'summary' }),
         appChecks(subsKey.split(','), me.apps, appReader(orgId)),
       ]);
-      if (live) setSteps(setupSteps({ tenantId: orgId, overview, ...details, directory, invitations: summary.invitations, pendingHere: summary.pendingHere, subscriptions: subsKey.split(','), checks }));
+      if (live) setSteps(setupSteps({ tenantId: orgId, overview, ...details, directory, invitations: summary.invitations, pendingHere: summary.pendingHere, pendingDeliveryHere: summary.pendingDeliveryHere, subscriptions: subsKey.split(','), checks }));
     })().catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [orgId, subsKey, attempt]);

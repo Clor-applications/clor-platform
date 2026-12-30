@@ -1,20 +1,20 @@
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 
 type Issue = { id: string; sendCount: number };
 export const invitationIssue = (row: Issue) => row.id + ':' + row.sendCount;
 
 // A provider handoff is not proof that a person received the message.
-export function invitationDelivery(row?: { status: string; nextAttemptAt: Date | null }) {
+export function invitationDelivery(row?: { status: string; nextAttemptAt: Date | null }): 'stopped' | 'waiting' | 'unknown' | 'sent' {
   if (!row) return 'unknown';
   if (row.status === 'SENT') return 'sent';
   if (row.status === 'QUEUED' || (row.status === 'FAILED' && row.nextAttemptAt)) return 'waiting';
   return 'stopped';
 }
 
-export async function withInvitationDelivery<T extends Issue>(accountId: string, rows: T[]) {
+export async function withInvitationDelivery<T extends Issue>(accountId: string, rows: T[], db: PlatformDb = platformPrisma) {
   if (!rows.length) return [];
-  const messages = await platformPrisma.emailOutbox.findMany({
+  const messages = await db.emailOutbox.findMany({
     where: { accountId, templateKey: 'account.invited', relatedType: 'AccountInvitation', relatedId: { in: rows.map(invitationIssue) } },
     select: { relatedId: true, status: true, nextAttemptAt: true },
   });
