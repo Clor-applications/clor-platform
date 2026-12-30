@@ -69,6 +69,7 @@ const PAGES = [
   },
   {
     name: 'Vendors',
+    hasKpis: false,
     heading: /Vendors/i,
     primary: /New Vendor/i,
     search: /Search vendors/i,
@@ -145,8 +146,9 @@ describe('what the party lists say about money', () => {
     expect(screen.getByRole('heading', { name: 'Acme Traders' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected')).toBe('true');
     const tabs = within(screen.getByRole('tablist', { name: 'Customer information' }));
-    expect(tabs.getAllByRole('tab')).toHaveLength(4);
-    for (const name of ['Details', 'Summary', 'Statement', /Attach documents/i]) {
+    expect(tabs.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.getByRole('tab', { name: 'Attachment' })).toBeVisible();
+    for (const name of ['Details', 'Summary', 'Statement']) {
       expect(tabs.getByRole('tab', { name })).toBeInTheDocument();
     }
     expect(screen.getByRole('heading', { name: 'Basic Details' })).toBeTruthy();

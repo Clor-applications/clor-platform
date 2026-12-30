@@ -135,11 +135,11 @@ export default function PurchaseOverview({ db, currentCompany, onNavigate, onNew
   };
 
   const allBills = useMemo(
-    () => (Array.isArray(db?.bills) ? db.bills : []).filter((b) => b.companyId === currentCompany?.id),
+    () => (Array.isArray(db?.bills) ? db.bills : []).filter((b) => currentCompany?.id != null && String(b.companyId) === String(currentCompany.id)),
     [db?.bills, currentCompany?.id]
   );
   const allDebitNotes = useMemo(
-    () => (Array.isArray(db?.debitNotes) ? db.debitNotes : []).filter((d) => d.companyId === currentCompany?.id),
+    () => (Array.isArray(db?.debitNotes) ? db.debitNotes : []).filter((d) => currentCompany?.id != null && String(d.companyId) === String(currentCompany.id)),
     [db?.debitNotes, currentCompany?.id]
   );
 

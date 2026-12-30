@@ -34,7 +34,6 @@ vi.mock('../settings/featureRegistry', () => ({
   groupForFeature: () => 'sales',
   labelForFeature: (_key, label) => label,
   iconForFeature: () => null,
-  labelForFeature: (_key, fallback) => fallback,
   settingsLinkFor: (k) => (k === 'salesOrders' ? { key: 'settingsSalesOrders', label: 'Configure' } : null),
 }));
 

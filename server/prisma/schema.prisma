@@ -959,6 +959,8 @@ model JournalEntry {
   entryNo   String
   date      String
   narration String?
+  refNo     String?
+  refDate   String?
   status    String  @default("DRAFT") // DRAFT | POSTED | REVERSED
 
   postedAt       DateTime?
@@ -1666,6 +1668,7 @@ model NumberSeries {
 
   prefix     String @default("")
   suffix     String @default("")
+  formatJson String?
   padding    Int    @default(4)
   nextNumber Int    @default(1)
 
@@ -1714,6 +1717,8 @@ model Payment {
 
   amount Decimal @default(0)
   notes  String?
+  /// Exact counter-ledger allocations and deductions used by this voucher.
+  postingDetailsJson String?
 
   /// The currency the money actually moved in, and the rate used to bring it
   /// into the books. Settling a foreign invoice at a different rate from the
@@ -2116,6 +2121,7 @@ model EntryAttachment {
   entityId        String
   kind            String
   name            String
+  particulars     String?
   mimeType        String?
   sizeBytes       Int?
   fileData        Bytes?
@@ -2126,4 +2132,18 @@ model EntryAttachment {
 
 
   @@index([accountId, orgId, branchId, entityType, entityId], map: "EntryAttachment_target_idx")
+}
+
+// Claims for stock documents whose movement records have no number column.
+model StockNumberClaim {
+  id String @id @default(cuid())
+  orgId String
+  branchId String
+  docType String
+  requestId String
+  number String
+  userId String
+  createdAt DateTime @default(now())
+  @@unique([orgId, docType, number])
+  @@unique([orgId, branchId, docType, userId, requestId])
 }

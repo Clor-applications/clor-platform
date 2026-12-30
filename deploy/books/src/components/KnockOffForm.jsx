@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 
 import { notify } from './ui/notify';
+import { formatDateIn } from '../utils/dates';
 import { formatMoney } from '../utils/money';
 import { noteBalance, openDocumentsForParty, suggestAllocation } from '../utils/onAccount';
 
@@ -117,7 +118,7 @@ const KnockOffForm = ({
               {openRows.map((row) => (
                 <tr key={row.doc.id} className="ui-hover-sunken">
                   <td className="px-3 py-2">{row.doc.number}</td>
-                  <td className="px-3 py-2 ui-muted">{row.doc.date}</td>
+                  <td className="px-3 py-2 ui-muted">{formatDateIn(row.doc.date, currentCompany) || '—'}</td>
                   <td className="ui-money px-3 py-2 text-right">{formatMoney(row.outstanding, currentCompany)}</td>
                   <td className="px-3 py-2">
                     <input

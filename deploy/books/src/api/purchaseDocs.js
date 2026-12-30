@@ -1,3 +1,4 @@
+import { locationOptions } from './locationSeries';
 import { apiFetch } from './http';
 import { notify } from '../components/ui/notify';
 
@@ -46,7 +47,7 @@ export async function listDocNumbersApi(kind) {
 
 export async function createDocApi(kind, payload, branchId = '') {
   try {
-    const data = await apiFetch(`/orgs/${requireOrgId()}/${pathFor(kind)}`, { method: 'POST', body: payload, ...(branchId ? { headers: { 'x-branch-id': String(branchId) } } : {}) });
+    const data = await apiFetch(`/orgs/${requireOrgId()}/${pathFor(kind)}`, { method: 'POST', body: payload, ...locationOptions(branchId || payload.branchId) });
     if (data?.approval?.required) {
       notify.info('Document submitted for approval — it will post once approved.');
     }

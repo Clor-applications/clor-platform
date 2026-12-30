@@ -16,7 +16,7 @@ const companyAddress = (company) => {
   return [profile.regAddress1, profile.regAddress2, profile.regCity, profile.regStateName, profile.regPincode].filter(Boolean).join(', ');
 };
 
-export default function JournalEntryDetail({ entry, db, company, onBack }) {
+export default function JournalEntryDetail({ entry, db, company, onBack, approvalActions }) {
   const accounts = useMemo(() => new Map((db?.chartOfAccounts || []).map((account) => [String(account.id), account])), [db?.chartOfAccounts]);
   const lines = (Array.isArray(entry?.lines) ? entry.lines : []).map((line) => {
     const account = accounts.get(String(line.accountId));
@@ -39,13 +39,15 @@ export default function JournalEntryDetail({ entry, db, company, onBack }) {
     subtitle: `${company?.name || 'Company'} · ${dateLabel(entry.date, company)} · ${entry.narration || 'No narration'}`,
     sheetName: 'Journal Entry',
     columns: [
+      { key: 'refNo', label: 'Ref No.' },
+      { key: 'refDate', label: 'Ref Date' },
       { key: 'accountCode', label: 'Ledger Code' },
       { key: 'accountName', label: 'Ledger' },
       { key: 'description', label: 'Description' },
       { key: 'debit', label: 'Debit' },
       { key: 'credit', label: 'Credit' },
     ],
-    rows: [...lines, { accountCode: '', accountName: 'Total', debit, credit }],
+    rows: [...lines.map(line => ({ ...line, refNo: entry.refNo || '', refDate: entry.refDate ? dateLabel(entry.refDate, company) : '' })), { accountCode: '', accountName: 'Total', debit, credit }],
   });
 
   return <div className="journal-detail-page">
@@ -55,7 +57,7 @@ export default function JournalEntryDetail({ entry, db, company, onBack }) {
       attachmentTarget={{ entityType: 'journal', entityId: entry?.backendEntryId || entry.id, branchId: entry.branchId || localStorage.getItem('activeBranchId') }}
       onBack={onBack}
       downloadLabel="Export PDF"
-      extraActions={<button type="button" className="ui-btn ui-btn-secondary" onClick={exportExcel}><FileSpreadsheet size={16} /> Export Excel</button>}
+      extraActions={approvalActions || <button type="button" className="ui-btn ui-btn-secondary" onClick={exportExcel}><FileSpreadsheet size={16} /> Export Excel</button>}
     >
       <article className="journal-voucher-paper">
         <header className="journal-voucher-head">
@@ -67,6 +69,8 @@ export default function JournalEntryDetail({ entry, db, company, onBack }) {
         <div className="journal-voucher-meta">
           <div><span>Voucher No.</span><strong>{entry.number || '—'}</strong></div>
           <div><span>Date</span><strong>{dateLabel(entry.date, company)}</strong></div>
+          <div><span>Ref No.</span><strong>{entry.refNo || '—'}</strong></div>
+          <div><span>Ref Date</span><strong>{dateLabel(entry.refDate, company)}</strong></div>
           {entry.backendEntryId ? <div><span>Ledger posting</span><strong>{entry.backendEntryId}</strong></div> : null}
         </div>
         <table className="journal-voucher-lines">

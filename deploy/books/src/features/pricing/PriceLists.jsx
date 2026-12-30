@@ -1,5 +1,7 @@
+import { contextMenuAnchor, dispatchRowAction } from '../../components/table/rowActionProps';
+import Popover from '../../components/ui/Popover';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Ban, CheckCircle2, Download, MoreVertical, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, Download, Plus, Tags, Trash2 } from 'lucide-react';
 import { PageHeader, EmptyState } from '../../components/ui/Primitives';
 import { Pagination, usePaged } from '../../components/list/ListPageParts';
 import DocumentListShell from '../../components/list/DocumentListShell';
@@ -63,6 +65,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
   const [perPage, setPerPage] = useState(10);
   const [openMenu, setOpenMenu] = useState(null);
   const menuRef = useRef(null);
+  const actionAnchorRef = useRef(null);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -74,8 +77,6 @@ export default function PriceLists({ db, setDb, currentCompany }) {
     if (!openMenu?.id) return undefined;
     const onMouseDown = (e) => {
       if (menuRef.current && menuRef.current.contains(e.target)) return;
-      const btn = e.target?.closest?.('[data-pl-menu-button]');
-      if (btn && String(btn.getAttribute('data-pl-menu-button')) === String(openMenu.id)) return;
       setOpenMenu(null);
     };
     const away = () => setOpenMenu(null);
@@ -338,13 +339,13 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                     <th scope="col">Created on</th>
                     <th scope="col">Status</th>
                     <th scope="col">Description</th>
-                    <th scope="col"><span className="sr-only">Actions</span></th>
+
                   </tr>
                 </thead>
                 <tbody className="ui-rows">
                   {pageRows.length === 0 ? (
                     <tr>
-                      <td colSpan="8">
+                      <td colSpan="7">
                         <EmptyState
                           icon={Tags}
                           kind="new"
@@ -373,12 +374,12 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                       const st = statusOf(p, today);
                       const pill = STATUS_PILL[st];
                       return (
-                        <tr key={p.id} className="ui-row">
+                        <tr key={p.id} className="ui-row" tabIndex={0} onContextMenu={event => dispatchRowAction(event, (row, rect) => { actionAnchorRef.current = contextMenuAnchor(row, rect); setOpenMenu({ id: p.id }); })} onKeyDown={event => dispatchRowAction(event, (row, rect) => { actionAnchorRef.current = contextMenuAnchor(row, rect); setOpenMenu({ id: p.id }); })}>
                           <td className="ui-td">
                             <button
                               type="button"
                               onClick={() => setEditingId(p.id)}
-                              className="ui-col-doc"
+                              className="ui-cell-ref"
                               style={{ background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer' }}
                             >
                               {p.name}
@@ -393,26 +394,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                           <td className="ui-td">{fmtDate(p.createdAt, currentCompany)}</td>
                           <td className="ui-td"><span className={pill.cls}>{pill.label}</span></td>
                           <td className="ui-td ui-subtle">{p.description || '—'}</td>
-                          <td className="ui-td text-right">
-                            <button
-                              type="button"
-                              data-pl-menu-button={p.id}
-                              onClick={(e) => {
-                                const r = e.currentTarget.getBoundingClientRect();
-                                setOpenMenu(
-                                  openMenu?.id === p.id
-                                    ? null
-                                    : { id: p.id, left: Math.max(8, r.right - 190), top: r.bottom + 6 }
-                                );
-                              }}
-                              className="ui-icon-btn ui-btn-sm !w-8"
-                              aria-haspopup="menu"
-                              aria-expanded={openMenu?.id === p.id}
-                              aria-label={`Actions for ${p.name}`}
-                            >
-                              <MoreVertical size={16} aria-hidden="true" />
-                            </button>
-                          </td>
+
                         </tr>
                       );
                     })
@@ -435,12 +417,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
         />
 
         {openMenu?.id ? (
-          <div
-            ref={menuRef}
-            className="fixed w-48 ui-surface border rounded-lg shadow-lg overflow-hidden"
-            style={{ left: openMenu.left, top: openMenu.top, zIndex: 'var(--z-popover)' }}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
+          <Popover anchorRef={actionAnchorRef} onClose={() => setOpenMenu(null)} minWidth={192}><div ref={menuRef}>
             <div className="py-1" role="menu">
               <button
                 type="button"
@@ -450,8 +427,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                   setOpenMenu(null);
                 }}
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-[rgb(var(--surface-sunken))]"
-              >
-                <Pencil size={16} aria-hidden="true" /> Edit
+              >Edit
               </button>
               {(() => {
                 const p = lists.find((x) => Number(x.id) === Number(openMenu.id));
@@ -482,11 +458,10 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                 }}
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-[rgb(var(--surface-sunken))]"
                 style={{ color: 'rgb(var(--neg))', borderTop: '1px solid rgb(var(--border))' }}
-              >
-                <Trash2 size={16} aria-hidden="true" /> Delete
+              >Delete
               </button>
             </div>
-          </div>
+          </div></Popover>
         ) : null}
 
         <Drawer

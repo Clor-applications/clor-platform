@@ -1,3 +1,4 @@
+import { documentTitle } from '../../utils/draftDocument';
 import { formatDateIn } from '../../utils/dates';
 import { getDocSettings } from '../../utils/docSettings';
 import React, { useMemo, useRef, useState } from 'react';
@@ -41,7 +42,7 @@ const ExpenseVoucherDoc = ({ expense, currentCompany, terms = '' }) => {
           {company?.address ? <div className="text-xs text-gray-500">{company.address}</div> : null}
         </div>
         <div className="text-right">
-          <div className="text-sm font-semibold">Expense Voucher</div>
+          <div className="text-sm font-semibold">{documentTitle(expense, 'Expense Voucher')}</div>
           <div className="text-xs text-gray-500">No: {expense?.number || '-'}</div>
           <div className="text-xs text-gray-500">Date: {formatDateIn(expense?.date, currentCompany) || '-'}</div>
           {expense?.status ? <div className="text-xs text-gray-500">Status: {expense.status}</div> : null}

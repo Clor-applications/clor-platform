@@ -183,6 +183,8 @@ describe('double-entry posting', () => {
         date: '2026-08-16',
         journalCode: 'JV',
         narration: 'Year-end adjustment',
+        refNo: 'JV-REFERENCE-41',
+        refDate: '2026-08-12',
         lines: [
           { ledgerAccountId: ar.id, debit: 500, description: 'raised on the customer' },
           { ledgerAccountId: sales.id, credit: 500 },
@@ -196,6 +198,9 @@ describe('double-entry posting', () => {
     const mine = listed.body.entries.find((e: any) => e.id === posted.body.entry.id);
     expect(mine.sourceDocType).toBe('MANUAL');
     expect(mine.narration).toBe('Year-end adjustment');
+    expect(mine.refNo).toBe('JV-REFERENCE-41');
+    expect(mine.refDate).toBe('2026-08-12');
+    expect(await prisma.journalEntry.findUnique({ where: { id: mine.id } })).toMatchObject({ refNo: 'JV-REFERENCE-41', refDate: '2026-08-12' });
     expect(String(mine.entryNo || '')).not.toBe('');
     const arLine = mine.lines.find((l: any) => l.ledgerAccount.controlKind === 'AR');
     expect(arLine.debit).toBe(500);
@@ -443,4 +448,25 @@ describe('account ledger drill-down', () => {
       .set(auth(B))
       .expect(404);
   });
+});
+
+
+it('keeps the explicit expense ledger on each expense posting line', async () => {
+  const { expensePostingLines } = await import('../services/ledger.js');
+  const lines = expensePostingLines({ subtotal: 150, total: 150, items: [{ ledgerAccountId: 'rent-ledger', taxableAmount: 100 }, { ledgerAccountId: 'travel-ledger', taxableAmount: 50 }] });
+  expect(lines.find(line => line.ledgerAccountId === 'rent-ledger')?.debit).toBe(100);
+  expect(lines.find(line => line.ledgerAccountId === 'travel-ledger')?.debit).toBe(50);
+  expect(lines.filter(line => line.controlKind === 'EXPENSES')).toHaveLength(0);
+  expect(lines.reduce((sum, line) => sum + (line.debit || 0) - (line.credit || 0), 0)).toBe(0);
+});
+
+it('paginates the complete permitted journal history without duplicates or cross-company rows',async()=>{
+ const first=await request(app).get(`/api/orgs/${A.orgId}/ledger/entries?limit=1&allBranches=true`).set(auth(A)).expect(200);
+ expect(first.body.entries).toHaveLength(1);
+ expect(first.body.nextCursor).toBeTruthy();
+ const second=await request(app).get(`/api/orgs/${A.orgId}/ledger/entries?limit=1&allBranches=true&cursor=${first.body.nextCursor}`).set(auth(A)).expect(200);
+ expect(second.body.entries).toHaveLength(1);
+ expect(second.body.entries[0].id).not.toBe(first.body.entries[0].id);
+ expect([...first.body.entries,...second.body.entries].every((entry:any)=>entry.orgId===A.orgId)).toBe(true);
+ expect(first.body.entries[0].lines[0]).toHaveProperty('partyId');
 });

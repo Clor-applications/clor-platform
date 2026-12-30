@@ -31,6 +31,8 @@ const chart = [
 const entry = {
   date: '2026-09-10T00:00:00.000Z',
   narration: 'September rent',
+  refNo: 'RENT-41',
+  refDate: '2026-09-01',
   lines: [
     { accountId: 12, debit: 25000, credit: 0, narration: 'rent for Sept' },
     { accountId: 34, debit: 0, credit: 25000 },
@@ -53,6 +55,8 @@ describe('posting a manual journal to the ledger', () => {
     expect(body.date).toBe('2026-09-10');
     expect(body.journalCode).toBe('JV');
     expect(body.narration).toBe('September rent');
+    expect(body.refNo).toBe('RENT-41');
+    expect(body.refDate).toBe('2026-09-01');
     expect(body.branchId).toBe('branch-1');
     expect(body.lines).toEqual([
       { ledgerAccountId: 'srv-rent', debit: 25000, credit: 0, description: 'rent for Sept' },
@@ -81,6 +85,12 @@ describe('posting a manual journal to the ledger', () => {
     expect(patch).toEqual({});
     expect(errors).toHaveBeenCalledTimes(1);
     expect(String(errors.mock.calls[0][0])).toMatch(/period is locked/);
+  });
+
+  it('stops a numbered journal save when allocation fails', async () => {
+    posted.mockRejectedValue(new Error('Number already used'));
+    const patch = await postJournalToLedger({ chartRows: chart, entry: { ...entry, requestedNumber: 'JE-1' } });
+    expect(patch).toEqual({ failed: true });
   });
 
   it('does not call the server when nobody is signed in', async () => {

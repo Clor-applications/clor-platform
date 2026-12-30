@@ -1,8 +1,10 @@
-import { useEffect } from 'react';
+import { formatNumber, getDecimalPlaces } from '../../utils/money';
+import { useEffect, useState } from 'react';
 import { Info, Search } from 'lucide-react';
 import PartyCodeSettingsButton from './PartyCodeSettingsButton';
 
 import { AddressTab, ContactsTab, FormRow } from './customerFormParts';
+import EntryAttachments from '../EntryAttachments';
 import { DocFormActions } from '../DocumentForm';
 import PopupSelect from './PopupSelect';
 import { TDS_NATURES, resolveRule, ruleReference } from '../../features/tds/ruleMaster';
@@ -43,6 +45,23 @@ import { partyCodeFormat } from '../../utils/masterCodes';
  * as whole class names rather than built from a number, because Tailwind reads
  * the source for the classes it keeps and never sees one that is concatenated.
  */
+function ProfileAmountInput({ company, value, onChange, min, ...props }) {
+  const [editing, setEditing] = useState(false);
+  const empty = value == null || value === '';
+  return <input {...props} className={props.className || "ui-input"}
+    type={editing ? 'number' : 'text'}
+    inputMode="decimal"
+    min={min}
+    step={10 ** -getDecimalPlaces(company)}
+    value={editing || empty ? value ?? '' : formatNumber(value, company, { minimumFractionDigits: getDecimalPlaces(company) })}
+    placeholder={formatNumber(0, company, { minimumFractionDigits: getDecimalPlaces(company) })}
+    onFocus={() => setEditing(true)}
+    onBlur={() => setEditing(false)}
+    onChange={onChange}
+    onInput={event => event.currentTarget.setCustomValidity(min != null && event.currentTarget.value !== '' && Number(event.currentTarget.value) < min ? 'Enter a non-negative amount.' : '')}
+  />;
+}
+
 const LEFT_ROWS = {
   /*
    * The GSTIN sits beside the registration type that asks for it, in the
@@ -120,6 +139,7 @@ export function PartyFormLayout({
   const multiCurrencyEnabled = isEnabled('multiCurrency');
   const gstEnabled = isCompanyGstEnabled(currentCompany);
   const { options: currencyOptions } = useEnabledCurrencies({ currency: baseCurrency });
+  const [attachmentDraftKey] = useState(() => crypto.randomUUID());
   const rows = gstEnabled && formData.gstRegistration === 'Registered' ? LEFT_ROWS.withGstin : LEFT_ROWS.withoutGstin;
   const requiresOpeningLocation = multiBranchEnabled && Number(formData.openingBalance || 0) !== 0;
   const requiresExchangeRate = multiCurrencyEnabled && String(formData.currency || '').toUpperCase() !== String(baseCurrency || 'INR').toUpperCase();
@@ -131,20 +151,21 @@ export function PartyFormLayout({
   }, [multiCurrencyEnabled, baseCurrency, setFormData]);
 
   return (
-    <div className="party-form-layout space-y-6">
+    <div className={`party-form-layout ${isEdit ? 'customer-edit-sizing' : ''} ${isEdit ? 'party-detail-page party-edit-page space-y-2' : 'space-y-6'}`}>
         <DocFormActions
-          attachmentTarget={{ entityType: cfg.noun === 'Vendor' ? 'vendor' : 'customer', entityId: partyId, branchId: '*' }}
+          inlineAttachmentDraftKey={attachmentDraftKey}
           ownCard
           sticky
-          title={isEdit ? `Edit ${cfg.noun}` : `New ${cfg.noun}`}
-          subtitle={subtitle}
+          title={isEdit && subtitle ? subtitle : isEdit ? `Edit ${cfg.noun}` : `New ${cfg.noun}`}
+          titleClassName={isEdit ? 'party-name-heading' : undefined}
+          subtitle={isEdit ? '' : subtitle}
           onBack={onClose}
           backLabel="Back"
           secondaryLabel="Cancel"
           onSecondary={onClose}
           primaryLabel={isEdit ? 'Save changes' : 'Save'}
           primaryType="submit"
-          menu={[
+          menu={isEdit ? (onDuplicate ? [{ key: "duplicate", label: "Duplicate this " + codeKind, onSelect: onDuplicate }] : []) : [
             {
               key: 'saveAndNew',
               label: 'Save and add another',
@@ -166,13 +187,12 @@ export function PartyFormLayout({
         />
 
         <section className="party-basic-card ui-card p-5 sm:p-6">
-          <h3 className="party-section-title ui-t-sec">Basic Details</h3>
-          <p className="party-section-copy ui-caption mt-0.5">Enter the primary information about your {cfg.noun.toLowerCase()}.</p>
+          <p className="ui-caption mb-3">Enter the primary information about your {codeKind}.</p>
 
-          {cfg.noun === 'Customer' && isEdit ? (
-            <FormRow className="mt-5" label="Customer Status" hint="Inactive customers keep their history but cannot be selected on new transactions.">
+          {isEdit ? (
+            <FormRow className="party-edit-status mt-2" label={`${cfg.noun} Status`} hint={`Inactive ${codeKind}s keep their history but cannot be selected on new transactions.`}>
               <PopupSelect
-                ariaLabel="Customer Status"
+                ariaLabel={`${cfg.noun} Status`}
                 label={null}
                 value={formData.isActive === false ? 'inactive' : 'active'}
                 alwaysSearch
@@ -180,8 +200,8 @@ export function PartyFormLayout({
                 onChange={async (value) => {
                   if (value === 'inactive' && formData.isActive !== false) {
                     const confirmed = await confirmDialog({
-                      title: 'Make this customer inactive?',
-                      message: 'You will not be able to create invoices, orders, receipts or any other new entries for this customer. Existing transactions and reports will remain available.',
+                      title: `Make this ${codeKind} inactive?`,
+                      message: `Existing transactions and reports will remain available. This ${codeKind} cannot be selected for new entries.`,
                       confirmLabel: 'Make inactive',
                       tone: 'danger',
                     });
@@ -215,7 +235,7 @@ export function PartyFormLayout({
           <div className="party-basic-grid mt-5 grid gap-x-14 gap-y-4 lg:grid-cols-2">
 
           {gstEnabled ? <FormRow className="lg:col-start-1 lg:row-start-1" label="GST" hint="Decides whether a GSTIN is required, and whether input credit can be claimed on what you buy from them.">
-            <div className="flex items-center gap-6 pt-1.5">
+            <div className="flex min-h-9 items-center gap-5">
               {[
                 { v: 'Registered', l: 'Registered' },
                 { v: 'Unregistered', l: 'Unregistered' },
@@ -284,53 +304,28 @@ export function PartyFormLayout({
           <FormRow className={rows.opening} label="Opening Balance" htmlFor="party-opening-balance" hint={cfg.openingBalanceHint}>
             {/* The symbol sits in the field rather than in the label: a column
                 of money the eye reads as money before it reads the number. */}
-            <div className={cfg.noun === 'Customer' ? 'customer-opening-inline flex items-center gap-3' : ''}>
-              <div className="ui-money-centred customer-opening-amount">
-                <span className="ui-money-symbol pointer-events-none">₹</span>
-                <input
+            <div className="customer-opening-inline flex items-center gap-3">
+              <div className="customer-opening-amount flex items-center gap-1">
+                <span aria-hidden="true">₹</span>
+                <ProfileAmountInput company={currentCompany}
                   id="party-opening-balance"
-                  type="number"
-                  step="0.01"
                   value={formData.openingBalance}
                   onChange={(e) => setFormData((p) => ({ ...p, openingBalance: e.target.value }))}
                   className="ui-input ui-money"
-                  placeholder="0.00"
                 />
               </div>
-              {cfg.noun === 'Customer' ? (
                 <div className="flex shrink-0 items-center gap-3">
                   {['Dr', 'Cr'].map((value) => (
                     <label key={value} className="inline-flex cursor-pointer items-center gap-1.5 text-sm">
                       <input type="radio" name="openingBalanceType" className="ui-radio" checked={formData.openingBalanceType === value} onChange={() => setFormData((previous) => ({ ...previous, openingBalanceType: value }))} />
-                      {value}
+                      {value}{value === "Cr" && codeKind === "vendor" ? " (Default)" : ""}
                     </label>
                   ))}
                 </div>
-              ) : null}
             </div>
           </FormRow>
 
-          {cfg.noun !== 'Customer' ? <FormRow className={rows.type} label="Balance Type" hint={cfg.openingHint}>
-            {/* Under the balance it qualifies. On the other side of the card
-                it was three columns away from the number it describes. */}
-            <div className="flex items-center gap-6 pt-1.5">
-              {[
-                { v: 'Dr', l: cfg.defaultBalanceType === 'Dr' ? 'Dr (Default)' : 'Dr' },
-                { v: 'Cr', l: cfg.defaultBalanceType === 'Cr' ? 'Cr (Default)' : 'Cr' },
-              ].map((o) => (
-                <label key={o.v} className="inline-flex cursor-pointer items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="openingBalanceType"
-                    className="ui-radio"
-                    checked={formData.openingBalanceType === o.v}
-                    onChange={() => setFormData((p) => ({ ...p, openingBalanceType: o.v }))}
-                  />
-                  {o.l}
-                </label>
-              ))}
-            </div>
-          </FormRow> : null}
+
 
             {/*
               Both halves are the same shape — a name beside its control — and
@@ -355,7 +350,7 @@ export function PartyFormLayout({
                 />
               </FormRow>
 
-              {multiCurrencyEnabled ? <FormRow className={rows.currency} label="Currency" hint={cfg.currencyHint}>
+              {multiCurrencyEnabled ? <FormRow className={`${rows.currency} party-edit-currency`} label="Currency" hint={cfg.currencyHint}>
                 <PopupSelect
                   label={null}
                   ariaLabel="Currency"
@@ -363,7 +358,8 @@ export function PartyFormLayout({
                   alwaysSearch
                   value={formData.currency}
                   onChange={(v) => setFormData((p) => ({ ...p, currency: v }))}
-                  options={currencyOptions}
+                  icon={null}
+                  options={currencyOptions.map(option => ({ ...option, label: option.value }))}
                   placeholder="Select currency"
                 />
               </FormRow> : null}
@@ -413,7 +409,7 @@ export function PartyFormLayout({
         </section>
 
         <section className="party-tabs-card ui-card p-5 sm:p-6">
-        <div className="ui-tabs" role="tablist" aria-label={`${cfg.noun} details`}>
+        <div className={isEdit ? "party-section-tabs" : "ui-tabs"} role="tablist" aria-label={`${cfg.noun} details`}>
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -421,7 +417,7 @@ export function PartyFormLayout({
               role="tab"
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`ui-tab ${tab === t.key ? 'is-active' : ''}`}
+              className={isEdit ? `ui-btn ${tab === t.key ? 'ui-btn-primary' : 'ui-btn-ghost'}` : `ui-tab ${tab === t.key ? 'is-active' : ''}`}
             >
               {t.label}
             </button>
@@ -429,6 +425,9 @@ export function PartyFormLayout({
         </div>
 
         <div className={`party-tab-body party-tab-${tab} min-h-0 flex-1 pt-5`}>
+          {tab === 'credit' && <p className="ui-caption mb-3">Set credit terms and limits for this {codeKind}.</p>}
+          {tab === 'statutory' && <p className="ui-caption mb-3">Tax and regulatory information for this {codeKind}.</p>}
+          {tab === 'others' && <p className="ui-caption mb-3">Additional settings for this {codeKind}.</p>}
           {tab === 'address' ? (
             <AddressTab
               rows={addressRows}
@@ -444,9 +443,6 @@ export function PartyFormLayout({
 
           {tab === 'contacts' ? (
             <ContactsTab
-              /* Whose people these are follows the party, or the vendor form
-                 says "the people at this customer". */
-              caption={`The people at this ${cfg.noun.toLowerCase()}. The one marked primary is who a reminder is addressed to.`}
               rows={formData.contacts}
               onChange={updateContactRow}
               onAdd={addContactRow}
@@ -457,10 +453,6 @@ export function PartyFormLayout({
 
           {tab === 'credit' ? (
             <section className="space-y-4">
-              <div>
-                <h4 className="party-section-title ui-t-sec">Credit Details</h4>
-                <p className="party-section-copy ui-caption mt-0.5">Set credit terms and limits for this {cfg.noun.toLowerCase()}.</p>
-              </div>
 
             {/*
               Two columns that each hold a pair: what the terms are on the left,
@@ -516,15 +508,12 @@ export function PartyFormLayout({
                 <div>
                   <label className="ui-label" htmlFor="cust-credit-limit">Credit Limit</label>
                   <div className="relative">
-                    <span className="ui-subtle pointer-events-none absolute inset-y-0 start-3 flex items-center text-sm">₹</span>
-                    <input
+                    <ProfileAmountInput company={currentCompany}
                       id="cust-credit-limit"
-                      type="number"
                       min="0"
                       value={formData.creditLimit}
                       onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
-                      className="ui-input ui-money w-full ps-7"
-                      placeholder="0.00"
+                      className="ui-input ui-money w-full"
                     />
                   </div>
                   <p className="ui-caption mt-1">Maximum outstanding amount allowed.</p>
@@ -553,10 +542,6 @@ export function PartyFormLayout({
 
           {tab === 'statutory' ? (
             <section className="space-y-4">
-              <div>
-                <h4 className="party-section-title ui-t-sec">Statutory Details</h4>
-                <p className="party-section-copy ui-caption mt-0.5">Tax and regulatory information for this {cfg.noun.toLowerCase()}.</p>
-              </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               {/*
@@ -820,12 +805,10 @@ export function PartyFormLayout({
                         />
                       </div>
                       <div>
-                        <label className="ui-label" htmlFor="party-tds-cert-limit">Certificate limit (₹)</label>
-                        <input
+                        <label className="ui-label" htmlFor="party-tds-cert-limit">Certificate limit</label>
+                        <ProfileAmountInput company={currentCompany}
                           id="party-tds-cert-limit"
-                          type="number"
                           min="0"
-                          step="0.01"
                           className="ui-input ui-money w-full"
                           value={formData.tdsCertificate?.limit ?? ''}
                           onChange={(e) =>
@@ -909,12 +892,9 @@ export function PartyFormLayout({
             </section>
           ) : null}
 
+          {tab === 'attachment' && <EntryAttachments namedFiles entityType={codeKind} entityId={partyId} branchId="*" draftKey={attachmentDraftKey} />}
           {tab === 'others' ? (
             <section className="space-y-4">
-              <div>
-                <h4 className="party-section-title ui-t-sec">Others</h4>
-                <p className="party-section-copy ui-caption mt-0.5">Additional settings for this {cfg.noun.toLowerCase()}.</p>
-              </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               {/*

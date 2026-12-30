@@ -26,7 +26,8 @@ const MODULES = [
   { docType: 'DEBIT_NOTE',  label: 'Debit Note' },
   { docType: 'EXPENSE',     label: 'Expense' },
   { docType: 'JOURNAL',     label: 'Journal' },
-  { docType: 'PAYMENT',     label: 'Cash & Bank' },
+  { docType: 'PAYMENT',     label: 'Payment' },
+  { docType: 'RECEIPT',     label: 'Receipt' },
 ];
 
 const labelForDocType = (dt) => MODULES.find((m) => m.docType === dt)?.label || dt || '—';
@@ -635,7 +636,7 @@ export default function ApprovalConfig({ canEdit = true }) {
             <span>
               <span className="font-medium block">Allow self-approval</span>
               <span className="text-xs" style={{ color: 'rgb(var(--muted))' }}>
-                A creator who holds the approver role may approve their own request.
+                The company owner and assigned approvers can approve their own requests. Each level still requires a decision.
               </span>
             </span>
           </label>

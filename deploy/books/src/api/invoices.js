@@ -1,3 +1,4 @@
+import { locationOptions } from './locationSeries';
 import { apiFetch } from './http';
 import { notify } from '../components/ui/notify';
 
@@ -21,6 +22,7 @@ export async function createInvoiceApi(payload) {
     const data = await apiFetch(`/orgs/${orgId}/invoices`, {
       method: 'POST',
       body: payload,
+      ...locationOptions(payload.branchId),
     });
     if (data?.approval?.required) {
       notify.info('Invoice submitted for approval — it will post once approved.');

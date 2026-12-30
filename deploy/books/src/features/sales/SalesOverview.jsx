@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -147,9 +147,10 @@ const SalesOverview = ({
   const grain = grainChoice.value || defaultGrainFor(period);
   const setGrain = (v) => setGrainChoice({ period: periodKey, value: v });
 
-  const [selectedBranchIds, setSelectedBranchIds] = useState(() => {
+  const storageKey = `salesOverview.locations.${currentCompany?.id}`;
+  const [savedBranchIds, setSelectedBranchIds] = useState(() => {
     try {
-      const raw = String(localStorage.getItem('dashboardBranchIds') || '').trim();
+      const raw = String(localStorage.getItem(storageKey) || '').trim();
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed.map((x) => normalizeId(x)).filter(Boolean) : [];
@@ -157,7 +158,7 @@ const SalesOverview = ({
       return [];
     }
   });
-  const [pendingBranchIds, setPendingBranchIds] = useState(() => selectedBranchIds);
+
 
   const branchesSorted = useMemo(
     () =>
@@ -167,20 +168,14 @@ const SalesOverview = ({
     [branches]
   );
 
-  useEffect(() => {
-    if (!branchesSorted.length || selectedBranchIds.length) return;
-    const id = normalizeId(branchesSorted[0]?.id);
-    if (!id) return;
-    setSelectedBranchIds([id]);
-    setPendingBranchIds([id]);
-    localStorage.setItem('dashboardBranchIds', JSON.stringify([id]));
-  }, [branchesSorted, selectedBranchIds.length]);
-
   const branchById = useMemo(() => {
     const map = new Map();
     for (const b of Array.isArray(branches) ? branches : []) map.set(normalizeId(b?.id), b);
     return map;
   }, [branches]);
+
+  const selectedBranchIds = useMemo(() => savedBranchIds.filter(id => branchById.has(id)), [savedBranchIds, branchById]);
+  const [pendingBranchIds, setPendingBranchIds] = useState(selectedBranchIds);
 
   const warehouseById = useMemo(() => {
     const map = new Map();
@@ -209,7 +204,7 @@ const SalesOverview = ({
   const allInvoices = useMemo(
     () =>
       (Array.isArray(db?.invoices) ? db.invoices : [])
-        .filter((i) => i.companyId === currentCompany?.id)
+        .filter((i) => String(i.companyId) === String(currentCompany?.id))
         .filter(docBranchAllowed),
     [db?.invoices, currentCompany?.id, docBranchAllowed]
   );
@@ -217,7 +212,7 @@ const SalesOverview = ({
   const allCreditNotes = useMemo(
     () =>
       (Array.isArray(db?.creditNotes) ? db.creditNotes : [])
-        .filter((c) => c.companyId === currentCompany?.id)
+        .filter((c) => String(c.companyId) === String(currentCompany?.id))
         .filter(docBranchAllowed),
     [db?.creditNotes, currentCompany?.id, docBranchAllowed]
   );
@@ -813,7 +808,10 @@ const SalesOverview = ({
                 ) : branchesSorted.length === 0 ? (
                   <div className="px-4 py-10 text-center ui-muted">No locations</div>
                 ) : (
-                  branchesSorted.map((b) => {
+                  <><label className="flex items-center gap-3 px-4 py-3">
+                    <input type="checkbox" className="ui-checkbox" checked={!pendingBranchIds.length} onChange={() => setPendingBranchIds([])} />
+                    All locations
+                  </label>{branchesSorted.map((b) => {
                     const id = normalizeId(b?.id);
                     const checked = pendingBranchIds.length > 0 && pendingBranchIds.includes(id);
                     return (
@@ -826,7 +824,7 @@ const SalesOverview = ({
                             setPendingBranchIds((prev) => {
                               const next = new Set(Array.isArray(prev) ? prev : []);
                               if (e.target.checked) next.add(id);
-                              else if (next.size > 1) next.delete(id);
+                              else next.delete(id);
                               return Array.from(next);
                             })
                           }
@@ -837,7 +835,7 @@ const SalesOverview = ({
                         </div>
                       </label>
                     );
-                  })
+                  })}</>
                 )}
               </div>
             </div>
@@ -854,7 +852,7 @@ const SalesOverview = ({
                     .filter(Boolean);
                   setSelectedBranchIds(next);
                   try {
-                    localStorage.setItem('dashboardBranchIds', JSON.stringify(next));
+                    localStorage.setItem(storageKey, JSON.stringify(next));
                   } catch {
                     // A browser that refuses storage still filters this session.
                   }
@@ -872,4 +870,6 @@ const SalesOverview = ({
   );
 };
 
-export default SalesOverview;
+export default function CompanySalesOverview(props) {
+  return <SalesOverview key={props.currentCompany?.id} {...props} />;
+}

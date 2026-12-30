@@ -261,7 +261,7 @@ const toNumber = (v: number | string | { toString(): string } | null | undefined
   return Number.isFinite(n) ? n : 0;
 };
 
-const normalizeInvoiceResponse = (row: any) => {
+export const normalizeInvoiceResponse = (row: any) => {
   let items: any[] = [];
   try {
     const parsed = JSON.parse(String(row?.itemsJson || '[]'));

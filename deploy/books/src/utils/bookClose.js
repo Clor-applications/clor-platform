@@ -22,13 +22,13 @@ const asDate = (v) => String(v || '').slice(0, 10);
 
 /** The company's close date, or '' when the books are open. */
 export const closedUpto = (db, companyId) => {
-  return (db?.fyLocks || []).filter((l) => Number(l?.companyId) === Number(companyId)).map((l) => asDate(l.upTo)).filter(Boolean).sort().pop() || '';
+  return (db?.fyLocks || []).filter((l) => String(l?.companyId) === String(companyId)).map((l) => asDate(l.upTo)).filter(Boolean).sort().pop() || '';
 };
 
 /** The cutoff for the financial year containing this date. */
 export const financialYearLockThrough = (db, companyId, date) => {
   const year = fyNameFor(date);
-  const lock = (db?.fyLocks || []).find((l) => Number(l?.companyId) === Number(companyId) && (l.fyName || fyNameFor(l.upTo)) === year);
+  const lock = (db?.fyLocks || []).find((l) => String(l?.companyId) === String(companyId) && (l.fyName || fyNameFor(l.upTo)) === year);
   return lock ? asDate(lock.upTo) : '';
 };
 

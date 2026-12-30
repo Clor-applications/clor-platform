@@ -166,7 +166,7 @@ export const buildVendorPayment = async ({
     mode: 'Bank',
     backendPaymentId: posted?.id ? String(posted.id) : undefined,
     ledgerAccountId: String(ledgerAccountId || '').trim() || undefined,
-    number: String(number || '').trim() || `PAY-${nextLocalId}`,
+    number: posted?.number || String(number || '').trim() || `PAY-${nextLocalId}`,
     netCash: total,
     notes,
     createdAt: new Date().toISOString(),
@@ -249,7 +249,6 @@ export const buildCustomerReceipt = async ({
     const invoiceById = new Map(safeArray(db.invoices).map((i) => [Number(i.id), i]));
     posted = await createPayment({
       direction: 'RECEIPT',
-      number: String(number || '').trim() || undefined,
       date,
       partyType: 'CUSTOMER',
       partyId: customer?.backendPartyId ? String(customer.backendPartyId) : null,

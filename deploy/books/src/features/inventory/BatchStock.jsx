@@ -4,6 +4,7 @@ import { EmptyState, StatusPill, TableTotals } from '../../components/ui/Primiti
 import DocumentListShell from '../../components/list/DocumentListShell';
 import { useListSearch } from '../../components/ListToolbar';
 import { batchStockRows } from '../../utils/batches';
+import { formatDateIn } from '../../utils/dates';
 import { DocDate } from '../../components/docs';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 
@@ -176,7 +177,7 @@ export default function BatchStock({ db, currentCompany }) {
                   <td className="ui-col-id ui-mono">{b.batchNo}</td>
                   <td className="ui-col-date"><DocDate company={currentCompany} value={b.mfgDate} /></td>
                   <td className="ui-col-date">
-                    {b.expiryDate || '—'}
+                    {formatDateIn(b.expiryDate, currentCompany) || '—'}
                     {b.days != null ? <span className="ui-caption block">{b.days < 0 ? `${-b.days}d ago` : `in ${b.days}d`}</span> : null}
                   </td>
                   <td className="ui-col-amount ui-mono">{b.qtyIn}</td>

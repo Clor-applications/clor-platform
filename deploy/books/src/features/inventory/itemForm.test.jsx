@@ -112,7 +112,8 @@ describe('where the opening stock goes', () => {
     fireEvent.change(screen.getByLabelText('Reorder level'), { target: { value: '4' } });
     fireEvent.submit(screen.getByLabelText(/^Item Name/).closest('form'));
     await waitFor(() => expect(setDb).toHaveBeenCalledTimes(1));
-    expect(setDb.mock.calls[0][0].items[0]).toMatchObject({
+    const change = setDb.mock.calls[0][0];
+    expect((typeof change === 'function' ? change({ ...db, items: [item] }) : change).items[0]).toMatchObject({
       reorderLevel: 4, category: 'Beverages', openingQty: 10, openingRate: 12.5, openingWarehouseId: '9',
     });
   });

@@ -1,7 +1,8 @@
+import ItemTransactionPage from './ItemTransactionPage';
 import React, { useMemo, useRef, useState } from 'react';
 import { notify } from '../../components/ui/notify';
 
-import { AlertTriangle, Boxes, Download, Package, PackageCheck, PackageX, Printer, Settings2, Share2 } from 'lucide-react';
+import { AlertTriangle, Boxes, Package, PackageCheck, PackageX, Settings2 } from 'lucide-react';
 
 import { formatNumber, round2 } from '../../utils/money';
 import { EmptyState, TableTotals } from '../../components/ui/Primitives';
@@ -10,93 +11,11 @@ import Popover from '../../components/ui/Popover';
 import Drawer from '../../components/ui/Drawer';
 import { ColumnHeader, useColumnFilters } from '../../components/ColumnFilters';
 import { useListSearch } from '../../components/ListToolbar';
-import { buildItemStockLedger, computeInventorySummaryByItemId, isStockItem } from '../../utils/inventory';
-import { DocDate } from '../../components/docs';
-import { csvSafeValue } from '../../utils/csv';
+import { computeInventorySummaryByItemId, isStockItem } from '../../utils/inventory';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 import { latestPurchaseRate } from '../../utils/pricing';
 
 const safeArray = (v) => (Array.isArray(v) ? v : []);
-
-const escapeHtml = (v) =>
-  String(v ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
-
-/**
- * One way to put a table on paper.
- *
- * Export PDF and Print are the same document; the only difference is which
- * word the person clicked. Keeping one builder means the printed page and the
- * PDF can never drift apart.
- */
-const printableDocument = ({ title, subtitle, head, rows }) => `<!doctype html>
-  <html>
-    <head>
-      <meta charset="utf-8" />
-      <title>${escapeHtml(title)}</title>
-      <style>
-        body { font-family: Arial, sans-serif; padding: 16px; color: #111; }
-        h1 { font-size: 18px; margin: 0 0 4px 0; }
-        .sub { color: #555; font-size: 12px; margin: 0 0 12px 0; }
-        table { border-collapse: collapse; width: 100%; font-size: 12px; }
-        th, td { border: 1px solid #ddd; padding: 6px; }
-        th { background: #f5f5f5; text-align: left; }
-        td.num, th.num { text-align: right; }
-      </style>
-    </head>
-    <body>
-      <h1>${escapeHtml(title)}</h1>
-      <div class="sub">${escapeHtml(subtitle)}</div>
-      <table>
-        <thead><tr>${head.map((h) => `<th class="${h.num ? 'num' : ''}">${escapeHtml(h.label)}</th>`).join('')}</tr></thead>
-        <tbody>
-          ${rows
-            .map(
-              (r) =>
-                `<tr>${r
-                  .map((cell, i) => `<td class="${head[i]?.num ? 'num' : ''}">${escapeHtml(cell)}</td>`)
-                  .join('')}</tr>`
-            )
-            .join('')}
-        </tbody>
-      </table>
-    </body>
-  </html>`;
-
-const openPrintWindow = (html) => {
-  const w = window.open('', '_blank');
-  if (!w) {
-    notify.error('Popup blocked. Allow popups for this site to print or export a PDF.');
-    return false;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
-  w.focus();
-  w.print();
-  return true;
-};
-
-const downloadCsv = (filename, rows) => {
-  const escape = (v) => {
-    // csvSafeValue first: a quoted field is still a formula once the
-    // spreadsheet strips the quotes.
-    const s = csvSafeValue(v);
-    return s.includes(',') || s.includes('\n') || s.includes('"') ? `"${s.replaceAll('"', '""')}"` : s;
-  };
-  const csv = rows.map((r) => r.map(escape).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-};
 
 /**
  * The period, as a period rather than two dates.
@@ -146,152 +65,6 @@ const periodRange = (id, company) => {
   return { from: '', to: '' };
 };
 
-const ItemLedgerView = ({ db, currentCompany, itemId, fromDate, toDate, warehouseIds, warehouseName = '' }) => {
-  const companyId = currentCompany.id;
-
-  const ledger = useMemo(
-    () => buildItemStockLedger({ db, companyId, itemId, fromDate, toDate, warehouseIds }),
-    [db, companyId, itemId, fromDate, toDate, warehouseIds]
-  );
-
-  if (!ledger.item) {
-    return <div className="ui-muted">Item not found</div>;
-  }
-
-  const unit = String(ledger.item.unit || '').trim();
-  const title = `Stock ledger — ${ledger.item.name}`;
-  const subtitle = `Period: ${fromDate || 'Start'} to ${toDate || 'End'}${
-    warehouseName ? ` · ${warehouseName}` : ''
-  } · Opening ${ledger.openingQty}${unit ? ` ${unit}` : ''}`;
-
-  const HEAD = [
-    { label: 'Date' },
-    { label: 'Voucher' },
-    { label: 'Number' },
-    { label: 'In', num: true },
-    { label: 'Out', num: true },
-    { label: 'Balance', num: true },
-  ];
-
-  const bodyRows = ledger.rows.map((r) => [
-    r.date || '',
-    String(r.voucherType || ''),
-    r.voucherNumber || '',
-    r.qtyIn || '',
-    r.qtyOut || '',
-    r.balanceQty,
-  ]);
-
-  const paper = () => printableDocument({ title, subtitle, head: HEAD, rows: bodyRows });
-
-  const onPrint = () => openPrintWindow(paper());
-  const onExportPdf = () => openPrintWindow(paper());
-  const onExportExcel = () =>
-    downloadCsv(
-      `stock_ledger_${String(ledger.item.code || ledger.item.name || 'item').replace(/[^A-Za-z0-9_-]+/g, '_')}.csv`,
-      [HEAD.map((h) => h.label), ...bodyRows]
-    );
-
-  /**
-   * Share hands over the movements as text.
-   *
-   * The device sheet where there is one; otherwise the clipboard, which is
-   * what every desktop browser can actually do. Silently doing nothing is the
-   * one option not on the table.
-   */
-  const onShare = async () => {
-    const text = [
-      title,
-      subtitle,
-      '',
-      ...bodyRows.map((r) => r.join('\t')),
-    ].join('\n');
-    try {
-      if (navigator.share) {
-        await navigator.share({ title, text });
-        return;
-      }
-      await navigator.clipboard.writeText(text);
-      notify.success('Stock ledger copied to the clipboard.');
-    } catch (err) {
-      if (String(err?.name) === 'AbortError') return;
-      notify.error('Could not share this ledger.');
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid grid-cols-2 gap-4 text-sm min-w-0">
-          <div>
-            <div className="ui-muted">Item</div>
-            <div className="font-medium">{ledger.item.name}</div>
-          </div>
-          <div>
-            <div className="ui-muted">Opening Qty</div>
-            <div className="font-medium">
-              {ledger.openingQty} {unit}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button type="button" onClick={onShare} className="ui-btn ui-btn-secondary ui-btn-sm">
-            <Share2 size={14} aria-hidden="true" /> Share
-          </button>
-          <button type="button" onClick={onPrint} className="ui-btn ui-btn-secondary ui-btn-sm">
-            <Printer size={14} aria-hidden="true" /> Print
-          </button>
-          <button type="button" onClick={onExportPdf} className="ui-btn ui-btn-secondary ui-btn-sm">
-            <Download size={14} aria-hidden="true" /> PDF
-          </button>
-          <button type="button" onClick={onExportExcel} className="ui-btn ui-btn-secondary ui-btn-sm">
-            <Download size={14} aria-hidden="true" /> Excel
-          </button>
-        </div>
-      </div>
-
-      <div className="ui-surface rounded-xl shadow-sm overflow-hidden border">
-        <table className="ui-table w-full">
-          <thead className="ui-sunken border-b">
-            <tr>
-              <th className="ui-th">Date</th>
-              <th className="ui-th">Voucher</th>
-              <th className="ui-th">Number</th>
-              <th className="ui-th ui-num">In</th>
-              <th className="ui-th ui-num">Out</th>
-              <th className="ui-th ui-num">Balance</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {ledger.rows.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-10 text-center ui-muted">
-                  No movements
-                </td>
-              </tr>
-            ) : (
-              ledger.rows.map((r, idx) => (
-                <tr key={idx} className="ui-hover-sunken">
-                  <td className="ui-col-date px-4 py-3"><DocDate company={currentCompany} value={r.date} /></td>
-                  <td className="ui-col-id px-4 py-3">
-                    <div>{String(r.voucherType || '')}</div>
-                    {r.voucherNote ? <div className="text-xs ui-muted">{String(r.voucherNote)}</div> : null}
-                  </td>
-                  <td className="ui-col-meta px-4 py-3">{r.voucherNumber || '-'}</td>
-                  <td className="ui-col-meta px-4 py-3 text-right">{r.qtyIn ? r.qtyIn : '-'}</td>
-                  <td className="ui-col-meta px-4 py-3 text-right">{r.qtyOut ? r.qtyOut : '-'}</td>
-                  <td className="ui-col-meta px-4 py-3 text-right font-medium">{r.balanceQty}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-};
-
 const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = [], onOpenItems = null }) => {
   const companyId = currentCompany.id;
   const savedConfig = currentCompany.inventoryConfig || {};
@@ -323,11 +96,15 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
     notify.success('Inventory configuration saved.');
   };
 
+  const [selectedItemId, setSelectedItemId] = useState(null);
   const [viewMode, setViewMode] = useState('qty');
   const [period, setPeriod] = useState('last30');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
-  const [customPeriodOpen, setCustomPeriodOpen] = useState(false);
+  const [customPeriodDraft, setCustomPeriodDraft] = useState(null);
+  const periodRef = useRef(null);
+  const openCustomPeriod = () => setCustomPeriodDraft({ from: customFrom, to: customTo });
+  const closeCustomPeriod = () => setCustomPeriodDraft(null);
   const [branchIds, setBranchIds] = useState([]);
   const [warehouseIds, setWarehouseIds] = useState([]);
   const [locationPicker, setLocationPicker] = useState('');
@@ -417,20 +194,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
     [itemSearch.filtered, colFilters, summaryByItemId, viewMode, showTransferColumns, valuationMethod]
   );
 
-  const openLedger = (item) => {
-    openModal(
-      <ItemLedgerView
-        db={db}
-        currentCompany={currentCompany}
-        itemId={item.id}
-        fromDate={fromDate}
-        toDate={toDate}
-        warehouseIds={warehouseFilterIds}
-        warehouseName={selectedWarehouseIds.length === 1 ? availableWarehouses.find((w) => String(w.id) === selectedWarehouseIds[0])?.name : ''}
-      />,
-      { title: 'Stock Ledger', maxWidthClass: 'max-w-5xl' }
-    );
-  };
+  const openLedger = (item) => setSelectedItemId(item.id);
 
   /*
    * The rows behind every export, built once.
@@ -532,6 +296,8 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
   })();
   const wholeMoney = (value) => `₹${formatNumber(Math.round(Number(value || 0)), currentCompany, { maximumFractionDigits: 0 })}`;
 
+  if (selectedItemId !== null) return <ItemTransactionPage key={selectedItemId} setDb={setDb} openModal={openModal} db={{ ...db, warehouses: warehouseOptions }} currentCompany={currentCompany} itemId={selectedItemId} warehouseIds={warehouseFilterIds} scopeLabel={[selectedBranchIds.length ? branchOptions.filter(branch => selectedBranchIds.includes(String(branch.id))).map(branch => branch.name || branch.branchName).join(', ') : 'All locations', selectedWarehouseIds.length ? availableWarehouses.filter(warehouse => selectedWarehouseIds.includes(String(warehouse.id))).map(warehouse => warehouse.name).join(', ') : 'All warehouses'].join(' · ')} onBack={() => setSelectedItemId(null)} />;
+
   return (
     <DocumentListShell
       entity="inventory"
@@ -620,11 +386,12 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
             <label className="ui-label !mb-0 whitespace-nowrap" htmlFor="inv-period">Period</label>
             <select
               id="inv-period"
-              value={period}
+              ref={periodRef}
+              value={customPeriodDraft ? 'custom' : period}
               onChange={(e) => {
                 const next = e.target.value;
-                setPeriod(next);
-                setCustomPeriodOpen(next === 'custom');
+                if (next === 'custom') openCustomPeriod();
+                else { setPeriod(next); closeCustomPeriod(); }
               }}
               className="ui-select ui-ctl-compact px-2 text-xs"
             >
@@ -634,15 +401,28 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
                 </option>
               ))}
             </select>
+            {period === 'custom' && <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={openCustomPeriod}>Edit dates</button>}
           </div>
-
-          {customPeriodOpen ? (
-            <div className="absolute start-0 top-[calc(100%+0.4rem)] z-30 grid w-80 grid-cols-2 gap-2 rounded-lg border ui-border-c bg-[rgb(var(--surface))] p-3 shadow-xl">
-              <label className="ui-label">From<input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="ui-input mt-1 w-full text-xs" /></label>
-              <label className="ui-label">To<input type="date" min={customFrom || undefined} value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="ui-input mt-1 w-full text-xs" /></label>
-              <div className="col-span-2 flex justify-end"><button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => setCustomPeriodOpen(false)}>Apply</button></div>
-            </div>
-          ) : null}
+          {customPeriodDraft && (
+            <Popover anchorRef={periodRef} onClose={closeCustomPeriod} minWidth={300} labelledBy="inventory-custom-period">
+              <div className="grid grid-cols-2 gap-2 p-3">
+                <h2 id="inventory-custom-period" className="col-span-2 ui-t-sec">Custom period</h2>
+                <label className="ui-label">From<input type="date" value={customPeriodDraft.from} max={customPeriodDraft.to || undefined} onChange={e => setCustomPeriodDraft({ ...customPeriodDraft, from: e.target.value })} className="ui-input mt-1 w-full text-xs"/></label>
+                <label className="ui-label">To<input type="date" min={customPeriodDraft.from || undefined} value={customPeriodDraft.to} onChange={e => setCustomPeriodDraft({ ...customPeriodDraft, to: e.target.value })} className="ui-input mt-1 w-full text-xs"/></label>
+                <div className="col-span-2 flex justify-end gap-2">
+                  <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={closeCustomPeriod}>Cancel</button>
+                  <button type="button" className="ui-btn ui-btn-primary ui-btn-sm"
+                    disabled={!customPeriodDraft.from || !customPeriodDraft.to || customPeriodDraft.from > customPeriodDraft.to}
+                    onClick={() => {
+                      setCustomFrom(customPeriodDraft.from);
+                      setCustomTo(customPeriodDraft.to);
+                      setPeriod('custom');
+                      closeCustomPeriod();
+                    }}>Apply</button>
+                </div>
+              </div>
+            </Popover>
+          )}
         </>
       }
       tip={{
@@ -729,7 +509,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
       title="Click to view ledger"
                 >
                   <td className="ui-col-code">{it.code || '—'}</td>
-                  <td className="ui-col-entity">{it.name}</td>
+                  <td className="ui-col-entity"><button type="button" className="text-left" aria-label={`View transactions for ${it.name}`}>{it.name}</button></td>
                   <td className="ui-col-uom">{unit || '—'}</td>
                   <td className="ui-col-amount ui-mono">{fmt(opening)}</td>
                   <td className="ui-col-amount ui-mono">{fmt(stockIn)}</td>

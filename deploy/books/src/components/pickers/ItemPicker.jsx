@@ -1,3 +1,5 @@
+import { computeInventorySummaryByItemId, isStockItem } from '../../utils/inventory';
+import { formatNumber } from '../../utils/money';
 import React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -11,7 +13,7 @@ import { useListboxKeys, openOnKey, focusNextAfter } from './useListboxKeys';
 import { useRecentPicks } from './useRecentPicks';
 import { useRemoteSearch } from './useRemoteSearch';
 
-const ItemPicker = ({ db, setDb, currentCompany, value, onChange, label = 'Item', autoFocus = false }) => {
+const ItemPicker = ({ db, setDb, currentCompany, value, onChange, label = 'Item', autoFocus = false, warehouseId = '', stockDb = db, itemFilter }) => {
   const serverItems = useServerMasters(
     useCallback((search) => listItems(search).then((d) => d?.items || []), []),
     (db?.items || []).filter((i) => Number(i.companyId) === Number(currentCompany?.id))
@@ -41,9 +43,15 @@ const ItemPicker = ({ db, setDb, currentCompany, value, onChange, label = 'Item'
     });
   }, [serverItems.source, serverItems.rows, setDb, currentCompany?.id]);
 
-  const items = (db?.items || []).filter((i) => Number(i.companyId) === Number(currentCompany?.id));
+  const items = (db?.items || []).filter((i) => String(i.companyId) === String(currentCompany?.id)
+    && (!itemFilter || itemFilter(i)));
   const triggerRef = useRef(null);
   const [showItemPopup, setShowItemPopup] = useState(false);
+  const companyId = currentCompany?.id;
+  const stockByItem = useMemo(() => showItemPopup && companyId != null
+    ? computeInventorySummaryByItemId({ db: stockDb, companyId, warehouseId })
+    : null, [showItemPopup, stockDb, companyId, warehouseId]);
+
 
   // autoFocus on a <button> is not honoured consistently across browsers, so a
   // newly added line focuses its item field explicitly.
@@ -287,24 +295,18 @@ const ItemPicker = ({ db, setDb, currentCompany, value, onChange, label = 'Item'
                           : undefined
                       }
                     >
-                      {/* The name takes the room that is left and ends in an
-                          ellipsis; the unit sits at the right edge where the
-                          eye can run down the column. A name like "Enterprise
-                          Network Security Appliance with Extended Support
-                          Subscription" wrapped onto a second line and pushed
-                          every row below it out of rhythm. */}
                       <div className="flex items-baseline gap-2">
                         <span className={`min-w-0 flex-1 truncate text-sm font-medium ${on ? '' : 'ui-fg'}`}>
                           {i.name}
                         </span>
-                        {i.unit ? (
-                          <span className={`shrink-0 text-xs ${on ? 'opacity-80' : 'ui-muted'}`}>{i.unit}</span>
+                        {(isStockItem(i) || i.unit) ? (
+                          <span className={`shrink-0 text-xs ${on ? 'opacity-80' : 'ui-muted'}`}>{isStockItem(i)
+                            ? [stockByItem?.has(String(i.id)) ? formatNumber(stockByItem.get(String(i.id)).closingQty, currentCompany) : '—', i.unit].filter(Boolean).join(' ')
+                            : i.unit}</span>
                         ) : null}
                       </div>
                       <div className={`text-xs truncate ${on ? 'opacity-80' : 'ui-muted'}`}>
-                        {[i.code, i.hsnSac ? `HSN/SAC ${i.hsnSac}` : null, `GST ${Number(i.gstRate || 0)}%`]
-                          .filter(Boolean)
-                          .join(' • ')}
+                        {i.code}
                       </div>
                     </button>
                   </React.Fragment>

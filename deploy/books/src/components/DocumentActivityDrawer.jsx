@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { apiFetch } from '../api/http';
 import { formatDateIn } from '../utils/dates';
 
-export default function DocumentActivityDrawer({ documentId, documentType, documentReference, open, onClose, currentCompany, embedded = false }) {
+export default function DocumentActivityDrawer({ documentId, documentType, documentReference, open, onClose, currentCompany, embedded = false, itemEntries = [] }) {
   const [entries, setEntries] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -13,7 +13,7 @@ export default function DocumentActivityDrawer({ documentId, documentType, docum
 
   const local = useContext(DocumentActivityContext);
   const localEntries = useMemo(() => local ? localDocumentActivities(local.db, currentCompany?.id ?? local.companyId, documentType, documentId) : [], [local, currentCompany?.id, documentType, documentId]);
-  const visibleEntries = [...entries, ...localEntries].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const visibleEntries = [...entries, ...(documentType === 'item' ? itemEntries : localEntries)].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const orgId = localStorage.getItem('activeOrgId');
   const load = async (next, live = () => true) => {
     setLoading(true); setError('');
@@ -21,13 +21,15 @@ export default function DocumentActivityDrawer({ documentId, documentType, docum
       const types = { stockTransfer: 'STOCK_TRANSFER', stockAdjustment: 'STOCK_ADJUSTMENT', journal: 'JOURNAL', creditNote: 'CREDIT_NOTE', debitNote: 'DEBIT_NOTE', salesOrder: 'SALES_ORDER', purchaseOrder: 'PURCHASE_ORDER', deliveryChallan: 'DELIVERY_CHALLAN', branchTransfer: 'STOCK_TRANSFER', warehouseTransfer: 'STOCK_TRANSFER' };
       const query = new URLSearchParams({ entity: types[documentType] || documentType.toUpperCase(), entityId: String(documentId),  });
       if (next) query.set('cursor', next);
-      const result = await apiFetch(`/orgs/${encodeURIComponent(orgId)}/document-activities?${query}`);
+      const result = documentType === 'item'
+        ? await apiFetch(`/orgs/${encodeURIComponent(orgId)}/items/${encodeURIComponent(documentId)}/activity`)
+        : await apiFetch(`/orgs/${encodeURIComponent(orgId)}/document-activities?${query}`);
       if (live()) { setEntries((previous) => next ? [...previous, ...result.entries] : result.entries); setCursor(result.nextCursor); }
     } catch (cause) { if (live()) setError(cause.message || 'Unable to load activity'); }
     finally { if (live()) setLoading(false); }
   };
   useEffect(() => {
-    if (!open || !documentId || !orgId) return;
+    if (!open || !documentId || !orgId || documentType === 'inventoryJournal') return;
     let live = true; setEntries([]); setCursor(null); load(null, () => live);
     const refresh = () => { if (window.document.visibilityState !== 'hidden') load(null, () => live); };
     const timer = setInterval(refresh, 15000);
@@ -36,7 +38,7 @@ export default function DocumentActivityDrawer({ documentId, documentType, docum
     return () => { live = false; clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('attachments:changed', refresh); };
   }, [open, documentId, documentType, orgId]);
   if (!open) return null;
-  const label = documentType === 'invoice' ? 'Invoice' : documentType.replace(/([A-Z])/g, ' $1');
+  const label = documentType === 'item' ? 'Item' : documentType === 'invoice' ? 'Invoice' : documentType.replace(/([A-Z])/g, ' $1');
   const description = (entry) => {
     if (entry.metadata?.sample) return entry.message;
     if (entry.action === 'JOURNAL_CREATED') return 'Accounting journal entry created.';

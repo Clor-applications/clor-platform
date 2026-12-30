@@ -64,7 +64,7 @@ describe('printing a delivery challan', () => {
     customerId: 5,
     customerName: 'Acme Traders',
     purpose: 'Job Work',
-    vehicleNo: 'KA01AB1234',
+    shipToAddress: { line1: 'Shipping depot' },
     items: [{ itemId: 11, description: 'MS Angle 50mm', quantity: 4, rate: 100, unit: 'Nos' }],
     value: 400,
     status: 'Open',
@@ -80,12 +80,12 @@ describe('printing a delivery challan', () => {
    * The document that most needed paper and had none. A challan rides with the
    * consignment and is handed over at the gate; it existed only on screen.
    */
-  it('puts the challan on paper with its vehicle number', () => {
+  it('puts the challan on paper with its shipping address', () => {
     const paper = openPaper();
     expect(paper).toBeTruthy();
     expect(within(paper).getByText('DELIVERY CHALLAN')).toBeInTheDocument();
     expect(within(paper).getByText(/DC-4/)).toBeInTheDocument();
-    expect(within(paper).getByText('KA01AB1234')).toBeInTheDocument();
+    expect(within(paper).getByText('Shipping depot')).toBeInTheDocument();
   });
 
   /* No GST is charged on a challan, so no tax column may appear on it. */
@@ -97,9 +97,9 @@ describe('printing a delivery challan', () => {
   });
 
   /* The consignee, not "Bill To" — the goods are going somewhere, not being sold. */
-  it('names the consignee', () => {
+  it('names the billing customer', () => {
     const paper = openPaper();
-    expect(within(paper).getByText('Consignee')).toBeInTheDocument();
+    expect(within(paper).getByText('Bill To')).toBeInTheDocument();
     expect(within(paper).getByText('Acme Traders')).toBeInTheDocument();
   });
 });

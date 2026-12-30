@@ -18,7 +18,8 @@ import {
 import { recordAudit } from '../services/auditTrail.js';
 import { recordBankDateChange } from '../services/bankDateAudit.js';
 import { PAYROLL_SOURCES } from '../services/integrity/crossStore.js';
-import { getPeriodLockPolicy, normalisePeriodLockPolicy, PERIOD_LOCK_MODULES } from '../services/periodLock.js';
+import { assertPeriodUnlocked, getPeriodLockPolicy, normalisePeriodLockPolicy, PERIOD_LOCK_MODULES } from '../services/periodLock.js';
+import { codeFormatFor, reservePartyCode } from '../services/partyCodeNumbering.js';
 import { isFeatureEnabled } from '../services/features.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { allocateNumber, ensureDefaultSeries } from '../services/numbering.js';
@@ -31,9 +32,13 @@ const MODULE = 'ACCOUNTING';
 const SUB = 'Ledger';
 
 const manualEntrySchema = z.object({
+  seriesId: z.string().optional(),
+  number: z.string().trim().min(1).max(200).optional(),
   date: z.string().min(1),
   journalCode: z.string().min(1).default('JV'),
   narration: z.string().max(500).optional().nullable(),
+  refNo: z.string().trim().max(200).optional().nullable(),
+  refDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().nullable(),
   replacesEntryId: z.string().min(1).optional(),
   requestId: z.string().uuid().optional(),
   entryNo: z.string().trim().min(1).max(80).optional(),
@@ -83,11 +88,24 @@ ledgerRouter.post('/orgs/:orgId/ledger/setup', requirePermission(MODULE, Permiss
 // ledgers — with controlKind CASH/BANK they immediately appear as payment
 // modes in receipt/payment entry.
 const accountCreateSchema = z.object({
+  useLedgerSeries: z.boolean().optional(),
+  unavailableCodes: z.array(z.string().trim().toUpperCase()).optional(),
   code: z.string().max(40).optional(),
   name: z.string().min(1).max(160),
   accountType: z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']),
   controlKind: z.enum(['CASH', 'BANK']).optional().nullable(),
   sourceKey: z.string().max(120).optional().nullable(),
+});
+
+ledgerRouter.get('/orgs/:orgId/ledger/code-format', requirePermission(MODULE, PermissionAction.CREATE, SUB), async (req, res) => {
+  if (!requireOrgMatch(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const [org, counter] = await Promise.all([
+    platformPrisma.org.findFirstOrThrow({ where: { accountId, id: orgId }, select: { profileJson: true } }),
+    prisma.partyCodeCounter.findFirst({ where: { accountId, orgId, kind: 'LEDGER', branchScope: '' } }),
+  ]);
+  const format = codeFormatFor(org.profileJson, 'LEDGER');
+  res.json({ format: { ...format, nextNumber: Number(counter?.nextNumber ?? format.nextNumber) } });
 });
 
 ledgerRouter.post('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, PermissionAction.CREATE, SUB), async (req, res) => {
@@ -98,6 +116,36 @@ ledgerRouter.post('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, Perm
 
   // Same client chart row re-synced (e.g. rename) updates instead of duplicating.
   const sourceKey = String(body.sourceKey || '').trim() || null;
+  // Only new chart ledgers use this series. Re-syncs, imports and built-in
+  // accounts keep their original codes without advancing the counter.
+  if (body.useLedgerSeries) {
+    if (!sourceKey) return res.status(400).json({ error: 'A ledger creation key is required' });
+    const account = await prisma.$transaction(async tx => {
+      const select = { id: true, code: true, name: true, accountType: true, controlKind: true } as const;
+      const existing = await tx.ledgerAccount.findFirst({ where: { orgId, sourceSystem: 'client-chart', sourceKey }, select });
+      if (existing) return existing;
+      const org = await platformPrisma.org.findFirstOrThrow({ where: { accountId, id: orgId }, select: { profileJson: true } });
+      const format = codeFormatFor(org.profileJson, 'LEDGER');
+      const requested = String(body.code || '').trim().toUpperCase();
+      if (format.mode === 'manual' && !requested) throw Object.assign(new Error('Enter a ledger code.'), { status: 400 });
+      if (format.mode === 'automatic' && requested) throw Object.assign(new Error('Manual ledger codes are disabled.'), { status: 400 });
+      if (requested && (!/^[A-Z0-9_/-]+$/.test(requested) || (requested.match(/\d/g) || []).length > 10)) {
+        throw Object.assign(new Error('Invalid ledger code.'), { status: 400 });
+      }
+      if (requested && await tx.ledgerAccount.findFirst({ where: { orgId, code: requested }, select: { id: true } })) {
+        throw Object.assign(new Error('This ledger code is already in use.'), { status: 409 });
+      }
+      const code = requested || await reservePartyCode(tx, accountId, orgId, 'LEDGER', format, new Set(body.unavailableCodes));
+      return tx.ledgerAccount.create({
+        data: {
+          accountId, orgId, code, name: body.name, accountType: body.accountType,
+          controlKind: body.controlKind ?? null, sourceSystem: 'client-chart', sourceKey, createdByUserId: req.auth!.userId,
+        },
+        select,
+      });
+    });
+    return res.status(201).json({ account });
+  }
   if (sourceKey) {
     const existing = await prisma.ledgerAccount.findFirst({
       where: { orgId, sourceSystem: 'client-chart', sourceKey },
@@ -329,6 +377,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
   /* ?limit (default 50, most 500) and ?offset page through every entry. */
   const take = Math.min(500, Math.max(1, Number(req.query.limit || 50)));
   const skip = Math.max(0, Number(req.query.offset) || 0);
+  const cursor = String(req.query.cursor || "").trim();
   const entries = await prisma.journalEntry.findMany({
     where: {
       accountId: req.tenant!.accountId,
@@ -338,8 +387,9 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
       ...(req.query.docId ? { sourceDocId: String(req.query.docId) } : {}),
     },
     orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-    take,
-    skip,
+    take: take + 1,
+    skip: cursor ? 1 : skip,
+    ...(cursor ? { cursor: { id: cursor } } : {}),
     include: {
       lines: {
         select: {
@@ -347,6 +397,8 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
           // The browser keeps this against its own chart row, so a journal it
           // hydrated can later be edited against the same server account.
           ledgerAccountId: true,
+          partyId: true,
+          partyType: true,
           debit: true,
           credit: true,
           description: true,
@@ -357,9 +409,24 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
     },
   });
 
+  const page = entries.slice(0, take);
+  const sourceIds = (type: string) => page.filter(entry => entry.sourceDocType === type).map(entry => entry.sourceDocId).filter((id): id is string => Boolean(id));
+  const scope = { accountId: req.tenant!.accountId, orgId: req.tenant!.orgId, branchId: { in: req.tenant!.allowedBranchIds } };
+  const [invoices, bills, expenses, credits, debits] = await Promise.all([
+    prisma.invoice.findMany({ where: { ...scope, id: { in: sourceIds('INVOICE') } }, select: { id: true, number: true, customerName: true, customerId: true } }),
+    prisma.bill.findMany({ where: { ...scope, id: { in: sourceIds('BILL') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+    prisma.expense.findMany({ where: { ...scope, id: { in: sourceIds('EXPENSE') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+    prisma.creditNote.findMany({ where: { ...scope, id: { in: sourceIds('CREDIT_NOTE') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+    prisma.debitNote.findMany({ where: { ...scope, id: { in: sourceIds('DEBIT_NOTE') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+  ]);
+  const parties = new Map<string, { name: string; id: string | null; number: string }>([...invoices.map(doc => [doc.id, { name: doc.customerName, id: doc.customerId, number: doc.number }] as const), ...[...bills, ...expenses, ...credits, ...debits].map(doc => [doc.id, { name: doc.partyName, id: doc.partyId, number: doc.number }] as const)]);
   res.json({
-    entries: entries.map((e) => ({
+    nextCursor: entries.length > take ? page[page.length - 1]?.id : null,
+    entries: page.map((e) => ({
       ...e,
+      sourcePartyName: parties.get(e.sourceDocId || '')?.name || null,
+      sourcePartyId: parties.get(e.sourceDocId || '')?.id || null,
+      sourceNumber: parties.get(e.sourceDocId || '')?.number || null,
       lines: e.lines.map(({ dimensionAllocations, ...l }) => ({ ...l, debit: Number(l.debit), credit: Number(l.credit),
         dimensions: (['COST_CENTRE', 'PROFIT_CENTRE'] as const).flatMap(kind => {
           const allocations = dimensionAllocations.filter(row => row.dimension.kind === kind);
@@ -384,6 +451,7 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
   if (debit <= 0 || debit !== credit || body.lines.some(line => Number(line.debit || 0) < 0 || Number(line.credit || 0) < 0 || (Number(line.debit || 0) > 0) === (Number(line.credit || 0) > 0))) {
     return res.status(400).json({ error: 'Journal entry does not balance. Enter non-zero debit and credit lines.' });
   }
+  await assertPeriodUnlocked({ accountId, orgId, userId, module: 'journal', date: body.date });
   const amount = debit / 100;
   if (await isFeatureEnabled(accountId, orgId, 'approvals') && (await findMatchingRules({ accountId, orgId, branchId, docType: 'JOURNAL', amount })).length) {
     const ids = body.lines.flatMap(line => line.ledgerAccountId ? [line.ledgerAccountId] : []);
@@ -391,7 +459,7 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     if (accounts !== new Set(ids).size) return res.status(400).json({ error: 'Choose active ledgers from this company and branch.' });
     await ensureDefaultSeries({ accountId, orgId, branchId, docType: 'JOURNAL', userId });
     const pending = await prisma.$transaction(async tx => {
-      const assigned = body.entryNo ? { number: body.entryNo } : await allocateNumber(tx, { accountId, orgId, branchId, docType: 'JOURNAL', userId, date: body.date });
+      const assigned = body.entryNo ? { number: body.entryNo } : await allocateNumber(tx, { accountId, orgId, branchId, docType: 'JOURNAL', userId, date: body.date, seriesId: body.seriesId });
       return tx.pendingApprovalDoc.create({ data: { accountId, orgId, branchId, docType: 'JOURNAL', dataJson: JSON.stringify({ ...body, entryNo: assigned.number }), createdByUserId: userId } });
     });
     try {
@@ -413,9 +481,12 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     date: body.date,
     journalCode: body.journalCode,
     narration: body.narration ?? null,
+    refNo: body.refNo,
+    refDate: body.refDate,
     sourceDocType: 'MANUAL',
     sourceDocId: body.requestId ? `manual:${userId}:${body.requestId}` : undefined,
     entryNo: body.entryNo,
+    seriesId: body.seriesId,
     replacesEntryId: body.replacesEntryId,
     lines: body.lines as any,
   });
@@ -493,15 +564,26 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries/:entryId/reverse', requirePermiss
 
 // ---- period lock -----------------------------------------------------------
 
-/*
- * Period lock rules, per kind of document (sales, purchases, cash and bank
- * and so on): a fixed date, or automatically so many days after month end,
- * with named people who may still post. Kept as one settings row and enforced
- * by assertPeriodUnlocked. The fiscal-year lock further down is separate and
- * still applies to everyone.
- */
-const moduleRuleSchema = z.object({ enabled: z.boolean(), mode: z.enum(['MANUAL', 'AUTO']), manualThrough: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')), autoDays: z.number().int().min(0).max(365), exemptUserIds: z.array(z.string().min(1)).default([]) });
+const moduleRuleSchema = z.object({
+  enabled: z.boolean(),
+  manualThrough: z.string().date().or(z.literal('')),
+  exemptUserIds: z.array(z.string().min(1)).default([]),
+}).strict().refine(rule => !rule.enabled || !!rule.manualThrough, {
+  path: ['manualThrough'], message: 'Choose a date for each locked module.',
+});
 const periodPolicySchema = z.object({ enabled: z.boolean(), modules: z.object(Object.fromEntries(PERIOD_LOCK_MODULES.map((key) => [key, moduleRuleSchema])) as Record<typeof PERIOD_LOCK_MODULES[number], typeof moduleRuleSchema>), exemptUserIds: z.array(z.string().min(1)) });
+
+// Entry forms need the cutoffs even for members without company settings access.
+// Only return exceptions belonging to the authenticated member.
+ledgerRouter.get('/orgs/:orgId/ledger/period-lock-policy/mine', async (req, res) => {
+  if (!requireOrgMatch(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const policy = await getPeriodLockPolicy(accountId, orgId);
+  const mine = (id: string) => id === req.auth!.userId;
+  policy.exemptUserIds = policy.exemptUserIds.filter(mine);
+  for (const rule of Object.values(policy.modules)) rule.exemptUserIds = rule.exemptUserIds.filter(mine);
+  res.json({ policy });
+});
 
 ledgerRouter.get('/orgs/:orgId/ledger/period-lock-policy', requirePermission('SETTINGS', PermissionAction.VIEW, 'Company Profile'), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;

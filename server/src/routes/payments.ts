@@ -1,3 +1,5 @@
+import { ApprovalError, evaluateApproval, findMatchingRules } from '../services/approvals.js';
+import { paymentLedgerAllocationSchema, paymentCounterLines } from '../services/paymentAllocations.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -49,6 +51,7 @@ class StatementAlreadyAllocated extends Error {}
 const paymentSchema = z.object({
   sourceBankEntryId: z.string().trim().min(1).optional(),
   direction: z.enum(['RECEIPT', 'PAYMENT']),
+  seriesId: z.string().optional(),
   number: z.string().min(1).optional(),
   date: z.string().min(1),
   partyType: z.enum(['CUSTOMER', 'VENDOR']).optional().nullable(),
@@ -63,6 +66,7 @@ const paymentSchema = z.object({
   instrumentDate: z.string().max(20).optional().nullable(),
   amount: z.number().positive(),
   notes: z.string().max(500).optional().nullable(),
+  ledgerAllocations: z.array(paymentLedgerAllocationSchema).max(1000).optional(),
   allocations: z
     .array(z.object({ docType: z.enum(['INVOICE', 'BILL']), docId: z.string().min(1), amount: z.number().positive() }))
     .optional(),
@@ -79,6 +83,7 @@ const paymentSchema = z.object({
     .array(
       z.object({
         kind: z.enum(['TDS', 'BANK_CHARGES', 'OTHER']),
+        ledgerAccountId: z.string().min(1).optional(),
         amount: z.number().positive(),
         note: z.string().max(120).optional().nullable(),
       })
@@ -86,7 +91,17 @@ const paymentSchema = z.object({
     .optional(),
 });
 
+function deductionAccount(deduction: { kind: string; ledgerAccountId?: string }, receipt: boolean) {
+  if (deduction.kind === 'TDS') {
+    if (deduction.ledgerAccountId) return { ledgerAccountId: deduction.ledgerAccountId };
+    return { controlKind: receipt ? 'TDS_RECEIVABLE' as const : 'TDS_PAYABLE' as const };
+  }
+  return { controlKind: deduction.kind === 'BANK_CHARGES' ? 'BANK_CHARGES' as const : 'EXPENSES' as const };
+}
+
+const postingDetails = (row: any) => { try { return JSON.parse(row.postingDetailsJson || '{}'); } catch { return {}; } };
 const normalize = (row: any) => ({
+  ...postingDetails(row),
   ...row,
   amount: Number(row.amount),
   allocations: (row.allocations || []).map((a: any) => ({ ...a, amount: Number(a.amount) })),
@@ -204,6 +219,13 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
   // What the document was settled by: the cash, plus everything deducted from
   // it on the way. Allocations are measured against this, not against the cash.
   const settledTotal = round2(body.amount + deductionTotal);
+  if (body.ledgerAllocations?.length) {
+    try { paymentCounterLines(body, settledTotal, 1, 0); } catch (error: any) { return res.status(400).json({ error: error.message }); }
+    const ids = [...new Set(body.ledgerAllocations.map(line => line.ledgerAccountId))];
+    const eligible = await prisma.ledgerAccount.count({ where: { id: { in: ids }, accountId, orgId, isActive: true } });
+    if (eligible !== ids.length || ids.includes(body.ledgerAccountId)) return res.status(400).json({ error: 'Choose active counter ledgers from this organisation, excluding the cash/bank account.' });
+  }
+
 
   const allocationTotal = (body.allocations || []).reduce((sum, a) => sum + a.amount, 0);
   if (allocationTotal > settledTotal + 0.005) {
@@ -251,6 +273,71 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
     }, 0)
   );
 
+  if ((await findMatchingRules({ accountId, orgId, branchId, docType: body.direction, amount: body.amount })).length) {
+    const draft = await prisma.pendingApprovalDoc.create({ data: {
+      accountId, orgId, branchId, docType: body.direction,
+      dataJson: JSON.stringify({
+        body,
+        mode: { id: mode.id, controlKind: mode.controlKind },
+        payCurrency,
+        payRate,
+        deductionTotal,
+        settledTotal,
+        fxDifference,
+      }),
+      createdByUserId: userId,
+    } });
+    try {
+      const outcome = await evaluateApproval({ accountId, orgId, branchId, userId, docType: body.direction, docId: draft.id, amount: body.amount });
+      if (outcome.required) {
+        return res.status(202).json({ approvalRequired: true, docId: draft.id, ruleName: outcome.ruleName });
+      }
+    } catch (e: any) {
+      await prisma.pendingApprovalDoc.delete({ where: { id: draft.id } });
+      if (e instanceof ApprovalError) return res.status(e.status).json({ error: e.message });
+      throw e;
+    }
+    // No approval required — discard draft and proceed.
+    await prisma.pendingApprovalDoc.delete({ where: { id: draft.id } });
+  }
+
+  let created;
+  try {
+    created = await postPayment({ accountId, orgId, branchId, userId, body, mode, payCurrency, payRate, deductionTotal, settledTotal, fxDifference });
+  } catch (error) {
+    if (error instanceof ApprovalError) return res.status(error.status).json({ error: error.message });
+    throw error;
+  }
+  /* The settled documents travel back with the receipt, so a browser holding
+     its own copy can take the server's numbers instead of recomputing them. */
+  const receipt = created.direction === 'RECEIPT';
+  await recordAudit(req, { entity: receipt ? 'RECEIPT' : 'PAYMENT', entityId: created.id, action: 'CREATE',
+    message: `Recorded ${receipt ? 'receipt' : 'payment'} ${created.number}`, metadata: { voucherNumber: created.number, direction: created.direction } });
+  res.status(201).json({ payment: normalize(created), settlements: (created as any).settlements ?? [] });
+});
+
+// Approval releases the same validated allocation and posting path as immediate entry.
+// Reuse the held ID so two retries cannot create separate payments.
+export async function releasePayment(context: {
+  accountId: string; orgId: string; branchId: string; userId: string; docType: string; docId: string;
+}, dataJson: string) {
+  const { accountId, orgId, branchId, userId, docId: pendingId } = context;
+  const held = JSON.parse(dataJson);
+  const body = paymentSchema.parse(held.body);
+  if (body.direction !== context.docType || body.ledgerAccountId !== held.mode.id) throw new ApprovalError('Invalid held payment', 409);
+  await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: body.date });
+  const { mode, payCurrency, payRate, deductionTotal, settledTotal, fxDifference } = held;
+  await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: body.date });
+  const current = await prisma.ledgerAccount.findFirst({ where: { id: mode.id, accountId, orgId, isActive: true, OR: [{branchId: null}, {branchId}] } });
+  if (!current || current.controlKind !== mode.controlKind) throw new ApprovalError('The payment account is no longer available.', 409);
+  await postPayment({ accountId, orgId, branchId, userId, pendingId, body, mode, payCurrency, payRate, deductionTotal, settledTotal, fxDifference });
+}
+
+async function postPayment({ accountId, orgId, branchId, userId, pendingId, body, mode, payCurrency, payRate, deductionTotal, settledTotal, fxDifference }: {
+  accountId: string; orgId: string; branchId: string; userId: string; pendingId?: string;
+  body: z.infer<typeof paymentSchema>; mode: { id: string; controlKind: string | null };
+  payCurrency: string; payRate: number; deductionTotal: number; settledTotal: number; fxDifference: number;
+}) {
   await ensureDefaultSeries({ accountId, orgId, branchId, docType: body.direction, userId });
 
   let created;
@@ -275,7 +362,7 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
           accountId,
           orgId,
           branchId,
-          docType: body.direction,
+          docType: body.direction, seriesId: body.seriesId,
           userId,
           date: body.date,
         })
@@ -283,6 +370,7 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
 
     const payment = await tx.payment.create({
       data: {
+        ...(pendingId ? { id: pendingId } : {}),
         accountId,
         orgId,
         branchId,
@@ -299,6 +387,7 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
         currency: payCurrency,
         exchangeRate: new Prisma.Decimal(String(payRate)),
         notes: body.notes ?? null,
+        postingDetailsJson: JSON.stringify({ ledgerAllocations: body.ledgerAllocations || [], deductions: body.deductions || [] }),
         createdByUserId: userId,
         allocations: {
           create: (body.allocations || []).map((a) => ({
@@ -339,21 +428,8 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
      */
     const settlements = await recalcSettlementForPayment(tx, { accountId, orgId, paymentId: payment.id });
 
-    return Object.assign(payment, { settlements });
-    });
-  } catch (e: any) {
-    if (e instanceof StatementAlreadyAllocated) {
-      return res.status(409).json({ error: 'This statement row is already allocated or no longer matches. Refresh Cash & Bank before trying again.' });
-    }
-    if (e instanceof OverAllocationError) return res.status(e.status).json({ error: e.message });
-    if (String(e?.code || '') === 'P2002') return res.status(409).json({ error: 'That receipt or payment number is already used in this company.' });
-    throw e;
-  }
-
-  // A receipt debits the bank and credits the customer; a payment is the
-  // mirror. Posting fails loudly: the payment row is removed so the books and
-  // the list cannot disagree.
-  try {
+    // Claiming the statement, posting the journal and marking an approval
+    // complete must commit together. A retry cannot create a second voucher.
     await postEntry({
       accountId,
       orgId,
@@ -361,11 +437,11 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
       userId,
       date: body.date,
       journalCode: mode.controlKind === 'BANK' ? 'BNK' : 'CSH',
-      narration: `${body.direction === 'RECEIPT' ? 'Receipt' : 'Payment'} ${created.number}${
+      narration: `${body.direction === 'RECEIPT' ? 'Receipt' : 'Payment'} ${payment.number}${
         body.partyName ? ` - ${body.partyName}` : ''
       }`,
       sourceDocType: body.direction,
-      sourceDocId: created.id,
+      sourceDocId: payment.id,
       lines:
         body.direction === 'RECEIPT'
           ? [
@@ -382,24 +458,13 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
                * invoice, which is why the credit below is the sum.
                */
               ...(body.deductions || []).map((d) => ({
-                controlKind:
-                  d.kind === 'TDS'
-                    ? ('TDS_RECEIVABLE' as const)
-                    : d.kind === 'BANK_CHARGES'
-                      ? ('BANK_CHARGES' as const)
-                      : ('EXPENSES' as const),
+                ...deductionAccount(d, true),
                 debit: toBase(d.amount, payRate),
                 description:
                   d.note ||
                   (d.kind === 'TDS' ? 'TDS deducted by customer' : d.kind === 'BANK_CHARGES' ? 'Bank charges' : 'Other charges'),
               })),
-              {
-                controlKind: 'AR',
-                credit: round2(toBase(settledTotal, payRate) - fxDifference),
-                partyType: 'CUSTOMER',
-                partyId: body.partyId || null,
-                description: `From ${body.partyName || 'customer'}`,
-              },
+              ...(paymentCounterLines(body, settledTotal, payRate, fxDifference) || [{ controlKind: 'AR' as const, credit: round2(toBase(settledTotal, payRate) - fxDifference), partyType: 'CUSTOMER' as const, partyId: body.partyId || null, description: `From ${body.partyName || 'customer'}` }]),
               ...(fxDifference === 0
                 ? []
                 : [
@@ -423,13 +488,7 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
                * recorded nowhere. The receipt branch above always did this
                * correctly; this one did not.
                */
-              {
-                controlKind: 'AP',
-                debit: round2(toBase(settledTotal, payRate) - fxDifference),
-                partyType: 'VENDOR',
-                partyId: body.partyId || null,
-                description: `To ${body.partyName || 'vendor'}`,
-              },
+              ...(paymentCounterLines(body, settledTotal, payRate, fxDifference) || [{ controlKind: 'AP' as const, debit: round2(toBase(settledTotal, payRate) - fxDifference), partyType: 'VENDOR' as const, partyId: body.partyId || null, description: `To ${body.partyName || 'vendor'}` }]),
               { ledgerAccountId: mode.id, credit: toBase(body.amount, payRate), description: 'Money paid' },
               /*
                * Each deduction is its own credit. TDS we withhold is a
@@ -438,12 +497,7 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
                * place its receipt-side twin debits.
                */
               ...(body.deductions || []).map((d) => ({
-                controlKind:
-                  d.kind === 'TDS'
-                    ? ('TDS_PAYABLE' as const)
-                    : d.kind === 'BANK_CHARGES'
-                      ? ('BANK_CHARGES' as const)
-                      : ('EXPENSES' as const),
+                ...deductionAccount(d, false),
                 credit: toBase(d.amount, payRate),
                 description:
                   d.note ||
@@ -457,29 +511,22 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
                       : { controlKind: 'FX_GAIN_LOSS' as const, debit: -fxDifference, description: 'Exchange loss on settlement' },
                   ]),
             ],
+    }, tx);
+    if (pendingId) {
+      await tx.pendingApprovalDoc.update({ where: { id: pendingId, accountId, orgId, branchId, status: 'PENDING' }, data: { status: 'POSTED' } });
+    }
+    return Object.assign(payment, { settlements });
     });
   } catch (e: any) {
-    /* The payment is removed, so every document it settled has to be
-       recomputed without it — otherwise a failed posting leaves an invoice
-       marked Paid by a receipt that no longer exists. */
-    const touched = created.allocations.map((a) => ({ docType: String(a.docType) === 'BILL' ? ('BILL' as const) : ('INVOICE' as const), docId: String(a.docId) }));
-    await prisma.$transaction([
-      prisma.bankBookEntry.updateMany({ where: { accountId, orgId, linkedPaymentId: created.id }, data: { linkedPaymentId: null } }),
-      prisma.payment.delete({ where: { id: created.id } }),
-    ]);
-    for (const t of touched) {
-      await recalcDocumentSettlement(prisma, { accountId, orgId, docType: t.docType, docId: t.docId });
-    }
-    return res.status(Number(e?.status || 400)).json({ error: `Not saved: ${String(e?.message || e)}` });
+    if (e instanceof StatementAlreadyAllocated) throw new ApprovalError('This statement entry is already allocated.', 409);
+    if (e instanceof OverAllocationError) throw new ApprovalError(e.message, e.status);
+    if (String(e?.code || '') === 'P2002') throw new ApprovalError('That receipt or payment number is already used in this company.', 409);
+    throw e;
   }
 
-  /* The settled documents travel back with the receipt, so a browser holding
-     its own copy can take the server's numbers instead of recomputing them. */
-  const receipt = created.direction === 'RECEIPT';
-  await recordAudit(req, { entity: receipt ? 'RECEIPT' : 'PAYMENT', entityId: created.id, action: 'CREATE',
-    message: `Recorded ${receipt ? 'receipt' : 'payment'} ${created.number}`, metadata: { voucherNumber: created.number, direction: created.direction } });
-  res.status(201).json({ payment: normalize(created), settlements: (created as any).settlements ?? [] });
-});
+  return created;
+}
+
 
 /**
  * Editing a receipt.
@@ -519,6 +566,13 @@ paymentsRouter.put('/orgs/:orgId/payments/:paymentId', async (req, res) => {
   if (!mode) return res.status(400).json({ error: 'Choose a cash or bank account for this receipt' });
   const deductionTotal = round2((body.deductions || []).reduce((sum, deduction) => sum + deduction.amount, 0));
   const settledTotal = round2(body.amount + deductionTotal);
+  if (body.ledgerAllocations?.length) {
+    try { paymentCounterLines(body, settledTotal, 1, 0); } catch (error: any) { return res.status(400).json({ error: error.message }); }
+    const ids = [...new Set(body.ledgerAllocations.map(line => line.ledgerAccountId))];
+    const eligible = await prisma.ledgerAccount.count({ where: { id: { in: ids }, accountId, orgId, isActive: true } });
+    if (eligible !== ids.length || ids.includes(body.ledgerAccountId)) return res.status(400).json({ error: 'Choose active counter ledgers from this organisation, excluding the cash/bank account.' });
+  }
+
   if ((body.allocations || []).reduce((sum, allocation) => sum + allocation.amount, 0) > settledTotal + 0.005) {
     return res.status(400).json({ error: 'Allocated amount is more than the receipt' });
   }
@@ -561,6 +615,7 @@ paymentsRouter.put('/orgs/:orgId/payments/:paymentId', async (req, res) => {
           instrumentDate: body.instrumentDate ?? null,
           amount: new Prisma.Decimal(body.amount.toFixed(2)), currency: payCurrency,
           exchangeRate: new Prisma.Decimal(String(payRate)), notes: body.notes ?? null,
+          postingDetailsJson: JSON.stringify({ ledgerAllocations: body.ledgerAllocations || [], deductions: body.deductions || [] }),
           allocations: { create: (body.allocations || []).map((allocation) => ({
             accountId, orgId, branchId, docType: allocation.docType, docId: allocation.docId,
             amount: new Prisma.Decimal(allocation.amount.toFixed(2)),
@@ -586,11 +641,10 @@ paymentsRouter.put('/orgs/:orgId/payments/:paymentId', async (req, res) => {
         lines: [
           { ledgerAccountId: mode.id, debit: toBase(body.amount, payRate), description: 'Money received' },
           ...(body.deductions || []).map((deduction) => ({
-            controlKind: deduction.kind === 'TDS' ? 'TDS_RECEIVABLE' as const : deduction.kind === 'BANK_CHARGES' ? 'BANK_CHARGES' as const : 'EXPENSES' as const,
-            debit: toBase(deduction.amount, payRate),
-            description: deduction.note || (deduction.kind === 'TDS' ? 'TDS deducted by customer' : deduction.kind === 'BANK_CHARGES' ? 'Bank charges' : 'Other charges'),
+            ...deductionAccount(deduction, true),
+            debit: toBase(deduction.amount, payRate), description: deduction.note || (deduction.kind === 'TDS' ? 'TDS deducted by customer' : deduction.kind === 'BANK_CHARGES' ? 'Bank charges' : 'Other charges'),
           })),
-          { controlKind: 'AR', credit: round2(toBase(settledTotal, payRate) - fxDifference), partyType: 'CUSTOMER', partyId: body.partyId || null, description: `From ${body.partyName || 'customer'}` },
+          ...(paymentCounterLines(body, settledTotal, payRate, fxDifference) || [{ controlKind: 'AR' as const, credit: round2(toBase(settledTotal, payRate) - fxDifference), partyType: 'CUSTOMER' as const, partyId: body.partyId || null, description: `From ${body.partyName || 'customer'}` }]),
           ...(fxDifference === 0 ? [] : [fxDifference > 0
             ? { controlKind: 'FX_GAIN_LOSS' as const, credit: fxDifference, description: 'Exchange gain on settlement' }
             : { controlKind: 'FX_GAIN_LOSS' as const, debit: -fxDifference, description: 'Exchange loss on settlement' }]),
@@ -659,6 +713,8 @@ paymentsRouter.post('/orgs/:orgId/payments/:paymentId/reverse', async (req, res)
     return { row, settlements, reversedEntries: entries.length };
   });
   if (!updated) return res.status(409).json({ error: 'Refresh the voucher and unreconcile any bank match before reversing.' });
+  await recordAudit(req, { entity: payment.direction, entityId: payment.id, action: 'REVERSE',
+    message: 'Reversed voucher ' + payment.number });
   res.json({
     payment: normalize(updated.row),
     reversedEntries: updated.reversedEntries,

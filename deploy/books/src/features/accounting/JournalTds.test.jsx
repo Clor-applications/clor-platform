@@ -160,10 +160,12 @@ describe('a journal that touches a TDS ledger', () => {
     render(<Host onSaved={(next) => { saved = next; }} />);
     await fillLines(user);
     await user.selectOptions(screen.getByLabelText('Vendor'), '9');
+    await user.type(screen.getByLabelText('Ref No.'), 'REF-21');
+    fireEvent.change(screen.getByLabelText('Ref Date'), { target: { value: '2026-09-12' } });
     await user.click(screen.getByRole('button', { name: /Create Entry/ }));
 
     await waitFor(() => expect((saved?.tdsTransactions || []).length).toBe(1));
-    expect(saved.journalEntries.at(-1).branchId).toBe('branch-1');
+    expect(saved.journalEntries.at(-1)).toMatchObject({ branchId: 'branch-1', refNo: 'REF-21', refDate: '2026-09-12' });
     expect(saved.tdsTransactions.at(-1)).toMatchObject({
       sourceType: 'journal',
       side: 'PAYABLE',

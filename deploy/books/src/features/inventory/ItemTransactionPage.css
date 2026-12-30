@@ -1,0 +1,6 @@
+.item-transaction-page .ui-table th,
+.item-transaction-page .ui-table td {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -663,7 +663,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                     {draft.items.map((l, idx) => (
                       <tr key={idx}>
                         <td className="px-3 py-2">
-                          <ItemPicker
+                          <ItemPicker warehouseId={scheduleWarehouseId}
                             db={db}
                             setDb={setDb}
                             currentCompany={currentCompany}

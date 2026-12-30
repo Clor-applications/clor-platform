@@ -1,8 +1,10 @@
 import { localDocuments } from '../utils/documentItems';
 import { linkOrderCustomers } from '../../../../packages/ui/src/hooks/salesOrderCustomers';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { mapJournalEntry, mapLedgerAccount, mergeJournalData } from '../../../../packages/ui/src/hooks/journalHydration';
 import { listAllPages } from '../../../../packages/ui/src/api/paging';
+import { mapPayment } from '../utils/mapPayment';
+import { partyGstRegistration } from '../utils/gst';
 
 import { hasApiSession, listDocsApi } from '../api/purchaseDocs';
 import { listInvoicesApi } from '../api/invoices';
@@ -64,8 +66,8 @@ const mapCommon = (d, companyId, idKey) => ({
   items: Array.isArray(d.items) ? d.items : [],
   partyId: d.partyId || '',
   warehouseId: d.warehouseId,
-  branchId: d.branchId,
   againstDocId: d.againstDocId || '',
+  branchId: d.branchId || '',
   description: d.description || '',
   tdsAmount: num(d.tdsAmount),
   tdsLedgerId: d.tdsLedgerId || '',
@@ -91,7 +93,7 @@ const mapParty = (p, companyId) => ({
   name: p.name || '',
   displayName: p.legalName || p.name || '',
   gstin: p.gstin || '',
-  gstRegistration: GST_REGISTRATION[String(p.gstRegistrationType || '').toUpperCase()] || 'Unregistered',
+  gstRegistration: partyGstRegistration(p),
   email: p.email || '',
   phone: p.phone || '',
   contactPerson: p.contactPerson || '',
@@ -110,6 +112,14 @@ const mapParty = (p, companyId) => ({
   balance: 0,
   hydratedFromServer: true,
 });
+
+// Legacy browsers could retain the non-inventory setting from an obsolete
+// Service classification. Apply this authorised repair once per cached item.
+const repairCycleTracking = (row, server) => {
+  if (server.backendItemId !== 'cmuhdyc970005glg6mykesktb' || server.type !== 'Goods' ||
+      String(server.code) !== '20000' || row.cycleInventoryRepairApplied) return row;
+  return { ...row, trackInventory: true, cycleInventoryRepairApplied: true };
+};
 
 const mapItem = (it, companyId) => ({
   companyId,
@@ -299,51 +309,6 @@ const mapBankEntry = (r, companyId) => ({
 });
 
 /**
- * A payment as the browser's books store one.
- *
- * `reconciled` comes across because the reconciliation screen reads it: a
- * payment already tied off against a statement must not be offered again on
- * the next machine that opens the book.
- */
-const mapPayment = (p, companyId) => {
-  const receipt = String(p.direction || '').toUpperCase() === 'RECEIPT';
-  const allocations = Array.isArray(p.allocations) ? p.allocations : null;
-  const allocatedAmount = allocations?.reduce((sum, allocation) => sum + num(allocation.amount), 0);
-  return {
-    companyId,
-    backendPaymentId: p.id,
-    id: p.id,
-    number: p.number || '',
-    receiptNo: receipt ? p.number || '' : '',
-    date: String(p.date || '').slice(0, 10),
-    branchId: p.branchId || '',
-    voucherType: receipt ? 'receipt' : 'payment',
-    direction: receipt ? 'IN' : 'OUT',
-    status: p.status || 'POSTED',
-    amount: num(p.amount),
-    netCashAmount: num(p.amount),
-    ...(allocations ? { allocations, allocatedAmount, advanceAmount: Math.max(0, num(p.amount) - allocatedAmount) } : {}),
-    partyId: p.partyId || '',
-    partyName: p.partyName || '',
-    customerName: String(p.partyType || '') === 'CUSTOMER' ? p.partyName || '' : '',
-    vendorName: String(p.partyType || '') === 'VENDOR' ? p.partyName || '' : '',
-    ledgerAccountId: p.ledgerAccountId || '',
-    ledgerAccountName: p.ledgerAccountName || '',
-    ledgerControlKind: p.ledgerControlKind || '',
-    mode: p.mode || '',
-    reference: p.instrumentRef || '',
-    referenceDate: p.instrumentDate || '',
-    currency: p.currency || '',
-    notes: p.notes || '',
-    reconciled: p.reconciled === true,
-    bankDate: p.bankDate || null,
-    statementRef: p.statementRef || '',
-    createdAt: p.createdAt,
-    hydratedFromServer: true,
-  };
-};
-
-/**
  * [db collection, backend id field, fetcher, pick, mapper]
  *
  * Split by what makes a row the same row. A challan carries a number, so a
@@ -392,9 +357,15 @@ const KINDS = [
 export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
   // One sync per session per company: hydration is a boot concern, not a poll.
   const syncedFor = useRef('');
+  const [approvalRevision, setApprovalRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setApprovalRevision(n => n + 1);
+    window.addEventListener('books:approval-changed', refresh);
+    return () => window.removeEventListener('books:approval-changed', refresh);
+  }, []);
 
   useEffect(() => {
-    const key = String(currentCompanyId || '');
+    const key = currentCompanyId ? String(currentCompanyId) + ':' + approvalRevision : '';
     if (!enabled || !key || !hasApiSession()) return;
     if (syncedFor.current === key) return;
     syncedFor.current = key;
@@ -429,6 +400,25 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           return [];
         }
       };
+      // Only replace the posting snapshot after the last page has arrived.
+      const allEntries = [];
+      try {
+        const seen = new Set();
+        let cursor = '';
+        do {
+          const page = await getJournalEntries(200, '', { allBranches: true, cursor });
+          if (!Array.isArray(page?.entries)) throw new Error('Incomplete journal page');
+          allEntries.push(...page.entries);
+          cursor = page.nextCursor || '';
+          if (cursor && seen.has(cursor)) throw new Error('Repeated journal cursor');
+          seen.add(cursor);
+        } while (cursor && !cancelled);
+        if (cancelled) return;
+        collected.postedLedgerEntries = allEntries.filter(entry => !['MANUAL','JOURNAL','PAYROLL_RUN'].includes(entry.sourceDocType))
+          .map(entry => ({ ...entry, companyId: currentCompanyId }));
+      } catch (error) {
+        if (![400, 401, 403, 404].includes(Number(error?.status))) problems.push({ what: 'ledger postings', kind: 'failed' });
+      }
       const journalPending = readJournals('MANUAL', 'journal entries');
       const payrollPending = readJournals('PAYROLL_RUN', 'Payroll journals');
       const modesPending = listPaymentModes({ includeBranch: true }).catch(() => []);
@@ -439,6 +429,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           collected[collection] = docs.map((d) => ({
             ...mapCommon(d, currentCompanyId, idKey),
             [partyField]: d.partyName || '',
+            [partyField === 'vendorName' ? 'vendorId' : 'customerId']: d.partyId || '',
             partyGstin: d.partyGstin || '',
             ...(extra ? extra(d) : {}),
           }));
@@ -521,12 +512,18 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         ['payrollJournalEntries', 'PAYROLL_RUN', payrollPending],
       ]) {
         try {
-          collected[collection] = ((await pending) || []).filter((entry) => entry.sourceDocType === type)
-            .map((entry) => mapJournalEntry(entry, currentCompanyId));
+          const entries = ((await pending) || []).filter((entry) => entry.sourceDocType === type);
+          if (type === 'MANUAL' && collected.postedLedgerEntries) {
+            entries.push(...allEntries.filter(entry => entry.sourceDocType === 'JOURNAL'));
+          }
+          collected[collection] = entries.map(entry => ({ ...mapJournalEntry(entry, currentCompanyId),
+            refNo: entry.refNo || '', refDate: entry.refDate || '' }));
         } catch {
           // The page loader records errors alongside the rest of the report.
         }
       }
+
+      try { collected.ledgerAccounts = (await getLedgerAccounts())?.accounts || []; } catch { /* Existing local bindings remain valid offline. */ }
 
       try {
         const result = await listAllPages(({ limit, offset }) => listBankBook('', { limit, offset }).then((page) => page?.entries || []));
@@ -594,6 +591,30 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
 
       setDb((prev) => {
         const next = { ...prev, syncProblems: problems };
+        if (collected.ledgerAccounts?.length) {
+          const chart = [...(prev.chartOfAccounts || [])];
+          let nextAccountId = chart.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0);
+          for (const server of collected.ledgerAccounts) {
+            const byId = chart.find(row => Number(row.companyId) === Number(currentCompanyId) && [row.serverLedgerAccountId, row.backendLedgerId].some(id => String(id || '') === String(server.id)));
+            const names = chart.filter(row => Number(row.companyId) === Number(currentCompanyId) && !row.serverLedgerAccountId && String(row.name || '').trim().toLowerCase() === String(server.name || '').trim().toLowerCase());
+            const existing = byId || (names.length === 1 ? names[0] : null);
+            const accountClass = ({ ASSET: 'Asset', LIABILITY: 'Liability', EQUITY: 'Liability', INCOME: 'Income', EXPENSE: 'Expense' })[server.accountType] || 'Asset';
+            const defaultGroup = ({ CASH: 'Cash-in-Hand', BANK: 'Bank Accounts', AR: 'Sundry Debtors', AP: 'Sundry Creditors', SALES: 'Sales Accounts', PURCHASES: 'Purchase Accounts', STOCK: 'Inventory', TDS_PAYABLE: 'TDS Payable', TDS_RECEIVABLE: 'TDS Receivable' })[server.controlKind] || (server.accountType === 'EQUITY' ? 'Capital Account' : ({ Asset: 'Current Assets', Liability: 'Current Liabilities', Income: 'Indirect Income', Expense: 'Indirect Expenses' })[accountClass]);
+            const groups = (prev.accountGroups || []).filter(group => Number(group.companyId) === Number(currentCompanyId));
+            const types = (prev.accountTypes || []).filter(type => Number(type.companyId) === Number(currentCompanyId));
+            const currentGroup = groups.find(group => String(group.id) === String(existing?.groupId));
+            const currentClass = types.find(type => String(type.id) === String(currentGroup?.typeId))?.accountClass;
+            const misplaced = !currentGroup || currentClass !== accountClass || (currentGroup.name === 'Cash-in-Hand' && defaultGroup !== 'Cash-in-Hand');
+            const group = groups.find(group => !group.isLegacy && group.name === defaultGroup);
+            const type = types.find(type => String(type.id) === String(group?.typeId));
+            const placement = !existing || (existing.hydratedFromServer && misplaced) ? { type: accountClass, ...(group ? { groupId: group.id, subType: type?.name, main: type?.main, ledgerCategory: group.groupCategory || (accountClass === 'Expense' ? 'Expense' : 'General') } : {}) } : {};
+            if (existing) chart[chart.indexOf(existing)] = { ...existing, ...placement, serverLedgerAccountId: server.id, ...(server.controlKind ? { controlKind: server.controlKind } : {}) };
+            else chart.push({ id: ++nextAccountId, companyId: currentCompanyId, serverLedgerAccountId: server.id, name: server.name, code: server.code || '', ...placement, controlKind: server.controlKind || '', isActive: server.isActive !== false, hydratedFromServer: true });
+          }
+          next.chartOfAccounts = chart;
+        }
+        if (collected.postedLedgerEntries) next.postedLedgerEntries = [...(prev.postedLedgerEntries || []).filter(entry => Number(entry.companyId) !== Number(currentCompanyId)), ...collected.postedLedgerEntries];
+
 
         /*
          * Settlement converges into documents the browser already holds.
@@ -673,15 +694,31 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           if (collection === 'chartOfAccounts') continue;
           const incoming = collected[collection];
           if (!incoming || !incoming.length) continue;
-          let existing = Array.isArray(next[collection]) ? next[collection] : [];
+          let existing = (Array.isArray(next[collection]) ? next[collection] : []).map(row => {
+            if (Number(row.companyId) !== Number(currentCompanyId)) return row;
+            if (row[idKey]) {
+              if (collection !== 'items') return row;
+              const server = incoming.find(item => item[idKey] === row[idKey]);
+              if (!server) return row;
+              return repairCycleTracking(server.type === row.type ? row : { ...row, type: server.type }, server);
+            }
+            const matches = incoming.filter(server => String(server.name || '').trim().toLowerCase() === String(row.name || '').trim().toLowerCase());
+            const localMatches = (next[collection] || []).filter(local => Number(local.companyId) === Number(currentCompanyId) && String(local.name || '').trim().toLowerCase() === String(row.name || '').trim().toLowerCase());
+            if (matches.length !== 1 || localMatches.length !== 1) return row;
+            const server = matches[0];
+            if (collection === 'items' && row.code && server.code && String(row.code) !== String(server.code)) return row;
+            const linked = { ...row, [idKey]: server[idKey] };
+            return collection === 'items' ? repairCycleTracking({ ...linked, type: server.type }, server) : linked;
+          });
+          next[collection] = existing;
           if (collection === 'items') {
             const byId = new Map(incoming.map((item) => [String(item.backendItemId), item]));
             existing = existing.map((item) => {
               const saved = item.companyId === currentCompanyId && byId.get(String(item.backendItemId));
               if (!saved) return item;
               const fields = ['category', 'openingQty', 'openingWarehouseId', 'openingBranchId', 'openingRate', 'openingValue', 'openingDate', 'reorderLevel'];
-              const itemFields = Object.fromEntries(fields.filter((field) => field in saved).map((field) => [field, saved[field]]));
-              if (saved.openingQty === 0) Object.assign(itemFields, { openingWarehouseId: '', openingBranchId: '' });
+              const itemFields = Object.fromEntries(fields.filter((field) => field in saved && (field in item || Boolean(saved[field]))).map((field) => [field, saved[field]]));
+              if (saved.openingQty === 0 && (item.openingWarehouseId || item.openingBranchId)) Object.assign(itemFields, { openingWarehouseId: '', openingBranchId: '' });
               return { ...item, ...itemFields };
             });
             next[collection] = existing;
@@ -702,7 +739,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
               (d) =>
                 !knownIds.has(String(d[idKey])) && !knownNames.has(String(d.name || '').trim().toLowerCase())
             )
-            .map((d) => ({ ...d, id: ++nextId }));
+            .map((d) => ({ ...(collection === 'items' ? repairCycleTracking(d, d) : d), id: ++nextId }));
           if (fresh.length) next[collection] = [...existing, ...fresh];
         }
 
@@ -735,7 +772,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           next.fyLocks = [...others, ...collected.fyLocks];
         }
 
-        const accountByServerId = mergeJournalData(next, prev, collected, currentCompanyId);
+        const accountByServerId = mergeJournalData(next, { ...prev, chartOfAccounts: next.chartOfAccounts }, collected, currentCompanyId);
         if (collected.bankTransactions) {
           collected.bankTransactions = collected.bankTransactions.map((row) => ({
             ...row,
@@ -852,7 +889,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
               return {
                 ...payment,
                 mode,
-                [partyKey]: party?.id ?? local[partyKey],
+                [partyKey]: local[partyKey] || payment[partyKey] || party?.id,
                 ledgerAccountName: account?.name || payment.ledgerAccountName || local.ledgerAccountName || '',
                 cashBankAccountId: account?.id ?? local.cashBankAccountId,
                 ...(allocations ? { allocations } : {}),
@@ -863,7 +900,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
             next.payments = (next.payments || []).map((local) => {
               const remote = refreshed.get(String(local.backendPaymentId || ''));
               if (local.companyId !== currentCompanyId || !remote) return local;
-              return { ...local, ...remote, id: local.id };
+              return { ...local, ...remote, amount: local.amount ?? remote.amount, id: local.id };
             });
           }
           if (collection === 'bankTransactions' && incoming?.length) {
@@ -896,6 +933,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           const fresh = incoming
             .filter((d) => !knownIds.has(String(d[idKey])) && !knownNumbers.has(String(d.number).trim()))
             .map((d) => ({ ...d, id: ++nextId }));
+          if (collection === 'payments') for (const payment of fresh) payment.ledgerAllocations = (payment.ledgerAllocations || []).map(line => ({ ...line, ledgerId: String((next.chartOfAccounts || []).find(account => Number(account.companyId) === Number(currentCompanyId) && [account.id, account.serverLedgerAccountId, account.backendLedgerId].some(id => String(id || '') === String(line.ledgerId)))?.id || line.ledgerId) }));
           if (fresh.length) next[collection] = [...existing, ...fresh];
         }
         return next;
@@ -909,5 +947,5 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
       // the work, rather than leaving the session permanently un-hydrated.
       if (!merged) syncedFor.current = '';
     };
-  }, [enabled, currentCompanyId, setDb]);
+  }, [enabled, currentCompanyId, setDb, approvalRevision]);
 }

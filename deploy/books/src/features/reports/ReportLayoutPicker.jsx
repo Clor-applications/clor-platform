@@ -38,8 +38,8 @@ export default function ReportLayoutPicker({ title, columns, defaultKeys, select
   };
   return <div className="relative">
     <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => { onOpen?.(); setOpen(value => !value); }}><SlidersHorizontal size={14}/> Layout <ChevronDown size={13}/></button>
-    {open && <div className="absolute right-0 top-full z-40 mt-1 w-72 rounded-xl border ui-border-c bg-white p-2 shadow-xl">
-      <div className="px-2 pb-2 pt-1 text-xs font-bold uppercase tracking-wide ui-muted">Saved layouts</div>
+    {open && <div className="absolute right-0 top-full z-40 mt-1 w-72 rounded-xl border ui-border-c bg-[rgb(var(--surface))] p-2 shadow-xl">
+      <div className="px-2 pb-2 pt-1 ui-caption font-semibold ui-muted">Saved layouts</div>
       <button type="button" className={`report-layout-choice ${active === 'default' ? 'is-active' : ''}`} onClick={() => choose(defaultKeys, 'default')}><span><strong>Default layout</strong><small>Essential report columns</small></span><span aria-hidden="true">{active === 'default' ? '✓' : ''}</span></button>
       {compatible.map(layout => <div key={layout.id} className={`report-layout-choice ${active === layout.id ? 'is-active' : ''}`}><button type="button" className="min-w-0 flex-1 text-left" onClick={() => choose(layout.compatibleColumns, layout.id)}><strong className="block truncate">{layout.name}</strong><small>{layout.compatibleColumns.length} compatible column{layout.compatibleColumns.length === 1 ? '' : 's'}</small></button><button type="button" className="ui-link px-2" onClick={() => edit(layout)}>Edit</button></div>)}
       <div className="mt-2 border-t ui-border-c pt-2"><button type="button" className="ui-btn ui-btn-primary ui-btn-sm w-full" onClick={() => edit(null)}>+ Create new layout</button></div>

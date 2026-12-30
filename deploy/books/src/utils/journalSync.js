@@ -70,16 +70,23 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
       date: String(entry.date || '').slice(0, 10),
       journalCode: 'JV',
       narration: entry.narration || null,
+      refNo: entry.refNo || null,
+      refDate: entry.refDate || null,
       lines,
       branchId: entry.branchId,
+      seriesId: entry.seriesId, number: entry.requestedNumber,
     });
     if (posted?.approvalRequired) {
       notify.info('Entry submitted for approval — it will post once approved.');
       return { pendingApprovalDocId: String(posted.docId) };
     }
     const id = posted?.entry?.id;
-    return id ? { backendEntryId: String(id) } : {};
+    return id ? { backendEntryId: String(id), ...(posted.entry.entryNo ? { number: posted.entry.entryNo } : {}) } : {};
   } catch (e) {
+    if ('requestedNumber' in entry) {
+      notify.error(`Journal was not saved — ${String(e?.message || e)}`);
+      return { failed: true };
+    }
     notify.error(`Saved on this device only — the ledger refused it: ${String(e?.message || e)}`);
     return {};
   }

@@ -1,5 +1,6 @@
 import { isPostedPartyDocument, matchesPartyDocument } from '../../utils/partyStanding';
 
+import { primaryOppositeLedger } from '../../utils/statementCounterparty';
 const list = value => Array.isArray(value) ? value : [];
 const money = value => Math.round((Number(value) || 0) * 100) / 100;
 const same = (a, b) => a != null && b != null && String(a) === String(b);
@@ -19,13 +20,13 @@ export function buildPartyLedger(db, companyId, party, kind = 'customer') {
   const purchases = namedAccount(['purchase accounts', 'purchases'], '') || 'Purchases';
   const cashBankName = row => accountName(row.cashBankAccountId || row.ledgerAccountId) || row.ledgerAccountName || row.cashBankAccountName || row.bankAccountName || (String(row.mode).toLowerCase() === 'cash' ? namedAccount(['cash'], '') : '') || 'Cash / Bank';
   const documentParticulars = (row, collection) => {
-    const ledgerNames = [...new Set(list(row.lines || row.items).map(line => accountName(line.accountId || line.ledgerId)).filter(Boolean))];
-    return ledgerNames.join(', ') || accountName(row.accountId || row.ledgerId) || (['invoices', 'creditNotes'].includes(collection) ? sales : collection === 'expenses' ? 'Expenses' : purchases);
+    const ledgerNames = [...new Set(list(row.lines || row.items).filter(line => !same(line.accountId || line.ledgerId, party.accountId)).map(line => accountName(line.accountId || line.ledgerId)).filter(Boolean))];
+    return ledgerNames.find(name => !/\b(gst|cgst|sgst|igst|tds|tcs|rounding)\b/i.test(name)) || ledgerNames[0] || accountName(row.accountId || row.ledgerId) || (['invoices', 'creditNotes'].includes(collection) ? sales : collection === 'expenses' ? 'Expenses' : purchases);
   };
   const add = (row, type, debit, credit, key, particulars = '') => {
     debit = money(debit); credit = money(credit);
     if (!debit && !credit) return;
-    rows.push({ id: `${key}-${row.id}`, date: row.date || row.paymentDate || row.issueDate || row.createdAt || '', number: row.number || row.receiptNo || row.voucherNo || row.reference || '—', type, particulars, description: row.narration || row.notes || row.description || '', debit, credit });
+    rows.push({ id: `${key}-${row.id}`, date: row.date || row.paymentDate || row.issueDate || row.createdAt || '', number: row.number || row.receiptNo || row.voucherNo || row.reference || '—', type, particulars, voucherKey: ({ invoices: 'invoice', bills: 'bill', expenses: 'expense', creditNotes: 'creditNote', debitNotes: 'debitNote', payments: 'payment', journals: 'journalEntry', bank: 'cashBank' })[key], voucherId: row.id, description: row.narration || row.notes || row.description || '', debit, credit });
   };
   const documentTypes = vendor ? [['bills', 'Bill', false], ['expenses', 'Expense', false], ['debitNotes', 'Debit note', true]] : [['invoices', 'Invoice', true], ['creditNotes', 'Credit note', false]];
   for (const [collection, type, debit] of documentTypes) {
@@ -55,7 +56,7 @@ export function buildPartyLedger(db, companyId, party, kind = 'customer') {
     for (const row of companyRows('journalEntries')) {
       if (row.sourceId || row.sourceDocumentId || documents.has(String(row.number || row.voucherNo || ''))) continue;
       const lines = list(row.lines).filter(line => same(line.accountId ?? line.ledgerId, accountId));
-      add(row, 'Journal', lines.reduce((sum, line) => sum + money(line.debit), 0), lines.reduce((sum, line) => sum + money(line.credit), 0), 'journals', [...new Set(list(row.lines).filter(line => !same(line.accountId ?? line.ledgerId, accountId)).map(line => accountName(line.accountId ?? line.ledgerId)).filter(Boolean))].join(', ') || 'Journal');
+      add(row, 'Journal', lines.reduce((sum, line) => sum + money(line.debit), 0), lines.reduce((sum, line) => sum + money(line.credit), 0), 'journals', primaryOppositeLedger(row.lines, accountId, accounts, [...list(db.customers), ...list(db.vendors)].filter(party => same(party.companyId, companyId)).map(party => party.accountId)) || 'Journal');
     }
     for (const row of companyRows('bankTransactions')) {
       if (row.linkedPaymentId || !same(row.ledgerId, accountId)) continue;

@@ -90,7 +90,7 @@ export const DocHeaderStrip = ({
               aria-label={`${numbering.title || 'Document'} settings`}
               aria-haspopup="dialog"
               aria-expanded={numberingOpen}
-      title="Numbering"
+      title="Transaction series"
             >
               <SlidersHorizontal size={14} aria-hidden="true" />
             </button>

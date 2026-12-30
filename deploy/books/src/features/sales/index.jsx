@@ -2,6 +2,12 @@ import { serverLines } from '../../utils/documentItems';
 import ColumnViews from '@ui/components/list/ColumnViews';
 import SourceDocumentPicker from '../../components/SourceDocumentPicker';
 import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '../../utils/partyStanding';
+import DocumentApprovals, { ApprovalOptions, isApprovalFilter, submittedForApproval } from '../approvals/DocumentApprovals';
+import { useGeneratedNumber, numberRequest, useLocationSeries } from '../../api/locationSeries';
+import DocumentLineImportControl from './DocumentLineImportControl';
+import { prepareDocumentImport } from './documentLineImportModel';
+import InvoiceLineImport from './InvoiceLineImport';
+import { mergeInvoiceLines } from './invoiceLineImportModel';
 import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
@@ -43,8 +49,8 @@ import EInvoiceWorkflow from './EInvoiceWorkflow';
 import { resolveDiscountForLine } from '../../utils/discounts';
 import { isTracked, fefoPick, batchesForItem } from '../../utils/batches';
 import { downloadJson } from '../../utils/gstrExport';
-import { useGridView } from '../../components/grid/useGridView';
-import GridControls, { BulkBar } from '../../components/grid/GridControls';
+import ReportLayoutPicker from '../reports/ReportLayoutPicker';
+import { BulkBar } from '../../components/grid/GridControls';
 import Popover from '../../components/ui/Popover';
 import DocNumberingPopover from '../../components/DocNumberingPopover';
 import DocNumberField from '../../components/DocNumberField';
@@ -58,7 +64,7 @@ import Modal from '../../components/ui/Modal';
 import Drawer from '../../components/ui/Drawer';
 import InvoiceFieldSettings from '../settings/InvoiceFieldSettings';
 
-import { bumpCompanyNextNumber, getDocSettings, getVoucherSeries, nextFreeVoucherNumber } from '../../utils/docSettings';
+import { bumpCompanyNextNumber, getDocSettings, getVoucherSeries, selectVoucherSeries, nextFreeVoucherNumber } from '../../utils/docSettings';
 import { getInvoicePrintSettings } from '../../utils/invoicePrintSettings';
 import { printElement } from '../../utils/printElement';
 import { getInvoicePrefs, isInvoicePrefOn, getVisibleCustomFields } from '../../utils/invoicePrefs';
@@ -66,7 +72,8 @@ import { getCustomerDisplayName, partyEmail, partyMobile } from '../../utils/con
 import { createInvoiceShareLink } from '../../api/share';
 import { balanceOf, buildReminderMessage, mailtoLink, reminderStage, waLink } from '../../utils/reminders';
 import { getNextNumericId } from '../../utils/ids';
-import { amountInWordsInr, formatMoney } from '../../utils/money';
+import { firstQuantityPrecisionError, itemQuantityPrecision, unitQuantityStep } from '../../data/uoms';
+import { amountInWordsInr, formatMoney, formatNumber, fractionDigits, getDecimalPlaces } from '../../utils/money';
 import { consumeSearchSeed } from '../../utils/searchSeed';
 import RecordReceiptForm from '../payments/RecordReceiptForm';
 import InvoicePreview from './InvoicePreview';
@@ -112,16 +119,16 @@ import { exportFormatFromKey, exportMenuItem, runListExport } from '../../compon
  * column hides both.
  */
 const GRID_COLUMNS = [
-  { key: 'number', label: 'Invoice No.', always: true },
+  { key: 'number', label: 'Invoice No.', heading: 'Invoice #', className: 'invoice-number-column' },
+  { key: 'customer', label: 'Customer', className: 'branch-fill-grow' },
   { key: 'date', label: 'Date' },
-  { key: 'customer', label: 'Customer' },
-  { key: 'amount', label: 'Taxable', off: true },
-  { key: 'gst', label: 'GST', off: true },
-  { key: 'total', label: 'Total Amount', always: true },
+  { key: 'total', label: 'Amount', numeric: true },
   { key: 'status', label: 'Status' },
-  // Off by default too: the header already says which warehouse is active.
+  { key: 'amount', label: 'Taxable', numeric: true, off: true },
+  { key: 'gst', label: 'GST', numeric: true, off: true },
   { key: 'warehouse', label: 'Warehouse', off: true },
 ];
+const DEFAULT_INVOICE_COLUMNS = GRID_COLUMNS.filter(column => !column.off).map(column => column.key);
 
 const InvoicePreviewActions = ({ onPrint, onPdf, onExcel, onTemplates }) => (
   <div className="flex items-center gap-2">
@@ -201,11 +208,26 @@ export const InvoicesList = ({
   // --- power grid tools (feature-gated) ---
   const { isEnabled } = useFeatures();
   const gridEnabled = isEnabled('gridTools');
-  const grid = useGridView({
-    storageKey: `grid:${currentCompany?.id || 'x'}:invoices:v2`,
-    columns: GRID_COLUMNS,
-  });
-  const col = (key) => !gridEnabled || grid.isVisible(key);
+  const layoutKey = `grid:${currentCompany?.id || 'x'}:invoices:v2`;
+  const [layout, setLayout] = useState(null);
+  const selectedKeys = useMemo(() => {
+    if (layout?.companyKey === layoutKey) return layout.keys;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`${layoutKey}:columnOrder`));
+      if (Array.isArray(saved)) {
+        const keys = [...new Set(saved)].filter(key => GRID_COLUMNS.some(column => column.key === key));
+        if (keys.length) return keys;
+      }
+      const hidden = JSON.parse(localStorage.getItem(`${layoutKey}:hiddenCols`));
+      if (Array.isArray(hidden)) return GRID_COLUMNS.filter(column => ['number', 'total'].includes(column.key) || !hidden.includes(column.key)).map(column => column.key);
+    } catch { /* Use the default layout when storage is unavailable. */ }
+    return DEFAULT_INVOICE_COLUMNS;
+  }, [layout, layoutKey]);
+  const visibleColumns = gridEnabled ? selectedKeys.map(key => GRID_COLUMNS.find(column => column.key === key)).filter(Boolean) : GRID_COLUMNS;
+  const applyLayout = keys => {
+    setLayout({ companyKey: layoutKey, keys });
+    try { localStorage.setItem(`${layoutKey}:columnOrder`, JSON.stringify(keys)); } catch { /* The layout still works for this session. */ }
+  };
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const toggleSelected = (id) =>
     setSelectedIds((prev) => {
@@ -534,6 +556,8 @@ export const InvoicesList = ({
    * payment allocations is how books get corrupted quietly.
    */
   const invoiceChangeBlocked = (invoice, verb) => {
+    const periodError = blockIfClosed(db, currentCompany.id, invoice?.date, 'This invoice');
+    if (periodError) return periodError;
     const safeArray = (v) => (Array.isArray(v) ? v : []);
     const paid = Number(invoice?.paidAmount || 0);
     const receipts = safeArray(db.payments).filter(
@@ -714,13 +738,14 @@ export const InvoicesList = ({
   };
 
   const exportInvoiceExcel = (invoice) => {
+    const draft = getDerivedStatus(invoice) === 'Draft';
     const items = Array.isArray(invoice?.items) ? invoice.items : [];
     const rows = items.length ? items.map((line, index) => ({ ...line, lineNo: index + 1 })) : [{ lineNo: 1 }];
     exportListXlsx({
-      fileName: String(invoice?.number || 'invoice'),
-      sheetName: 'Invoice',
+      fileName: (draft ? 'Draft-' : '') + String(invoice?.number || 'invoice'),
+      sheetName: draft ? 'Draft Invoice' : 'Invoice',
       metaLines: [
-        `Invoice ${invoice?.number || ''}`,
+        `${draft ? 'DRAFT INVOICE' : 'Invoice'} ${invoice?.number || ''}`,
         currentCompany?.name || '',
         `Customer: ${invoice?.customerName || ''}`,
         `Date: ${invoice?.date || ''}`,
@@ -1000,6 +1025,24 @@ export const InvoicesList = ({
       actions={<InvoicePreviewActions onPrint={() => printOpenInvoice(viewedInvoice)} onPdf={() => printOpenInvoice(viewedInvoice)} onExcel={() => exportInvoiceExcel(viewedInvoice)} onTemplates={() => goFromPreviewToSettings('invoiceTemplates')}/>}/>;
   }
 
+  const approvalPicker = (
+    <select
+      value={statusFilter}
+      onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+      className="ui-select ui-ctl-compact w-48"
+      aria-label="Invoice status"
+    >
+      {STATUS_TABS.map((item) => (
+        <option key={item.value || 'all'} value={item.value}>{item.label}</option>
+      ))}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(statusFilter)) {
+    return <DocumentApprovals type="INVOICE" title="Sales Invoices" status={statusFilter} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
   return (
     <div className="sales-list-page invoice-list-page space-y-3">
       <PageHeader
@@ -1012,16 +1055,7 @@ export const InvoicesList = ({
               A filter panel spanning the page reads as a second toolbar and
               costs eighty pixels above the rows somebody came to read.
             */}
-            <select
-              value={statusFilter}
-              onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-              className="ui-select ui-ctl-compact w-40"
-              aria-label="Invoice status"
-            >
-              {STATUS_TABS.map((item) => (
-                <option key={item.value || 'all'} value={item.value}>{item.label}</option>
-              ))}
-            </select>
+            {approvalPicker}
             <ListSearch
               value={searchText}
               onChange={(v) => {
@@ -1034,17 +1068,16 @@ export const InvoicesList = ({
             <ColumnViews scope="invoice" tabs={STATUS_TABS} status={statusFilter} filters={colFilters}
               onStatus={status => { setStatusFilter(status); setPage(1); setSelectedIds(new Set()); }} />
 
-            {/*
-              Layout takes the place the Filters button had.
-
-              Filters was a period select and a date range sitting behind a
-              popover, while every column already carries its own filter and
-              the status tabs carry the one people actually use. Two ways to
-              narrow the same list is one too many, and the one behind a button
-              was the one nobody found. The Date column filter still does the
-              range.
-            */}
-            {gridEnabled ? <GridControls grid={grid} /> : null}
+            {gridEnabled && <ReportLayoutPicker
+              key={layoutKey}
+              title="Sales Invoices"
+              columns={GRID_COLUMNS}
+              defaultKeys={DEFAULT_INVOICE_COLUMNS}
+              selectedKeys={selectedKeys}
+              onSelect={applyLayout}
+              storageKey={`${layoutKey}:savedLayouts`}
+              onOpen={() => setMoreOpen(false)}
+            />}
 
             {/*
               Page-level actions, kept apart from the row menu.
@@ -1200,14 +1233,10 @@ export const InvoicesList = ({
                   />
                 </th>
               ) : null}
-              <ColumnHeader label="Invoice #" col="number" state={colFilters} className="invoice-number-column" />
-              {col('customer') ? <ColumnHeader label="Customer" col="customer" state={colFilters} className="branch-fill-grow" /> : null}
-              {col('date') ? <ColumnHeader label="Date" col="date" state={colFilters} /> : null}
-              <ColumnHeader label="Amount" col="total" state={colFilters} className="ui-num" align="right" />
-              {col('status') ? <ColumnHeader label="Status" col="status" state={colFilters} /> : null}
-              {col('amount') ? <ColumnHeader label="Taxable" col="amount" state={colFilters} className="ui-num" align="right" /> : null}
-              {col('gst') ? <ColumnHeader label="GST" col="gst" state={colFilters} className="ui-num" align="right" /> : null}
-              {col('warehouse') ? <ColumnHeader label="Warehouse" col="warehouse" state={colFilters} /> : null}
+              {visibleColumns.map(column => <ColumnHeader key={column.key}
+                label={column.heading || column.label} col={column.key} state={colFilters}
+                className={column.numeric ? 'ui-num' : column.className}
+                align={column.numeric ? 'right' : undefined}/>)}
             </tr>
           </thead>
           <tbody role="rowgroup" className="ui-rows">
@@ -1241,30 +1270,19 @@ export const InvoicesList = ({
                         />
                       </td>
                     ) : null}
-                    <td role="cell" className="ui-col-id">
-                      <InvoiceIdentifier
-                        value={inv.number}
-                        label="invoice"
-                        onOpen={() => openViewInvoice(inv)}
-                      />
-                    </td>
-                    {col('customer') ? <td role="cell" className="ui-col-entity">{inv.customerName || '-'}</td> : null}
-                    {col('date') ? (
-                      <td role="cell" data-caption="Date" className="ui-col-date"><DateCell company={currentCompany} value={inv.date} /></td>
-                    ) : null}
-                    <td role="cell" data-caption="Amount" className="ui-col-amount">
-                      <Money value={inv.total} company={currentCompany} />
-                    </td>
-                    {col('status') ? (
-                    <td role="cell" data-caption="Status" className="whitespace-nowrap"><StatusPill status={derived} /></td>
-                    ) : null}
-                    {col('amount') ? (
-                      <td role="cell" data-caption="Taxable" className="ui-col-amount"><MoneyValue value={inv.subtotal} company={currentCompany} /></td>
-                    ) : null}
-                    {col('gst') ? (
-                      <td role="cell" data-caption="GST" className="ui-col-amount"><MoneyValue value={inv.gstTotal} company={currentCompany} /></td>
-                    ) : null}
-                    {col('warehouse') ? <td role="cell" data-caption="Warehouse" className="ui-col-meta">{whLabel}</td> : null}
+                    {visibleColumns.map(column => {
+                      switch (column.key) {
+                        case 'number': return <td key={column.key} className="ui-col-id"><InvoiceIdentifier value={inv.number} label="invoice" onOpen={() => openViewInvoice(inv)}/></td>;
+                        case 'customer': return <td key={column.key} className="ui-col-entity">{inv.customerName || '-'}</td>;
+                        case 'date': return <td key={column.key} className="ui-col-date"><DateCell company={currentCompany} value={inv.date}/></td>;
+                        case 'total': return <td key={column.key} className="ui-col-amount"><Money value={inv.total} company={currentCompany}/></td>;
+                        case 'status': return <td key={column.key} className="whitespace-nowrap"><StatusPill status={derived}/></td>;
+                        case 'amount': return <td key={column.key} className="ui-col-amount"><MoneyValue value={inv.subtotal} company={currentCompany}/></td>;
+                        case 'gst': return <td key={column.key} className="ui-col-amount"><MoneyValue value={inv.gstTotal} company={currentCompany}/></td>;
+                        case 'warehouse': return <td key={column.key} className="ui-col-meta">{whLabel}</td>;
+                        default: return null;
+                      }
+                    })}
                   </tr>
                 );
               })
@@ -1955,7 +1973,6 @@ export const EstimatesList = ({
       refNo: estimate?.number || '',
       refDate: estimate?.date || '',
       sourceEstimateId: estimate?.id ?? null,
-      dimensions: Array.isArray(estimate?.dimensions) ? estimate.dimensions : [],
       items: Array.isArray(estimate?.items)
         ? estimate.items.map((l) => ({
             itemId: l?.itemId !== undefined && l?.itemId !== null && l?.itemId !== '' ? String(l.itemId) : '',
@@ -1965,7 +1982,6 @@ export const EstimatesList = ({
             gstRate: Number(l?.gstRate ?? 0),
             hsnSac: l?.hsnSac || '',
             amount: Number(l?.amount ?? 0),
-            dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
           }))
         : undefined,
     };
@@ -1986,6 +2002,8 @@ export const EstimatesList = ({
   };
 
   const deleteEstimate = async (estimate) => {
+    const periodError = blockIfClosed(db, currentCompany.id, estimate?.date, 'This quotation');
+    if (periodError) { notify.error(periodError); return; }
     const ok = await confirmDialog({ title: 'Please confirm', message: `Delete estimate ${estimate?.number || ''}? This cannot be undone.`.trim(), confirmLabel: 'Yes, continue' });
     if (!ok) return;
     setDb((prev) => ({
@@ -2028,6 +2046,25 @@ export const EstimatesList = ({
     { key: 'status', label: 'Status', value: (r) => estStatusOf(r) },
   ];
 
+  const estCounts = estimatesAll.reduce((counts, row) => {
+    const key = estStatusOf(row);
+    counts[key] = (counts[key] || 0) + 1;
+    return counts;
+  }, { '': estimatesAll.length });
+  const approvalPicker = (
+    <select value={estStatus} onChange={event => setEstStatus(event.target.value)}
+      className="ui-select ui-ctl-compact w-48" aria-label="Quotation status">
+      {EST_STATUS_TABS.map(item => (
+        <option key={item.value || 'all'} value={item.value}>{item.label} ({estCounts[item.value] || 0})</option>
+      ))}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(estStatus)) {
+    return <DocumentApprovals type="QUOTE" title="Quotations" status={estStatus} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
   return (
     <DocumentListShell
       entity="quotation"
@@ -2036,7 +2073,7 @@ export const EstimatesList = ({
       company={currentCompany}
       savedView={{ filters: estFilters, tabs: EST_STATUS_TABS, status: estStatus, onStatus: setEstStatus }}
       search={{
-        before: <select value={estStatus} onChange={(event) => setEstStatus(event.target.value)} className="ui-select ui-ctl-compact w-40" aria-label="Quotation status">{EST_STATUS_TABS.map((item) => <option key={item.value || 'all'} value={item.value}>{item.label}</option>)}</select>,
+        before: approvalPicker,
         value: estSearch.query,
         onChange: estSearch.setQuery,
         placeholder: 'Search quotations…',
@@ -2500,7 +2537,26 @@ export const CreditNotesList = ({
     const detailDocument = ((db.creditNotes || []).filter(row => String(row.companyId) === String(currentCompany.id))).find(row => String(row.id) === String((previewCreditNote || {}).id));
   if (previewCreditNote && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="creditNote" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setPreviewCreditNote(null)} records={creditNotes} onSelect={row => setPreviewCreditNote(row)} onSettle={isOnAccount(detailDocument) ? () => openKnockOff(detailDocument) : undefined}/>;
 
-return (
+  const cnCounts = creditNotesAll.reduce((counts, row) => {
+    const key = cnStatusOf(row);
+    counts[key] = (counts[key] || 0) + 1;
+    return counts;
+  }, { '': creditNotesAll.length });
+  const approvalPicker = (
+    <select value={cnStatus} onChange={event => setCnStatus(event.target.value)}
+      className="ui-select ui-ctl-compact w-48" aria-label="Credit note status">
+      {CN_STATUS_TABS.map(item => (
+        <option key={item.value || 'all'} value={item.value}>{item.label} ({cnCounts[item.value] || 0})</option>
+      ))}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(cnStatus)) {
+    return <DocumentApprovals type="CREDIT_NOTE" title="Sales Returns" status={cnStatus} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
+  return (
     <DocumentListShell
       entity="salesReturn"
       className="sales-list-page"
@@ -2508,7 +2564,7 @@ return (
       company={currentCompany}
       savedView={{ filters: cnFilters, tabs: CN_STATUS_TABS, status: cnStatus, onStatus: setCnStatus }}
       search={{
-        before: <select value={cnStatus} onChange={(event) => setCnStatus(event.target.value)} className="ui-select ui-ctl-compact w-40" aria-label="Credit note status">{CN_STATUS_TABS.map((item) => <option key={item.value || 'all'} value={item.value}>{item.label}</option>)}</select>,
+        before: approvalPicker,
         value: cnSearch.query,
         onChange: cnSearch.setQuery,
         placeholder: 'Search credit notes…',
@@ -2775,6 +2831,8 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    * allocated to a document that no longer exists.
    */
   const cancelInvoice = async () => {
+    const locked = blockIfClosed(db, currentCompany.id, existingInvoiceRecord?.date, 'This invoice');
+    if (locked) { notify.error(locked); return; }
     const settled = Number(existingInvoiceRecord?.paidAmount ?? 0);
     if (settled > 0) {
       notify.error(
@@ -2894,6 +2952,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
   const submitAsDraftRef = useRef(false);
   const savingRef = useRef(false);
   const [invoiceSection, setInvoiceSection] = useState('lines');
+  const [editingRateRow, setEditingRateRow] = useState(null);
+  const rateDecimals = getDecimalPlaces(currentCompany);
+  const [lineImportOpen, setLineImportOpen] = useState(false);
   const { isEnabled } = useFeatures();
   const multiCurrencyEnabled = isEnabled('multiCurrency');
   const { options: enabledCurrencyOptions, baseCurrency: invoiceBaseCurrency } = useEnabledCurrencies(currentCompany);
@@ -3076,10 +3137,12 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
   const isInvoiceAuto = String(invoiceNumbering?.mode || '').toLowerCase() === 'auto';
   const lockInvoiceNumberOnCreate = !isEdit && isInvoiceAuto && !invoiceNumbering?.allowManualOverride;
   const generatedInvoiceNumber = !isEdit ? nextFreeVoucherNumber({db, company: currentCompany, voucherKey: 'invoice', branchId: branchIdForNumbering, takenNumbers: (db.invoices || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) }) : '';
-  const availableInvoiceSeries = getVoucherSeries(currentCompany, 'invoice').filter((series) => series.isActive);
+  useLocationSeries(currentCompany?.id, setDb, branchIdForNumbering, 'invoice');
+  useGeneratedNumber(setFormData, branchIdForNumbering, generatedInvoiceNumber, isEdit);
+  const availableInvoiceSeries = getVoucherSeries(currentCompany, 'invoice', branchIdForNumbering).filter((series) => series.isActive);
   const selectedInvoiceSeriesId = invoiceNumbering?.seriesId || 'default';
   const selectInvoiceSeries = (seriesId) => {
-    const companyWithSeries = { ...currentCompany, docSettings: { ...(currentCompany.docSettings || {}), activeNumberingSeries: { ...(currentCompany.docSettings?.activeNumberingSeries || {}), invoice: seriesId } } };
+    const companyWithSeries = selectVoucherSeries(currentCompany, 'invoice', seriesId, branchIdForNumbering);
     const nextNumber = nextFreeVoucherNumber({ db, company: companyWithSeries, voucherKey: 'invoice', branchId: branchIdForNumbering, takenNumbers: (db.invoices || []).filter((invoice) => invoice.companyId === currentCompany.id).map((invoice) => String(invoice.number || '').trim()) });
     setDb((old) => ({ ...old, companies: old.companies.map((company) => company.id === currentCompany.id ? companyWithSeries : company) }));
     setFormData((old) => ({ ...old, number: nextNumber }));
@@ -3136,20 +3199,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
   const selectedCustomer = formData.customerId
     ? customers.find((c) => String(c.id) === String(formData.customerId))
     : null;
-  const shipToOptions = useMemo(() => {
-    if (!selectedCustomer) return [];
-    const options = [];
-    const add = (value, label, address, id = '') => {
-      if (!address || ![address.line1, address.line2, address.city, address.district, address.state, address.pincode].some((part) => String(part || '').trim())) return;
-      options.push({ value, label, address, id: String(id || value) });
-    };
-    add('SHIPPING', 'Shipping address', selectedCustomer.shippingAddress, selectedCustomer.shippingAddress?.id || 'SHIPPING');
-    (Array.isArray(selectedCustomer.shipToAddresses) ? selectedCustomer.shipToAddresses : []).forEach((address, index) => {
-      const id = address.id || address.key || address.code || `SHIP-${index + 1}`;
-      add(String(id), address.label || address.code || `Ship-to ${index + 2}`, address, id);
-    });
-    return options;
-  }, [selectedCustomer]);
   const addressSummary = (address) =>
     [address?.line1, address?.line2, address?.city, address?.district, address?.state, address?.pincode, address?.country]
       .filter((part) => String(part || '').trim())
@@ -3179,29 +3228,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 
   const setHeaderCentre = (id) => setFormData((previous) => applyInvoiceProfitCentre(previous, id));
   const setLineProfitCentre = (index, id) => setFormData((previous) => applyInvoiceLineProfitCentre(previous, index, id));
-
-  /**
-   * What is actually on the shelf, per item, for the warehouse this invoice
-   * ships from.
-   *
-   * The save already refuses to oversell, but only once everything is typed
-   * and the button is pressed. Showing the number the moment an item is
-   * chosen turns that late refusal into something you can see coming — and a
-   * line that already exceeds stock says so where the line is, not in a toast
-   * after the fact.
-   */
-  const availableByItemId = useMemo(() => {
-    const whId = String(formData.warehouseId || '').trim();
-    try {
-      const summary = computeInventorySummaryByItemId({ db, companyId: currentCompany.id, warehouseId: whId });
-      const map = new Map();
-      for (const [itemId, row] of summary.entries()) map.set(String(itemId), Number(row?.closingQty ?? 0));
-      return map;
-    } catch {
-      return new Map();
-    }
-    // db is the whole book; the lines that matter are its stock documents.
-  }, [db, currentCompany.id, formData.warehouseId]);
 
   /*
    * Which cells the operator has typed into by hand, per line.
@@ -3344,6 +3370,34 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     }
 
     setFormData({ ...formData, items: newItems });
+  };
+
+  const importInvoiceLines = (rows, replace) => {
+    const imported = rows.map(({ itemName: _itemName, ...row }) => {
+      const item = items.find(item => String(item.id) === row.itemId);
+      if (!item || item.isActive === false || item.active === false) throw new Error('An imported item is no longer available. Choose the file again.');
+      const resolved = resolveSaleRate({ db, companyId: currentCompany.id, customer: selectedCustomer, itemId: item.id, item, onDate: formData.date });
+      const rate = row.rate ?? resolved.rate;
+      const rule = resolveDiscountForLine({ db, companyId: currentCompany.id, customer: selectedCustomer, item, qty: row.quantity, rate, date: formData.date });
+      const discountPct = row.discountPct ?? rule?.pct ?? 0;
+      const discountAmount = row.discountPct === undefined && rule?.fixedPerUnit ? rule.fixedPerUnit * row.quantity : 0;
+      const gstRate = row.gstRate ?? Number(item.gstRate || 0);
+      const computedLine = computeGstForLine({ quantity: row.quantity, rate, gstRate: gstRegistrationActive ? gstRate : 0, isIntra, discountPct, discountAmount });
+      const batch = isTracked(item) ? fefoPick(db, currentCompany.id, item.id, row.quantity) : null;
+      return { ...row, itemId: String(item.id), description: row.description ?? item.name, unit: item.unit || '', hsnSac: row.hsnSac ?? item.hsnSac ?? '', rate, rateSource: row.rate === undefined ? resolved.source : 'import', gstRate, discountPct, discountAmount, discountManual: row.discountPct !== undefined, discountRule: row.discountPct === undefined ? rule?.ruleName || '' : '', dimensions: formData.dimensions || [], batchId: batch?.id || '', batchNo: batch?.batchNo || '', expiryDate: batch?.expiryDate || '', ...computedLine, amount: computedLine.taxableAmount };
+    });
+    const nextItems = mergeInvoiceLines(formData.items, imported, replace);
+    const touched = {};
+    nextItems.forEach((line, index) => {
+      const oldIndex = formData.items.indexOf(line);
+      touched[index] = oldIndex >= 0 ? touchedCellsRef.current[oldIndex] || {} : { description: true, rate: true, gstRate: true, hsnSac: true };
+    });
+    touchedCellsRef.current = touched;
+    setFormData(previous => ({ ...previous, items: nextItems }));
+    fieldErrors.clearField('items');
+    setInvoiceSection('lines');
+    setLineImportOpen(false);
+    notify.success(`${imported.length} line(s) imported. Review quantities and any batch selections before saving.`);
   };
 
   const removeItem = (index) => {
@@ -3495,6 +3549,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     [formData, generatedInvoiceNumber, customer, customerGstin, customerState, isIntra, computed]
   );
 
+  const invoiceLockError = (initialData?.id && blockIfClosed(db, currentCompany.id, initialData.date, 'This invoice'))
+    || blockIfClosed(db, currentCompany.id, formData.date, 'This invoice');
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (savingRef.current) return;
@@ -3507,6 +3564,18 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
   };
 
   const saveInvoice = async (wantsDraft) => {
+
+    if (invoiceLockError) {
+      notify.error(invoiceLockError);
+      return;
+    }
+
+    const precisionError = firstQuantityPrecisionError(db, currentCompany.id, formData.items);
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+
 
     if (isCancelled) {
       notify.error('This invoice is cancelled. Its number is spent — raise a new invoice instead.');
@@ -3549,16 +3618,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     if (selectedCustomer?.isActive === false) {
       notify.error('This customer is inactive. Activate the customer before creating an invoice.');
       return;
-    }
-
-    // Closed books: nothing back-dates into a period already reported.
-    {
-      const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This invoice');
-      const originalClosed = initialData?.id ? blockIfClosed(db, currentCompany.id, initialData.date, 'This invoice') : null;
-      if (closed || originalClosed) {
-        notify.error(originalClosed || closed);
-        return;
-      }
     }
 
     if (!companyState) {
@@ -3797,7 +3856,10 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         const payload = toApiPayload(invoice);
         const saved = backendInvoiceId
           ? await updateInvoiceApi(backendInvoiceId, { ...payload, status: existingInvoice.status })
-          : await createInvoiceApi(payload);
+          : await createInvoiceApi({ ...payload, ...numberRequest(invoiceNumbering, invoiceNumber,
+            invoiceNumber === generatedInvoiceNumber, payload.branchId) });
+        if (submittedForApproval(saved, setDb, 'invoices', initialData)) { onClose?.(); return; }
+        if (saved?.number) invoice.number = invoiceNumber = saved.number;
         const issued = backendInvoiceId && isDraftInvoice && !wantsDraft
           ? await updateInvoiceStatusApi(backendInvoiceId, { status: nextStatus })
           : saved;
@@ -3938,6 +4000,10 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     formRef,
     onSave: isDraftInvoice ? submitAsDraftNow : null,
     lineCount: formData.items.length,
+    canAppendOnTab: (index) => {
+      const line = formData.items[index];
+      return Boolean(line?.itemId) && Number(line.quantity) > 0 && line.rate !== '' && Number(line.rate) >= 0;
+    },
     addLine: addItem,
     duplicateLine: duplicateItem,
     removeLine: removeItem,
@@ -3954,6 +4020,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         titleAddon={!isEdit ? <label className="flex min-w-0 items-center gap-2 text-xs font-medium"><span className="shrink-0">Series</span><select className="ui-select ui-ctl-compact w-40 max-w-[32vw]" aria-label="Invoice number series" value={selectedInvoiceSeriesId} onChange={(event) => selectInvoiceSeries(event.target.value)}>{availableInvoiceSeries.map((series) => <option key={series.id} value={series.id}>{series.name}</option>)}</select></label> : null}
         onBack={onBack ? requestBack : null}
         sticky={Boolean(screenTitle)}
+        disabled={Boolean(invoiceLockError)}
         primaryLabel={isDraftInvoice ? (isEdit ? 'Finalize Invoice' : 'Create Invoice') : 'Update Invoice'}
         secondaryLabel={isDraftInvoice ? 'Save Draft' : ''}
         onSecondary={submitAsDraftNow}
@@ -4010,6 +4077,10 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             : null,
         ].filter(Boolean)}
       />
+
+      {invoiceLockError && (
+        <div role="alert" id="invoice-lock-error" className="ui-caption text-[rgb(var(--neg-ink))]">{invoiceLockError}</div>
+      )}
 
       {isCancelled ? (
         <div
@@ -4161,7 +4232,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 
             <InvoiceShipToPicker
               customer={selectedCustomer} currentCompany={currentCompany} setDb={setDb}
-              options={shipToOptions} value={formData.shipToCode || ''} address={formData.shipToAddress}
+              value={formData.shipToCode || ''} address={formData.shipToAddress}
               onChange={(option) => setFormData(previous => ({ ...previous, shipToCode: option?.value || '', shipToAddress: option?.address || null, shipToAddressId: option?.id || '' }))}
             />
           </div>
@@ -4176,7 +4247,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           className="lg:col-span-6 space-y-3 lg:ps-4"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] gap-3">
+          <div className="document-number-row has-two-dates">
           <div className="min-w-0">
             <label htmlFor="invoice-number" className="ui-label">
               Invoice No.
@@ -4203,7 +4274,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                 aria-label="Invoice numbering settings"
                 aria-haspopup="dialog"
                 aria-expanded={numberingOpen}
-      title="Numbering"
+      title="Transaction series"
               >
                 <SlidersHorizontal size={16} aria-hidden="true" />
               </button>
@@ -4238,6 +4309,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
               </label>
               <input
                 id="invoice-date"
+                aria-describedby={invoiceLockError ? 'invoice-lock-error' : undefined}
                 type="date"
                 value={formData.date}
                 required
@@ -4271,7 +4343,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           </div>
 
           {prefOn('customerRef') ? (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="document-number-row">
               <div>
                 <label htmlFor="invoice-ref-no" className="ui-label">Ref No.</label>
                 <input
@@ -4643,8 +4715,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             ) : null}
           </div>
       </div>
-      <div className="ui-segmented flex flex-wrap items-center gap-1 self-start" role="tablist" aria-label="Invoice details">
-        {[['lines', 'Line Items'], ['journal', 'Journal Items']].map(([key, label]) => (
+      <div className="ui-segmented flex w-full flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-1" role="tablist" aria-label="Invoice details">
+        {[['lines', 'Line Items'], ['journal', 'Journal']].map(([key, label]) => (
           <button key={key} type="button" role="tab"
             id={`invoice-section-${key}`} aria-controls={`invoice-panel-${key}`}
             aria-selected={invoiceSection === key} tabIndex={invoiceSection === key ? 0 : -1}
@@ -4661,6 +4734,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           </button>
         ))}
       </div>
+      <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setLineImportOpen(true)}>Import</button>
+      </div>
+      {lineImportOpen && <InvoiceLineImport items={items} onClose={() => setLineImportOpen(false)} onImport={(rows, replace) => { try { importInvoiceLines(rows, replace); } catch (error) { notify.error(error.message || 'Could not import lines.'); } }} />}
       <div role="tabpanel" id="invoice-panel-journal" aria-labelledby="invoice-section-journal" hidden={invoiceSection !== 'journal'}>
         {invoiceSection === 'journal' && <InvoiceJournal
           invoice={computed}
@@ -4716,12 +4792,16 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             <tbody>
               {formData.items.map((item, idx) => {
                 const lineMaster = items.find((i) => String(i.id) === String(item.itemId));
+                const precision = Math.max(rateDecimals, fractionDigits(item.rate));
+                const amount = (computed.lines[idx]?.lineTotal ?? item.lineTotal) || 0;
+                const amountDecimals = Math.max(precision, fractionDigits(amount));
                 return (
                 <React.Fragment key={idx}>
                 <tr className="border-t" data-line-row={idx}>
                   <td className="ui-col-meta px-2 py-1.5">
                     <ItemPicker
                       db={db}
+                      warehouseId={formData.warehouseId}
                       setDb={setDb}
                       currentCompany={currentCompany}
                       value={item.itemId}
@@ -4729,27 +4809,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                       label={null}
                       autoFocus={idx === focusRowIndex}
                     />
-                    {/*
-                      Stock, the moment the item is chosen. Only for goods —
-                      a service has no shelf — and only once a line has an
-                      item on it.
-                    */}
-                    {item.itemId && lineMaster && isStockItem(lineMaster) ? (() => {
-                      const available = Number(availableByItemId.get(String(item.itemId)) ?? 0);
-                      const wanted = Number(item.quantity ?? 0);
-                      const short = Number.isFinite(wanted) && wanted > available;
-                      const unit = String(lineMaster.unit || '').trim();
-                      return (
-                        <p
-                          className="ui-caption mt-1"
-                          style={short ? { color: 'rgb(var(--neg))' } : undefined}
-                        >
-                          {short
-                            ? `Only ${available}${unit ? ` ${unit}` : ''} in stock`
-                            : `In stock: ${available}${unit ? ` ${unit}` : ''}`}
-                        </p>
-                      );
-                    })() : null}
+
                   </td>
                   <td className="px-2 py-1.5">
                     <input
@@ -4762,11 +4822,11 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                   {dimensionData.PROFIT_CENTRE?.settings?.enabled && <td className="px-2 py-1.5"><CentrePicker centres={dimensionData.PROFIT_CENTRE?.centres || []} value={(item.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setLineProfitCentre(idx, id)} ariaLabel={`Profit centre for line ${idx + 1}`} placeholder="Use header" emptyLabel="Use header / rule" /></td>}
                   <td className="px-2 py-1.5">
                     <input
-                      type="number"
+                      type="number" step={unitQuantityStep(itemQuantityPrecision(db, currentCompany.id, item))}
                       value={item.quantity}
                       onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                       className="ui-input w-full min-w-0 px-2 py-1"
-                      min="1"
+                      min="0"
                     />
                   </td>
                   <td className="px-2 py-1.5">
@@ -4777,13 +4837,16 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                   </td>
                   <td className="px-2 py-1.5">
                     <input
-                      type="number"
-                      value={item.rate}
+                      aria-label={`Rate for line ${idx + 1}`}
+                      type={editingRateRow === idx ? 'number' : 'text'}
+                      inputMode="decimal"
+                      value={editingRateRow === idx || item.rate === '' ? item.rate : formatNumber(item.rate, currentCompany, { minimumFractionDigits: precision, maximumFractionDigits: precision })}
+                      onFocus={() => setEditingRateRow(idx)}
+                      onBlur={() => setEditingRateRow(null)}
                       onChange={(e) => updateItem(idx, 'rate', e.target.value)}
-                      className="ui-input w-full min-w-0 px-2 py-1"
+                      className="ui-input ui-num w-full min-w-0 px-2 py-1 text-right"
                       min="0"
                       step="0.01"
-                      aria-label={`Rate for line ${idx + 1}`}
                     />
                   </td>
                   <td className="px-2 py-1.5">
@@ -4819,7 +4882,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                       <span className="ui-num block text-sm">{Number(item.gstRate ?? 0)}%</span>
                     )}
                   </td> : null}
-                  <td className="ui-col-amount px-2 py-1.5">{formatMoney((computed.lines[idx]?.lineTotal ?? item.lineTotal) || 0, currentCompany)}</td>
+                  <td className="ui-col-amount px-2 py-1.5">{formatMoney(amount, currentCompany, { decimals: amountDecimals })}</td>
                   <td className="px-2 py-1.5">
                     <button type="button" onClick={() => removeItem(idx)} className="text-[rgb(var(--neg))] hover:text-[rgb(var(--neg))]">
                       <Trash2 size={16} />
@@ -4834,10 +4897,10 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         </div>
 
         <div className="mt-2 flex items-center gap-3">
-          <button type="button" onClick={addItem} className="ui-btn ui-btn-soft">
-            <Plus size={16} aria-hidden="true" /> Add Item
+          <button type="button" onClick={addItem} className="ui-btn ui-btn-ghost ui-btn-sm">
+            <Plus size={14} aria-hidden="true" /> Add Item
           </button>
-          <span className="ui-subtle hidden text-xs lg:inline">or press Tab in the last field of the last row</span>
+          <span className="ui-subtle hidden text-xs lg:inline">or press Tab after completing the last line</span>
           <FieldError error={fieldErrors.error('items')} id={fieldErrors.errorId('items')} />
         </div>
 
@@ -5287,7 +5350,6 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
             discountPct: Number(it.discountPct) || 0,
             hsnSac: it.hsnSac || '',
             amount: Number.isFinite(amount) ? amount : 0,
-            dimensions: Array.isArray(it.dimensions) ? it.dimensions : [],
           };
         })
       : [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }];
@@ -5302,10 +5364,11 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       dueDate: initialData?.dueDate || initialData?.validUntil || initialData?.expiryDate || defaultDueDate,
       customerId: initialData?.customerId !== undefined && initialData?.customerId !== null ? String(initialData.customerId) : '',
       salesmanId: initialData?.salesmanId ?? '',
-      dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions : [],
       items: normalizedItems,
     };
   });
+  useGeneratedNumber(setFormData, activeBranchId, generatedEstimateNumber, isEdit);
+
 
   const customers = db.customers.filter((c) => c.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
@@ -5320,21 +5383,9 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
   const addItem = () => {
     setFormData({
       ...formData,
-      items: [...formData.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: formData.dimensions || [] }],
+      items: [...formData.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
     });
   };
-
-  const setEstimateCentre = (kind, id) => setFormData((previous) => {
-    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
-    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-    return { ...previous, dimensions, items: previous.items.map((item) => {
-      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
-      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
-      if (manual) groups.push(manual);
-      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-      return { ...item, dimensions: groups };
-    }) };
-  });
 
   const updateItem = (index, field, value, pickedItem = null) => {
     const newItems = [...formData.items];
@@ -5387,6 +5438,17 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    const precisionError = firstQuantityPrecisionError(db, currentCompany.id, formData.items);
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+
+
+    const periodError = blockIfClosed(db, currentCompany.id, initialData?.date, 'This quotation') ||
+      blockIfClosed(db, currentCompany.id, formData.date, 'This quotation');
+    if (periodError) { notify.error(periodError); return; }
 
     let estimateNumber = String(formData.number || '').trim();
     if (isEstimateAuto && lockEstimateNumberOnCreate) estimateNumber = String(generatedEstimateNumber || '').trim();
@@ -5459,7 +5521,6 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       placeOfSupplyState: customerState,
       taxType: isIntra ? 'CGST_SGST' : 'IGST',
       items: computed.lines,
-      dimensions: formData.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -5514,7 +5575,8 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
     let serverNumber = '';
     if (hasDocsApiSession()) {
       try {
-        const saved = await createDocApi('estimate', { ...apiEstimate, number: estimateNumber || undefined, status: 'Draft' });
+        const saved = await createDocApi('estimate', { ...apiEstimate, ...numberRequest(estimateNumbering, estimateNumber, estimateNumber === generatedEstimateNumber, activeBranchId), status: 'Draft' });
+        if (submittedForApproval(saved)) { onClose?.(); return; }
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -5547,6 +5609,10 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
     lineCount: formData.items.length,
+    canAppendOnTab: index => {
+      const line = formData.items[index];
+      return Boolean(line?.itemId) && Number(line.quantity) > 0 && line.rate !== '' && Number(line.rate) >= 0;
+    },
     addLine: addItem,
     removeLine: removeItem,
   });
@@ -5570,7 +5636,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
         on the left here and on the right there. Left is who it is for, right is
         the paperwork that identifies it, ruled off between them.
       */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-6 gap-y-4">
+      <div className="ui-doc-section invoice-head grid grid-cols-1 lg:grid-cols-12 gap-x-4 gap-y-3">
         <div className="lg:col-span-6 space-y-4">
           <CustomerPicker
             db={db}
@@ -5614,7 +5680,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
           className="lg:col-span-6 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1fr_1fr] gap-3">
+          <div className="document-number-row has-two-dates">
             <DocNumberField
               className="min-w-0"
               id="estimate-number"
@@ -5679,9 +5745,14 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       </div>
 
       <div>
-        <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => estimateCentres[kind]?.settings?.enabled && estimateCentres[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={estimateCentres[kind]?.centres || []} value={(formData.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setEstimateCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Estimate cost centre' : 'Estimate profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
-        <div className="ui-sec-head">
-          <h3>Line Items</h3>
+        <div className="ui-segmented mb-2 flex items-center justify-between">
+          <h3 className="px-2 py-1 text-sm font-semibold">Line Items</h3>
+          <DocumentLineImportControl items={itemsMaster} documentLabel="quotation" pricingHint="the item's selling price"
+            prepareLines={(rows, replace) => prepareDocumentImport(rows, {
+              items: itemsMaster, existing: formData.items, replace, isIntra,
+              getDefaults: item => ({ description: item.name, rate: item.salePrice, gstRate: item.gstRate, hsnSac: item.hsnSac }),
+            })}
+            onApply={lines => setFormData(previous => ({ ...previous, items: lines }))} />
         </div>
 
         <div className="border rounded-lg overflow-hidden">
@@ -5700,7 +5771,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                 <th className="ui-th ui-num w-[7%]">Disc %</th>
                 <th className="ui-th ui-num w-[8%]">Tax %</th>
                 <th className="ui-th ui-num w-[13%]">Amount (₹)</th>
-                <th className="px-3 py-2"></th>
+                <th className="px-2 py-1.5"></th>
               </tr>
             </thead>
             <tbody>
@@ -5708,9 +5779,10 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                 const lineMaster = itemsMaster.find((i) => String(i.id) === String(item.itemId));
                 return (
                   <tr key={idx} className="border-t" data-line-row={idx}>
-                    <td className="ui-col-meta px-3 py-2">
+                    <td className="ui-col-meta px-2 py-1.5">
                       <ItemPicker
                         db={db}
+                        warehouseId={formData.warehouseId}
                         setDb={setDb}
                         currentCompany={currentCompany}
                         value={item.itemId}
@@ -5718,7 +5790,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                         label={null}
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1.5">
                       <input
                         type="text"
                         aria-label={`Description for line ${idx + 1}`}
@@ -5726,24 +5798,23 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                         onChange={(e) => updateItem(idx, 'description', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
                       />
-                      {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={estimateCentres[kind]?.settings} centres={estimateCentres[kind]?.centres || []} group={(item.dimensions || []).find((group) => group.kind === kind)} amount={Number(computed.lines[idx]?.taxableAmount || item.amount || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1.5">
                       <input
                         type="number"
                         aria-label={`Quantity for line ${idx + 1}`}
                         value={item.quantity}
                         onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
-                        min="1"
+                        min="0"
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1.5">
                       {/* The unit belongs to the item, so it is shown rather
                           than asked for. */}
                       <span className="text-sm ui-muted">{String(lineMaster?.unit || '').trim() || '—'}</span>
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1.5">
                       <input
                         type="number"
                         aria-label={`Rate for line ${idx + 1}`}
@@ -5754,7 +5825,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                         step="0.01"
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1.5">
                       {/* A quote is where a discount is argued over, so the
                           line carries one — and it carries it the way the
                           invoice does, or the figure changes on conversion. */}
@@ -5770,11 +5841,11 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                         aria-label={`Discount percent for line ${idx + 1}`}
                       />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-1.5">
                       <span className="ui-num block text-sm">{Number(item.gstRate ?? 0)}%</span>
                     </td>
-                    <td className="ui-col-amount px-3 py-2">{formatMoney((computed.lines[idx]?.lineTotal ?? item.lineTotal) || 0, currentCompany)}</td>
-                    <td className="px-3 py-2">
+                    <td className="ui-col-amount px-2 py-1.5">{formatMoney((computed.lines[idx]?.lineTotal ?? item.lineTotal) || 0, currentCompany)}</td>
+                    <td className="px-2 py-1.5">
                       <button type="button" onClick={() => removeItem(idx)} className="text-[rgb(var(--neg))] hover:text-[rgb(var(--neg))]" aria-label={`Remove line ${idx + 1}`}>
                         <Trash2 size={16} />
                       </button>
@@ -5787,14 +5858,14 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
         </div>
 
         <div className="mt-2 flex items-center gap-3">
-          <button type="button" onClick={addItem} className="ui-btn ui-btn-soft">
-            <Plus size={16} aria-hidden="true" /> Add Item
+          <button type="button" onClick={addItem} className="ui-btn ui-btn-ghost ui-btn-sm">
+            <Plus size={14} aria-hidden="true" /> Add Item
           </button>
-          <span className="ui-subtle text-xs">or press Tab in the last field of the last row</span>
+          <span className="ui-subtle text-xs">or press Tab after completing the last line</span>
         </div>
 
         <div className="mt-4 flex justify-end">
-          <div className="w-64 space-y-2">
+          <div className="ui-doc-section invoice-totals w-full max-w-80 space-y-1.5">
             <div className="flex justify-between">
               <span>Subtotal:</span>
               <span className="ui-money">{formatMoney(computed.subtotal, currentCompany)}</span>
@@ -5943,12 +6014,14 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     [formData.originalInvoiceId, db.invoices]
   );
 
-  const branchIdForNumbering = resolveBranchIdFromWarehouseId(formData.warehouseId) || null;
+  const branchIdForNumbering = branchIdInList || resolveBranchIdFromWarehouseId(formData.warehouseId) || null;
   const creditDocSettings = getDocSettings(db, currentCompany, { branchId: branchIdForNumbering });
   const creditNumbering = creditDocSettings?.numbering?.creditNote;
   const isCreditAuto = String(creditNumbering?.mode || '').toLowerCase() === 'auto';
   const lockCreditNumber = isCreditAuto && !creditNumbering?.allowManualOverride;
   const generatedCreditNumber = nextFreeVoucherNumber({db, company: currentCompany, voucherKey: 'creditNote', branchId: branchIdForNumbering, takenNumbers: (db.creditNotes || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) });
+  useGeneratedNumber(setFormData, branchIdForNumbering, generatedCreditNumber);
+
 
   const warehouseOptions = useMemo(() => {
     const list = Array.isArray(warehouses) ? warehouses : [];
@@ -6143,6 +6216,13 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    const precisionError = firstQuantityPrecisionError(db, currentCompany.id, formData.items);
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+
+
     {
       const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This credit note');
       if (closed) {
@@ -6222,7 +6302,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     if (hasDocsApiSession()) {
       try {
         const saved = await createDocApi('creditNote', {
-          number: creditNumber || undefined,
+          ...numberRequest(creditNumbering, creditNumber, creditNumber === generatedCreditNumber, branchIdForNumbering),
           date: formData.date,
           againstDocId: originalInvoice?.backendInvoiceId ? String(originalInvoice.backendInvoiceId) : null,
           refNo: originalInvoice?.number || null,
@@ -6243,6 +6323,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
           items: computed.lines,
           dimensions: formData.dimensions,
         });
+        if (submittedForApproval(saved)) { onClose?.(); return; }
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
         postedCreditNote = saved;
@@ -6319,6 +6400,10 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
     lineCount: formData.items.length,
+    canAppendOnTab: index => {
+      const line = formData.items[index];
+      return Boolean(line?.itemId) && Number(line.quantity) > 0 && line.rate !== '' && Number(line.rate) >= 0;
+    },
     addLine: addItem,
     removeLine: removeItem,
   });
@@ -6341,7 +6426,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
         came back to; right is the paperwork: the note's own number and date,
         why it was raised, and the invoice it answers to.
       */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-6 gap-y-4">
+      <div className="ui-doc-section invoice-head grid grid-cols-1 lg:grid-cols-12 gap-x-4 gap-y-3">
         <div className="lg:col-span-6 space-y-4">
           <div id="cn-branch">
             <BranchField value={branchIdInList} onChange={setBranchId} options={branchOptions} />
@@ -6373,7 +6458,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
           className="lg:col-span-6 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="document-number-row">
             <DocNumberField
               className="min-w-0"
               id="cn-number"
@@ -6509,7 +6594,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
         <div className="ui-sec-head flex items-center gap-3">
           {returnCentres?.settings?.enabled && returnCentres.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="credit-note-centre">Profit Centre</label><div className="w-52"><CentrePicker id="credit-note-centre" centres={returnCentres.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentCentre(previous, 'PROFIT_CENTRE', id))} ariaLabel="Profit centre for all return lines" /></div></div>}
         </div>
-        <JournalTabs journal={<InvoiceJournal
+        <JournalTabs actions={(showLines) => <DocumentLineImportControl items={itemsMaster} documentLabel="sales return" pricingHint="the original invoice's values, or item sale pricing for on-account returns" prepareLines={(rows, replace) => prepareDocumentImport(rows, { items: itemsMaster, existing: formData.items, replace, dimensions: formData.dimensions || [], isIntra, source: onAccountMode ? null : originalInvoice, requireSource: !onAccountMode, notes: (db.creditNotes || []).filter(note => Number(note.companyId) === Number(currentCompany.id)), linkKey: 'originalInvoiceId', getDefaults: item => ({ description: item.name, rate: item.salePrice, gstRate: item.gstRate, hsnSac: item.hsnSac }) })} onApply={lines => setFormData(previous => ({ ...previous, items: lines }))} onImported={showLines} />} journal={<InvoiceJournal
           rows={documentJournalRows("creditNote", computed, getCustomerDisplayName(customers.find((row) => String(row.id) === String(formData.customerId)) || {}), formData.dimensions)}
           title="Sales Return Journal"
           number={lockCreditNumber ? generatedCreditNumber : formData.number || generatedCreditNumber}
@@ -6548,6 +6633,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
                     <td className="ui-col-meta px-3 py-2">
                       <ItemPicker
                         db={db}
+                        warehouseId={formData.warehouseId}
                         setDb={setDb}
                         currentCompany={currentCompany}
                         value={item.itemId}
@@ -6566,11 +6652,11 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
                     {returnCentres?.settings?.enabled && returnCentres.settings.lineAllocation && <td className="px-2 py-1.5"><CentrePicker centres={returnCentres.centres || []} value={(item.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentLineCentre(previous, 'PROFIT_CENTRE', idx, id))} ariaLabel={`Profit centre for return line ${idx + 1}`} placeholder="Use header" emptyLabel="Use header / rule" /></td>}
                     <td className="px-3 py-2">
                       <input
-                        type="number"
+                        type="number" step={unitQuantityStep(itemQuantityPrecision(db, currentCompany.id, item))}
                         value={item.quantity}
                         onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
-                        min="1"
+                        min="0"
                       />
                     </td>
                     <td className="px-3 py-2">
@@ -6616,15 +6702,15 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
           </div>
 
           <div className="mt-2 flex items-center gap-3">
-            <button type="button" onClick={addItem} className="ui-btn ui-btn-soft">
-              <Plus size={16} aria-hidden="true" /> Add Item
+            <button type="button" onClick={addItem} className="ui-btn ui-btn-ghost ui-btn-sm">
+              <Plus size={14} aria-hidden="true" /> Add Item
             </button>
-            <span className="ui-subtle text-xs">or press Tab in the last field of the last row</span>
+            <span className="ui-subtle text-xs">or press Tab after completing the last line</span>
           </div>
         </JournalTabs>
 
         <div className="mt-4 flex justify-end">
-          <div className="w-64 space-y-2">
+          <div className="ui-doc-section invoice-totals w-full max-w-80 space-y-1.5">
             <div className="flex justify-between">
               <span>Subtotal:</span>
               <span className="ui-money">{formatMoney(computed.subtotal, currentCompany)}</span>

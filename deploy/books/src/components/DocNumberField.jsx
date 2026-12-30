@@ -73,7 +73,7 @@ const DocNumberField = ({
           aria-label={`${title || 'Document'} settings`}
           aria-haspopup="dialog"
           aria-expanded={open}
-          title="Numbering"
+          title="Transaction series"
         >
           <SlidersHorizontal size={16} aria-hidden="true" />
         </button>

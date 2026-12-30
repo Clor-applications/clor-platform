@@ -7,18 +7,26 @@ import BooksAppDrawer, { booksAppAddress } from './components/BooksAppDrawer';
 import './books-shell.css';
 import BooksLogo from './components/BooksLogo';
 import { booksCompanyCode, resolveBooksOrg, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
+import DocumentApprovals, { ApprovalOptions, isApprovalFilter, submittedForApproval } from './features/approvals/DocumentApprovals';
+import { useGeneratedNumber, numberRequest } from './api/locationSeries';
+import { purchaseOverviewRows } from './features/purchase/purchaseOverviewRows';
+import { syncPaymentLedgerAllocations, syncTdsLedger } from './utils/paymentLedgerSync';
+import InvoiceDetailPage from './features/sales/InvoiceDetailPage';
+import { statementSource } from './utils/statementCounterparty';
+import JournalEntryDetail from './features/accounting/JournalEntryDetail';
 import TransactionDetailPage from './components/TransactionDetailPage';
 import { booksAfterUpdate } from './utils/booksUpdate';
 import { DocumentActivityContext } from './components/DocumentActivityContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
-import { rowActionProps } from './components/table/rowActionProps';
+import { contextMenuAnchor, dispatchRowAction, rowActionProps } from './components/table/rowActionProps';
 import InventoryModule from './features/inventory/InventoryModule';
 import TrialBalanceReport from './features/reports/TrialBalanceReport';
 import CashFlowReport from './features/reports/CashFlowReport';
+import InventoryJournals from './features/inventory/InventoryJournals';
 import StockAdjustments from './features/inventory/StockAdjustments';
 import { notify, confirmDialog } from './components/ui/notify';
 import { blockIfClosed } from './utils/bookClose';
-import { getPeriodLockPolicy } from './api/periodLock';
+import { getMyPeriodLocks } from './api/periodLock';
 import { apiFetch } from './api/http';
 import { attachDraftsForNewRecords } from './components/pendingAttachments';
 import BranchField from './components/BranchField';
@@ -124,7 +132,7 @@ import VendorPicker, { VendorForm } from './components/pickers/VendorPicker';
 import { CustomerForm } from './components/pickers/CustomerPicker';
 import { buildLedgerStatement, getDefaultDocSettings, initDB, initEmptyDB, normalizeDB } from './data/db';
 import { addInventoryReportSamples, addSampleScenario } from './data/sampleScenario';
-import { COMMON_UOMS } from './data/uoms';
+import { COMMON_UOMS, UOM_DECIMAL_PLACES, UOM_TYPES } from './data/uoms';
 import { nextFreeVoucherNumber } from './utils/docSettings';
 import InvoiceTemplateDesigner from './features/settings/InvoiceTemplateDesigner';
 import NumberingDesigner from './features/settings/NumberingSeriesDesigner';
@@ -150,6 +158,7 @@ import {
   GST_STATE_BY_CODE,
   getGstStateFromGstin,
   getPartyGstProfile,
+  vendorChargesGst as supplierChargesGst,
   isIntraStateSupply,
   isCompanyGstEnabled,
 } from './utils/gst';
@@ -296,7 +305,9 @@ import { SettingsRoles } from './features/admin/SettingsRoles';
 import { listWarehouses } from './api/admin';
 import { listBranches } from './api/admin';
 import { getMyAuthContext } from './api/auth';
-import { createLedgerAccount } from './api/ledger';
+import { createLedgerAccount, getLedgerCodeFormat } from './api/ledger';
+import { partyCodeFormat, nextPartyCode, isValidPartyCode } from './utils/masterCodes';
+import PartyCodeSettingsButton from './components/pickers/PartyCodeSettingsButton';
 import BooksIcon from './components/ui/BooksIcon';
 import { PageHeader, StatTile, SkeletonStats, TableTotals, FieldError, FieldErrorSummary, StatusPill, EmptyState } from './components/ui/Primitives';
 import DocumentListShell from './components/list/DocumentListShell';
@@ -344,6 +355,7 @@ import MasterFormPage from './components/MasterFormPage';
 import DocNumberField from './components/DocNumberField';
 import LedgerField from './components/pickers/LedgerField';
 import ItemForm from './features/masters/ItemForm';
+import ItemDetailPage from './features/masters/ItemDetailPage';
 import FormSection from './components/ui/FormSection';
 import EmailSettings from './features/settings/EmailSettings';
 import ProfileSettings from './features/settings/ProfileSettings';
@@ -660,9 +672,9 @@ export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = 
 
       for (const { head, lines } of groups.values()) {
         const vendor = findVendor(head.Vendor);
-        const { state: vendorState, gstin: vendorGstin, gstRegistration } = getPartyGstProfile(vendor);
+        const { state: vendorState, gstin: vendorGstin } = getPartyGstProfile(vendor);
         const isIntra = isIntraStateSupply({ companyState, partyState: vendorState });
-        const charges = String(gstRegistration || '').trim().toLowerCase() === 'registered';
+        const charges = supplierChargesGst(vendor);
 
         const built = lines.map((l) => {
           const rate = charges ? l.gstRate : 0;
@@ -886,24 +898,31 @@ export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = 
     const detailDocument = (expenses).find(row => String(row.id) === String(detailId));
   if (detailId != null && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="expense" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setDetailId(null)} records={expenses} onSelect={row => setDetailId(row.id)} onEdit={() => { setEditingExpense(detailDocument); setIsCreating(true); }} onSettle={!['Paid', 'Draft', 'Cancelled'].includes(getDerivedStatus(detailDocument)) ? () => openRecordPayment(detailDocument) : undefined}/>;
 
-return (
+  const approvalPicker = (
+    <select
+      value={expenseStatus}
+      onChange={(event) => setExpenseStatus(event.target.value)}
+      className="ui-select ui-ctl-compact w-48"
+      aria-label="Expense status"
+    >
+      {EXPENSE_STATUS_TABS.map((item) => (
+        <option key={item.value} value={item.value}>{item.label} ({expenseStatusCounts[item.value] || 0})</option>
+      ))}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(expenseStatus)) {
+    return <DocumentApprovals type="EXPENSE" title="Expenses" status={expenseStatus} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
+  return (
     <DocumentListShell
       entity="expense"
       title="Expenses"
       company={currentCompany}
       search={{
-        before: (
-          <select
-            value={expenseStatus}
-            onChange={(event) => setExpenseStatus(event.target.value)}
-            className="ui-select ui-ctl-compact w-36"
-            aria-label="Expense status"
-          >
-            {EXPENSE_STATUS_TABS.map((item) => (
-              <option key={item.value} value={item.value}>{item.label} ({expenseStatusCounts[item.value] || 0})</option>
-            ))}
-          </select>
-        ),
+        before: approvalPicker,
         value: expenseSearch.query,
         onChange: expenseSearch.setQuery,
         placeholder: 'Search expenses…',
@@ -1171,6 +1190,8 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions.filter((group) => group.kind === 'COST_CENTRE') : [],
     lines: initialExpenseLines,
   }));
+  useGeneratedNumber(setFormData, expenseBranchId, generatedExpenseNumber, initialData?.id);
+
 
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
 
@@ -1198,7 +1219,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
 
   const { state: companyState } = getCompanyGstProfile(currentCompany);
   const gstEnabled = isCompanyGstEnabled(currentCompany);
-  const vendor = formData.vendorId ? vendors.find((v) => v.id === parseInt(formData.vendorId)) : null;
+  const vendor = formData.vendorId ? vendors.find((v) => String(v.id) === String(formData.vendorId)) : null;
 
   // The due date follows the entry date plus whatever credit the vendor has on
   // file, and keeps following them until the operator types their own date.
@@ -1211,7 +1232,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
 
   // GST rides on the vendor's registration: an unregistered or composition
   // vendor cannot charge it, so those lines are taxable value only.
-  const vendorChargesGst = gstEnabled && String(gstRegistration || '').trim().toLowerCase() === 'registered';
+  const vendorChargesGst = gstEnabled && supplierChargesGst(vendor);
 
   const computed = useMemo(() => {
     const rows = (formData.lines || []).map((l) => {
@@ -1322,7 +1343,8 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     }
 
     {
-      const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This expense');
+      const closed = blockIfClosed(db, currentCompany.id, initialData?.date, 'This expense') ||
+        blockIfClosed(db, currentCompany.id, formData.date, 'This expense');
       if (closed) {
         notify.error(closed);
         return;
@@ -1337,8 +1359,9 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     let serverNumber = '';
     if (!wantsDraft && hasDocsApiSession()) {
       try {
+        const expensePostingLines = await syncPaymentLedgerAllocations({ chartRows: (db.chartOfAccounts || []).filter(account => Number(account.companyId) === Number(currentCompany.id)), rows: usableLines, party: vendor, partyType: 'VENDOR' });
         const payload = {
-          number: expenseNumber || undefined,
+          ...numberRequest(expenseNumbering, expenseNumber, !initialData?.id && expenseNumber === generatedExpenseNumber, expenseBranchId),
           date: formData.date,
           dueDate: formData.dueDate || null,
           refNo: formData.refNo || null,
@@ -1357,10 +1380,12 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
           tdsAmount,
           tdsBaseAmount,
           tdsLedgerId: formData.tdsLedgerId || null,
+          tdsLedgerAccountId: await syncTdsLedger(db, currentCompany.id, formData.tdsLedgerId, tdsAmount),
           tdsLedgerName: expenseTdsLedgers.find((ledger) => String(ledger.id) === String(formData.tdsLedgerId))?.name || null,
           status: 'Unpaid',
           dimensions: formData.dimensions,
-          items: usableLines.map((r) => ({
+          items: usableLines.map((r, index) => ({
+            ledgerAccountId: expensePostingLines[index].ledgerAccountId,
             description: `${ledgerName(r.ledgerId)}${r.description ? ` — ${r.description}` : ''}`,
             quantity: 1,
             rate: r.amount,
@@ -1374,6 +1399,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
         const saved = initialData?.backendDocId
           ? await updateDocApi('expense', initialData.backendDocId, payload, expenseBranchId)
           : await createDocApi('expense', payload, expenseBranchId);
+        if (submittedForApproval(saved, setDb, 'expenses', initialData)) { onClose?.(); return; }
         backendDocId = saved?.id || backendDocId;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -1485,7 +1511,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
       tdsTransactions: nextTdsEvent ? [...remainingTdsEvents, nextTdsEvent] : remainingTdsEvents,
       companies: initialData?.id
         ? db.companies
-        : bumpCompanyNextNumber({ db, companyId: currentCompany.id, voucherKey: 'expense', usedNumber: expenseNumber, branchId: expenseBranchId || null }),
+        : bumpCompanyNextNumber({ db, companyId: currentCompany.id, voucherKey: 'expense', usedNumber: newExpense.number, branchId: expenseBranchId || null }),
     });
     onClose?.();
     notify.success(initialData?.id ? 'Expense updated!' : 'Expense created!');
@@ -1567,7 +1593,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
           className="lg:col-span-5 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-3 gap-2">
+          <div className="document-number-row has-two-dates">
             <DocNumberField
               id="expense-number"
               label="Voucher No."
@@ -1631,7 +1657,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="document-number-row">
             <div className="min-w-0">
               <label className="ui-label" htmlFor="expense-ref-no">Vendor Inv No.</label>
               <input
@@ -1664,7 +1690,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
           <FieldError error={expenseErrors.error('lines')} id={expenseErrors.errorId('lines')} />
         </div>
         <JournalTabs journal={<InvoiceJournal
-          rows={documentJournalRows("expense", { ...computed, lines: computed.rows.map((row) => ({ ...row, description: [expenseLedgers.find((ledger) => String(ledger.id) === String(row.ledgerId))?.name, row.description].filter(Boolean).join(" — ") })) }, vendor?.name || vendor?.displayName, formData.dimensions, tdsAmount)}
+          rows={documentJournalRows("expense", { ...computed, tdsLedgerName: expenseTdsLedgers.find(ledger => String(ledger.id) === String(formData.tdsLedgerId))?.name, lines: computed.rows.map(row => ({ ...row, ledgerName: expenseLedgers.find(ledger => String(ledger.id) === String(row.ledgerId))?.name })) }, vendor?.name || vendor?.displayName, formData.dimensions, tdsAmount)}
           title="Expense Journal"
           number={lockExpenseNumber ? generatedExpenseNumber : formData.number || generatedExpenseNumber}
           date={formData.date}
@@ -1920,12 +1946,15 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
   );
 };
 
-const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], onNavigate = null }) => {
+export const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], onNavigate = null, priceEditedBy = '' }) => {
+  const { can } = usePermissions();
+  const canEditItem = can('MASTERS::Items::EDIT');
   /*
    * The item master takes the screen, the way a document does. `null`, or the
    * item being written — true for a new one.
    */
   const [itemForm, setItemForm] = useState(null);
+  const [itemDetailId, setItemDetailId] = useState(null);
   const [itemActionId, setItemActionId] = useState(null);
   const itemActionAnchorRef = useRef(null);
   const items = db.items.filter((i) => i.companyId === currentCompany.id);
@@ -2027,6 +2056,8 @@ const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], 
   ];
 
   const openNewItem = () => setItemForm(true);
+  const detail = items.find((item) => item.id === itemDetailId);
+  const detailIndex = visibleItems.findIndex((item) => item.id === itemDetailId);
 
   if (itemForm) {
     return (
@@ -2039,10 +2070,16 @@ const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], 
         branches={branches}
         onNavigate={onNavigate}
         initialData={itemForm === true ? null : itemForm}
+        priceEditedBy={priceEditedBy}
         onClose={() => setItemForm(null)}
       />
     );
   }
+  if (detail) return <ItemDetailPage key={detail.id} item={detail} db={db} currentCompany={currentCompany}
+    branches={branches} warehouses={warehouses}
+    onBack={() => setItemDetailId(null)} onEdit={canEditItem ? () => onEdit(detail) : undefined}
+    onPrevious={detailIndex > 0 ? () => setItemDetailId(visibleItems[detailIndex - 1].id) : undefined}
+    onNext={detailIndex >= 0 && detailIndex < visibleItems.length - 1 ? () => setItemDetailId(visibleItems[detailIndex + 1].id) : undefined} />;
 
   return (
     <DocumentListShell
@@ -2095,13 +2132,12 @@ const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], 
               <ColumnHeader label="Sale price" col="price" state={itemSearchFilters} className="ui-num" align="right" />
               <ColumnHeader label="Purchase price" col="purchasePrice" state={itemSearchFilters} className="ui-num" align="right" />
               <th scope="col">Stock</th>
-              <th scope="col"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody className="ui-rows">
             {visibleItems.length === 0 ? (
               <tr>
-                <td colSpan={9}>
+                <td colSpan={8}>
                   <EmptyState
                     icon={Package}
                     kind="new"
@@ -2123,9 +2159,10 @@ const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], 
               </tr>
             ) : null}
             {visibleItems.map((item) => (
-              <tr key={item.id}>
+              <tr key={item.id} tabIndex={0} className="cursor-pointer" onClick={() => setItemDetailId(item.id)} onContextMenu={event => dispatchRowAction(event, (row, rect) => { itemActionAnchorRef.current = contextMenuAnchor(row, rect); setItemActionId(item.id); })} onKeyDown={event => dispatchRowAction(event, (row, rect) => { itemActionAnchorRef.current = contextMenuAnchor(row, rect); setItemActionId(item.id); })}>
                 <td className="ui-col-id">{item.code}</td>
-                <td className="ui-col-entity item-name-column">{item.name}</td>
+                <td className="ui-col-entity item-name-column"><button type="button" className="text-inherit text-left"
+                  onClick={(event) => { event.stopPropagation(); setItemDetailId(item.id); }}>{item.name}</button></td>
                 <td className="ui-col-meta">{item.type}</td>
                 <td className="ui-col-id">{item.hsnSac || '-'}</td>
                 <td className="ui-col-amount ui-mono">{Number.isFinite(Number(item.gstRate)) ? Number(item.gstRate) : 0}</td>
@@ -2140,9 +2177,7 @@ const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], 
                     '-'
                   )}
                 </td>
-                <td className="ui-action-col">
-                  <button ref={itemActionId === item.id ? itemActionAnchorRef : null} type="button" className="ui-icon-btn" aria-label={`Actions for ${item.name}`} aria-haspopup="menu" aria-expanded={itemActionId === item.id} onClick={(event) => { itemActionAnchorRef.current = event.currentTarget; setItemActionId(itemActionId === item.id ? null : item.id); }}><MoreVertical size={16} /></button>
-                </td>
+
               </tr>
             ))}
           </tbody>
@@ -2150,7 +2185,7 @@ const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches = [], 
       </div>
       {itemActionId != null ? <Popover anchorRef={itemActionAnchorRef} onClose={() => setItemActionId(null)} minWidth={150}>
         <div className="py-1" role="menu">
-          <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm ui-hover-sunken" onClick={() => { const item = items.find((row) => row.id === itemActionId); setItemActionId(null); if (item) onEdit(item); }}><Pencil size={15} /> Edit</button>
+          <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm ui-hover-sunken" onClick={() => { const item = items.find((row) => row.id === itemActionId); setItemActionId(null); if (item && canEditItem) onEdit(item); }} disabled={!canEditItem}><Pencil size={15} /> Edit</button>
           <button type="button" role="menuitem" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[rgb(var(--neg))] ui-hover-sunken" onClick={() => { const item = items.find((row) => row.id === itemActionId); setItemActionId(null); if (item) onDelete(item); }}><Trash2 size={15} /> Delete</button>
         </div>
       </Popover> : null}
@@ -2223,6 +2258,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [groupLedgerSearch, setGroupLedgerSearch] = useState('');
   const menuRef = useRef(null);
+  const menuTriggerRef = useRef(null);
   const coaImportInputRef = useRef(null);
 
   const MENU_WIDTH = 192; // w-48
@@ -2496,39 +2532,42 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
 
     const onMouseDown = (e) => {
       if (menuRef.current && menuRef.current.contains(e.target)) return;
-      const btn = e.target?.closest?.('[data-coa-menu-button]');
-      if (btn && String(btn.getAttribute('data-coa-menu-button')) === String(openMenu.buttonKey)) return;
       setOpenMenu(null);
     };
 
     const onScrollOrResize = () => setOpenMenu(null);
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpenMenu(null);
+      menuTriggerRef.current?.focus({ preventScroll: true });
+    };
+    menuRef.current?.querySelector('button:not([disabled])')?.focus({ preventScroll: true });
 
     document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
     window.addEventListener('scroll', onScrollOrResize, true);
     window.addEventListener('resize', onScrollOrResize);
 
     return () => {
       document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };
   }, [openMenu?.id]);
 
-  const openRowMenu = (kind, id, anchorEl) => {
-    const buttonKey = `${String(kind)}:${String(id)}`;
-
-    setOpenMenu({ kind, id, buttonKey, left: 0, top: 0 });
-    const rect = anchorEl?.getBoundingClientRect?.();
+  const openRowMenu = (kind, id, rect) => {
     if (!rect) return;
-
-    const leftPref = rect.right - MENU_WIDTH;
-    const left = Math.max(8, Math.min(leftPref, window.innerWidth - MENU_WIDTH - 8));
-
-    const topPref = rect.bottom + 8;
-    const top = Math.max(8, Math.min(topPref, window.innerHeight - MENU_HEIGHT_ESTIMATE - 8));
-
-    setOpenMenu({ kind, id, buttonKey, left, top });
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - MENU_WIDTH - 8));
+    const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - MENU_HEIGHT_ESTIMATE - 8));
+    setOpenMenu({ kind, id, left, top });
   };
+
+  const accountRowActions = (kind, id) => rowActionProps((row, rect) => {
+    menuTriggerRef.current = row;
+    openRowMenu(kind, id, rect);
+  });
 
   const ledgerRows = useMemo(() => {
     return accounts
@@ -2816,6 +2855,8 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           data-coa-menu
+          role="menu"
+          aria-label="Account actions"
         >
           {(() => {
             if (openMenu.kind === 'ledger') {
@@ -2825,6 +2866,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                 <>
                   {onOpenLedger && (
                     <button
+                      role="menuitem"
                       type="button"
                       className="w-full px-4 py-2 text-left text-sm ui-hover-sunken"
                       onClick={() => {
@@ -2835,7 +2877,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       View transactions
                     </button>
                   )}
-                  {canEdit ? <button
+                  {canEdit ? <button role="menuitem"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -2846,7 +2888,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     <span className="ui-muted">Edit</span>
                   </button> : null}
 
-                  {canEdit ? <button
+                  {canEdit ? <button role="menuitem"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -2857,7 +2899,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     <span>{ledger.active === false ? 'Reactivate' : 'Make inactive'}</span>
                   </button> : null}
 
-                  {canDelete ? <button
+                  {canDelete ? <button role="menuitem"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -2882,7 +2924,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
 
             return (
               <>
-                {canEdit ? <button
+                {canEdit ? <button role="menuitem"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -2895,7 +2937,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                   <span>Edit</span>
                 </button> : null}
 
-                {canDelete ? <button
+                {canDelete ? <button role="menuitem"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -2917,7 +2959,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
   if (selectedGroup) {
     return (
       <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
+        <div className="ui-page-heading ui-card flex flex-wrap items-center justify-between gap-3 mb-2 px-3 py-2">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -2963,12 +3005,11 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                   <th scope="col">Code</th>
                   <th scope="col">Group</th>
                   <th scope="col" className="text-right">Opening Balance</th>
-                  <th scope="col" className="text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="ui-rows">
                 {selectedGroupLedgerRows.length ? selectedGroupLedgerRows.map((ledger) => (
-                  <tr key={ledger.id}>
+                  <tr key={ledger.id} {...accountRowActions('ledger', ledger.id)}>
                     <td className="ui-col-entity">
                       <button
                         type="button"
@@ -2977,29 +3018,17 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       >
                         {ledger.name}
                       </button>
+                      <button type="button" className="ui-icon-btn ml-2" aria-haspopup="menu" aria-label={'Actions for ' + ledger.name}
+                        onClick={event => { menuTriggerRef.current = event.currentTarget; openRowMenu('ledger', ledger.id, event.currentTarget.getBoundingClientRect()); }}>⋯</button>
                       {ledger.active === false ? <span className="ui-chip ml-2">Inactive</span> : null}
                     </td>
                     <td className="ui-col-meta ui-mono">{ledger.code || '—'}</td>
                     <td className="ui-col-meta ui-fg">{ledger._groupName || selectedGroup.name}</td>
                     <td className="ui-col-amount text-right">{formatMoney(Number(ledger.openingBalance || 0), currentCompany)}</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        className="ui-icon-btn"
-                        aria-label={`Actions for ${ledger.name}`}
-                        data-coa-menu-button={`ledger:${ledger.id}`}
-                        onClick={(e) => {
-                          if (openMenu?.buttonKey === `ledger:${ledger.id}`) setOpenMenu(null);
-                          else openRowMenu('ledger', ledger.id, e.currentTarget);
-                        }}
-                      >
-                        <MoreVertical size={18} aria-hidden="true" />
-                      </button>
-                    </td>
                   </tr>
                 )) : (
                   <tr>
-                    <td colSpan="5">
+                    <td colSpan="4">
                       <EmptyState
                         icon={BookOpen}
                         kind="new"
@@ -3095,23 +3124,21 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
           <div className="ui-table-scroll">
             <table className="ui-table ui-table-wide ui-table-sticky coa-table">
               <colgroup>
-                <col style={{ width: '40%' }} />
+                <col style={{ width: '44%' }} />
                 <col style={{ width: '30%' }} />
-                <col style={{ width: '22%' }} />
-                <col style={{ width: '8%' }} />
+                <col style={{ width: '26%' }} />
               </colgroup>
               <thead>
                 <tr>
                   <th scope="col">Ledger</th>
                   <th scope="col">Group</th>
                   <th scope="col">Parent</th>
-                  <th scope="col" className="text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="ui-rows">
                 {visibleLedgerRows.length === 0 ? (
                   <tr>
-                    <td colSpan="4">
+                    <td colSpan="3">
                       <EmptyState
                         icon={BookOpen}
                         kind="new"
@@ -3137,9 +3164,8 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                   </tr>
                 ) : (
                   visibleLedgerRows.map((a) => {
-                    const buttonKey = `ledger:${String(a.id)}`;
                     return (
-                      <tr key={a.id}>
+                      <tr key={a.id} {...accountRowActions('ledger', a.id)}>
                         <td className="ui-col-entity">
                           <button
                             type="button"
@@ -3148,35 +3174,12 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                           >
                             {a.name}
                           </button>
-                          {a.active === false ? <span className="ui-chip ml-2">Inactive</span> : null}
+                          <button type="button" className="ui-icon-btn ml-2" aria-haspopup="menu" aria-label={'Actions for ' + a.name}
+                        onClick={event => { menuTriggerRef.current = event.currentTarget; openRowMenu('ledger', a.id, event.currentTarget.getBoundingClientRect()); }}>⋯</button>
+                      {a.active === false ? <span className="ui-chip ml-2">Inactive</span> : null}
                         </td>
                         <td className="ui-col-meta ui-fg">{a._groupName || '-'}</td>
                         <td className="ui-col-meta ui-fg">{a._parent || '-'}</td>
-                        <td
-                          className="text-right"
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (openMenu?.buttonKey === buttonKey) {
-                                setOpenMenu(null);
-                              } else {
-                                openRowMenu('ledger', a.id, e.currentTarget);
-                              }
-                            }}
-                            className="coa-action-btn ui-hover-sunken inline-flex"
-                            aria-label={`Actions for ${a.name}`}
-                            data-coa-menu-button={buttonKey}
-                          >
-                            <MoreVertical size={18} />
-                          </button>
-                        </td>
                       </tr>
                     );
                   })
@@ -3188,21 +3191,19 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
           <div className="ui-table-scroll">
             <table className="ui-table ui-table-wide ui-table-sticky coa-table">
               <colgroup>
+                <col style={{ width: '52%' }} />
                 <col style={{ width: '48%' }} />
-                <col style={{ width: '44%' }} />
-                <col style={{ width: '8%' }} />
               </colgroup>
               <thead>
                 <tr>
                   <th scope="col">Group</th>
                   <th scope="col">Parent</th>
-                  <th scope="col" className="text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="ui-rows">
                 {visibleGroupRows.length === 0 ? (
                   <tr>
-                    <td colSpan="3">
+                    <td colSpan="2">
                       <EmptyState
                         icon={FolderTree}
                         kind="new"
@@ -3228,13 +3229,12 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                   </tr>
                 ) : (
                   visibleGroupRows.map((g) => {
-                    const buttonKey = `group:${String(g.id)}`;
                     return (
-                      <tr key={g.id}>
+                      <tr key={g.id} {...g.isSystem ? {} : accountRowActions('group', g.id)}>
                         <td className="ui-col-entity">
                           <button
                             type="button"
-                            className="font-semibold text-left text-[rgb(var(--brand))] hover:underline"
+                            className="ui-cell-ref text-left hover:underline"
                             onClick={() => {
                               setOpenMenu(null);
                               setSelectedGroupId(String(g.id));
@@ -3243,37 +3243,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                           >
                             {g.name}
                           </button>
+                          {g.isSystem ? <span className="ui-chip ml-2">Default</span> : null}
                         </td>
                         <td className="ui-col-meta ui-fg">{g._parent || '-'}</td>
-                        <td
-                          className="text-right"
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {g.isSystem ? (
-                            <span className="ui-chip">Default</span>
-                          ) : (
-                            <button
-                              type="button"
-                              onMouseDown={(e) => e.stopPropagation()}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (openMenu?.buttonKey === buttonKey) {
-                                  setOpenMenu(null);
-                                } else {
-                                  openRowMenu('group', g.id, e.currentTarget);
-                                }
-                              }}
-                              className="coa-action-btn ui-hover-sunken inline-flex"
-                              aria-label="Group actions"
-                              data-coa-menu-button={buttonKey}
-                            >
-                              <MoreVertical size={18} />
-                            </button>
-                          )}
-                        </td>
                       </tr>
                     );
                   })
@@ -3385,6 +3357,24 @@ export const ChartAccountForm = ({
   }, [groups]);
 
   const isEdit = Boolean(initialData && (initialData.id !== null && initialData.id !== undefined && String(initialData.id) !== ''));
+  const [ledgerFormat, setLedgerFormat] = useState(() => partyCodeFormat(currentCompany, 'ledger'));
+  const [enteredCode, setEnteredCode] = useState('');
+  const [savingLedger, setSavingLedger] = useState(false);
+  const creationKey = useRef('');
+  const [loadingCode, setLoadingCode] = useState(!isEdit && hasDocsApiSession());
+  useEffect(() => {
+    if (isEdit || !hasDocsApiSession()) return;
+    let live = true;
+    getLedgerCodeFormat().then(({ format }) => {
+      if (live) setLedgerFormat(format);
+    }).catch(error => {
+      if (live) notify.error(error.message || 'Could not load the ledger code format.');
+    }).finally(() => { if (live) setLoadingCode(false); });
+    return () => { live = false; };
+  }, [currentCompany.id, isEdit]);
+  const automaticCode = isEdit || ledgerFormat.mode === 'manual' ? ''
+    : nextPartyCode(db.chartOfAccounts, currentCompany, 'ledger', ledgerFormat);
+  const ledgerCode = isEdit ? initialData.code || '' : enteredCode || automaticCode;
   const { isEnabled: ledgerFeatureEnabled } = useFeatures();
   const ledgerBaseCurrency = String(currentCompany?.currency || currentCompany?.baseCurrency || 'INR').toUpperCase();
   const ledgerMultiCurrencyEnabled = ledgerFeatureEnabled('multiCurrency');
@@ -3572,32 +3562,23 @@ export const ChartAccountForm = ({
   /* Changing the group can remove the tab that was open. */
   const activeLedgerTab = ledgerTabs.some((t) => t.key === ledgerTab) ? ledgerTab : ledgerTabs[0]?.key || '';
 
-  // A cash/bank chart ledger must also exist as a server ledger account —
-  // that is what the receipt/payment "mode" dropdown and GL postings use.
-  // Best-effort: an offline save keeps the chart row; sync retries next edit.
-  const syncCashBankLedgerToServer = async (chartRow) => {
-    if (!isBankGroupSelected && !isCashGroupSelected) return;
-    try {
-      const { account } = await createLedgerAccount({
-        name: chartRow.name,
-        accountType: 'ASSET',
-        controlKind: isBankGroupSelected ? 'BANK' : 'CASH',
-        sourceKey: `coa-${currentCompany.id}-${chartRow.id}`,
-      });
-      if (account?.id) {
-        setDb((prev) => ({
-          ...prev,
-          chartOfAccounts: (Array.isArray(prev.chartOfAccounts) ? prev.chartOfAccounts : []).map((a) =>
-            a.companyId === currentCompany.id && String(a.id) === String(chartRow.id)
-              ? { ...a, serverLedgerAccountId: account.id }
-              : a
-          ),
-        }));
-        notify.success(`${chartRow.name} is now available in Payment/Receipt entry.`);
-      }
-    } catch (err) {
-      notify.error(`Ledger saved locally, but server sync failed: ${String(err?.message || err)}`);
-    }
+  const controlKind = isBankGroupSelected ? 'BANK' : isCashGroupSelected ? 'CASH' : undefined;
+  const syncLedger = async (row, creating) => {
+    const accountType = String(row.type || '').toUpperCase();
+    const { account } = await createLedgerAccount({
+      name: row.name,
+      accountType: ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'].includes(accountType) ? accountType : 'ASSET',
+      controlKind,
+      sourceKey: row.ledgerSourceKey || 'coa-' + currentCompany.id + '-' + row.id,
+      useLedgerSeries: creating,
+      // Older chart rows can exist only in this browser until their first posting.
+      unavailableCodes: creating && !enteredCode ? (db.chartOfAccounts || [])
+        .filter(account => account.companyId === currentCompany.id && account.code && !account.serverLedgerAccountId)
+        .map(account => String(account.code).trim().toUpperCase()) : undefined,
+      code: creating ? enteredCode.trim() || undefined : undefined,
+    });
+    if (!account?.id || !account.code) throw new Error('Ledger could not be saved.');
+    return account;
   };
 
   const openCreateGroupFromPicker = (typedName) => {
@@ -3625,12 +3606,13 @@ export const ChartAccountForm = ({
    */
   const saveAndNewRef = useRef(false);
 
-  const handleSubmit = (e, mode = 'close') => {
+  const handleSubmit = async (e, mode = 'close') => {
     e.preventDefault();
     // Quick-create is rendered in a portal owned by a document form. React
     // events still bubble through that component tree, so without this the
     // same click also submits and closes the expense/bill/journal underneath.
     e.stopPropagation();
+    if (savingLedger || loadingCode) return;
     if (saveAndNewRef.current) {
       saveAndNewRef.current = false;
       mode = 'new';
@@ -3752,6 +3734,17 @@ export const ChartAccountForm = ({
         updatedAt: new Date().toISOString(),
       };
 
+      if (hasDocsApiSession() && (existing.ledgerSourceKey || controlKind)) {
+        setSavingLedger(true);
+        try {
+          const account = await syncLedger(updated, false);
+          updated.serverLedgerAccountId = account.id;
+        } catch (error) {
+          notify.error(error.message || 'Could not update the ledger.');
+          return;
+        } finally { setSavingLedger(false); }
+      }
+
       const updatedJournalEntries = (Array.isArray(db.journalEntries) ? db.journalEntries : []).map((j) => {
         if (j.companyId !== currentCompany.id) return j;
         const nextLines = (Array.isArray(j.lines) ? j.lines : []).map((l) => {
@@ -3770,23 +3763,26 @@ export const ChartAccountForm = ({
       };
       setDb(linkTdsPayableLedger(nextDb, currentCompany.id, updated, existing));
 
-      syncCashBankLedgerToServer(updated);
       onCreated?.(updated);
       onClose?.();
       return;
     }
 
     const nextId = (Array.isArray(db.chartOfAccounts) ? db.chartOfAccounts : []).reduce((m, a) => Math.max(m, Number(a?.id || 0)), 0) + 1;
-    const prefix = derivedLedgerCategory === 'Customer' ? 'CUST' : derivedLedgerCategory === 'Vendor' ? 'VEND' : derivedLedgerCategory === 'Expense' ? 'EXP' : 'LED';
-    let autoCode = `${prefix}-${nextId}`;
-    while (existingCodes.has(autoCode.toLowerCase())) {
-      autoCode = `${prefix}-${Math.floor(Math.random() * 1000000)}`;
+    const code = ledgerCode.trim().toUpperCase();
+    if (!code || code.length > 40 || !isValidPartyCode(code)) {
+      notify.error(!code && ledgerFormat.mode !== 'manual' ? 'No numbers remain in this ledger series.' : 'Enter a valid ledger code with at most 10 digits.');
+      return;
+    }
+    if (existingCodes.has(code.toLowerCase())) {
+      notify.error('This ledger code is already in use.');
+      return;
     }
 
     const newAccount = {
       id: nextId,
       companyId: currentCompany.id,
-      code: autoCode,
+      code,
       name,
       ledgerCategory: derivedLedgerCategory,
       groupId: Number(groupRow.id),
@@ -3801,13 +3797,28 @@ export const ChartAccountForm = ({
       createdAt: new Date().toISOString(),
     };
 
+    if (hasDocsApiSession()) {
+      setSavingLedger(true);
+      try {
+        creationKey.current ||= 'coa-' + crypto.randomUUID();
+        newAccount.ledgerSourceKey = creationKey.current;
+        const account = await syncLedger(newAccount, true);
+        newAccount.code = account.code;
+        newAccount.serverLedgerAccountId = account.id;
+        creationKey.current = '';
+      } catch (error) {
+        notify.error(error.message || 'Could not create the ledger.');
+        return;
+      } finally { setSavingLedger(false); }
+    }
+
     const nextDb = {
       ...db,
       chartOfAccounts: [...(Array.isArray(db.chartOfAccounts) ? db.chartOfAccounts : []), newAccount],
     };
     setDb(linkTdsPayableLedger(nextDb, currentCompany.id, newAccount));
 
-    syncCashBankLedgerToServer(newAccount);
+    setEnteredCode('');
     onCreated?.(newAccount);
 
     /*
@@ -3865,7 +3876,7 @@ export const ChartAccountForm = ({
 
 
       <PartyFormRow className="lg:col-start-1 lg:row-start-2" label="Opening Balance" htmlFor="ledger-opening" hint={isProfitLossGroupSelected ? 'Not applicable to Profit & Loss ledgers.' : 'What this ledger already held on the day the books begin.'}>
-        <div className="ui-money-centred">
+        <div className="ui-money-centred !w-1/2">
         <span className="ui-money-symbol pointer-events-none">₹</span>
         <input
           id="ledger-opening"
@@ -3906,7 +3917,7 @@ export const ChartAccountForm = ({
       <PartyFormRow className="lg:col-start-2 lg:row-start-1" label="Ledger Group" required hint="The group decides which statement this ledger lands on, and which tabs the form offers.">
         <PopupSelect
           label={null}
-          ariaLabel="Ledger Group *"
+          ariaLabel="Ledger Group *" icon={null}
           value={formData.groupId}
           disabled={groupLocked}
           onChange={(val) => {
@@ -3946,13 +3957,26 @@ export const ChartAccountForm = ({
           id="ledger-currency"
           value={formData.currency}
           onChange={(e) => setFormData((p) => ({ ...p, currency: e.target.value }))}
-          className="ui-select w-full"
+          className="ui-select !w-1/2"
         >
           {ledgerCurrencyOptions.map((c) => (
             <option key={c.value} value={c.value}>{c.label}</option>
           ))}
         </select>
       </PartyFormRow> : null}
+
+      <PartyFormRow label="Ledger Code" htmlFor="ledger-code" required={!isEdit && ledgerFormat.mode === 'manual'}>
+        <div className="flex min-w-0 items-center gap-2">
+          <input id="ledger-code" aria-label="Ledger Code" className="ui-input ui-mono min-w-0 flex-1"
+            value={loadingCode ? '' : ledgerCode} placeholder={loadingCode ? 'Loading…' : 'Enter ledger code'}
+            maxLength={40} readOnly={isEdit || loadingCode || ledgerFormat.mode === 'automatic'}
+            onChange={event => setEnteredCode(event.target.value.toUpperCase())} />
+          {!isEdit && !loadingCode && <PartyCodeSettingsButton db={db} setDb={setDb} currentCompany={currentCompany}
+            kind="ledger" onSaved={(kind, format) => {
+              if (kind === 'ledger') { setLedgerFormat(format); setEnteredCode(''); }
+            }} />}
+        </div>
+      </PartyFormRow>
 
       {ledgerMultiCurrencyEnabled && String(formData.currency || '').toUpperCase() !== ledgerBaseCurrency ? (
         <PartyFormRow className="lg:col-start-2 lg:row-start-3" label={`Conversion rate to ${ledgerBaseCurrency}`} required htmlFor="ledger-exchange-rate">
@@ -4251,6 +4275,7 @@ export const ChartAccountForm = ({
       <DocFormActions
         ownCard
         sticky
+        disabled={loadingCode || savingLedger}
         title={isEdit ? 'Edit Ledger' : 'New Ledger'}
         attachmentTarget={{ entityType: 'ledger', entityId: initialData?.backendLedgerId || initialData?.id, branchId: '*' }}
         onBack={onClose}
@@ -4470,6 +4495,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
     number: isEdit ? String(initialData?.number || '').trim() : generatedJvNumber || `JV-${Date.now()}`,
     date: (isEdit && initialData?.date) || localDateIso(),
     narration: isEdit ? (initialData?.narration || '') : '',
+    refNo: String(initialData?.refNo || ''),
+    refDate: String(initialData?.refDate || '').slice(0, 10),
     lines:
       isEdit && Array.isArray(initialData?.lines) && initialData.lines.length
         ? initialData.lines.map((l) => ({
@@ -4485,6 +4512,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
             { accountId: '', description: '', debit: 0, credit: 0, side: 'Cr', dimensions: [] },
           ],
   }));
+  useGeneratedNumber(setFormData, journalBranchId, generatedJvNumber, initialData?.id);
+
 
   const addLine = () => {
     setFormData((p) => ({ ...p, lines: [...p.lines, { accountId: '', description: '', debit: 0, credit: 0, side: 'Dr', dimensions: [] }] }));
@@ -4605,7 +4634,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
     if (!journalBranchId) { notify.error('Select a location before posting this journal.'); return; }
 
-    const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This journal entry');
+    const closed = blockIfClosed(db, currentCompany.id, initialData?.date, 'This journal entry') ||
+      blockIfClosed(db, currentCompany.id, formData.date, 'This journal entry');
     if (closed) { notify.error(closed); return; }
 
     let jvNumber = String(formData.number || '').trim();
@@ -4676,6 +4706,9 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       branchId: journalBranchId,
       replacesEntryId: initialData?.backendEntryId || undefined,
       entryNo: manualNumber,
+      seriesId: !manualNumber && !isEdit ? jvNumbering?.serverId : undefined,
+      refNo: formData.refNo.trim(),
+      refDate: formData.refDate,
     };
     const signature = JSON.stringify(request);
     if (requestRef.current?.signature !== signature) {
@@ -4713,6 +4746,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
+        refNo: formData.refNo.trim(),
+        refDate: formData.refDate,
         lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
@@ -4795,6 +4830,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         number: jvNumber,
         date: formData.date,
         narration: formData.narration,
+        refNo: formData.refNo.trim(),
+        refDate: formData.refDate,
         lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
@@ -4868,7 +4905,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
   });
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="journal-entry-form space-y-3">
+    <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="ui-creation-form journal-entry-form space-y-3">
       <DocFormActions
         title={isEdit ? 'Edit Journal Entry' : 'New Journal Entry'}
         attachmentTarget={{ entityType: 'journal', entityId: initialData?.backendEntryId || initialData?.id, branchId: initialData?.branchId || selectedBranchId }}
@@ -4906,6 +4943,16 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
           }}
           date={formData.date}
           onDateChange={(v) => setFormData((p) => ({ ...p, date: v }))}
+          extra={<>
+            <div>
+              <label className="ui-label" htmlFor="journal-ref-no">Ref No.</label>
+              <input id="journal-ref-no" type="text" maxLength={200} className="ui-input w-full" value={formData.refNo} onChange={(event) => setFormData((previous) => ({ ...previous, refNo: event.target.value }))} placeholder="Optional" />
+            </div>
+            <div>
+              <label className="ui-label" htmlFor="journal-ref-date">Ref Date</label>
+              <input id="journal-ref-date" type="date" className="ui-input w-full" value={formData.refDate} onChange={(event) => setFormData((previous) => ({ ...previous, refDate: event.target.value }))} />
+            </div>
+          </>}
         />
         <div className="journal-entry-narration">
           <label className="ui-label" htmlFor="journal-narration">Narration</label>
@@ -4954,10 +5001,10 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
 
       <div>
-        <h3 className="ui-t-sec mb-2">Line Items</h3>
+        <div className="journal-lines-heading"><h3 className="ui-t-sec">Line Items</h3></div>
 
         <div className="border rounded-lg overflow-visible">
-          <table className="ui-table w-full">
+          <table className="ui-grid-dense w-full">
             <colgroup><col style={{ width: '31%' }} /><col style={{ width: '37%' }} /><col style={{ width: '11%' }} /><col style={{ width: '17%' }} /><col style={{ width: '4%' }} /></colgroup>
             <thead className="ui-sunken">
               <tr>
@@ -5032,7 +5079,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         </button>
 
         <div className="mt-3 flex justify-end">
-          <div className="ui-card p-3 w-80" aria-live="polite">
+          <div className="journal-entry-totals ui-card p-3 w-80" aria-live="polite">
             <div className="flex justify-between text-sm">
               <span className="ui-muted">Total Dr</span>
               <span className="ui-amount">{formatMoney(totalDebit, currentCompany)}</span>
@@ -5286,6 +5333,11 @@ const LedgerView = ({
 
   const handleView = (row) => {
     if (!openModal) return notify.error('No modal handler available');
+    const { document, collection } = statementSource(db, currentCompany.id, row);
+    const type = { invoices: 'invoice', bills: 'bill', expenses: 'expense', creditNotes: 'creditNote', debitNotes: 'debitNote', payments: String(document?.direction).toLowerCase() === 'in' ? 'receipt' : 'payment' }[collection];
+    if (document && collection === 'invoices') return openModal(<InvoiceDetailPage invoice={document} db={db} currentCompany={currentCompany} onBack={() => openModal(null)} />, { title: document.number || 'Invoice', maxWidthClass: 'max-w-6xl' });
+    if (document && type) return openModal(<TransactionDetailPage document={document} documentType={type} db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => openModal(null)} />, { title: document.number || 'Entry details', maxWidthClass: 'max-w-6xl' });
+    if (document && collection === 'journalEntries') return openModal(<JournalEntryDetail entry={document} db={db} company={currentCompany} onBack={() => openModal(null)} />, { title: document.number || 'Journal entry' });
     openModal(
       <div className="space-y-4">
         <h4 className="ui-t-sec">Entry details</h4>
@@ -6004,7 +6056,7 @@ const LedgerView = ({
                         let content = '-';
                         if (c.key === 'date') content = g.date || '-';
                         else if (c.key === 'particulars') {
-                          const party = g.meta?.partyName ? `${g.meta.partyName} • ${g.particulars || ''}` : g.particulars || '';
+                          const party = g.particulars || '';
                           content = (
                             <div className="flex items-center gap-2">
                               <span className="text-xs px-2 py-1 rounded-lg border ui-surface ui-muted" aria-hidden>
@@ -6030,7 +6082,7 @@ const LedgerView = ({
                       // Aggregate expanded rows by particulars so each account (Sales/CGST/SGST etc.) shows once
                       const aggMap = new Map();
                       g.rows.forEach((r) => {
-                        const key = String(r.particulars || (r.meta && (r.meta.accountName || r.meta.account)) || 'line').trim();
+                        const key = String(r.detailParticulars || r.particulars || (r.meta && (r.meta.accountName || r.meta.account)) || 'line').trim();
                         if (!aggMap.has(key)) aggMap.set(key, []);
                         aggMap.get(key).push(r);
                       });
@@ -7241,7 +7293,7 @@ const MdmOverview = () => {
   );
 };
 
-const UomsList = ({ db, setDb, currentCompany }) => {
+export const UomsList = ({ db, setDb, currentCompany }) => {
   const { can, loading: permissionsLoading } = usePermissions();
   const canCreateUnit = can('MASTERS::Masters::CREATE');
   const canEditUnit = can('MASTERS::Masters::EDIT');
@@ -7255,7 +7307,7 @@ const UomsList = ({ db, setDb, currentCompany }) => {
   const [drawer, setDrawer] = useState(null);
   const [unitActionId, setUnitActionId] = useState(null);
   const unitActionAnchorRef = useRef(null);
-  const [draft, setDraft] = useState({ name: '', code: '', category: 'Count', description: '' });
+  const [draft, setDraft] = useState({ name: '', code: '', category: 'Count', decimalPlaces: '0', description: '' });
   const [saving, setSaving] = useState(false);
   const uomSearch = useListSearch(uoms, ['name', 'code', 'category', 'description']);
   const visibleUoms = uomSearch.filtered;
@@ -7307,7 +7359,7 @@ const UomsList = ({ db, setDb, currentCompany }) => {
   }, [currentCompany?.id, permissionsLoading, canCreateUnit]);
 
   const openCreate = () => {
-    setDraft({ name: '', code: '', category: 'Count', description: '' });
+    setDraft({ name: '', code: '', category: 'Count', decimalPlaces: '0', description: '' });
     setDrawer({ mode: 'create' });
   };
 
@@ -7316,6 +7368,7 @@ const UomsList = ({ db, setDb, currentCompany }) => {
       name: String(row.name || ''),
       code: String(row.code || ''),
       category: String(row.category || 'Other'),
+      decimalPlaces: UOM_DECIMAL_PLACES.includes(row.decimalPlaces) ? String(row.decimalPlaces) : '',
       description: String(row.description || ''),
     });
     setDrawer({ mode: 'edit', row });
@@ -7344,7 +7397,7 @@ const UomsList = ({ db, setDb, currentCompany }) => {
       return;
     }
     setSaving(true);
-    const data = { code, category: String(draft.category || 'Other'), description: String(draft.description || '').trim() };
+    const data = { code, decimalPlaces: draft.decimalPlaces === '' ? null : Number(draft.decimalPlaces), category: String(draft.category || 'Other'), description: String(draft.description || '').trim() };
     if (drawer?.mode === 'edit') {
       const before = drawer.row;
       const oldName = String(before.name || '').trim();
@@ -7403,27 +7456,27 @@ const UomsList = ({ db, setDb, currentCompany }) => {
                 <th>Code</th>
                 <th className="master-grow-column">Unit</th>
                 <th>Type</th>
+                <th className="ui-num">Decimals</th>
                 <th className="ui-num">Used by</th>
-                {(canEditUnit || canDeleteUnit) ? <th><span className="sr-only">Actions</span></th> : null}
+
               </tr>
             </thead>
             <tbody className="ui-rows">
               {visibleUoms.length === 0 ? (
                 <tr>
-                  <td colSpan={canEditUnit || canDeleteUnit ? 5 : 4} className="px-6 py-10 text-center ui-muted">
+                  <td colSpan={5} className="px-6 py-10 text-center ui-muted">
                     {uoms.length ? 'No units match' : 'No units yet'}
                   </td>
                 </tr>
               ) : (
                 visibleUoms.map((u) => (
-                  <tr key={u.id} className="ui-hover-sunken">
+                  <tr key={u.id} tabIndex={((canEditUnit || canDeleteUnit)) ? 0 : undefined} onContextMenu={event => ((canEditUnit || canDeleteUnit)) && dispatchRowAction(event, (row, rect) => { unitActionAnchorRef.current = contextMenuAnchor(row, rect); setUnitActionId(u.id); })} onKeyDown={event => ((canEditUnit || canDeleteUnit)) && dispatchRowAction(event, (row, rect) => { unitActionAnchorRef.current = contextMenuAnchor(row, rect); setUnitActionId(u.id); })} className="ui-hover-sunken">
                     <td className="px-4 py-2.5 ui-mono">{u.code || '—'}</td>
                     <td className="px-4 py-2.5 ui-col-entity master-grow-column">{u.name}</td>
                     <td className="px-4 py-2.5 ui-muted">{u.category || 'Other'}</td>
+                    <td className="px-4 py-2.5 ui-num">{UOM_DECIMAL_PLACES.includes(u.decimalPlaces) ? u.decimalPlaces : 0}</td>
                     <td className="px-4 py-2.5 ui-num">{usageCount(u)}</td>
-                    {(canEditUnit || canDeleteUnit) ? <td className="ui-action-col">
-                      <button ref={unitActionId === u.id ? unitActionAnchorRef : null} type="button" className="ui-icon-btn" aria-label={`Actions for ${u.name}`} aria-haspopup="menu" aria-expanded={unitActionId === u.id} onClick={(event) => { unitActionAnchorRef.current = event.currentTarget; setUnitActionId(unitActionId === u.id ? null : u.id); }}><MoreVertical size={16} /></button>
-                    </td> : null}
+
                   </tr>
                 ))
               )}
@@ -7447,7 +7500,8 @@ const UomsList = ({ db, setDb, currentCompany }) => {
         <div className="space-y-4">
           <div><label className="ui-label" htmlFor="uom-name">Unit name *</label><input id="uom-name" autoFocus value={draft.name} onChange={(e) => setDraft((v) => ({ ...v, name: e.target.value }))} className="ui-input mt-1 w-full" placeholder="e.g. Pieces" /></div>
           <div><label className="ui-label" htmlFor="uom-code">Code *</label><input id="uom-code" value={draft.code} maxLength={8} onChange={(e) => setDraft((v) => ({ ...v, code: e.target.value.toUpperCase() }))} className="ui-input ui-mono mt-1 w-full" placeholder="e.g. PCS" /></div>
-          <div><label className="ui-label" htmlFor="uom-category">Type</label><select id="uom-category" value={draft.category} onChange={(e) => setDraft((v) => ({ ...v, category: e.target.value }))} className="ui-select mt-1 w-full">{['Count', 'Weight', 'Volume', 'Length', 'Area', 'Time', 'Packaging', 'Service', 'Other'].map((value) => <option key={value}>{value}</option>)}</select></div>
+          <div><label className="ui-label" htmlFor="uom-category">Type</label><select id="uom-category" value={draft.category} onChange={(e) => setDraft((v) => ({ ...v, category: e.target.value }))} className="ui-select mt-1 w-full">{[...new Set([...UOM_TYPES, draft.category])].map((value) => <option key={value}>{value}</option>)}</select></div>
+          <div><label className="ui-label" htmlFor="uom-decimals">Decimal places</label><select id="uom-decimals" value={draft.decimalPlaces} onChange={(e) => setDraft((v) => ({ ...v, decimalPlaces: e.target.value }))} className="ui-select mt-1 w-full">{drawer?.mode === 'edit' && <option value="">Unrestricted</option>}{UOM_DECIMAL_PLACES.map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
           <div><label className="ui-label" htmlFor="uom-description">Description</label><textarea id="uom-description" rows={3} value={draft.description} onChange={(e) => setDraft((v) => ({ ...v, description: e.target.value }))} className="ui-input mt-1 w-full resize-none" placeholder="Optional" /></div>
         </div>
       </Drawer>
@@ -7463,7 +7517,7 @@ const UomsList = ({ db, setDb, currentCompany }) => {
  * They live here now; the item form picks from this list (and can add to it).
  * Categories already typed on items are imported once, so nothing is lost.
  */
-const ItemCategoriesList = ({ db, setDb, currentCompany }) => {
+export const ItemCategoriesList = ({ db, setDb, currentCompany }) => {
   const categories = (db.itemCategories || [])
     .filter((c) => c.companyId === currentCompany.id)
     .slice()
@@ -7687,13 +7741,12 @@ const ItemCategoriesList = ({ db, setDb, currentCompany }) => {
                 <ColumnHeader label="Category" col="name" state={catFilters} />
                 <ColumnHeader label="Description" col="description" state={catFilters} className="master-grow-column" />
                 <ColumnHeader label="Items" col="items" state={catFilters} className="ui-num" align="right" />
-                <th scope="col"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="ui-rows">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan="4">
+                  <td colSpan="3">
                     <EmptyState
                       icon={Tags}
                       kind="new"
@@ -7706,7 +7759,7 @@ const ItemCategoriesList = ({ db, setDb, currentCompany }) => {
                 rows.map((c) => {
                   const isEditing = Number(editing?.id) === Number(c.id);
                   return (
-                    <tr key={c.id} className="ui-hover-sunken">
+                    <tr key={c.id} tabIndex={(!isEditing) ? 0 : undefined} onContextMenu={event => (!isEditing) && dispatchRowAction(event, (row, rect) => { categoryActionAnchorRef.current = contextMenuAnchor(row, rect); setCategoryActionId(c.id); })} onKeyDown={event => (!isEditing) && dispatchRowAction(event, (row, rect) => { categoryActionAnchorRef.current = contextMenuAnchor(row, rect); setCategoryActionId(c.id); })} className="ui-hover-sunken">
                       <td className="px-4 py-2.5 ui-col-entity">
                         {isEditing ? (
                           <input
@@ -7731,21 +7784,8 @@ const ItemCategoriesList = ({ db, setDb, currentCompany }) => {
                           <span className="ui-muted">{c.description || '—'}</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-right ui-num">{countFor(c.name)}</td>
-                      <td className="ui-action-col text-right whitespace-nowrap">
-                        {isEditing ? (
-                          <>
-                            <button type="button" onClick={saveEdit} className="ui-btn ui-btn-primary ui-btn-sm text-xs mr-2">
-                              Save
-                            </button>
-                            <button type="button" onClick={() => setEditing(null)} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <button ref={categoryActionId === c.id ? categoryActionAnchorRef : null} type="button" className="ui-icon-btn" aria-label={`Actions for ${c.name}`} aria-haspopup="menu" aria-expanded={categoryActionId === c.id} onClick={(event) => { categoryActionAnchorRef.current = event.currentTarget; setCategoryActionId(categoryActionId === c.id ? null : c.id); }}><MoreVertical size={16} /></button>
-                        )}
-                      </td>
+                      <td className="px-4 py-2.5 text-right ui-num">{countFor(c.name)}{isEditing ? <div className="mt-2 flex gap-2"><button type="button" onClick={saveEdit} className="ui-btn ui-btn-primary ui-btn-sm">Save</button><button type="button" onClick={() => setEditing(null)} className="ui-btn ui-btn-secondary ui-btn-sm">Cancel</button></div> : null}</td>
+
                     </tr>
                   );
                 })
@@ -7764,7 +7804,7 @@ const ItemCategoriesList = ({ db, setDb, currentCompany }) => {
   );
 };
 
-const GstRatesList = ({ db, setDb, currentCompany }) => {
+export const GstRatesList = ({ db, setDb, currentCompany }) => {
   const gstRates = (db.gstRates || [])
     .filter((r) => r.companyId === currentCompany.id)
     .slice()
@@ -7875,7 +7915,6 @@ const GstRatesList = ({ db, setDb, currentCompany }) => {
                 <th>Rate</th>
                 <th>Name</th>
                 <th>Status</th>
-                <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody className="ui-rows">
@@ -7887,13 +7926,11 @@ const GstRatesList = ({ db, setDb, currentCompany }) => {
                 </tr>
               ) : (
                 gstRates.map((r) => (
-                  <tr key={r.id} className="ui-hover-sunken">
+                  <tr key={r.id} tabIndex={0} onContextMenu={event => dispatchRowAction(event, (row, rect) => { actionAnchorRef.current = contextMenuAnchor(row, rect); setActionId(r.id); })} onKeyDown={event => dispatchRowAction(event, (row, rect) => { actionAnchorRef.current = contextMenuAnchor(row, rect); setActionId(r.id); })} className="ui-hover-sunken">
                     <td className="px-4 py-2.5 ui-col-entity">{Number(r.rate)}%</td>
                     <td className="px-4 py-2.5 ui-col-meta">{r.name || `GST ${Number(r.rate)}%`}</td>
                     <td className="px-4 py-2.5"><span className="ui-status-pill" data-tone={r.active === false ? 'muted' : 'positive'}>{r.active === false ? 'Inactive' : 'Active'}</span></td>
-                    <td className="px-4 py-2.5 text-right">
-                      <button ref={actionId === r.id ? actionAnchorRef : null} type="button" className="ui-icon-btn" aria-label={`Actions for ${r.name || `GST ${Number(r.rate)}%`}`} aria-haspopup="menu" aria-expanded={actionId === r.id} onClick={(event) => { actionAnchorRef.current = event.currentTarget; setActionId(actionId === r.id ? null : r.id); }}><MoreVertical size={16} /></button>
-                    </td>
+
                   </tr>
                 ))
               )}
@@ -8497,7 +8534,7 @@ const TaxCompliancesView = ({ db, setDb, currentCompany }) => {
         )}
       </div>
 
-      {gstEnabled ? <EInvoiceSettings /> : null}
+      {gstEnabled ? <EInvoiceSettings currentCompany={currentCompany} /> : null}
 
       <div className="border rounded-xl p-5 shadow-sm ui-surface">
         <div className="flex items-start justify-between gap-4">
@@ -12110,12 +12147,23 @@ const AppShell = () => {
   useEffect(() => {
     if (!isAuthenticated || !activeOrgId || !currentCompany?.id) return;
     let live = true;
-    getPeriodLockPolicy().then(({ policy }) => {
-      if (!live || !policy) return;
-      setDb((prev) => ({ ...prev, periodLockPolicies: [...(prev.periodLockPolicies || []).filter((row) => Number(row.companyId) !== Number(currentCompany.id)), { companyId: currentCompany.id, policy }] }));
-    }).catch(() => {});
-    return () => { live = false; };
-  }, [isAuthenticated, activeOrgId, currentCompany?.id]);
+    let latest = 0;
+    const refresh = () => {
+      const request = ++latest;
+      getMyPeriodLocks().then(({ policy }) => {
+        if (!live || request !== latest || !policy) return;
+        setDb((prev) => {
+          const rows = prev.periodLockPolicies || [];
+          const matches = row => String(row.companyId) === String(currentCompany.id);
+          if (JSON.stringify(rows.find(matches)?.policy) === JSON.stringify(policy)) return prev;
+          return { ...prev, periodLockPolicies: [...rows.filter(row => !matches(row)), { companyId: currentCompany.id, policy }] };
+        });
+      }).catch(() => {}); // Keep the last saved cutoffs while disconnected.
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { live = false; window.removeEventListener('focus', refresh); };
+  }, [isAuthenticated, activeOrgId, currentCompany?.id, profileUserId]);
   const profileOrgId = String(authCtx?.data?.activeOrgId || activeOrgId || '').trim();
   const { organisationCode, userCode } = booksIdentityCodes(authCtx?.data, profileOrgId);
   const userDisplayName =
@@ -12377,6 +12425,11 @@ const AppShell = () => {
   // full company movement history; the location selector limits movements to
   // warehouses this user can access. The global active location would make a
   // newly selected branch appear empty before Inventory could filter it.
+  const purchaseOverviewDb = useMemo(() => {
+    const permitted = rows => purchaseOverviewRows(rows, currentCompany?.id, hasBranchRestriction, allowedBranchIdSet, allowedWarehouseIdSet);
+    return { vendors: dbForUser.vendors, items: dbForUser.items, bills: permitted(db.bills), debitNotes: permitted(db.debitNotes) };
+  }, [currentCompany?.id, hasBranchRestriction, allowedBranchIdSet, allowedWarehouseIdSet, dbForUser.vendors, dbForUser.items, db.bills, db.debitNotes]);
+
   const inventoryDbForUser = useMemo(() => ({
     ...dbForUser,
     invoices: db.invoices,
@@ -12602,7 +12655,9 @@ const AppShell = () => {
     if (active !== 'receipts') setReceiptEditor({ open: false });
     if (active !== 'payments' && active !== 'paymentsExpense') setPaymentEditor({ open: false });
     if (active !== 'journalEntries') setJournalEditor({ open: false, initial: null });
-    if (active !== 'warehouseTransfers' && active !== 'branchTransfers') setStockTransferEditor({ open: false, initial: null, mode: null });
+    const transferMode = active === 'branchTransfers' ? 'branch' : active === 'warehouseTransfers' ? 'warehouse' : null;
+    setStockTransferEditor(editor => editor.open && editor.mode !== transferMode
+      ? { open: false, initial: null } : editor);
   }, [active, onSettingsDetour]);
 
   // What each settings area would tell you if you opened it. Shown beside its
@@ -12697,6 +12752,7 @@ const AppShell = () => {
           { key: 'inventory', label: 'Inventory', icon: Package, perm: 'INVENTORY::Stock Adjustment::VIEW', feature: 'inventory' },
           { key: 'warehouseTransfers', label: 'Warehouse Transfers', icon: Truck, perm: 'INVENTORY::Stock Transfer::VIEW', feature: 'stockTransfers' },
           { key: 'branchTransfers', label: 'Location Transfers', icon: Truck, perm: 'INVENTORY::Inter-branch transfer::VIEW', feature: 'stockTransfers' },
+          { key: 'inventoryJournals', label: 'Inventory Journal', icon: ClipboardList, perm: 'INVENTORY::Stock Adjustment::VIEW' },
           { key: 'batchSerial', label: 'Batches & Serials', icon: Boxes, perm: 'INVENTORY::Stock Adjustment::VIEW', feature: 'batchSerial' },
           { key: 'stockAdjustments', label: 'Stock Adjustments', icon: ClipboardList, perm: 'INVENTORY::Stock Adjustment::VIEW' },
           { key: 'batchStock', label: 'Batch Stock & Expiry', icon: Boxes, perm: 'INVENTORY::Stock Adjustment::VIEW', feature: 'batchExpiry' },
@@ -12712,31 +12768,6 @@ const AppShell = () => {
         tone: 'journal',
         items: [
           { key: 'journalEntries', label: 'Manual Journals', icon: PhJournal, ph: true, perm: 'ACCOUNTING::Journal Entries::VIEW' },
-        ],
-      },
-      {
-        type: 'group', key: 'approvalsMenu', label: 'Approvals', icon: PhApprovals, ph: true, tone: 'approvals', feature: 'approvals',
-        items: [
-          { type: 'subgroup', label: 'MY APPROVALS' },
-          { key: 'approvalsMine_ALL', label: 'All', icon: Shield },
-          { key: 'approvalsMine_INVOICE', label: 'Sales Invoice', icon: Receipt },
-          { key: 'approvalsMine_CREDIT_NOTE', label: 'Credit Note', icon: TrendingDown },
-          { key: 'approvalsMine_QUOTE', label: 'Quotation', icon: FileText },
-          { key: 'approvalsMine_BILL', label: 'Purchase Bill', icon: Receipt },
-          { key: 'approvalsMine_DEBIT_NOTE', label: 'Debit Note', icon: TrendingUp },
-          { key: 'approvalsMine_EXPENSE', label: 'Expense', icon: ClipboardList },
-          { key: 'approvalsMine_JOURNAL', label: 'Journal', icon: NotebookPen },
-          { key: 'approvalsMine_PAYMENT', label: 'Cash & Bank', icon: Landmark },
-          { type: 'subgroup', label: 'MY REQUESTS' },
-          { key: 'approvalsRequests_ALL', label: 'All', icon: Shield },
-          { key: 'approvalsRequests_INVOICE', label: 'Sales Invoice', icon: Receipt },
-          { key: 'approvalsRequests_CREDIT_NOTE', label: 'Credit Note', icon: TrendingDown },
-          { key: 'approvalsRequests_QUOTE', label: 'Quotation', icon: FileText },
-          { key: 'approvalsRequests_BILL', label: 'Purchase Bill', icon: Receipt },
-          { key: 'approvalsRequests_DEBIT_NOTE', label: 'Debit Note', icon: TrendingUp },
-          { key: 'approvalsRequests_EXPENSE', label: 'Expense', icon: ClipboardList },
-          { key: 'approvalsRequests_JOURNAL', label: 'Journal', icon: NotebookPen },
-          { key: 'approvalsRequests_PAYMENT', label: 'Cash & Bank', icon: Landmark },
         ],
       },
       {
@@ -12795,8 +12826,8 @@ const AppShell = () => {
           { key: 'tcsRates', label: 'TCS Rates', icon: BadgePercent, enabled: currentCompany?.profile?.taxCompliances?.tcs?.enabled === true, perm: 'MASTERS::GST Rates::VIEW' },
           { type: 'subgroup', label: 'Documents' },
           { key: 'invoiceTemplates', label: 'Invoice Templates', icon: FileText, perm: 'SETTINGS::Document Templates::VIEW' },
-          { key: 'docNumbering', label: 'Numbering', icon: Settings, perm: 'SETTINGS::Document Numbering::VIEW' },
-          { key: 'codeNumbering', label: 'Code Numbering', icon: Settings, perm: 'SETTINGS::Company Profile::VIEW' },
+          { key: 'docNumbering', label: 'Transaction series', icon: Settings, perm: 'SETTINGS::Document Numbering::VIEW' },
+          { key: 'codeNumbering', label: 'Ledger codes', icon: Settings, perm: 'SETTINGS::Company Profile::VIEW' },
         ],
       },
       {
@@ -13872,7 +13903,6 @@ const AppShell = () => {
                 refNo: est?.number || '',
                 refDate: est?.date || '',
                 sourceEstimateId: est?.id ?? null,
-                dimensions: Array.isArray(est?.dimensions) ? est.dimensions : [],
                 items: Array.isArray(est?.items)
                   ? est.items.map((l) => ({
                       itemId: l?.itemId !== undefined && l?.itemId !== null && l?.itemId !== '' ? String(l.itemId) : '',
@@ -13882,7 +13912,6 @@ const AppShell = () => {
                       gstRate: Number(l?.gstRate ?? 0),
                       hsnSac: l?.hsnSac || '',
                       amount: Number(l?.amount ?? 0),
-                      dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
                     }))
                   : undefined,
               };
@@ -14381,7 +14410,7 @@ const AppShell = () => {
         return <InventoryModule db={inventoryDbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} warehouses={warehousesForUser} onOpenItems={() => setActive('items')} />;
       case 'warehouseTransfers':
       case 'branchTransfers':
-        if (stockTransferEditor.open) {
+        if (stockTransferEditor.open && stockTransferEditor.mode === (active === 'branchTransfers' ? 'branch' : 'warehouse')) {
           return (
             <StockTransferEditor
                   db={transferDbForUser}
@@ -14403,7 +14432,7 @@ const AppShell = () => {
         }
 
         return (
-          <StockTransferModule
+          <StockTransferModule key={active}
             db={transferDbForUser}
             inventoryDb={inventoryDbForUser}
             setDb={setDb}
@@ -14450,7 +14479,7 @@ const AppShell = () => {
           <PurchaseOverview
             onOpenParty={(id) => openPartyDrilldown('vendors', id)}
             onOpenAgeingReport={openAgeingReport}
-            db={dbForUser}
+            db={purchaseOverviewDb}
             currentCompany={currentCompany}
             onNavigate={(screen, kind = '') => {
               if (screen === 'dataImport') setImportKind(kind);
@@ -14514,7 +14543,6 @@ const AppShell = () => {
                   refNo: po.number,
                   refDate: po.date,
                   sourcePurchaseOrderId: po.id,
-                  dimensions: Array.isArray(po.dimensions) ? po.dimensions : [],
                   /**
                    * Put the tax rate back on each line.
                    *
@@ -14664,6 +14692,7 @@ const AppShell = () => {
             branches={branchesForUser}
             warehouses={warehousesForUser}
             onNavigate={setActive}
+            priceEditedBy={activityActor.current.name}
           />
         );
       case 'customers':
@@ -14845,7 +14874,7 @@ const AppShell = () => {
         );
       case 'settingsBranches': {
         const orgId = resolveServerOrgId(currentCompany);
-        return <SettingsBranches orgId={orgId} company={currentCompany} onBranchesChanged={() => { setBranchesReloadKey((k) => k + 1); setWarehousesReloadKey((k) => k + 1); }} />;
+        return <SettingsBranches setDb={setDb} orgId={orgId} company={currentCompany} onBranchesChanged={() => { setBranchesReloadKey((k) => k + 1); setWarehousesReloadKey((k) => k + 1); }} />;
       }
       case 'settingsWarehouses': {
         const orgId = resolveServerOrgId(currentCompany);
@@ -14915,7 +14944,7 @@ const AppShell = () => {
       case 'settingsDocuments':
         return <FeaturesPage onNavigate={setActive} currentCompany={currentCompany} setDb={setDb} />;
       case 'settingsEmail':
-        return <EmailSettings />;
+        return <EmailSettings currentCompany={currentCompany} />;
       case 'settingsGovernance':
         return <ApprovalConfig canEdit={can('SETTINGS::Roles::EDIT')} />;
       case 'approvalConfig':
@@ -14940,7 +14969,11 @@ const AppShell = () => {
           />
         );
       case 'batchSerial':
-        return <BatchSerialManager />;
+        return <BatchSerialManager db={inventoryDbForUser} currentCompany={currentCompany} warehouseId={activeWarehouseId} />;
+      case 'inventoryJournals':
+        return <InventoryJournals db={dbForUser} inventoryDb={inventoryDbForUser} setDb={setDb}
+          currentCompany={currentCompany} branches={branchesForUser} warehouses={warehousesForUser}
+          activeBranchId={activeBranchId} activeWarehouseId={activeWarehouseId} />;
       case 'stockAdjustments':
         return (
           <StockAdjustments
@@ -15049,7 +15082,7 @@ const AppShell = () => {
                 }
               }
               const lines = (order.items || [])
-                .map((l) => {
+                .map(({ dimensions: _legacyAllocation, ...l }) => {
                   const ordered = Number(l.quantity) || 0;
                   const already = billed.get(String(l.itemId)) || 0;
                   const remaining = Math.max(0, Math.round((ordered - already) * 1000) / 1000);
@@ -15115,8 +15148,10 @@ const AppShell = () => {
                   notes: challan.notes || '',
                   warehouseId: challan.warehouseId || activeWarehouseId || '',
                   sourceChallanId: challan.id,
-                  dimensions: challan.dimensions || [],
-                  items: (challan.items || []).map((l) => {
+                  shipToCode: challan.shipToCode,
+                  shipToAddressId: challan.shipToAddressId,
+                  shipToAddress: challan.shipToAddress,
+                  items: (challan.items || []).map(({ dimensions: _legacyAllocation, ...l }) => {
                     const master = (dbForUser.items || []).find((i) => String(i.id) === String(l.itemId));
                     const qty = Number(l.quantity) || 1;
                     const rate = Number(l.rate) || 0;
@@ -15257,7 +15292,7 @@ const AppShell = () => {
        Cash Accounts set the state, React re-rendered, and this memo handed
        back the same list element it had built before — the button did nothing
        at all, and so did Edit. Add an editor here, add it to this list. */
-  }, [active, statementImportAccount, partyDrilldown, can, reachableScreens, switchOrg, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, canCreateCompany, companiesIntent, creditNoteEditor, currentCompany, dbForUser, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, warehousesForUser, activeWarehouseId, activeBranchId, poEditor, reportNavigation, profileUserId, userDisplayName, userEmail]);
+  }, [active, statementImportAccount, partyDrilldown, can, reachableScreens, switchOrg, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, canCreateCompany, companiesIntent, creditNoteEditor, currentCompany, dbForUser, purchaseOverviewDb, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, warehousesForUser, activeWarehouseId, activeBranchId, poEditor, reportNavigation, profileUserId, userDisplayName, userEmail]);
 
   if (!isAuthenticated) {
     return (

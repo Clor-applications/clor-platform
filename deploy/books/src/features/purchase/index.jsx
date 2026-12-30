@@ -1,8 +1,15 @@
 import { serverLines } from '../../utils/documentItems';
 import { isPostedPartyDocument } from '../../utils/partyStanding';
+import DocumentApprovals, { ApprovalOptions, isApprovalFilter, submittedForApproval } from '../approvals/DocumentApprovals';
+import { numberRequest } from '../../api/locationSeries';
+import { syncTdsLedger } from '../../utils/paymentLedgerSync';
+import ReportLayoutPicker from '../reports/ReportLayoutPicker';
+import DocumentLineImportControl from '../sales/DocumentLineImportControl';
+import { prepareDocumentImport } from '../sales/documentLineImportModel';
 import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from '../sales/InvoiceJournal';
-import { rowActionProps } from '../../components/table/rowActionProps';
+import { contextMenuAnchor, dispatchRowAction, rowActionProps } from '../../components/table/rowActionProps';
+import Popover from '../../components/ui/Popover';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensionOptions as listDimensions, selectedDimensionOrg } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
@@ -44,6 +51,7 @@ import ItemPicker from '../../components/pickers/ItemPicker';
 import RecordDisbursementForm from '../payments/RecordDisbursementForm';
 import { bumpCompanyNextNumber, formatVoucherNumberPreview, getDocSettings, nextFreeVoucherNumber } from '../../utils/docSettings';
 import { getVendorDisplayName } from '../../utils/contacts';
+import { firstQuantityPrecisionError, itemQuantityPrecision, unitQuantityStep } from '../../data/uoms';
 import { amountInWordsInr, formatMoney, round2 } from '../../utils/money';
 import Modal from '../../components/ui/Modal';
 import DocumentCustomFields, { hasCustomFieldsAt } from '../../components/DocumentCustomFields';
@@ -58,6 +66,8 @@ import {
   computeGstForLines,
   getCompanyGstProfile,
   getPartyGstProfile,
+  vendorChargesGst,
+  purchaseTaxLines,
   isIntraStateSupply,
   isCompanyGstEnabled,
   isGstRegistrationActive,
@@ -312,6 +322,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   const lockedWarehouseName = billWarehouse?.name || 'No warehouse available';
 
   const onBranchChange = (nextBranchId) => {
+    setNumberTouched(false);
     const next = String(nextBranchId || '').trim();
     setBranchId(next);
     setLastSelection('branch', currentCompany?.id, next);
@@ -330,7 +341,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
 
   const { state: companyState } = getCompanyGstProfile(currentCompany);
-  const vendor = formData.vendorId ? vendors.find((v) => v.id === parseInt(formData.vendorId)) : null;
+  const vendor = formData.vendorId ? vendors.find((v) => String(v.id) === String(formData.vendorId)) : null;
   const { state: vendorState, gstin: vendorGstin } = getPartyGstProfile(vendor);
   const isIntra = isIntraStateSupply({ companyState, partyState: vendorState });
   const billBranch = companyBranches.find((row) => String(row?.id) === String(branchIdInList || branchIdForNumbering || ''));
@@ -338,6 +349,8 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     state: billBranch?.state || companyState,
     gstin: billBranch?.gstin || billBranch?.gstIn || currentCompany?.gstin,
   });
+
+  const billChargesGst = gstEnabled && gstRegistrationActive && vendorChargesGst(vendor);
 
   const addItem = () => {
     setFormData((prev) => ({
@@ -402,7 +415,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         const computed = computeGstForLine({
           quantity: Number(next.quantity ?? 1),
           rate: Number(next.rate ?? 0),
-          gstRate: gstRegistrationActive ? Number(next.gstRate ?? 0) : 0,
+          gstRate: billChargesGst ? Number(next.gstRate ?? 0) : 0,
           discountPct: Number(next.discountPct ?? 0),
           isIntra,
         });
@@ -421,7 +434,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     });
   };
 
-  const computed = computeGstForLines({ lines: gstEnabled && gstRegistrationActive ? formData.items : formData.items.map((line) => ({ ...line, gstRate: 0 })), isIntra });
+  const computed = computeGstForLines({ lines: purchaseTaxLines(formData.items, billChargesGst), isIntra });
 
   /*
    * The bill as it stands, for Preview.
@@ -558,6 +571,13 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
 
   const saveBill = async (wantsDraft) => {
     const nextStatus = wantsDraft ? 'Draft' : isDraftBill ? 'Unpaid' : initialData?.status || 'Unpaid';
+    const precisionError = firstQuantityPrecisionError(db, currentCompany.id, formData.items);
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+
+
 
     /* What the field is showing — which for an untouched automatic number is
        the series as it stands now, not as it stood when the form opened. */
@@ -616,7 +636,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       return;
     }
 
-    const vendorObj = vendors.find((v) => v.id === parseInt(formData.vendorId));
+    const vendorObj = vendors.find((v) => String(v.id) === String(formData.vendorId));
     const billVendorName = getVendorDisplayName(vendorObj);
 
     // Batch-tracked items must arrive with their batch details — checked
@@ -656,7 +676,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         const saved = await saveBill({
           branchId: String(branchIdInList || branchIdForNumbering || effectiveDefaultBranchId || '').trim() || undefined,
           warehouseId: String(billWarehouse?.id || '').trim() || undefined,
-          number: billNumber || undefined,
+          ...numberRequest(billNumbering, billNumber, autoNumbered || billNumber === generatedBillNumber, branchIdForNumbering),
           date: formData.date,
           dueDate: formData.dueDate || null,
           refNo: formData.refNo || null,
@@ -686,12 +706,14 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
            * browser rebuilds the bill whole.
            */
           tdsAmount: tdsAmount > 0 ? tdsAmount : undefined,
+          tdsLedgerAccountId: await syncTdsLedger(db, currentCompany.id, formData.tdsLedgerId || tds.ledgerId, tdsAmount),
           tdsLedgerId: tdsAmount > 0 ? String(tds.ledgerId || formData.tdsLedgerId || '') || undefined : undefined,
           tdsNatureCode: tdsAmount > 0 ? tds.natureCode : undefined,
           tdsSectionCode: tdsAmount > 0 ? tds.sectionCode : undefined,
           tdsRate: tdsAmount > 0 ? tds.rate : undefined,
           tdsRuleVersionId: tdsAmount > 0 ? tds.ruleVersionId : undefined,
         });
+        if (submittedForApproval(saved, setDb, 'bills', initialData)) { onClose?.(); return; }
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
         savedStatus = saved?.status || nextStatus;
@@ -964,7 +986,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           className="lg:col-span-6 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="document-number-row has-two-dates">
         <div className="min-w-0">
           <label className="ui-label" htmlFor="bill-number">Bill Number</label>
           {/* The gear sits on the field it governs, as it does on an invoice.
@@ -975,6 +997,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           <div className="relative">
             <input
               id="bill-number"
+              title={billNumberValue}
               type="text"
               value={billNumberValue}
               onChange={(e) => {
@@ -982,7 +1005,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
                 setNumberTouched(true);
                 setFormData({ ...formData, number: e.target.value });
               }}
-              className={`ui-input ui-mono !h-8 !min-h-8 w-full pe-9 ${lockBillNumber ? 'ui-sunken' : ''}`}
+              className={`ui-input ui-mono !h-8 !min-h-8 w-full !pe-9 ${lockBillNumber ? 'ui-sunken' : ''}`}
               disabled={lockBillNumber}
               required
               {...fieldErrors.props('number')}
@@ -995,7 +1018,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
               aria-label="Bill numbering settings"
               aria-haspopup="dialog"
               aria-expanded={numberingOpen}
-      title="Numbering"
+      title="Transaction series"
             >
               <SlidersHorizontal size={16} aria-hidden="true" />
             </button>
@@ -1059,7 +1082,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
 
           {/* The supplier's own number and date for this bill — what the
               invoice calls Ref No. and Ref Date. */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="document-number-row">
             <div className="min-w-0">
               <label className="ui-label" htmlFor="bill-ref">Ref No.</label>
               <input
@@ -1089,8 +1112,8 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         <div className="mb-2 flex flex-wrap items-center gap-3">
           {dimensionData.COST_CENTRE?.settings?.enabled && dimensionData.COST_CENTRE.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="bill-cost-centre">Cost Centre</label><div className="w-52"><CentrePicker id="bill-cost-centre" centres={dimensionData.COST_CENTRE.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setHeaderCentre('COST_CENTRE', id)} ariaLabel="Cost centre for all bill lines" placeholder="Use default / rule" emptyLabel="Use default / rule" /></div></div>}
         </div>
-        <JournalTabs journal={<InvoiceJournal
-          rows={documentJournalRows("bill", computed, vendor?.name || vendor?.displayName, formData.dimensions, tdsAmount)}
+        <JournalTabs actions={(showLines) => <DocumentLineImportControl items={itemsMaster} documentLabel="purchase bill" pricingHint="the vendor's normal purchase pricing" prepareLines={(rows, replace) => prepareDocumentImport(rows, { items: itemsMaster, existing: formData.items, replace, dimensions: formData.dimensions || [], isIntra, taxEnabled: gstEnabled && gstRegistrationActive, getDefaults: item => ({ description: item.name, rate: resolvePurchaseRate({ db, companyId: currentCompany.id, vendorId: formData.vendorId, itemId: item.id, item }).rate, gstRate: item.gstRate, hsnSac: item.hsnSac }) })} onApply={lines => { setFormData(previous => ({ ...previous, items: lines })); fieldErrors.clearField('items'); }} onImported={showLines} />} journal={<InvoiceJournal
+          rows={documentJournalRows("bill", { ...computed, tdsLedgerName: tdsLedgerMaster.find(row => String(row.id) === String(formData.tdsLedgerId || tds.ledgerId))?.name, notes: formData.notes }, vendor?.name || vendor?.displayName, formData.dimensions, tdsAmount)}
           title="Purchase Journal"
           number={billNumberValue}
           date={formData.date}
@@ -1137,6 +1160,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
                         <td className="ui-col-meta px-3 py-2">
                           <ItemPicker
                             db={db}
+                            warehouseId={formData.warehouseId}
                             setDb={setDb}
                             currentCompany={currentCompany}
                             value={item.itemId}
@@ -1155,12 +1179,11 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
                         {dimensionData.COST_CENTRE?.settings?.enabled && dimensionData.COST_CENTRE.settings.lineAllocation && <td className="px-2 py-1.5"><DimensionLineAllocation inline kind="COST_CENTRE" title="Cost Centre" setting={dimensionData.COST_CENTRE.settings} centres={dimensionData.COST_CENTRE.centres || []} group={(formData.items[idx]?.dimensions || []).find((group) => group.kind === 'COST_CENTRE')} amount={Number(item.taxableAmount || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== 'COST_CENTRE'), ...(next ? [next] : [])] } : row) }))} /></td>}
                         <td className="px-3 py-2">
                           <input
-                            type="number"
+                            type="number" step={unitQuantityStep(itemQuantityPrecision(db, currentCompany.id, item))}
                             value={item.quantity}
                             onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                             className="ui-input w-full px-2 py-1"
                             min="0"
-                            step="0.01"
                           />
                         </td>
                         <td className="px-3 py-2">
@@ -1247,8 +1270,8 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           </div>
 
           <div className="mt-2 flex items-center gap-3">
-            <button type="button" onClick={addItem} className="ui-btn ui-btn-secondary">
-              <Plus size={16} aria-hidden="true" /> Add Item
+            <button type="button" onClick={addItem} className="ui-btn ui-btn-ghost ui-btn-sm">
+              <Plus size={14} aria-hidden="true" /> Add Item
             </button>
             <span className="ui-subtle text-xs">or press Tab in the last field of the last row</span>
             <FieldError error={fieldErrors.error('items')} id={fieldErrors.errorId('items')} />
@@ -1513,6 +1536,8 @@ export const PurchaseOrdersList = ({
   };
 
   const cancelPo = async (po) => {
+    const periodError = blockIfClosed(db, currentCompany.id, po?.date, 'This purchase order');
+    if (periodError) { notify.error(periodError); return; }
     const ok = await confirmDialog({
       title: `Cancel ${po?.number || 'this order'}?`,
       message: 'The order stays on record as cancelled and can no longer be billed.',
@@ -1529,6 +1554,8 @@ export const PurchaseOrdersList = ({
   };
 
   const deletePo = async (po) => {
+    const periodError = blockIfClosed(db, currentCompany.id, po?.date, 'This purchase order');
+    if (periodError) { notify.error(periodError); return; }
     const ok = await confirmDialog({
       title: `Delete ${po?.number || 'this order'}?`,
       message: 'It goes for good. Cancel it instead if you need the paper trail.',
@@ -1943,7 +1970,6 @@ export const PurchaseOrderForm = ({
         date: String(initialData.date || new Date().toISOString().split('T')[0]),
         vendorId: String(vendors.find((vendor) => initialData.partyId && String(vendor.backendPartyId) === String(initialData.partyId))?.id || initialData.vendorId || ''),
         warehouseId: String(initialData.warehouseId || defaultWarehouseId || '').trim(),
-        dimensions: Array.isArray(initialData.dimensions) ? initialData.dimensions : [],
         items:
           Array.isArray(initialData.items) && initialData.items.length
             ? initialData.items.map((l) => ({
@@ -1963,7 +1989,6 @@ export const PurchaseOrderForm = ({
       date: new Date().toISOString().split('T')[0],
       vendorId: '',
       warehouseId: String(defaultWarehouseId || '').trim(),
-      dimensions: [],
       items: [{ itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
       notes: '',
     };
@@ -2007,6 +2032,7 @@ export const PurchaseOrderForm = ({
   }, [warehouses, branchIdInList]);
 
   const onBranchChange = (nextBranchId) => {
+    setNumberTouched(false);
     const next = String(nextBranchId || '').trim();
     setBranchId(next);
     setLastSelection('branch', currentCompany?.id, next);
@@ -2022,21 +2048,9 @@ export const PurchaseOrderForm = ({
   const addItem = () => {
     setFormData((prev) => ({
       ...prev,
-      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, amount: 0, dimensions: prev.dimensions || [] }],
+      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
     }));
   };
-
-  const setOrderCentre = (kind, id) => setFormData((previous) => {
-    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
-    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-    return { ...previous, dimensions, items: previous.items.map((item) => {
-      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
-      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
-      if (manual) groups.push(manual);
-      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-      return { ...item, dimensions: groups };
-    }) };
-  });
 
   const removeItem = (index) => {
     setFormData((prev) => ({
@@ -2093,8 +2107,10 @@ export const PurchaseOrderForm = ({
    * computed from the lines and shown under the total as a memo.
    */
   const poVendor = vendors.find((v) => String(v.id) === String(formData.vendorId)) || null;
+  const poChargesGst = isCompanyGstEnabled(currentCompany) && vendorChargesGst(poVendor);
+  const poLines = purchaseTaxLines(formData.items, poChargesGst);
   const poTax = computeGstForLines({
-    lines: formData.items || [],
+    lines: poLines,
     isIntra: isIntraStateSupply({
       companyState: getCompanyGstProfile(currentCompany).state,
       partyState: getPartyGstProfile(poVendor).state,
@@ -2103,6 +2119,17 @@ export const PurchaseOrderForm = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    const precisionError = firstQuantityPrecisionError(db, currentCompany.id, formData.items);
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+
+
+    const periodError = blockIfClosed(db, currentCompany.id, initialData?.date, 'This purchase order') ||
+        blockIfClosed(db, currentCompany.id, formData.date, 'This purchase order');
+    if (periodError) { notify.error(periodError); return; }
 
     let poNumber = String(poNumberValue || '').trim();
     if (!isEditPo && isPoAuto) {
@@ -2144,7 +2171,7 @@ export const PurchaseOrderForm = ({
     if (hasApiSession()) {
       try {
         const payload = {
-          number: poNumber || undefined,
+          ...numberRequest(poNumbering, poNumber, autoNumbered || poNumber === generatedPoNumber, branchIdForNumbering),
           date: formData.date,
           partyId: vendorObj?.backendPartyId ? String(vendorObj.backendPartyId) : null,
           partyName: getVendorDisplayName(vendorObj) || 'Vendor',
@@ -2185,8 +2212,7 @@ export const PurchaseOrderForm = ({
                 vendorId: formData.vendorId,
                 vendorName: getVendorDisplayName(vendorObj),
                 warehouseId: String(formData.warehouseId || '').trim(),
-                dimensions: formData.dimensions,
-                items: formData.items.map((l) => ({
+                items: poLines.map((l) => ({
                   ...l,
                   itemId: String(l.itemId || ''),
                   quantity: Number(l.quantity ?? 1),
@@ -2216,14 +2242,13 @@ export const PurchaseOrderForm = ({
       branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
       vendorId: formData.vendorId,
       vendorName: getVendorDisplayName(vendorObj),
-      items: formData.items.map((l) => ({
+      items: poLines.map((l) => ({
         ...l,
         itemId: String(l.itemId || ''),
         quantity: Number(l.quantity ?? 1),
         rate: Number(l.rate ?? 0),
         amount: Number(l.amount ?? 0),
       })),
-      dimensions: formData.dimensions,
       warehouseId: String(formData.warehouseId || '').trim(),
       subtotal,
       total: subtotal,
@@ -2303,7 +2328,7 @@ export const PurchaseOrderForm = ({
           className="lg:col-span-6 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="document-number-row">
             <DocNumberField
               id="po-number"
               label="PO Number"
@@ -2344,7 +2369,6 @@ export const PurchaseOrderForm = ({
       </div>
 
       <div>
-        <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => orderCentres[kind]?.settings?.enabled && orderCentres[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={orderCentres[kind]?.centres || []} value={(formData.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setOrderCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Purchase order cost centre' : 'Purchase order profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
         <div className="mb-2">
           <label className="ui-label">Line Items</label>
         </div>
@@ -2370,6 +2394,7 @@ export const PurchaseOrderForm = ({
                   <td className="ui-col-meta px-3 py-2">
                     <ItemPicker
                       db={db}
+                      warehouseId={formData.warehouseId}
                       setDb={setDb}
                       currentCompany={currentCompany}
                       value={item.itemId}
@@ -2384,10 +2409,9 @@ export const PurchaseOrderForm = ({
                       onChange={(e) => updateItem(idx, 'description', e.target.value)}
                       className="ui-input w-full min-w-0 px-2 py-1"
                     />
-                    {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={orderCentres[kind]?.settings} centres={orderCentres[kind]?.centres || []} group={(item.dimensions || []).find((group) => group.kind === kind)} amount={Number(item.amount || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                   </td>
                   <td className="px-3 py-2">
-                    <input type="number" value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" min="1" />
+                    <input type="number" step={unitQuantityStep(itemQuantityPrecision(db, currentCompany.id, item))} value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" min="1" />
                   </td>
                   <td className="px-3 py-2">
                     <input type="text" value={item.unit || ''} onChange={(e) => updateItem(idx, 'unit', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1" />
@@ -2416,7 +2440,8 @@ export const PurchaseOrderForm = ({
                   <td className="px-3 py-2">
                     <input
                       type="number"
-                      value={item.gstRate ?? 0}
+                      disabled={!poChargesGst}
+                      value={poLines[idx].gstRate ?? 0}
                       onChange={(e) => updateItem(idx, 'gstRate', e.target.value)}
                       className="ui-input w-full min-w-0 px-2 py-1 text-right"
                       min="0"
@@ -2442,8 +2467,8 @@ export const PurchaseOrderForm = ({
         </div>
 
         <div className="mt-2 flex items-center gap-3">
-          <button type="button" onClick={addItem} className="ui-btn ui-btn-secondary">
-            <Plus size={16} aria-hidden="true" /> Add Item
+          <button type="button" onClick={addItem} className="ui-btn ui-btn-ghost ui-btn-sm">
+            <Plus size={14} aria-hidden="true" /> Add Item
           </button>
           <span className="ui-subtle text-xs">or press Tab in the last field of the last row</span>
         </div>
@@ -2499,6 +2524,18 @@ export const PurchaseOrderForm = ({
   );
 };
 
+const BILL_COLUMNS = [
+  { key: 'number', label: 'Bill #' },
+  { key: 'vendor', label: 'Vendor' },
+  { key: 'date', label: 'Date' },
+  { key: 'refNo', label: 'Ref No' },
+  { key: 'refDate', label: 'Ref Date' },
+  { key: 'total', label: 'Amount' },
+  { key: 'status', label: 'Status' },
+  { key: 'warehouse', label: 'Warehouse' },
+];
+const DEFAULT_BILL_KEYS = BILL_COLUMNS.map(column => column.key);
+
 export const BillsList = ({
   db,
   setDb,
@@ -2519,6 +2556,23 @@ export const BillsList = ({
   defaultWarehouseId = '',
 }) => {
   const [detailId, setDetailId] = useState(null);
+
+  const layoutKey = `grid:${currentCompany.id}:bills`;
+  const [layout, setLayout] = useState(null);
+  const selectedKeys = useMemo(() => {
+    if (layout?.key === layoutKey) return layout.columns;
+    try {
+      const saved = JSON.parse(localStorage.getItem(`${layoutKey}:columnOrder`));
+      const valid = Array.isArray(saved) && saved.filter(key => DEFAULT_BILL_KEYS.includes(key));
+      if (valid?.length) return [...new Set(valid)];
+    } catch { /* Use the default columns when storage is unavailable. */ }
+    return DEFAULT_BILL_KEYS;
+  }, [layout, layoutKey]);
+  const applyLayout = columns => {
+    setLayout({ key: layoutKey, columns });
+    try { localStorage.setItem(`${layoutKey}:columnOrder`, JSON.stringify(columns)); }
+    catch { /* Keep the selection for this session. */ }
+  };
 
   const billPeriod = usePeriodFilter();
   const billSearch = useListSearch(
@@ -2573,6 +2627,8 @@ export const BillsList = ({
    * removed.
    */
   const cancelBill = async (bill) => {
+    const periodError = blockIfClosed(db, currentCompany.id, bill?.date, 'This bill');
+    if (periodError) { notify.error(periodError); return; }
     const ok = await confirmDialog({
       title: `Cancel ${bill?.number || 'this bill'}?`,
       message: 'The bill stays on record as cancelled, and stops counting towards payables and stock.',
@@ -2785,6 +2841,8 @@ export const BillsList = ({
   };
 
   const deleteBill = async (bill) => {
+    const periodError = blockIfClosed(db, currentCompany.id, bill?.date, 'This bill');
+    if (periodError) { notify.error(periodError); return; }
     const usedInDebitNotes = (Array.isArray(db.debitNotes) ? db.debitNotes : []).some(
       (dn) => dn?.companyId === currentCompany.id && Number(dn?.originalBillId) === Number(bill.id)
     );
@@ -2916,16 +2974,48 @@ export const BillsList = ({
     const detailDocument = ((db.bills || []).filter(row => String(row.companyId) === String(currentCompany.id))).find(row => String(row.id) === String(detailId));
   if (detailId != null && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="bill" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setDetailId(null)} records={filteredBills} onSelect={row => setDetailId(row.id)} onEdit={onEditBill && detailDocument.status !== 'Cancelled' ? () => onEditBill(detailDocument) : undefined} onSettle={!['Paid', 'Draft', 'Cancelled'].includes(getDerivedStatus(detailDocument)) ? () => openRecordPayment(detailDocument) : undefined}/>;
 
-return (
+  const approvalPicker = (
+    <select
+      value={statusFilter}
+      onChange={(event) => {
+        setStatusFilter(event.target.value);
+        setPage(1);
+      }}
+      className="ui-select w-48"
+      aria-label="Bill status"
+    >
+      {[
+        ['All', 'All'],
+        ['Draft', 'Draft'],
+        ['Unpaid', 'Received'],
+        ['Partial', 'Partially paid'],
+        ['Paid', 'Paid'],
+        ['Over due', 'Overdue'],
+        ['Cancelled', 'Cancelled'],
+      ].map(([value, label]) => (
+        <option key={value} value={value}>{label}</option>
+      ))}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(statusFilter)) {
+    return <DocumentApprovals type="BILL" title="Purchase Invoices" status={statusFilter} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
+  return (
     <DocumentListShell
       entity="bill"
+      headerExtras={<ReportLayoutPicker key={layoutKey} title="Purchase Bills" columns={BILL_COLUMNS}
+        defaultKeys={DEFAULT_BILL_KEYS} selectedKeys={selectedKeys} onSelect={applyLayout}
+        storageKey={`${layoutKey}:savedLayouts`} />}
       title="Purchase Invoices"
       company={currentCompany}
       savedView={{ filters: colFilters }}
       tabs={BILL_STATUS_TABS}
-      tabsLabel="Bill status"
-      statusValue={statusFilter}
       statusInHeader
+      statusValue={statusFilter}
+      statusPicker={approvalPicker}
       onStatusChange={value => { setStatusFilter(value); setPage(1); }}
       search={{
         value: billSearch.query,
@@ -2993,27 +3083,21 @@ return (
       ]}
       denseCards
     >
-        <div className="ui-table-scroll books-document-scroll" style={{ '--table-scroll-h': 'calc(100dvh - 12rem)' }}>
-        <table role="table" className="books-entries transaction-register ui-table ui-table-wide ui-table-sticky purchase-auto-table">
-          <colgroup>
-            <col /><col /><col /><col /><col /><col /><col /><col />
-          </colgroup>
-          <thead role="rowgroup">
+        <div className="ui-table-scroll" style={{ '--table-scroll-h': 'calc(100dvh - 12rem)' }}>
+        <table className="transaction-register ui-table ui-table-wide ui-table-sticky purchase-auto-table">
+          <thead>
             <tr>
-              <ColumnHeader label="Bill #" col="number" state={colFilters} />
-              <ColumnHeader label="Vendor" col="vendor" state={colFilters} />
-              <ColumnHeader label="Date" col="date" state={colFilters} />
-              <ColumnHeader label="Ref No" col="refNo" state={colFilters} />
-              <ColumnHeader label="Ref Date" col="refDate" state={colFilters} />
-              <ColumnHeader label="Amount" col="total" state={colFilters} className="ui-num" align="right" />
-              <ColumnHeader label="Status" col="status" state={colFilters} />
-              <ColumnHeader label="Warehouse" col="warehouse" state={colFilters} />
+              {selectedKeys.map(key => (
+                <ColumnHeader key={key} label={BILL_COLUMNS.find(column => column.key === key).label}
+                  col={key} state={colFilters} className={key === 'total' ? 'ui-num' : undefined}
+                  align={key === 'total' ? 'right' : undefined} />
+              ))}
             </tr>
           </thead>
           <tbody role="rowgroup" className="ui-rows">
             {filteredBills.length === 0 ? (
               <tr>
-                <td colSpan="8">
+                <td colSpan={selectedKeys.length}>
                   {db.bills.filter((x) => x.companyId === currentCompany.id).length === 0 ? (
                     <EmptyState
                       icon={FileStack}
@@ -3043,6 +3127,16 @@ return (
                 const wh = whId ? warehouseById.get(whId) : null;
                 const whLabel = wh ? String(wh?.name || `Warehouse ${wh?.id}`) : whId ? `Warehouse ${whId}` : '-';
                 const derived = getDerivedStatus(b);
+                const cells = {
+                  number: <td key="number" className="ui-col-id"><DocumentNumber value={b.number} label="bill" /></td>,
+                  vendor: <td key="vendor" className="ui-col-entity">{b.vendorName}</td>,
+                  date: <td key="date" className="ui-col-date"><DocDate company={currentCompany} value={b.date} /></td>,
+                  refNo: <td key="refNo" className="ui-col-meta">{b.refNo || '-'}</td>,
+                  refDate: <td key="refDate" className="ui-col-date"><DocDate company={currentCompany} value={b.refDate || '-'} /></td>,
+                  total: <td key="total" className="ui-col-amount"><MoneyValue value={b.total || 0} company={currentCompany} /></td>,
+                  status: <td key="status" className="whitespace-nowrap"><StatusPill status={derived} /></td>,
+                  warehouse: <td key="warehouse" className="ui-col-meta">{whLabel}</td>,
+                };
                 return (
                   <tr
                     key={b.id}
@@ -3050,14 +3144,7 @@ return (
                     onClick={() => openBillDocument(b)}
       title="Open this bill as a document"
                   >
-                    <td role="cell" className="ui-col-id"><DocumentNumber value={b.number} label="bill" /></td>
-                    <td role="cell" className="ui-col-entity">{b.vendorName}</td>
-                    <td role="cell" data-caption="Date" className="ui-col-date"><DocDate company={currentCompany} value={b.date} /></td>
-                    <td role="cell" data-caption="Ref No" className="ui-col-meta">{b.refNo || '-'}</td>
-                    <td role="cell" data-caption="Ref Date" className="ui-col-date"><DocDate company={currentCompany} value={b.refDate || '-'} /></td>
-                    <td role="cell" data-caption="Amount" className="ui-col-amount"><MoneyValue value={b.total || 0} company={currentCompany} /></td>
-                    <td role="cell" data-caption="Status" className="whitespace-nowrap"><StatusPill status={derived} /></td>
-                    <td role="cell" data-caption="Warehouse" className="ui-col-meta">{whLabel}</td>
+                    {selectedKeys.map(key => cells[key])}
                   </tr>
                 );
               })
@@ -3280,6 +3367,7 @@ export const DebitNoteForm = ({
   }, [warehouses, branchIdInList]);
 
   const onBranchChange = (nextBranchId) => {
+    setNumberTouched(false);
     const next = String(nextBranchId || '').trim();
     setBranchId(next);
     setLastSelection('branch', currentCompany?.id, next);
@@ -3345,7 +3433,7 @@ export const DebitNoteForm = ({
           const rate = Number(line.rate ?? 0);
           const itemId = line.itemId !== undefined && line.itemId !== null ? String(line.itemId) : '';
           const master = itemId ? itemsMaster.find((i) => i.id === parseInt(itemId)) : null;
-          const gstRate = Number(master?.gstRate ?? line.gstRate ?? 0);
+          const gstRate = Number(line.gstRate ?? master?.gstRate ?? 0);
           const hsnSac = master?.hsnSac || line.hsnSac || '';
           return {
             itemId,
@@ -3435,11 +3523,18 @@ export const DebitNoteForm = ({
   const autoNumbered = !initialData?.id && isDebitAuto && !numberTouched;
   const debitNumberValue = autoNumbered ? String(generatedDebitNumber || '') : formData.number;
 
-  const vendor = formData.vendorId ? vendors.find((v) => v.id === parseInt(formData.vendorId)) : null;
+  const vendor = formData.vendorId ? vendors.find((v) => String(v.id) === String(formData.vendorId)) : null;
   const { state: vendorState, gstin: vendorGstin } = getPartyGstProfile(vendor);
   const isIntra = isIntraStateSupply({ companyState, partyState: vendorState });
-  const computed = computeGstForLines({ lines: formData.items, isIntra });
   const selectedOriginalBill = companyBills.find((bill) => String(bill.id) === String(formData.originalBillId || ''));
+  const linkedBill = !onAccountMode && selectedOriginalBill;
+  const returnChargesGst = Boolean(linkedBill) || (isCompanyGstEnabled(currentCompany) && vendorChargesGst(vendor));
+  const returnLines = linkedBill ? formData.items.map(line => {
+    const source = linkedBill.items?.find(item => String(item.itemId) === String(line.itemId));
+    return { ...line, gstRate: source?.gstRate ?? 0 };
+  }) : purchaseTaxLines(formData.items, returnChargesGst);
+  const computed = computeGstForLines({ lines: returnLines, isIntra });
+
 
   const onSelectOriginalBill = (billIdValue) => {
     const billId = parseInt(billIdValue);
@@ -3469,7 +3564,7 @@ export const DebitNoteForm = ({
       const rate = Number(line.rate ?? 0);
       const itemId = line.itemId !== undefined && line.itemId !== null ? String(line.itemId) : '';
       const master = itemId ? itemsMaster.find((i) => i.id === parseInt(itemId)) : null;
-      const gstRate = Number(master?.gstRate ?? line.gstRate ?? 0);
+      const gstRate = Number(line.gstRate ?? master?.gstRate ?? 0);
       const hsnSac = master?.hsnSac || line.hsnSac || '';
       return {
         itemId,
@@ -3572,10 +3667,18 @@ export const DebitNoteForm = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    const precisionError = firstQuantityPrecisionError(db, currentCompany.id, formData.items);
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+
+
     /* What the field is showing — the series as it stands now for an
        untouched automatic number. */
     {
-      const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This purchase return');
+      const closed = blockIfClosed(db, currentCompany.id, initialData?.date, 'This purchase return') ||
+        blockIfClosed(db, currentCompany.id, formData.date, 'This purchase return');
       if (closed) {
         notify.error(closed);
         return;
@@ -3700,7 +3803,7 @@ export const DebitNoteForm = ({
       }
     }
 
-    const vendorObj = vendors.find((v) => v.id === parseInt(formData.vendorId));
+    const vendorObj = vendors.find((v) => String(v.id) === String(formData.vendorId));
 
     // Server first: a debit note reverses a booked liability, so it must
     // reach the books. The local copy mirrors it for the UI.
@@ -3710,7 +3813,7 @@ export const DebitNoteForm = ({
     if (hasApiSession()) {
       try {
         const saved = await createDocApi('debitNote', {
-          number: debitNumber || undefined,
+          ...numberRequest(debitNumbering, debitNumber, autoNumbered || debitNumber === generatedDebitNumber, branchIdForNumbering),
           date: formData.date,
           refNo: formData.refNo || null,
           refDate: formData.refDate || null,
@@ -3733,6 +3836,7 @@ export const DebitNoteForm = ({
           items: computed.lines,
           dimensions: formData.dimensions,
         });
+        if (submittedForApproval(saved)) { onClose?.(); return; }
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
         postedDebitNote = saved;
@@ -3966,7 +4070,7 @@ export const DebitNoteForm = ({
           className="lg:col-span-6 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="document-number-row">
             <div>
           <label className="ui-label" htmlFor="return-number">Debit Note Number</label>
           <div className="relative">
@@ -3990,7 +4094,7 @@ export const DebitNoteForm = ({
               aria-label="Return numbering settings"
               aria-haspopup="dialog"
               aria-expanded={numberingOpen}
-      title="Numbering"
+      title="Transaction series"
             >
               <SlidersHorizontal size={16} aria-hidden="true" />
             </button>
@@ -4030,7 +4134,7 @@ export const DebitNoteForm = ({
         </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="document-number-row">
             <div>
               <label className="ui-label" htmlFor="return-ref-no">Ref No.</label>
               <input id="return-ref-no" type="text" value={formData.refNo} onChange={(e) => setFormData((p) => ({ ...p, refNo: e.target.value }))} className="ui-input w-full" placeholder="Optional" />
@@ -4053,7 +4157,7 @@ export const DebitNoteForm = ({
           <span className="w-3 shrink-0" aria-hidden="true" />
           {returnCentres?.settings?.enabled && returnCentres.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="debit-note-centre">Cost Centre</label><div className="w-52"><CentrePicker id="debit-note-centre" centres={returnCentres.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentCentre(previous, 'COST_CENTRE', id))} ariaLabel="Cost centre for all return lines" /></div></div>}
         </div>
-        <JournalTabs journal={<InvoiceJournal
+        <JournalTabs actions={(showLines) => <DocumentLineImportControl items={itemsMaster} documentLabel="purchase return" pricingHint="the original bill's values, or item purchase pricing for on-account returns" prepareLines={(rows, replace) => prepareDocumentImport(rows, { items: itemsMaster, existing: formData.items, replace, dimensions: formData.dimensions || [], isIntra, source: onAccountMode ? null : selectedOriginalBill, requireSource: !onAccountMode, notes: (db.debitNotes || []).filter(note => Number(note.companyId) === Number(currentCompany.id)), linkKey: 'originalBillId', excludeNoteId: initialData?.id, getDefaults: item => ({ description: item.name, rate: item.purchasePrice, gstRate: item.gstRate, hsnSac: item.hsnSac }) })} onApply={lines => setFormData(previous => ({ ...previous, items: lines }))} onImported={showLines} />} journal={<InvoiceJournal
           rows={documentJournalRows("debitNote", computed, vendor?.name || vendor?.displayName, formData.dimensions)}
           title="Purchase Return Journal"
           number={debitNumberValue}
@@ -4086,6 +4190,7 @@ export const DebitNoteForm = ({
                     <td className="ui-col-meta px-3 py-2">
                       <ItemPicker
                         db={db}
+                        warehouseId={formData.warehouseId}
                         setDb={setDb}
                         currentCompany={currentCompany}
                         value={item.itemId}
@@ -4103,7 +4208,7 @@ export const DebitNoteForm = ({
                     </td>
                     {returnCentres?.settings?.enabled && returnCentres.settings.lineAllocation && <td className="px-2 py-1.5"><CentrePicker centres={returnCentres.centres || []} value={(item.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentLineCentre(previous, 'COST_CENTRE', idx, id))} ariaLabel={`Cost centre for return line ${idx + 1}`} placeholder="Use header" emptyLabel="Use header / rule" /></td>}
                     <td className="px-3 py-2">
-                      <input type="number" value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" min="1" />
+                      <input type="number" step={unitQuantityStep(itemQuantityPrecision(db, currentCompany.id, item))} value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" min="1" />
                     </td>
                     <td className="px-3 py-2">
                       <input type="text" value={item.unit || ''} onChange={(e) => updateItem(idx, 'unit', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1" />
@@ -4132,7 +4237,8 @@ export const DebitNoteForm = ({
                     <td className="px-3 py-2">
                       <input
                         type="number"
-                        value={item.gstRate ?? 0}
+                        disabled={Boolean(linkedBill) || !returnChargesGst}
+                        value={returnLines[idx].gstRate ?? 0}
                         onChange={(e) => updateItem(idx, 'gstRate', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1 text-right"
                         min="0"
@@ -4158,8 +4264,8 @@ export const DebitNoteForm = ({
           </div>
 
           <div className="mt-2 flex items-center gap-3">
-            <button type="button" onClick={addItem} className="ui-btn ui-btn-secondary">
-              <Plus size={16} aria-hidden="true" /> Add Item
+            <button type="button" onClick={addItem} className="ui-btn ui-btn-ghost ui-btn-sm">
+              <Plus size={14} aria-hidden="true" /> Add Item
             </button>
             <span className="ui-subtle text-xs">or press Tab in the last field of the last row</span>
           </div>
@@ -4243,6 +4349,12 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
   }, [warehouses]);
 
   const [previewNote, setPreviewNote] = useState(null);
+  const [actionNote, setActionNote] = useState(null);
+  const actionAnchorRef = useRef(null);
+  const openNoteActions = (event, note) => dispatchRowAction(event, (row, rect) => {
+    actionAnchorRef.current = contextMenuAnchor(row, rect);
+    setActionNote(note);
+  });
 
   /** Settle an on-account note against the vendor's open bills. */
   const openKnockOff = (note) => {
@@ -4408,7 +4520,19 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
     const detailDocument = ((db.debitNotes || []).filter(row => String(row.companyId) === String(currentCompany.id))).find(row => String(row.id) === String((previewNote || {}).id));
   if (previewNote && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="debitNote" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setPreviewNote(null)} records={dnShown} onSelect={row => setPreviewNote(row)} onSettle={isOnAccount(detailDocument) ? () => openKnockOff(detailDocument) : undefined}/>;
 
-return (
+  const approvalPicker = (
+    <select className="ui-select ui-ctl-compact w-48" value={dnStatus} aria-label="Debit note status"
+      onChange={event => setDnStatus(event.target.value)}>
+      {DN_STATUS_TABS.map(tab => <option key={tab.value} value={tab.value}>{tab.label} ({dnStatusCounts[tab.value] || 0})</option>)}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(dnStatus)) {
+    return <DocumentApprovals type="DEBIT_NOTE" title="Purchase Returns" status={dnStatus} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
+  return (
     <DocumentListShell
       entity="purchaseReturn"
       title="Purchase Returns"
@@ -4417,6 +4541,7 @@ return (
       denseCards
       company={currentCompany}
       search={{
+        before: approvalPicker,
         value: dnSearch.query,
         onChange: dnSearch.setQuery,
         placeholder: 'Search debit notes…',
@@ -4467,7 +4592,8 @@ return (
       }}
     >
       <div className="overflow-x-auto ui-table-scroll purchase-return-table-scroll" data-fill-viewport>
-        <table className="transaction-register ui-table ui-table-wide ui-table-sticky purchase-auto-table">
+        <table className="transaction-register ui-table ui-table-sticky purchase-return-table">
+          <colgroup>{[17, 18, 23, 11, 10, 8, 13].map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}</colgroup>
           <thead className="ui-sunken border-b">
             <tr>
               <ColumnHeader label="Debit note #" col="number" state={dnFilters} />
@@ -4477,13 +4603,12 @@ return (
               <ColumnHeader label="Amount" col="amount" state={dnFilters} className="ui-num" align="right" />
               <ColumnHeader label="Status" col="status" state={dnFilters} />
               <ColumnHeader label="Warehouse" col="warehouse" state={dnFilters} />
-              <th scope="col" className="ui-num"><span className="sr-only">On account</span></th>
             </tr>
           </thead>
           <tbody className="ui-rows">
             {dnShown.length === 0 ? (
               <tr>
-                <td colSpan="8">
+                <td colSpan="7">
                   {dnFilterChips.length === 0 && !dnStatus ? (
                     <EmptyState
                       icon={NotebookPen}
@@ -4525,7 +4650,7 @@ return (
                 const wh = whId ? warehouseById.get(whId) : null;
                 const whLabel = wh ? String(wh?.name || `Warehouse ${wh?.id}`) : whId ? `Warehouse ${whId}` : '-';
                 return (
-                  <tr key={dn.id} className="ui-hover-sunken cursor-pointer" tabIndex={0} onClick={(event) => { if (!event.target.closest('button, a, input, select')) setPreviewNote(dn); }} onKeyDown={(event) => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setPreviewNote(dn); } }}>
+                  <tr key={dn.id} className="ui-hover-sunken cursor-pointer" tabIndex={0} onContextMenu={(event) => openNoteActions(event, dn)} onClick={(event) => { if (!event.target.closest('button, a, input, select')) setPreviewNote(dn); }} onKeyDown={(event) => { openNoteActions(event, dn); if (!event.defaultPrevented && event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setPreviewNote(dn); } }}>
                     <td className="ui-col-id"><DocumentNumber value={dn.number} label="debit note" /></td>
                     <td className="ui-col-meta">
                       {dn.originalBillNumber || (
@@ -4540,31 +4665,8 @@ return (
                     <td>
                       <StatusPill status={dnStatusOf(dn)} />
                     </td>
-                    <td className="ui-col-meta">{whLabel}</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewNote(dn)}
-                        aria-label={`Print debit note ${dn.number}`}
-                        className="ui-btn ui-btn-secondary ui-btn-sm text-xs mr-2"
-                      >
-                        <Printer size={14} aria-hidden="true" /> Print
-                      </button>
-                      {isOnAccount(dn) ? (
-                        noteBalance(dn).unsettled > 0.0001 ? (
-                          <button
-                            type="button"
-                            onClick={() => openKnockOff(dn)}
-                            className="ui-btn ui-btn-secondary ui-btn-sm text-xs"
-      title="Knock this off against the vendor's open bills"
-                          >
-                            Knock off {formatMoney(noteBalance(dn).unsettled, currentCompany)}
-                          </button>
-                        ) : (
-                          <span className="ui-caption">Settled</span>
-                        )
-                      ) : null}
-                    </td>
+                    <td className="ui-col-meta" title={whLabel}>{whLabel}</td>
+
                   </tr>
                 );
               })
@@ -4581,6 +4683,12 @@ return (
         />
       </div>
 
+      {actionNote ? <Popover anchorRef={actionAnchorRef} onClose={() => setActionNote(null)} minWidth={176}>
+        <div role="menu" aria-label={`Actions for ${actionNote.number}`} className="py-1">
+          <button type="button" role="menuitem" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => { setPreviewNote(actionNote); setActionNote(null); }}>View / Print</button>
+          {isOnAccount(actionNote) && noteBalance(actionNote).unsettled > 0.0001 ? <button type="button" role="menuitem" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => { openKnockOff(actionNote); setActionNote(null); }}>Knock off {formatMoney(noteBalance(actionNote).unsettled, currentCompany)}</button> : null}
+        </div>
+      </Popover> : null}
 
     </DocumentListShell>
   );

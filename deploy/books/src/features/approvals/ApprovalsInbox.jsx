@@ -101,6 +101,10 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals' }) => {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
         <div><div className="ui-muted">Document No.</div><strong>{document?.number || selected.docId}</strong></div>
         <div><div className="ui-muted">Date</div><strong>{formatDateIn(document?.date, currentCompany) || '—'}</strong></div>
+        {selected.docType === 'JOURNAL' && <>
+          <div><div className="ui-muted">Ref No.</div><strong>{document?.refNo || '—'}</strong></div>
+          <div><div className="ui-muted">Ref Date</div><strong>{formatDateIn(document?.refDate, currentCompany) || '—'}</strong></div>
+        </>}
         <div><div className="ui-muted">Amount</div><strong>{formatMoney(selected.amount, currentCompany)}</strong></div>
         <div><div className="ui-muted">Party</div><strong>{document?.customerName || document?.partyName || '—'}</strong></div>
       </div>
@@ -151,7 +155,7 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals' }) => {
     </div>
     {false && selected && <div className="fixed inset-0 z-[80] bg-black/35 flex justify-end" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
       <aside className="bg-white h-full w-full max-w-lg shadow-xl flex flex-col" aria-label="Approval details">
-        <div className="flex items-center justify-between border-b px-5 py-4"><div><div className="ui-title text-lg">{selected.docType} approval</div><div className="ui-muted text-xs">{selected.document?.number || selected.docId}</div></div>
+        <div className="ui-drawer-header flex items-center justify-between border-b"><div><div className="ui-title text-lg">{selected.docType} approval</div><div className="ui-muted text-xs">{selected.document?.number || selected.docId}</div></div>
           <button className="ui-btn ui-btn-ghost" onClick={() => setSelected(null)} aria-label="Close"><X size={18}/></button></div>
         <div className="flex-1 overflow-y-auto p-5 space-y-5 text-sm">
           <div className="grid grid-cols-2 gap-3"><div><div className="ui-muted text-xs">Amount</div><strong>{formatMoney(selected.amount, currentCompany)}</strong></div>

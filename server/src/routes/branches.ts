@@ -1,5 +1,6 @@
 import { authoriseImportReview, directoryDownload, importReview } from '../services/adminImport.js';
 import { userIsAdmin } from '../services/roleGuards.js';
+import { inheritLocationSeries } from '../services/numbering.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -195,7 +196,8 @@ branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', Permis
   }
 
   await logBranchChange(req, null, created);
-  res.status(201).json({ branch: created });
+  const series = await prisma.$transaction(tx => inheritLocationSeries(tx, created, userId));
+  res.status(201).json({ branch: created, series });
 });
 
 branchesRouter.patch('/orgs/:orgId/branches/:branchId', requirePermission('MASTERS', PermissionAction.EDIT, 'Company/Branch setup'), async (req, res) => {

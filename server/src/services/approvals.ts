@@ -70,12 +70,39 @@ export async function findMatchingRule(opts: Parameters<typeof findMatchingRules
   return (await findMatchingRules(opts))[0] || null;
 }
 
-/**
- * Decide whether a document needs approval, and record the request if so.
- *
- * A requester must never release their own document merely because they also
- * hold the approver role. The decision endpoint enforces the same separation.
- */
+type ApprovalActor = { accountId: string; orgId: string; branchId: string; userId: string };
+
+// A matching role name alone is insufficient. Verify the creator and the
+// company-wide Owner assignment in the same company.
+async function isCompanyOwner({ accountId, orgId, userId }: Omit<ApprovalActor, 'branchId'>) {
+  return Boolean(await platformPrisma.userRoleAssignment.findFirst({
+    where: {
+      accountId, orgId, userId, branchId: null, user: { isActive: true },
+      role: { accountId, orgId, branchId: null, name: 'Owner', roleType: 'ADMIN',
+        org: { accountId, id: orgId, createdByUserId: userId } },
+    },
+    select: { id: true },
+  }));
+}
+
+// Use the same decision rules for the list, the action and a posting retry.
+export async function approvalAccess(actor: ApprovalActor, roleIds?: string[]) {
+  const { accountId, orgId, branchId, userId } = actor;
+  const policy = await getApprovalPolicy(accountId, orgId);
+  const roles = roleIds ?? await resolveRoleIds(accountId, orgId, userId, branchId);
+  const ownerSelfReview = policy.allowSelfApproval && await isCompanyOwner(actor);
+  const canReview = (request: {
+    branchId: string; requestedByUserId: string; rule: { approverRoleId: string };
+  }) => {
+    if (request.branchId !== branchId) return false;
+    const assigned = roles.includes(request.rule.approverRoleId);
+    if (request.requestedByUserId !== userId) return assigned;
+    return policy.allowSelfApproval && (assigned || ownerSelfReview);
+  };
+  return { policy, canReview };
+}
+
+/** Self-approval still requires an explicit decision at every matching level. */
 export async function evaluateApproval(opts: {
   accountId: string;
   orgId: string;
@@ -147,7 +174,7 @@ export class ApprovalError extends Error {
   }
 }
 
-/** Approve or reject. Only a holder of the rule's approver role may decide. */
+/** Approve or reject the current level only. */
 export async function decide(opts: {
   accountId: string;
   orgId: string;
@@ -167,13 +194,12 @@ export async function decide(opts: {
   if (request.branchId !== opts.branchId) {
     throw new ApprovalError('Switch to the document branch to decide this request');
   }
-  const policy = await getApprovalPolicy(opts.accountId, opts.orgId);
-  const roleIds = await resolveRoleIds(opts.accountId, opts.orgId, opts.userId, request.branchId);
-  if (!roleIds.includes(request.rule.approverRoleId)) {
+  const { policy, canReview } = await approvalAccess(opts);
+  if (!canReview(request)) {
+    if (request.requestedByUserId === opts.userId && !policy.allowSelfApproval) {
+      throw new ApprovalError('You cannot approve a document you raised');
+    }
     throw new ApprovalError('You do not hold the role required to approve this document');
-  }
-  if (request.requestedByUserId === opts.userId && !policy.allowSelfApproval) {
-    throw new ApprovalError('You cannot approve a document you raised');
   }
   if (opts.approve && policy.requireApprovalRemarks && !opts.comment?.trim()) {
     throw new ApprovalError('Give a note before approving this document', 400);
@@ -359,6 +385,9 @@ async function eligibleApproverIds(
   const candidateIds = Array.from(new Set([...assignments, ...viaProfiles].map((a) => a.userId))).filter(
     (id) => allowSelfApproval || id !== opts.userId
   );
+  if (allowSelfApproval && !candidateIds.includes(opts.userId) && await isCompanyOwner(opts)) {
+    candidateIds.push(opts.userId);
+  }
   if (!candidateIds.length) return [];
   const users = await platformPrisma.user.findMany({ where: { id: { in: candidateIds }, isActive: true }, select: { id: true } });
   return users.map((u) => u.id);

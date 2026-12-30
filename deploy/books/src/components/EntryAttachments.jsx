@@ -1,3 +1,4 @@
+import CustomerDocumentTable from './CustomerDocumentTable';
 import { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, FilePlus2, Link2, Paperclip, Trash2 } from 'lucide-react';
 import { addAttachment, downloadAttachment, listAttachments, removeAttachment } from '../api/attachments';
@@ -20,7 +21,7 @@ const asBase64 = (file) => new Promise((resolve, reject) => {
 });
 
 /** Attachments are saved only against an existing entry ID. */
-export default function EntryAttachments({ entityType, entityId, branchId, compact = false, draftKey = '', onSaved }) {
+export default function EntryAttachments({ entityType, entityId, branchId, compact = false, namedFiles = false, draftKey = '', onSaved }) {
   const inputRef = useRef(null);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -82,8 +83,8 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
     try {
       for (const file of queued) {
         const body = file.kind === 'link'
-          ? { ...target, kind: 'link', name: file.name, url: file.url }
-          : { ...target, kind: 'file', name: file.name, mimeType: file.type, data: await asBase64(file) };
+          ? { ...target, kind: 'link', name: file.name, ...(file.particulars ? { particulars: file.particulars } : {}), url: file.url }
+          : { ...target, kind: 'file', name: file.name, ...(file.particulars ? { particulars: file.particulars } : {}), mimeType: file.type, data: await asBase64(file) };
         const result = await addAttachment(body);
         remaining.shift();
         // The dialog closes in the same render as the final save.
@@ -115,6 +116,20 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
       notify.success('Attachment removed.');
     } catch (err) { notify.error(err.message); }
   };
+
+  if (namedFiles) return <CustomerDocumentTable rows={rows} pending={pendingFiles} busy={busy || loading}
+    error={error} validateFile={file => FILE_TYPES.has(file.type) && file.size <= MAX_FILE_SIZE}
+    save={async files => {
+      if (!ready) {
+        const staged = stageAttachmentFiles(draftKey, { entityType, branchId }, files);
+        setPendingFiles([...staged]);
+        return;
+      }
+      const file = files[0];
+      const body = { ...target, name: file.name, particulars: file.particulars, kind: file.kind || 'file' };
+      const result = await addAttachment(file.kind === 'link' ? { ...body, url: file.url } : { ...body, mimeType: file.type, data: await asBase64(file) });
+      setRows(previous => [...previous, result.attachment]);
+    }} remove={remove} removePending={index => setPendingFiles([...removePendingAttachmentFile(draftKey, index)])} />;
 
   return <section className={`${compact ? 'p-2' : 'p-1'} space-y-3`} aria-label="Attach documents">
     <div className="flex flex-wrap items-center justify-between gap-2">

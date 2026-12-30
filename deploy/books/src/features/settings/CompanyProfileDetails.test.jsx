@@ -44,6 +44,8 @@ describe('the company shown as a record', () => {
     render(<CompanyProfileDetails form={form} company={{ gstin: '29AABCU9603R1ZJ' }} />);
     expect(screen.getByText('Sunrise Traders Pvt Ltd')).toBeInTheDocument();
     expect(screen.getByText('Sunrise Traders')).toBeInTheDocument();
+    expect(screen.getByText('01-04-2019')).toBeInTheDocument();
+    expect(screen.getAllByText('01-04-2026')).toHaveLength(2);
     expect(screen.getByText('29AABCU9603R1ZJ')).toBeInTheDocument();
     expect(screen.getByText('12 MG Road')).toBeInTheDocument();
     expect(screen.getByText('Karnataka')).toBeInTheDocument();

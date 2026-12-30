@@ -1,0 +1,23 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { BillForm, DebitNoteForm } from '../purchase';
+import { CreditNoteForm } from './index';
+vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
+const company = { id: 1, name: 'Books Test', state: 'Karnataka' };
+const db = { companies: [company], customers: [], vendors: [], items: [{ id: 1, companyId: 1, code: 'SV-01', name: 'Consulting', unit: 'Nos', salePrice: 100, purchasePrice: 60, type: 'Service', gstRate: 0 }], bills: [], invoices: [], debitNotes: [], creditNotes: [], payments: [], expenses: [], batches: [], uoms: [], gstRates: [], purchaseOrders: [], journalEntries: [], accountGroups: [], chartOfAccounts: [] };
+beforeEach(() => localStorage.clear());
+it.each([['purchase bill', BillForm, false], ['sales return', CreditNoteForm, true], ['purchase return', DebitNoteForm, true]])('imports lines and updates the journal on %s', async (_, Form, isReturn) => {
+  const setDb = vi.fn();
+  render(<Form db={db} setDb={setDb} currentCompany={company} onClose={vi.fn()} />);
+  if (isReturn) fireEvent.click(screen.getByRole('button', { name: /Goods from several/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+  const dialog = screen.getByRole('dialog', { name: 'Import line items' });
+  fireEvent.change(within(dialog).getByLabelText(/CSV file/), { target: { files: [new File(['Item Code,Quantity,Rate\nSV-01,2,125'], 'lines.csv')] } });
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Import lines' })).toBeEnabled());
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Import lines' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByDisplayValue('125')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
+  expect(within(screen.getByRole('tabpanel', { name: 'Journal Items' })).getAllByText(/250/).length).toBeGreaterThan(0);
+  expect(setDb).not.toHaveBeenCalled();
+});

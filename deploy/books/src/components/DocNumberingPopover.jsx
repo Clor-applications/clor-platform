@@ -1,8 +1,11 @@
+import SeriesSequence from './SeriesSequence';
+import SeriesCounter, { counterError } from './SeriesCounter';
 import { useState } from 'react';
 
 import Drawer from './ui/Drawer';
 import { notify } from './ui/notify';
-import { formatVoucherNumberPreview, getVoucherSeries, voucherSeriesFormatKey } from '../utils/docSettings';
+import { connected, saveSeries } from '../api/locationSeries';
+import { formatVoucherNumberPreview, invoiceLengthNote, voucherDateFormats, voucherDigitOptions, getVoucherSeries, voucherSeriesFormatKey } from '../utils/docSettings';
 
 /**
  * The series a document is numbered from, changed on the document itself.
@@ -27,7 +30,7 @@ const DocNumberingPopover = ({
   /* The branch this document belongs to, or '' for the company-wide series. */
   branchId,
   settings,
-  title = 'Numbering',
+  title = 'Transaction series',
   /* What the sample line says — "Next invoice will be", "Next bill will be". */
   sampleLabel = 'Next number will be',
   onClose,
@@ -35,7 +38,7 @@ const DocNumberingPopover = ({
   onOpenFullSettings,
 }) => {
   const current = settings && typeof settings === 'object' ? settings : {};
-  const selectedSeries = getVoucherSeries(currentCompany, voucherKey).find((series) => series.id === (current.seriesId || 'default'));
+  const selectedSeries = getVoucherSeries(currentCompany, voucherKey, branchId).find((series) => series.id === (current.seriesId || 'default'));
   const companyBranches = (db?.branches || []).filter((branch) => !branch?.companyId || String(branch.companyId) === String(currentCompany?.id || ''));
   const selectedBranch = companyBranches.find((branch) => String(branch.id) === String(branchId || '')) || (!branchId && companyBranches.length === 1 ? companyBranches[0] : null);
   const branchCode = String(selectedBranch?.branchCode || selectedBranch?.code || '').trim();
@@ -47,6 +50,7 @@ const DocNumberingPopover = ({
     suffix: String(current.suffix ?? ''),
     nextNumber: Number(current.nextNumber ?? 1) || 1,
     digits: Number(current.digits ?? 0),
+    componentOrder: current.componentOrder,
     dateFormat: String(current.dateFormat || 'none'),
     separator: String(current.separator ?? '-'),
     resetFrequency: String(current.resetFrequency || 'never'),
@@ -59,11 +63,12 @@ const DocNumberingPopover = ({
   /* Several of these can sit on one screen; the ids have to differ. */
   const id = (part) => `${voucherKey}-num-${part}`;
 
-  const save = () => {
+  const save = async () => {
+    if (counterError(draft)) return;
     const scoped = String(branchId || '').trim();
     const seriesId = String(current.seriesId || 'default');
     if (!String(draft.name || '').trim()) { notify.error('Enter a series name.'); return; }
-    if (getVoucherSeries(currentCompany, voucherKey).some((series) => series.id !== seriesId && voucherSeriesFormatKey(series) === voucherSeriesFormatKey(draft))) {
+    if (getVoucherSeries(currentCompany, voucherKey, branchId).some((series) => series.id !== seriesId && voucherSeriesFormatKey(series) === voucherSeriesFormatKey(draft))) {
       notify.error('Use a different prefix, suffix or format so this series cannot duplicate another.');
       return;
     }
@@ -75,6 +80,7 @@ const DocNumberingPopover = ({
       suffix: draft.suffix,
       nextNumber: Math.max(1, Number(draft.nextNumber) || 1),
       digits: Math.max(0, Number(draft.digits) || 0),
+      componentOrder: draft.componentOrder,
       dateFormat: draft.dateFormat,
       separator: draft.separator,
       resetFrequency: draft.resetFrequency,
@@ -82,6 +88,10 @@ const DocNumberingPopover = ({
       branchCode,
       allowManualOverride: Boolean(draft.allowManualOverride),
     };
+    try {
+      const saved = connected() ? await saveSeries(scoped || selectedBranch?.id, voucherKey, { ...selectedSeries, ...patch, id: seriesId }) : {};
+      if (saved.serverId) patch.serverId = saved.serverId;
+    } catch (error) { notify.error(error.message); return; }
     setDb((old) => ({
       ...old,
       companies: (old.companies || []).map((c) => {
@@ -95,7 +105,7 @@ const DocNumberingPopover = ({
            currently used by this document. */
         const prevNum = baseDoc?.numbering && typeof baseDoc.numbering === 'object' ? baseDoc.numbering : {};
         const nextDoc = { ...baseDoc, numbering: { ...prevNum, [voucherKey]: { ...(prevNum[voucherKey] || {}), ...patch } } };
-        if (scoped && baseDoc.numberingByBranch?.[scoped]?.[voucherKey]) {
+        if (scoped && (patch.serverId || baseDoc.numberingByBranch?.[scoped]?.[voucherKey])) {
           const prevByBranch =
             baseDoc?.numberingByBranch && typeof baseDoc.numberingByBranch === 'object' ? baseDoc.numberingByBranch : {};
           const prevBranch =
@@ -103,10 +113,10 @@ const DocNumberingPopover = ({
           return {
             ...c,
             docSettings: {
-              ...nextDoc,
+              ...(patch.serverId || prevBranch[voucherKey]?.locationSpecific ? baseDoc : nextDoc),
               numberingByBranch: {
                 ...prevByBranch,
-                [scoped]: { ...prevBranch, [voucherKey]: { ...(prevBranch[voucherKey] || {}), ...patch } },
+                [scoped]: { ...prevBranch, [voucherKey]: { ...(prevBranch[voucherKey] || {}), ...patch, locationSpecific: true } },
               },
             },
           };
@@ -119,6 +129,7 @@ const DocNumberingPopover = ({
   };
 
   const sample = formatVoucherNumberPreview({ ...draft, branchCode });
+  const lengthNote = invoiceLengthNote(voucherKey, draft, sample);
 
   return (
     <Drawer
@@ -130,7 +141,7 @@ const DocNumberingPopover = ({
       actions={(
         <>
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={onClose}>Cancel</button>
-          <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={save}>Save</button>
+          <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={!!counterError(draft)} onClick={save}>Save</button>
         </>
       )}
     >
@@ -154,7 +165,7 @@ const DocNumberingPopover = ({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className="ui-label" htmlFor={id('prefix')}>Prefix</label>
+            <label className="ui-label" htmlFor={id('prefix')}>Custom text 1</label>
             <input
               id={id('prefix')}
               className="ui-input ui-mono"
@@ -163,37 +174,24 @@ const DocNumberingPopover = ({
             />
           </div>
           <div>
-            <label className="ui-label" htmlFor={id('suffix')}>Suffix</label>
+            <label className="ui-label" htmlFor={id('suffix')}>Custom text 2</label>
             <input id={id('suffix')} className="ui-input ui-mono" value={draft.suffix} onChange={(e) => set({ suffix: e.target.value })} />
           </div>
-          <div>
-            <label className="ui-label" htmlFor={id('next')}>Starting Number</label>
-            <input
-              id={id('next')}
-              type="number"
-              min="1"
-              className="ui-input ui-mono"
-              value={draft.nextNumber}
-              onChange={(e) => set({ nextNumber: e.target.value })}
-            />
-          </div>
-          <div>
+<div>
             <label className="ui-label" htmlFor={id('digits')}>Number of Digits</label>
             <select id={id('digits')} className="ui-select w-full" value={draft.digits} onChange={(e) => set({ digits: Number(e.target.value) })}>
               <option value="0">No padding</option>
-              {[2, 3, 4, 5, 6, 8].map((number) => <option key={number} value={number}>{number}</option>)}
+              {voucherDigitOptions.map((number) => <option key={number} value={number}>{number}</option>)}
             </select>
+          </div>
+          <div>
+            <label className="ui-label" htmlFor={id('next')}>Starting Number</label>
+            <SeriesCounter id={id('next')} className="ui-input ui-mono" settings={draft} patch={set} />
           </div>
           <div>
             <label className="ui-label" htmlFor={id('date-format')}>Date Format</label>
             <select id={id('date-format')} className="ui-select w-full" value={draft.dateFormat} onChange={(e) => set({ dateFormat: e.target.value })}>
-              <option value="none">No date</option><option value="yyyy">Year (YYYY)</option><option value="yy">Year (YY)</option><option value="yyyy-mm">Year-Month</option><option value="yy-mm">YY-Month</option><option value="fy">Financial Year</option>
-            </select>
-          </div>
-          <div>
-            <label className="ui-label" htmlFor={id('separator')}>Separator</label>
-            <select id={id('separator')} className="ui-select w-full" value={draft.separator} onChange={(e) => set({ separator: e.target.value })}>
-              <option value="-">- (Hyphen)</option><option value="/">/ (Slash)</option><option value=".">. (Dot)</option><option value="">None</option>
+              {voucherDateFormats.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
           <div>
@@ -209,9 +207,10 @@ const DocNumberingPopover = ({
           <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={draft.allowManualOverride} onChange={(e) => set({ allowManualOverride: e.target.checked })} />Allow Manual Override</label>
         </div>
 
+        <SeriesSequence settings={draft} patch={set} />
         <div className="rounded-lg px-3 py-2" style={{ background: 'rgb(var(--surface-sunken))' }}>
           <div className="ui-caption">{sampleLabel}</div>
-          <div className="ui-mono text-sm font-medium">{sample}</div>
+          <div className="ui-mono text-sm font-medium">{sample}</div>{lengthNote && <p role="status" className="mt-1 text-xs text-[var(--warn)]">{lengthNote}</p>}
         </div>
 
         <div className="flex items-center justify-between gap-2 border-t pt-4" style={{ borderColor: 'rgb(var(--border))' }}>

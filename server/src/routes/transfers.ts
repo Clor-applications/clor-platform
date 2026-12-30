@@ -1,3 +1,4 @@
+import { ensureDefaultSeries, allocateNumber } from '../services/numbering.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -14,6 +15,7 @@ export const transfersRouter = Router();
 transfersRouter.use(requireAuth, requireTenantContext);
 
 const createTransferSchema = z.object({
+  date: z.string().date().optional(),
   sourceBranchId: z.string().min(1),
   sourceWarehouseId: z.string().min(1),
   targetBranchId: z.string().min(1),
@@ -31,12 +33,6 @@ const createTransferSchema = z.object({
 // The shared rule, org-creator safety net included; see tenantContext.ts.
 const ensureUserHasBranch = userMayUseBranch;
 const ensureUserHasWarehouse = userMayUseWarehouse;
-
-async function nextTransferNo(orgId: string): Promise<string> {
-  // In production use a dedicated counter table with row-level lock.
-  const count = await prisma.interBranchTransfer.count({ where: { orgId } });
-  return `TRF-${String(count + 1).padStart(6, '0')}`;
-}
 
 transfersRouter.get('/orgs/:orgId/transfers', requirePermission('INVENTORY', PermissionAction.VIEW, 'Inter-branch transfer'), async (req, res) => {
   const accountId = req.tenant!.accountId;
@@ -66,6 +62,7 @@ transfersRouter.post('/orgs/:orgId/transfers', requirePermission('INVENTORY', Pe
 
   const body = createTransferSchema.parse(req.body);
   await assertPeriodUnlocked({ accountId, orgId, userId, module: 'inventory', date: new Date().toISOString().slice(0, 10) });
+  if (body.date) await assertPeriodUnlocked({ accountId, orgId, userId, module: 'inventory', date: body.date });
 
   const ok = await ensureUserHasBranch(accountId, orgId, userId, body.sourceBranchId);
   if (!ok) return res.status(403).json({ error: 'No access to source branch' });
@@ -82,9 +79,11 @@ transfersRouter.post('/orgs/:orgId/transfers', requirePermission('INVENTORY', Pe
   if (!srcWh) return res.status(400).json({ error: 'Invalid source warehouse' });
   if (!dstWh) return res.status(400).json({ error: 'Invalid target warehouse' });
 
-  const transferNo = await nextTransferNo(orgId);
-
-  const transfer = await prisma.interBranchTransfer.create({
+  const scope = { accountId, orgId, branchId: body.sourceBranchId, docType: 'TRANSFER', userId };
+  await ensureDefaultSeries(scope);
+  const transfer = await prisma.$transaction(async tx => {
+    const { number: transferNo } = await allocateNumber(tx, { ...scope, date: new Date().toISOString().slice(0, 10) });
+    return tx.interBranchTransfer.create({
     data: {
       accountId,
       orgId,
@@ -112,6 +111,7 @@ transfersRouter.post('/orgs/:orgId/transfers', requirePermission('INVENTORY', Pe
     include: { lines: true },
   });
 
+  });
   res.status(201).json({ transfer });
 });
 

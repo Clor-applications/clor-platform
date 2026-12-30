@@ -1,3 +1,5 @@
+import { evaluateApproval, ApprovalError } from '../services/approvals.js';
+import { assertPeriodUnlocked } from '../services/periodLock.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -68,7 +70,15 @@ const CONFIG: Record<
   },
 };
 
+// Older clients can still send allocations on non-posting documents.
+const withoutAllocations = (value: any) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { dimensions: _legacyAllocation, ...fields } = value;
+  return fields;
+};
+
 const bodySchema = z.object({
+  seriesId: z.string().optional(),
   number: z.string().min(1).optional(),
   date: z.string().min(1),
   validUntil: z.string().optional().nullable(),
@@ -82,7 +92,7 @@ const bodySchema = z.object({
   total: z.number().optional(),
   status: z.string().optional(),
   notes: z.string().optional().nullable(),
-  items: z.array(z.any()).default([]),
+  items: z.array(z.any().transform(withoutAllocations)).default([]),
   /* Challan only. */
   purpose: z.string().max(30).optional().nullable(),
   ewayBillNo: z.string().max(40).optional().nullable(),
@@ -94,7 +104,7 @@ const num = (v: any) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-const KNOWN_BODY_KEYS = Object.keys(bodySchema.shape);
+const KNOWN_BODY_KEYS = [...Object.keys(bodySchema.shape), 'dimensions'];
 
 /**
  * Fields an entry form collects that the document has no column for.
@@ -116,7 +126,7 @@ const extrasOf = (body: any) => {
 const spreadExtras = (row: any) => {
   try {
     const parsed = JSON.parse(String(row?.extrasJson || 'null'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return parsed && typeof parsed === 'object' ? withoutAllocations(parsed) : {};
   } catch {
     return {};
   }
@@ -148,6 +158,7 @@ export async function validateDraftDimensions(raw: any, items: any[], scope: { a
   return null;
 }
 
+export { normalize as normalizeQuote };
 const normalize = (row: any) => ({
   ...row,
   ...spreadExtras(row),
@@ -158,7 +169,7 @@ const normalize = (row: any) => ({
   items: (() => {
     try {
       const parsed = JSON.parse(String(row.itemsJson || '[]'));
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.map(withoutAllocations) : [];
     } catch {
       return [];
     }
@@ -176,6 +187,7 @@ const orgOk = (req: any, res: any) => {
 
 function register(kind: QuoteKind) {
   const cfg = CONFIG[kind];
+  const module = cfg.module === 'PURCHASE' ? 'purchases' : 'sales';
   const table = () => (prisma as any)[cfg.model];
 
   const featureOn = async (req: any, res: any) => {
@@ -192,7 +204,7 @@ function register(kind: QuoteKind) {
       if (!orgOk(req, res)) return;
       const { accountId, orgId, branchId } = req.tenant!;
       const rows = await table().findMany({
-        where: { accountId, orgId, branchId, ...ownDocsWhere(req) },
+        where: { accountId, orgId, branchId, ...ownDocsWhere(req), ...(kind === 'ESTIMATE' ? { status: { not: 'Pending Approval' } } : {}) },
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         take: Math.min(500, Math.max(1, Number(req.query.limit) || 200)),
         skip: Math.max(0, Number(req.query.offset) || 0),
@@ -216,16 +228,19 @@ function register(kind: QuoteKind) {
       if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items)) return;
       const dimensionError = await validateDraftDimensions(req.body, body.items, { accountId, orgId, branchId });
       if (dimensionError) return res.status(400).json({ error: dimensionError });
+      await assertPeriodUnlocked({ accountId, orgId, userId, module, date: body.date });
 
-      await ensureDefaultSeries({ accountId, orgId, branchId, docType: kind, userId });
+      const explicitNumber = String(body.number || '').trim();
+      if (!explicitNumber) await ensureDefaultSeries({ accountId, orgId, branchId, docType: kind, userId });
 
+      if (body.status === 'Pending Approval') return res.status(400).json({ error: 'The approval policy determines this status.' });
+      let approval: Awaited<ReturnType<typeof evaluateApproval>> | undefined;
       let created;
       try { created = await prisma.$transaction(async (tx) => {
-        const number =
-          String(body.number || '').trim() ||
-          (await allocateNumber(tx as any, { accountId, orgId, branchId, docType: kind, userId, date: body.date }))
-            .number;
-        return (tx as any)[cfg.model].create({
+        const number = explicitNumber || (await allocateNumber(tx, {
+          accountId, orgId, branchId, docType: kind, userId, date: body.date, seriesId: body.seriesId,
+        })).number;
+        const entry = await (tx as any)[cfg.model].create({
           data: {
             accountId,
             orgId,
@@ -257,12 +272,19 @@ function register(kind: QuoteKind) {
             createdByUserId: userId,
           },
         });
+        if (kind === 'ESTIMATE') {
+          approval = await evaluateApproval({ accountId, orgId, branchId, userId, docType: 'QUOTE', docId: entry.id, amount: Number(entry.total) }, tx);
+          if (approval.required) return tx.estimate.update({ where: { id: entry.id }, data: { status: 'Pending Approval' } });
+        }
+        return entry;
       }); } catch (error: any) {
+        if (error instanceof ApprovalError) return res.status(error.status).json({ error: error.message });
         if (String(error?.code || '') === 'P2002') return res.status(409).json({ error: `Number is already used for ${cfg.resource} in this company.` });
         throw error;
       }
 
-      res.status(201).json({ document: normalize(created) });
+      await approval?.notifyAfterCommit?.();
+      res.status(201).json({ document: normalize(created), ...(approval?.required ? { approval: { required: true, rule: approval.ruleName } } : {}) });
     }
   );
 
@@ -272,9 +294,12 @@ function register(kind: QuoteKind) {
     async (req, res) => {
       if (!orgOk(req, res)) return;
       const { accountId, orgId } = req.tenant!;
-      const doc = await table().findFirst({ where: { id: String(req.params.docId), accountId, orgId, ...ownDocsWhere(req) } });
+      const doc = await table().findFirst({ where: { id: String(req.params.docId), accountId, orgId, branchId: req.tenant!.branchId, ...ownDocsWhere(req) } });
       if (!doc) return res.status(404).json({ error: `${cfg.resource} not found` });
+      if (doc.status === 'Pending Approval' || req.body.status === 'Pending Approval') return res.status(409).json({ error: 'A quotation under review cannot be edited.' });
+      await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module, date: doc.date });
       const body = sentOnly(bodySchema.partial().parse(req.body), req.body);
+      if (body.date && body.date !== doc.date) await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module, date: body.date });
       const isReorderDraft = kind === 'PURCHASE_ORDER' && doc.status === 'Draft' && (
         spreadExtras(doc).sourceReorderAlert === true || /^Auto-drafted from reorder alert/i.test(doc.notes || '') ||
         (!doc.partyId && doc.partyName === 'To be decided')
@@ -299,8 +324,12 @@ function register(kind: QuoteKind) {
         ? await validateDraftDimensions(req.body, body.items ?? [], { accountId, orgId, branchId: doc.branchId }) : null;
       if (dimensionError) return res.status(400).json({ error: dimensionError });
 
-      const updated = await table().update({
-        where: { id: doc.id },
+      let approval: Awaited<ReturnType<typeof evaluateApproval>> | undefined;
+      let updated;
+      try {
+        updated = await prisma.$transaction(async tx => {
+        const entry = await (tx as any)[cfg.model].update({
+        where: { id: doc.id, updatedAt: doc.updatedAt },
         data: {
           ...(body.date !== undefined ? { date: body.date } : {}),
           ...(kind === 'ESTIMATE' && body.validUntil !== undefined ? { validUntil: body.validUntil } : {}),
@@ -333,7 +362,18 @@ function register(kind: QuoteKind) {
           extrasJson: extrasOf({ ...spreadExtras(doc), ...req.body }),
         },
       });
-      res.json({ document: normalize(updated) });
+        if (kind === 'ESTIMATE' && !['Cancelled','Converted'].includes(entry.status)) {
+          approval = await evaluateApproval({ accountId, orgId, branchId: doc.branchId, userId: req.auth!.userId, docType: 'QUOTE', docId: entry.id, amount: Number(entry.total) }, tx);
+          if (approval.required) return tx.estimate.update({ where: { id: entry.id }, data: { status: 'Pending Approval' } });
+        }
+        return entry;
+      });
+      } catch (error) {
+        if (error instanceof ApprovalError) return res.status(error.status).json({ error: error.message });
+        throw error;
+      }
+      await approval?.notifyAfterCommit?.();
+      res.json({ document: normalize(updated), ...(approval?.required ? { approval: { required: true, rule: approval.ruleName } } : {}) });
     }
   );
 
@@ -343,9 +383,11 @@ function register(kind: QuoteKind) {
     async (req, res) => {
       if (!orgOk(req, res)) return;
       const { accountId, orgId } = req.tenant!;
-      const doc = await table().findFirst({ where: { id: String(req.params.docId), accountId, orgId, ...ownDocsWhere(req) } });
+      const doc = await table().findFirst({ where: { id: String(req.params.docId), accountId, orgId, branchId: req.tenant!.branchId, ...ownDocsWhere(req) } });
       if (!doc) return res.status(404).json({ error: `${cfg.resource} not found` });
-      await table().delete({ where: { id: doc.id } });
+      await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module, date: doc.date });
+      if (doc.status === 'Pending Approval') return res.status(409).json({ error: 'A quotation under review cannot be deleted.' });
+      await table().delete({ where: { id: doc.id, updatedAt: doc.updatedAt } });
       res.json({ ok: true });
     }
   );

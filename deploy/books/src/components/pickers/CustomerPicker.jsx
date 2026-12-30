@@ -345,9 +345,7 @@ export const CustomerForm = ({
      render made an unrelated GSTIN fetch appear to replace the customer code
      whenever the customer list refreshed in the background. */
   const codeFormat = partyCodeFormat(currentCompany, 'customer');
-  const activeCodeBranchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '');
-  const codeBranch = (db?.branches || []).find((row) => String(row.backendBranchId || row.id) === activeCodeBranchId && String(row.companyId) === String(currentCompany.id));
-  const automaticCustomerCode = nextPartyCode(db?.customers, currentCompany, 'customer', codeBranch?.branchCode || codeBranch?.code || '');
+  const automaticCustomerCode = nextPartyCode(db?.customers, currentCompany, 'customer');
 
   /* The lists in force today. Same rule as the vendor form, same source. */
   const priceListOptions = useMemo(
@@ -586,7 +584,6 @@ export const CustomerForm = ({
     const billingStateFinal = String(gstStateAuto || formData.billingAddress.state || '').trim();
     const shippingStateFinal = String(formData.shippingSameAsBilling ? billingStateFinal : formData.shippingAddress.state || '').trim();
 
-    if (isEnabled('customerCodes') && codeFormat.includeBranchCode && !codeBranch) { notify.error('The active location is unavailable for customer code numbering.'); return; }
     if (isEnabled('customerCodes') && codeFormat.mode === 'manual' && !String(formData.code || '').trim()) { notify.error('Enter a customer code.'); return; }
     const allottedCustomerCode = isEnabled('customerCodes') ? (String(formData.code || '').trim() || (codeFormat.mode === 'manual' ? '' : automaticCustomerCode)) : (isEdit ? String(formData.code || '').trim() : '');
     if (allottedCustomerCode && !isValidPartyCode(allottedCustomerCode)) { notify.error('Customer code may contain letters, numbers, hyphens and underscores, with at most 10 digits.'); return; }

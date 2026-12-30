@@ -161,9 +161,9 @@ function buildLedgerReport(db, companyId, title, range, options) {
   if (title === 'Ledger Summary' || title === 'Group-wise Ledger Report') return report(balanceColumns,accountRows);
   if (title === 'Ledger Group Summary') return report([col('name','Group'),col('count','Ledgers',true),col('opening','Opening (₹)',true),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true),col('closing','Closing (₹)',true)],group(accountRows,row=>row.group,name=>({name,count:0,opening:0,debit:0,credit:0,closing:0}),(out,row)=>{out.count++;for(const key of ['opening','debit','credit','closing'])out[key]=round(out[key]+row[key]);}));
   const selected = text(options.ledgerId);
-  const postings = accounts.filter(account=>!selected||String(account.id)===selected).flatMap(account=>buildLedgerStatement(db,companyId,account.id).rows.filter(row=>(!range.start||day(row.date)>=range.start)&&(!range.end||day(row.date)<=range.end)).map(row=>({date:day(row.date),number:text(row.voucherNo),type:text(row.voucherType),ledger:account.name,particulars:text(row.particulars),narration:text(row.narration),debit:round(row.debit),credit:round(row.credit),balance:round(row.runningBalance)}))).sort((a,b)=>a.date.localeCompare(b.date)||a.ledger.localeCompare(b.ledger));
-  if (title === 'Ledger Monthly Summary') return report([col('month','Month'),col('ledger','Ledger'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true)],group(postings,row=>`${row.date.slice(0,7)}|${row.ledger}`,(_,row)=>({month:row.date.slice(0,7),ledger:row.ledger,debit:0,credit:0}),(out,row)=>{out.debit=round(out.debit+row.debit);out.credit=round(out.credit+row.credit);}));
-  return report([col('date','Date'),col('number','Voucher No.'),col('type','Type'),col('ledger','Ledger'),col('particulars','Particulars'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true),col('balance','Running Balance (₹)',true)],postings);
+  const postings = accounts.filter(account=>!selected||String(account.id)===selected).flatMap(account=>buildLedgerStatement(db,companyId,account.id).rows.filter(row=>(!range.start||day(row.date)>=range.start)&&(!range.end||day(row.date)<=range.end)).map(row=>({date:day(row.date),number:text(row.voucherNo),type:text(row.voucherType),ledger:text(row.primaryLedger || row.particulars),account:account.name,particulars:text(row.particulars),narration:text(row.narration),debit:round(row.debit),credit:round(row.credit),balance:round(row.runningBalance)}))).sort((a,b)=>a.date.localeCompare(b.date)||a.ledger.localeCompare(b.ledger));
+  if (title === 'Ledger Monthly Summary') return report([col('month','Month'),col('ledger','Ledger'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true)],group(postings,row=>`${row.date.slice(0,7)}|${row.account}`,(_,row)=>({month:row.date.slice(0,7),ledger:row.account,debit:0,credit:0}),(out,row)=>{out.debit=round(out.debit+row.debit);out.credit=round(out.credit+row.credit);}));
+  return report([col('date','Date'),col('number','Voucher No.'),col('type','Type'),col('account','Account'),col('ledger','Ledger'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true),col('balance','Running Balance (₹)',true)],postings);
 }
 
 function buildVoucherReport(db, companyId, title, range) {
@@ -228,10 +228,10 @@ function buildInventoryReport(db, companyId, title, range, options) {
   }
   const stock=buildStockMovements({db,companyId,warehouseId}).movements;
   const itemById=new Map(items.map(item=>[String(item.id),item]));
-  const documents={bill:db?.bills,invoice:db?.invoices,debitNote:db?.debitNotes,creditNote:db?.creditNotes,stockAdjustment:db?.stockAdjustments,stockTransfer:db?.stockTransfers};
+  const documents={bill:db?.bills,invoice:db?.invoices,debitNote:db?.debitNotes,creditNote:db?.creditNotes,stockAdjustment:db?.stockAdjustments,inventoryJournal:db?.stockAdjustments,stockTransfer:db?.stockTransfers};
   const documentByType=Object.fromEntries(Object.entries(documents).map(([type,collection])=>[type,new Map(list(collection).filter(document=>String(document.companyId)===String(companyId)).map(document=>[String(document.id),document]))]));
   const warehouseById=new Map(list(db?.warehouses).map(warehouse=>[String(warehouse.id),warehouse]));
-  const movementLabels={bill:'Purchase Bill',invoice:'Sales Invoice',debitNote:'Purchase Return',creditNote:'Sales Return',stockAdjustment:'Stock Adjustment',stockTransfer:'Stock Transfer'};
+  const movementLabels={bill:'Purchase Bill',invoice:'Sales Invoice',debitNote:'Purchase Return',creditNote:'Sales Return',stockAdjustment:'Stock Adjustment',inventoryJournal:'Inventory Journal',stockTransfer:'Stock Transfer'};
   const balances=new Map(items.map(item=>[String(item.id),warehouseId&&getItemOpeningWarehouseId(item)&&getItemOpeningWarehouseId(item)!==warehouseId?0:getItemOpeningQty(item)]));
   const movements=stock.map(row=>{
     const itemId=String(row.itemId);

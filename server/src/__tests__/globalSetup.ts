@@ -266,6 +266,7 @@ export default async function setup() {
   push(null, { DATABASE_URL: asOwner(accounting) });
   await applyPolicies(asOwner(accounting), 'prisma/migrations/20261129190100_books_dimensions_rls');
   await applyPolicies(asOwner(accounting), 'prisma/migrations/20261129200100_books_pending_approval_rls');
+  await applyPolicies(asOwner(accounting), 'prisma/migrations/20261230090100_books_stock_number_rls');
   push('prisma/payroll/schema.prisma', { PAYROLL_DATABASE_URL: asOwner(payroll) });
   push('prisma/people/schema.prisma', { PEOPLE_DATABASE_URL: asOwner(people) });
   push('prisma/platform/schema.prisma', { PLATFORM_DATABASE_URL: asOwner(platform) });

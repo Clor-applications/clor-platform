@@ -82,6 +82,7 @@ export type PosCheckoutInput = {
   date: string;
   /** Optional: omitted, the server allocates from the POS series. */
   number?: string | null;
+  seriesId?: string;
   customerId?: string | null;
   customerName: string;
   customerMobile?: string | null;
@@ -250,13 +251,13 @@ async function findCommittedCheckout(
  * the old browser-numbered till already holds POS-1..POS-n, and a fresh series
  * would otherwise start underneath them.
  */
-async function allocatePosNumber(tx: Prisma.TransactionClient, ctx: PosCheckoutContext, date: string) {
+async function allocatePosNumber(tx: Prisma.TransactionClient, ctx: PosCheckoutContext, date: string, seriesId?: string) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const { number } = await allocateNumber(tx, {
       accountId: ctx.accountId,
       orgId: ctx.orgId,
       branchId: ctx.branchId,
-      docType: 'POS',
+      docType: 'POS', seriesId,
       userId: ctx.userId,
       date,
     });
@@ -335,7 +336,7 @@ export async function checkoutPosSale(
 
   try {
     return await prisma.$transaction(async (tx) => {
-      const number = String(input.number || '').trim() || (await allocatePosNumber(tx, ctx, input.date));
+      const number = String(input.number || '').trim() || (await allocatePosNumber(tx, ctx, input.date, input.seriesId));
 
       /* Held and checked: two tills cannot both sell the last unit. */
       const invoice = await withStockCheck(tx, { orgId: ctx.orgId, lines: input.items, warehouseId: input.warehouseId }, () =>

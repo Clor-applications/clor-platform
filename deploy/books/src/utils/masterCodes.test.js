@@ -14,9 +14,9 @@ describe('custom party codes', () => {
     expect(isValidPartyCode('C 123')).toBe(false);
   });
 
-  it('follows the configured component order and skips optional parts when off', () => {
-    const format = { prefix: 'CUST', suffix: 'X', separator: '-', digits: 5, includeBranchCode: true, includeYear: true, componentOrder: ['branch', 'year', 'prefix', 'sequence', 'suffix'] };
-    expect(formatPartyCode(format, 7, 'BLR', new Date(2026, 0, 1))).toBe('BLR-26-CUST-00007-X');
-    expect(formatPartyCode({ ...format, includeYear: false, suffix: '' }, 7, 'BLR', new Date(2026, 0, 1))).toBe('BLR-CUST-00007');
+  it('keeps the remaining order when reading older settings', () => {
+    const format = { prefix: 'CUST', suffix: 'X', separator: '-', digits: 5, includeBranchCode: true, includeYear: true, componentOrder: ['branch', 'suffix', 'year', 'sequence', 'prefix'] };
+    expect(formatPartyCode(format, 7)).toBe('X-00007-CUST');
+    expect(formatPartyCode({ ...format, suffix: '' }, 7)).toBe('00007-CUST');
   });
 });

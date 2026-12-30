@@ -136,7 +136,7 @@ importsRouter.get('/orgs/:orgId/imports/journal-series', VIEW, async (req, res) 
   const { accountId, orgId, branchId } = req.tenant!;
   await ensureDefaultSeries({ accountId, orgId, branchId, docType: 'JOURNAL', userId: req.auth!.userId });
   const series = await prisma.numberSeries.findMany({
-    where: { accountId, orgId, docType: 'JOURNAL', isActive: true, OR: [{ branchId: null }, { branchId }] },
+    where: { accountId, orgId, docType: 'JOURNAL', isActive: true, branchId },
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
     select: { id: true, name: true, prefix: true, isDefault: true },
   });
@@ -409,7 +409,7 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
 
   if (batch.docType === 'JOURNAL') await ensureDefaultSeries({ accountId, orgId, branchId: batch.branchId, docType: 'JOURNAL', userId: req.auth!.userId });
   const journalSeries = batch.docType === 'JOURNAL' ? await prisma.numberSeries.findMany({
-    where: { accountId, orgId, docType: 'JOURNAL', isActive: true, OR: [{ branchId: null }, { branchId: batch.branchId }] },
+    where: { accountId, orgId, docType: 'JOURNAL', isActive: true, branchId: batch.branchId },
     select: { name: true },
   }) : [];
 
@@ -518,7 +518,7 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
         const first = g.rows[0].data;
         const seriesName = String(first.transaction_series || '').trim();
         const availableSeries = await prisma.numberSeries.findMany({ where: {
-          accountId, orgId, docType: 'JOURNAL', isActive: true, OR: [{ branchId: null }, { branchId }],
+          accountId, orgId, docType: 'JOURNAL', isActive: true, branchId,
         } });
         const selectedSeries = availableSeries.find((series) => series.name.trim().toLowerCase() === seriesName.toLowerCase() && series.branchId === branchId)
           || availableSeries.find((series) => series.name.trim().toLowerCase() === seriesName.toLowerCase());

@@ -66,6 +66,7 @@ export function useDocumentFormKeys({
      a route back — is the caller's business, not this hook's. */
   onCancel = null,
   lineCount = 0,
+  canAppendOnTab,
   addLine = null,
   duplicateLine = null,
   removeLine = null,
@@ -76,7 +77,7 @@ export function useDocumentFormKeys({
   // keystroke that re-renders the form.
   const cfg = useRef({});
   useEffect(() => {
-    cfg.current = { onSave, onCommit, onCancel, lineCount, addLine, duplicateLine, removeLine, isDirty };
+    cfg.current = { onSave, onCommit, onCancel, lineCount, canAppendOnTab, addLine, duplicateLine, removeLine, isDirty };
   });
 
   const submit = useCallback(() => formRef.current?.requestSubmit(), [formRef]);
@@ -335,7 +336,8 @@ export function useDocumentFormKeys({
          * nothing and a new line only opened from the bin icon — which is not
          * where anybody's hands are.
          */
-        if (Number(row.dataset.lineRow) !== c.lineCount - 1) return;
+        const index = Number(row.dataset.lineRow);
+        if (index !== c.lineCount - 1 || (c.canAppendOnTab && !c.canAppendOnTab(index))) return;
         const entry = row.querySelectorAll(
           'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])'
         );

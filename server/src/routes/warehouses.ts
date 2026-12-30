@@ -61,7 +61,7 @@ warehousesRouter.post('/orgs/:orgId/warehouses', requirePermission('MASTERS', Pe
 
   const branch = await platformPrisma.branch.findFirst({ where: { accountId, orgId, id: body.branchId } });
   if (!branch) return res.status(400).json({ error: 'Invalid branch' });
-  if (branch.branchType === 'SERVICE') return res.status(400).json({ error: 'Service branches cannot have warehouses. Select a Trading or Both branch.' });
+  if (branch.branchType === 'SERVICE') return res.status(400).json({ error: 'Service branches cannot have warehouses. Select a Trade or Service & Trade location.' });
   const duplicateCode = await prisma.warehouse.findFirst({ where: { accountId, orgId, code: body.code.toUpperCase() } });
   if (duplicateCode) return res.status(409).json({ error: 'Warehouse code already exists' });
 
@@ -109,7 +109,7 @@ warehousesRouter.patch('/orgs/:orgId/warehouses/:warehouseId', requirePermission
   const nextBranchId = body.branchId ?? existing.branchId;
   const branch = await platformPrisma.branch.findFirst({ where: { accountId, orgId, id: nextBranchId } });
   if (!branch) return res.status(400).json({ error: 'Invalid branch' });
-  if (nextBranchId !== existing.branchId && branch.branchType === 'SERVICE') return res.status(400).json({ error: 'Service branches cannot have warehouses. Select a Trading or Both branch.' });
+  if (nextBranchId !== existing.branchId && branch.branchType === 'SERVICE') return res.status(400).json({ error: 'Service branches cannot have warehouses. Select a Trade or Service & Trade location.' });
   const nextCode = body.code?.toUpperCase();
   if (nextCode && nextCode !== existing.code) {
     const duplicateCode = await prisma.warehouse.findFirst({ where: { accountId, orgId, code: nextCode, id: { not: warehouseId } } });

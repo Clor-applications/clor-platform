@@ -125,6 +125,7 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
     };
     return (
       <CustomerDetailPage
+        setDb={setDb}
         db={db}
         currentCompany={currentCompany}
         customer={liveCustomer}

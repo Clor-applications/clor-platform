@@ -14,6 +14,7 @@ export const inventoryAdjustmentsRouter = Router();
 inventoryAdjustmentsRouter.use(requireAuth, requireTenantContext);
 
 const adjustmentSchema = z.object({
+  date: z.string().date().optional(),
   branchId: z.string().min(1),
   warehouseId: z.string().min(1),
   itemId: z.string().min(1),
@@ -42,6 +43,7 @@ inventoryAdjustmentsRouter.post('/orgs/:orgId/adjustments', requirePermission('I
 
   const body = adjustmentSchema.parse(req.body);
   await assertPeriodUnlocked({ accountId, orgId, userId, module: 'inventory', date: new Date().toISOString().slice(0, 10) });
+  if (body.date) await assertPeriodUnlocked({ accountId, orgId, userId, module: 'inventory', date: body.date });
 
   // Access check to branch/warehouse
   if (!(await userMayUseBranch(accountId, orgId, userId, body.branchId))) return res.status(403).json({ error: 'No access to branch' });
