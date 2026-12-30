@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-6fc2dcf - 2026-12-30
+
+API revision `aws:6fc2dcf`. Previous release `rel-db40627` (roll back there).
+
+- #810 Add owner-reviewed lead follow-ups, support escalation and agent checks in Ops AI
+- #812 Release record: rel-db40627
+
 ## rel-db40627 - 2026-12-30
 
 API revision `aws:db40627`. Previous release `rel-8905779` (roll back there).
