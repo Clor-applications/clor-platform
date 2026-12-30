@@ -161,9 +161,10 @@ export async function inheritLocationSeries(tx: Prisma.TransactionClient, branch
   for (const docType of types) {
     const source = sources.find(s => s.docType === docType);
     const base = source || standardSeries(docType);
+    // Existing journal CSV templates refer to the built-in series by its exact name.
     const format = source?.formatJson
       ? seriesData(booksFormat.parse({ ...JSON.parse(source.formatJson), includeBranchCode: true, nextNumber: 1 }), code)
-      : { name: 'Default series', prefix: base.prefix + (isOffice ? '' : code + '-'), suffix: base.suffix, padding: base.padding,
+      : { name: 'Default', prefix: base.prefix + (isOffice ? '' : code + '-'), suffix: base.suffix, padding: base.padding,
           resetPolicy: base.resetPolicy, allowManual: base.allowManual, nextNumber: 1 };
     const row = await checkSeries(tx, await tx.numberSeries.create({ data: {
       accountId, orgId, docType, branchId: branch.id, isDefault: true, createdByUserId: userId, ...format,
