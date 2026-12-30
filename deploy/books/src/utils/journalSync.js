@@ -31,6 +31,11 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
   if (!hasApiSession()) return {};
 
   const byId = new Map((Array.isArray(chartRows) ? chartRows : []).map((c) => [String(c.id), c]));
+  const numbered = 'requestedNumber' in entry;
+  const missingAccount = (name) => {
+    notify.error(`Could not sync account "${name}" to the ledger. ${numbered ? 'Transfer was not saved.' : 'Entry saved locally only.'}`);
+    return numbered ? { failed: true } : {};
+  };
   const lines = [];
   for (const l of entry.lines || []) {
     const chartRow = byId.get(String(l.accountId));
@@ -47,12 +52,11 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
         serverId = String(result?.account?.id || '').trim();
       } catch {
         // If sync fails we cannot post this side of the double-entry — stop.
-        notify.error(`Could not sync account "${chartRow.name}" to the ledger. Entry saved locally only.`);
-        return {};
+        return missingAccount(chartRow.name);
       }
     }
 
-    if (!serverId) return {};
+    if (!serverId) return numbered ? missingAccount(chartRow?.name || l.accountName || l.accountId) : {};
     lines.push({
       ledgerAccountId: serverId,
       debit: Number(l.debit) || 0,
@@ -70,16 +74,23 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
       date: String(entry.date || '').slice(0, 10),
       journalCode: 'JV',
       narration: entry.narration || null,
+      refNo: entry.refNo || null,
+      refDate: entry.refDate || null,
       lines,
       branchId: entry.branchId,
+      seriesId: entry.seriesId, number: entry.requestedNumber,
     });
     if (posted?.approvalRequired) {
       notify.info('Entry submitted for approval — it will post once approved.');
       return { pendingApprovalDocId: String(posted.docId) };
     }
     const id = posted?.entry?.id;
-    return id ? { backendEntryId: String(id) } : {};
+    return id ? { backendEntryId: String(id), ...(posted.entry.entryNo ? { number: posted.entry.entryNo } : {}) } : {};
   } catch (e) {
+    if (numbered) {
+      notify.error(`Journal was not saved — ${String(e?.message || e)}`);
+      return { failed: true };
+    }
     notify.error(`Saved on this device only — the ledger refused it: ${String(e?.message || e)}`);
     return {};
   }

@@ -3,7 +3,8 @@ import { PermissionContext } from '../../permissions/context';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
+const flags = vi.hoisted(() => ({ gridTools: false }));
+vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: key => key === 'gridTools' && flags.gridTools }) }));
 vi.mock('../../api/purchaseDocs', () => ({
   createDocApi: vi.fn(async () => ({})),
   deleteDocApi: vi.fn(async () => ({})),
@@ -334,7 +335,7 @@ describe('document shortcuts select their source', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue to sales order' }));
     expect(screen.getByRole('button', { name: 'Create Sales Order' })).toBeInTheDocument();
     expect(screen.getAllByDisplayValue('Steel').length).toBeGreaterThan(0);
-    expect(screen.getAllByDisplayValue('250').length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue(/^250(?:\.00)?$/).length).toBeGreaterThan(0);
   });
 
   it('offers existing confirmed sales orders and carries their lines into a new challan', () => {
@@ -344,6 +345,28 @@ describe('document shortcuts select their source', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Sales order to deliver' }), { target: { value: String(source.id) } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to challan' }));
     expect(screen.getByRole('button', { name: 'Create Challan' })).toBeInTheDocument();
-    expect(screen.getAllByDisplayValue('250').length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue(/^250(?:\.00)?$/).length).toBeGreaterThan(0);
   });
+});
+
+it('uses the Reports layout editor on Sales Invoices', async () => {
+  const { InvoicesList } = await import('./index');
+  const company = { ...COMPANY, id: 935 };
+  flags.gridTools = true;
+  try {
+    render(<InvoicesList db={db} setDb={noop} openModal={noop} currentCompany={company}/>);
+    fireEvent.click(screen.getByRole('button', { name: /^Layout/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Create new layout/ }));
+    const editor = screen.getByRole('dialog', { name: 'Customize Layout' });
+    fireEvent.click(within(editor).getByRole('checkbox', { name: 'Warehouse' }));
+    fireEvent.click(within(editor).getByRole('checkbox', { name: 'Date' }));
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save', exact: true }));
+    const headers = [...document.querySelectorAll('thead th')].map(cell => cell.textContent.trim());
+    expect(headers).not.toContain('Date');
+    expect(headers.at(-1)).toBe('Warehouse');
+  } finally {
+    flags.gridTools = false;
+    localStorage.removeItem('grid:935:invoices:v2:columnOrder');
+    localStorage.removeItem('grid:935:invoices:v2:savedLayouts');
+  }
 });

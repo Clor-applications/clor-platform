@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,7 +30,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
  */
 
 const sources = () =>
-  execSync("git ls-files 'src/**/*.js' 'src/**/*.jsx' 'src/*.jsx'", { cwd: root, encoding: 'utf8' })
+  execFileSync('git', ['ls-files', 'src/**/*.js', 'src/**/*.jsx', 'src/*.jsx'], { cwd: root, encoding: 'utf8' })
     .split('\n')
     .filter(Boolean)
     .filter((f) => !f.includes('.test.'));

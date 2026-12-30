@@ -1,3 +1,4 @@
+import { useGeneratedNumber } from '../../api/locationSeries';
 import InvoiceJournal, { JournalTabs } from '../sales/InvoiceJournal';
 import { useMemo, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
@@ -50,6 +51,7 @@ const ContraForm = ({ db, setDb, currentCompany, onClose, initialData = null, on
     amount: initialData?.amount !== undefined && initialData?.amount !== null ? String(initialData.amount) : '',
     narration: String(initialData?.narration || initialData?.notes || ''),
   }));
+  useGeneratedNumber(setForm, branchId, generated, initialData?.number);
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const [saving, setSaving] = useState(false);
 
@@ -105,9 +107,10 @@ const ContraForm = ({ db, setDb, currentCompany, onClose, initialData = null, on
     const chartRows = (db.chartOfAccounts || []).filter((a) => a.companyId === companyId);
     const ledgerPatch = await postJournalToLedger({
       chartRows,
-      entry: { date: form.date, narration, lines, branchId },
+      entry: { date: form.date, narration, lines, branchId, seriesId: numbering?.serverId, requestedNumber: isAuto && number === generated ? undefined : number },
     });
 
+    if (ledgerPatch.failed) { setSaving(false); return; }
     const nextId = (db.journalEntries || []).reduce((m, j) => Math.max(m, Number(j?.id || 0)), 0) + 1;
     const savedJournal = {
       id: nextId,
@@ -135,7 +138,7 @@ const ContraForm = ({ db, setDb, currentCompany, onClose, initialData = null, on
           db: prev,
           companyId,
           voucherKey: 'journalEntry',
-          usedNumber: number,
+          usedNumber: savedJournal.number,
           branchId: branchId || null,
         }),
       };
@@ -152,7 +155,7 @@ const ContraForm = ({ db, setDb, currentCompany, onClose, initialData = null, on
   return (
     <div className="space-y-6">
       <div className="flex justify-end"><VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="journalEntry" branchId={branchId || null} onNumberChange={(number) => set({ number })} /></div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="document-number-row">
         <DocNumberField
           id="contra-number"
           label="Voucher No."

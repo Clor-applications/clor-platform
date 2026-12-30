@@ -60,19 +60,19 @@ it('keeps ledger statements available to a viewer while reserving mutations for 
   const { rerender } = render(<ChartOfAccounts {...props} canCreate={false} canEdit={false} canDelete={false} />);
 
   await user.click(screen.getByRole('button', { name: 'Actions for Bank Charges' }));
-  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Make inactive' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'View transactions' }));
+  expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: 'Make inactive' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+  await user.click(screen.getByRole('menuitem', { name: 'View transactions' }));
   await user.click(screen.getByRole('button', { name: 'Bank Charges' }));
   expect(onOpenLedger.mock.calls).toEqual([['1'], ['1']]);
 
   rerender(<ChartOfAccounts {...props} />);
   await user.click(screen.getByRole('button', { name: 'Actions for Bank Charges' }));
-  expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Make inactive' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
-  await user.click(screen.getByRole('button', { name: 'Make inactive' }));
+  expect(screen.getByRole('menuitem', { name: 'Edit' })).toBeEnabled();
+  expect(screen.getByRole('menuitem', { name: 'Make inactive' })).toBeEnabled();
+  expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeEnabled();
+  await user.click(screen.getByRole('menuitem', { name: 'Make inactive' }));
   expect(props.setDb).toHaveBeenCalledWith(expect.objectContaining({
     chartOfAccounts: expect.arrayContaining([expect.objectContaining({ id: 1, active: false })]),
   }));

@@ -108,7 +108,7 @@ export const NumberingSettings = () => {
     <div className="space-y-6">
       <PageHeader
         entity="settings"
-        title="Document numbering"
+        title="Transaction series"
         actions={
           <>
             {notice ? (

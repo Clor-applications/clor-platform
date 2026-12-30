@@ -6,6 +6,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensions } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
 import CentrePicker from '../../components/pickers/CentrePicker';
+import { blockIfClosed } from '../../utils/bookClose';
+import { connected, numberRequest } from '../../api/locationSeries';
 import { Download, FileText, Package, Plus, Printer, Receipt, Trash2, Truck, Wrench } from 'lucide-react';
 import { EmptyState, StatusPill, TableTotals } from '../../components/ui/Primitives';
 import DocumentListShell from '../../components/list/DocumentListShell';
@@ -13,17 +15,21 @@ import Modal from '../../components/ui/Modal';
 import { notify } from '../../components/ui/notify';
 import { createDeliveryChallan, updateDeliveryChallan } from '../../api/masters';
 import ItemPicker from '../../components/pickers/ItemPicker';
+import InvoiceShipToPicker from '../../components/pickers/InvoiceShipToPicker';
 import CustomerPicker from '../../components/pickers/CustomerPicker';
 import EwbTransportForm from '../../components/EwbTransportForm';
 import { getCustomerDisplayName } from '../../utils/contacts';
-import { formatMoney } from '../../utils/money';
+import DocumentLineImportControl from './DocumentLineImportControl';
+import { mergeInvoiceLines } from './invoiceLineImportModel';
+import { itemQuantityPrecision, unitQuantityStep, firstQuantityPrecisionError } from '../../data/uoms';
+import { formatMoney, formatNumber, getDecimalPlaces, fractionDigits } from '../../utils/money';
 import { buildEwayBillPayload } from '../../utils/einvoice';
 import { useColumnFilters, ColumnHeader } from '../../components/ColumnFilters';
 import { getDocSettings, nextFreeVoucherNumber } from '../../utils/docSettings';
 import DocNumberField from '../../components/DocNumberField';
 import { useListSearch } from '../../components/ListToolbar';
 import { usePeriodFilter } from '../../components/ListControls';
-import { DocFormActions, DocFormFootnote } from '../../components/DocumentForm';
+import { DocFormActions } from '../../components/DocumentForm';
 import DocumentCustomFields, { hasCustomFieldsAt } from '../../components/DocumentCustomFields';
 import DocumentPrintView from '../../components/DocumentPrintView';
 import PrintDownloadFrame from '../../components/PrintDownloadFrame';
@@ -44,7 +50,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   const dcPeriod = usePeriodFilter();
   const dcSearch = useListSearch(
     (Array.isArray(db.deliveryChallans) ? db.deliveryChallans : []).filter((c) => c.companyId === companyId),
-    ['number', 'customerName', 'purpose', 'date', 'status', 'vehicleNo']
+    ['number', 'customerName', 'purpose', 'date', 'status']
   );
   const challans = useMemo(
     () =>
@@ -107,7 +113,6 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
     { key: 'date', label: 'Date' },
     { key: 'customerName', label: 'Customer' },
     { key: 'purpose', label: 'Purpose' },
-    { key: 'vehicleNo', label: 'Vehicle' },
     { key: 'value', label: 'Value', value: (r) => Number(r.value || 0) },
     { key: 'status', label: 'Status' },
   ];
@@ -131,9 +136,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
     date: new Date().toISOString().slice(0, 10),
     customerId: '',
     purpose: 'Job Work',
-    vehicleNo: '',
     notes: '',
-    dimensions: [],
     customFields: {},
     items: [emptyLine],
   });
@@ -143,6 +146,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
     setForm((p) => ({ ...p, customFields: { ...(p.customFields || {}), [key]: value } }));
 
   const formRef = useRef(null);
+  const [editingRate, setEditingRate] = useState(null);
   const addLine = () => setForm((p) => ({ ...p, items: [...p.items, emptyLine] }));
   const duplicateLine = (idx) =>
     setForm((p) => {
@@ -161,6 +165,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
     lineCount: form.items.length,
+    canAppendOnTab: idx => Boolean(form.items[idx]?.itemId) && Number(form.items[idx].quantity) > 0 && form.items[idx].rate !== '' && Number(form.items[idx].rate) >= 0,
     addLine,
     duplicateLine,
     removeLine,
@@ -168,6 +173,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   });
 
   const customers = (db.customers || []).filter((c) => c.companyId === companyId);
+  const billTo = customers.find(row => String(row.id) === String(form.customerId));
   const itemsMaster = (db.items || []).filter((i) => i.companyId === companyId);
 
   /* The series this challan is numbered from, and the number it will take. */
@@ -239,12 +245,23 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   };
 
   const save = async () => {
+    const periodError = blockIfClosed(db, currentCompany.id, form.date, 'This delivery challan');
+    if (periodError) { notify.error(periodError); return; }
     if (!form.customerId) {
       notify.error('Customer is required');
       return;
     }
     if (!form.items.some((l) => String(l.itemId || '').trim())) {
       notify.error('Pick at least one item');
+      return;
+    }
+    const precisionError = firstQuantityPrecisionError(db, companyId, form.items.filter(line => line.itemId));
+    if (precisionError) {
+      notify.error(precisionError);
+      return;
+    }
+    if (form.items.some(line => line.itemId && (!(Number(line.quantity) > 0) || Number(line.rate) < 0))) {
+      notify.error('Enter a positive quantity and a non-negative rate for each item.');
       return;
     }
     const nextId = (db.deliveryChallans || []).reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
@@ -265,14 +282,17 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
           voucherKey: 'deliveryChallan',
           branchId: String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim() || null, takenNumbers: (db.deliveryChallans || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) }) || `DC-${nextId}`,
       date: form.date,
+      refNo: form.refNo || '',
+      refDate: form.refDate || '',
       customerId: form.customerId,
       sourceSalesOrderId: form.sourceSalesOrderId,
       sourceSalesOrderBackendId: form.sourceSalesOrderBackendId,
       customerName: getCustomerDisplayName(customer),
       purpose: form.purpose,
-      vehicleNo: form.vehicleNo.trim(),
+      shipToCode: form.shipToCode || '',
+      shipToAddressId: form.shipToAddressId || '',
+      shipToAddress: form.shipToAddress || customer?.billingAddress || null,
       notes: form.notes.trim(),
-      dimensions: form.dimensions || [],
       customFields: { ...(form.customFields || {}) },
       items: lines,
       value: lines.reduce((s, l) => s + l.quantity * l.rate, 0),
@@ -296,9 +316,11 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
     let serverPatch = {};
     try {
       const created = await createDeliveryChallan({
-        number: challan.number,
+        ...numberRequest(challanNumbering, challan.number, true, challanBranchId),
         date: challan.date,
         partyId: customer?.backendPartyId || undefined,
+        refNo: challan.refNo,
+        refDate: challan.refDate,
         partyName: challan.customerName || 'Customer',
         purpose: String(challan.purpose || 'SUPPLY').toUpperCase().replace(/[^A-Z]+/g, '_'),
         warehouseId: challan.warehouseId || undefined,
@@ -308,14 +330,15 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
         status: 'Open',
         notes: challan.notes || undefined,
         items: challan.items,
-        dimensions: challan.dimensions,
-        vehicleNo: challan.vehicleNo || undefined,
+        shipToCode: challan.shipToCode,
+        shipToAddressId: challan.shipToAddressId,
+        shipToAddress: challan.shipToAddress,
       });
       const doc = created?.doc || created?.document;
       if (doc?.id) serverPatch = { backendDocId: String(doc.id), number: doc.number || challan.number };
     } catch (e) {
-      if (hasApiSession() || challan.dimensions.length || challan.items.some((line) => line.dimensions?.length)) {
-        notify.error(`Challan was not saved: ${String(e?.message || e)}`);
+      if (connected()) {
+        notify.error(`Challan was not saved — ${String(e?.message || e)}`);
         return;
       }
       notify.error(`Saved on this device only — the server refused it: ${String(e?.message || e)}`);
@@ -411,8 +434,6 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
    */
   if (open) {
     return (
-      <div className="space-y-3">
-      {open ? (
         <form
           ref={formRef}
           onKeyDown={onFormKeyDown}
@@ -420,15 +441,15 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
             e.preventDefault();
             save();
           }}
-          className="ui-creation-form ui-card p-3 space-y-3"
+          className="ui-creation-form invoice-editor space-y-3"
         >
           <DocFormActions
-      title="New Delivery Challan"
+            title="New Delivery Challan"
+            sticky
+            onBack={() => setOpen(false)}
             attachmentTarget={{ entityType: 'deliveryChallan', entityId: null, branchId: challanBranchId }}
             primaryLabel="Create Challan"
-            onPrimary={save}
-            secondaryLabel="Cancel"
-            onSecondary={() => setOpen(false)}
+
           />
           {/*
             The head of the document, in the invoice's two columns: who the
@@ -461,7 +482,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
               className="lg:col-span-6 space-y-4 lg:ps-6"
               style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="document-number-row">
                 {/* The number it will take, and the series behind it. */}
                 <DocNumberField
                   className="min-w-0"
@@ -486,10 +507,20 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                   </label>
                   <input id="dc-date" type="date" value={form.date} onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))} className="ui-input w-full" required />
                 </div>
-                <div className="min-w-0">
-                  <label className="ui-label" htmlFor="dc-vehicle">Vehicle No</label>
-                  <input id="dc-vehicle" type="text" value={form.vehicleNo} onChange={(e) => setForm((p) => ({ ...p, vehicleNo: e.target.value }))} className="ui-input ui-mono w-full" placeholder="KA01AB1234" />
-                </div>
+                <div><label className="ui-label" htmlFor="dc-ref">Ref No.</label>
+                  <input id="dc-ref" className="ui-input w-full" value={form.refNo || ''} onChange={e => setForm({ ...form, refNo: e.target.value })} /></div>
+                <div><label className="ui-label" htmlFor="dc-ref-date">Ref Date</label>
+                  <input id="dc-ref-date" className="ui-input w-full" type="date" value={form.refDate || ''} onChange={e => setForm({ ...form, refDate: e.target.value })} /></div>
+              <div>
+                <label className="ui-label" htmlFor="dc-purpose">Purpose</label>
+                <select id="dc-purpose" value={form.purpose} onChange={(e) => setForm((p) => ({ ...p, purpose: e.target.value }))} className="ui-select w-full">
+                  <option>Job Work</option>
+                  <option>Supply on Approval</option>
+                  <option>Own Use / Location</option>
+                  <option>Exhibition</option>
+                </select>
+
+              </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <DocumentCustomFields fields={customFields} values={form.customFields} onChange={setCustomField} where="header" />
@@ -499,8 +530,16 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
           </div>
 
           <div>
-            <div className="mb-2">
-              <label className="ui-label">Line Items</label>
+            <div className="ui-segmented mb-2 flex items-center justify-between">
+              <h3 className="ui-segment" aria-current="true">Line Items</h3>
+              <DocumentLineImportControl items={itemsMaster} documentLabel="delivery challan" pricingHint="the item selling rate"
+                prepareLines={(rows, replace) => mergeInvoiceLines(form.items, rows.map(row => {
+                  const item = itemsMaster.find(item => String(item.id) === String(row.itemId));
+                  if (!item) throw new Error('Select an existing item.');
+                  if (row.discountPct || row.gstRate) throw new Error('Use quantity and rate only for challan values. Remove discounts and taxes before importing.');
+                  return { itemId: row.itemId, description: row.description ?? item.name, quantity: row.quantity, rate: row.rate ?? item.salePrice ?? 0, unit: item.unit || '', hsnSac: item.hsnSac || '' };
+                }), replace)}
+                onApply={items => setForm(previous => ({ ...previous, items }))} />
             </div>
             <div className="border rounded-lg overflow-hidden">
               <table className="ui-table ui-grid-dense w-full ui-table-wide">
@@ -521,23 +560,22 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                   {form.items.map((l, idx) => (
                     <tr key={idx} className="border-t" data-line-row={idx}>
                       <td className="ui-col-meta px-3 py-2">
-                        <ItemPicker db={db} setDb={setDb} currentCompany={currentCompany} value={l.itemId} onChange={(id, picked) => updateLine(idx, 'itemId', id, picked)} label={null} />
+                        <ItemPicker warehouseId={localStorage.getItem('activeWarehouseId') || ''} db={db} setDb={setDb} currentCompany={currentCompany} value={l.itemId} onChange={(id, picked) => updateLine(idx, 'itemId', id, picked)} label={null} />
                       </td>
                       <td className="px-3 py-2">
                         <input type="text" value={l.description || ''} onChange={(e) => updateLine(idx, 'description', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1" />
-                        <DimensionLineAllocation kind="PROFIT_CENTRE" title="Profit" setting={profitSetting} centres={profitCentres} group={(l.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')} amount={(Number(l.quantity) || 0) * (Number(l.rate) || 0)} onChange={(next) => setForm((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: next ? [next] : [] } : row) }))} />
                       </td>
                       <td className="px-3 py-2">
-                        <input type="number" min="1" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />
+                        <input type="number" min={unitQuantityStep(itemQuantityPrecision(db, companyId, l))} step={unitQuantityStep(itemQuantityPrecision(db, companyId, l))} value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />
                       </td>
                       <td className="px-3 py-2">
-                        <input type="text" value={l.unit || ''} onChange={(e) => updateLine(idx, 'unit', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1" />
+                        <span>{l.unit || '—'}</span>
                       </td>
                       <td className="px-3 py-2">
-                        <input type="number" min="0" step="0.01" value={l.rate} onChange={(e) => updateLine(idx, 'rate', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />
+                        <input aria-label={`Rate for line ${idx + 1}`} type={editingRate === idx ? 'number' : 'text'} inputMode="decimal" min="0" step="any" onFocus={() => setEditingRate(idx)} onBlur={() => setEditingRate(null)} value={editingRate === idx || l.rate === '' ? l.rate : formatNumber(l.rate, currentCompany, { minimumFractionDigits: Math.max(getDecimalPlaces(currentCompany), fractionDigits(l.rate)), maximumFractionDigits: Math.max(getDecimalPlaces(currentCompany), fractionDigits(l.rate)) })} onChange={(e) => updateLine(idx, 'rate', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />
                       </td>
                       <td className="ui-col-amount px-3 py-2 text-right">
-                        {formatMoney((Number(l.quantity) || 0) * (Number(l.rate) || 0), currentCompany)}
+                        {formatMoney((Number(l.quantity) || 0) * (Number(l.rate) || 0), currentCompany, { decimals: Math.max(getDecimalPlaces(currentCompany), fractionDigits(l.rate)) })}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <button
@@ -558,10 +596,10 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
           </div>
 
           <div className="mt-2 flex items-center gap-3">
-            <button type="button" onClick={addLine} className="ui-btn ui-btn-secondary">
-              <Plus size={16} aria-hidden="true" /> Add Item
+            <button type="button" onClick={addLine} className="ui-btn ui-btn-ghost ui-btn-sm">
+              <Plus size={14} aria-hidden="true" /> Add Item
             </button>
-            <span className="ui-subtle text-xs">or press Tab in the last field of the last row</span>
+            <span className="ui-subtle text-xs">or press Tab after completing the last line</span>
           </div>
 
           {hasCustomFieldsAt(customFields, 'notes') ? (
@@ -570,7 +608,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
             </div>
           ) : null}
 
-          <DocFormFootnote />
+
 
           <div className="ui-entry-summary">
             <span className="ui-t-label">Goods value</span>
@@ -578,12 +616,10 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
               {formatMoney(form.items.reduce((t, l) => t + (Number(l.quantity) || 0) * (Number(l.rate) || 0), 0), currentCompany)}
             </span>
             <span className="ui-caption">
-              {form.items.filter((l) => String(l.itemId || '').trim()).length} line(s) · what the consignment is insured for, not a tax total
+              {form.items.filter((l) => String(l.itemId || '').trim()).length} line(s) · goods value, not a tax total
             </span>
           </div>
         </form>
-      ) : null}
-      </div>
     );
   }
 
@@ -735,10 +771,10 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
               docTitle="DELIVERY CHALLAN"
               doc={{ ...previewChallan, subtotal: previewChallan.value, total: previewChallan.value }}
               party={customers.find((c) => String(c.id) === String(previewChallan.customerId)) || null}
-              partyLabel="Consignee"
+              partyLabel="Bill To"
               metaRows={[{ label: 'Purpose', value: previewChallan.purpose }]}
               sideRows={[
-                { label: 'Vehicle no.', value: previewChallan.vehicleNo },
+                { label: 'Ship To', value: [previewChallan.shipToAddress?.line1, previewChallan.shipToAddress?.line2, previewChallan.shipToAddress?.city, previewChallan.shipToAddress?.state, previewChallan.shipToAddress?.pincode, previewChallan.shipToAddress?.country].filter(Boolean).join(', ') },
                 { label: 'E-way bill', value: previewChallan.ewbTransport?.ewbNo },
               ]}
               footNote="Delivery challan under Rule 55 of the CGST Rules. Not a tax invoice — no GST is charged on this document."

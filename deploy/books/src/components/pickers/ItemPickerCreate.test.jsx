@@ -34,8 +34,8 @@ const dbWith = () => ({
 });
 
 /** The picker inside a document line, with the db it writes to. */
-const Host = ({ onPick = () => {} }) => {
-  const [db, setDb] = useState(dbWith());
+const Host = ({ onPick = () => {}, uoms = [] }) => {
+  const [db, setDb] = useState(() => ({ ...dbWith(), uoms }));
   const [value, setValue] = useState('');
   return (
     <form>
@@ -76,6 +76,36 @@ describe('creating an item from a document line', () => {
     expect(within(dialog()).getByRole('button', { name: 'Back', exact: true })).toBeInTheDocument();
     expect(within(dialog()).getByRole('button', { name: 'Cancel', exact: true })).toBeInTheDocument();
     expect(within(dialog()).queryByRole('button', { name: /Attach documents/ })).toBeNull();
+  });
+
+  it('displays opening stock with the selected unit precision', async () => {
+    const user = userEvent.setup();
+    render(<Host uoms={[
+      { id: 1, companyId: 1, name: 'Pieces', code: 'PCS', decimalPlaces: 0 },
+      { id: 2, companyId: 1, name: 'Kilograms', code: 'KGS', decimalPlaces: 2 },
+      { id: 3, companyId: 1, name: 'Bags', code: 'BAG' },
+    ]} />);
+    await openPicker(user);
+    await user.click(screen.getByRole('button', { name: /Create a new item/ }));
+
+    const form = within(dialog());
+    const openingStock = form.getByLabelText('Opening Stock', { exact: true });
+    expect(openingStock.value).toBe('0');
+
+    const unit = form.getByRole('combobox', { name: 'Unit of Measurement' });
+    await user.click(unit);
+    await user.click(screen.getByRole('option', { name: 'Kilograms' }));
+    expect(openingStock.value).toBe('0.00');
+    await user.click(openingStock);
+    expect(openingStock.value).toBe('0.00');
+
+    await user.click(unit);
+    await user.click(screen.getByRole('option', { name: 'Bags' }));
+    expect(openingStock.value).toBe('0');
+
+    await user.click(unit);
+    await user.click(screen.getByRole('option', { name: 'Pieces' }));
+    expect(openingStock.value).toBe('0');
   });
 
   it('says what it is doing', async () => {

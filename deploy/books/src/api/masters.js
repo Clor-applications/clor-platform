@@ -1,3 +1,4 @@
+import { locationOptions } from './locationSeries';
 import { apiFetch } from './http';
 
 const orgId = () => {
@@ -30,6 +31,10 @@ export const createVendor = (party) => apiFetch(`${base()}/vendors`, { method: '
 export const updateVendor = (partyId, party) => apiFetch(`${base()}/vendors/${encodeURIComponent(partyId)}`, { method: 'PATCH', body: party, ...opts });
 
 export const listItems = (search) => apiFetch(`${base()}/items${q(search)}`, opts);
+export const getItemUsage = (itemId) =>
+  apiFetch(`${base()}/items/${encodeURIComponent(itemId)}/usage`, opts);
+export const listItemPriceHistory = (itemId) =>
+  apiFetch(`${base()}/items/${encodeURIComponent(itemId)}/price-history`, opts);
 export const createItem = (item) => apiFetch(`${base()}/items`, { method: 'POST', body: item, ...opts });
 export const updateItem = (itemId, item) =>
   apiFetch(`${base()}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: item, ...opts });
@@ -141,7 +146,7 @@ export const toServerCustomer = (c) => ({
  */
 export const listDeliveryChallans = () => apiFetch(`${base()}/delivery-challans`, opts);
 export const createDeliveryChallan = (doc) =>
-  apiFetch(`${base()}/delivery-challans`, { method: 'POST', body: doc, ...opts });
+  apiFetch(`${base()}/delivery-challans`, { method: 'POST', body: doc, ...opts, ...locationOptions(doc.branchId) });
 export const updateDeliveryChallan = (id, patch) =>
   apiFetch(`${base()}/delivery-challans/${id}`, { method: 'PATCH', body: patch, ...opts });
 

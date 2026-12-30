@@ -13,7 +13,7 @@ import { appOfFeature, entitlementFor, needsAny, upgradeHintFor } from '../servi
 import { appOwnershipReason } from '../services/subscriptions.js';
 import { MODULE_PACKS } from '../constants/planCatalog.js';
 import { editLogChanges } from '../middleware/auditMutations.js';
-import { backfillPartyCodes } from '../services/partyCodeNumbering.js';
+import { backfillPartyCodes, codeKinds, codeComponents, codeFormatFor, savedPartyFormats } from '../services/partyCodeNumbering.js';
 import { recordAudit } from '../services/auditTrail.js';
 import { otherCompany } from '../utils/companyWords.js';
 
@@ -41,9 +41,9 @@ const partyCodeFormatSchema = z.object({
   digits: z.number().int().min(1).max(10),
   nextNumber: z.number().int().min(1).max(9999999999),
   mode: z.enum(['automatic', 'manual', 'override']),
-  includeBranchCode: z.boolean(),
-  includeYear: z.boolean(),
-  componentOrder: z.array(z.enum(['prefix', 'branch', 'year', 'sequence', 'suffix'])).length(5).refine((order) => new Set(order).size === 5, 'Each code component must appear once').optional(),
+  componentOrder: z.array(z.enum(codeComponents)).length(codeComponents.length)
+    .refine(order => new Set(order).size === codeComponents.length, 'Each code component must appear once')
+    .default([...codeComponents]),
 });
 
 const parseProfile = (raw: string | null | undefined): Record<string, any> => {
@@ -69,17 +69,20 @@ featuresRouter.get('/orgs/:orgId/party-code-settings', requirePermission('SETTIN
 featuresRouter.patch('/orgs/:orgId/party-code-settings', requirePermission('SETTINGS', PermissionAction.EDIT, 'Company Profile'), async (req, res) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
-  const { kind, format } = z.object({ kind: z.enum(['customer', 'vendor']), format: partyCodeFormatSchema }).parse(req.body);
+  const { kind, format } = z.object({ kind: z.enum(['customer', 'vendor', 'ledger']), format: partyCodeFormatSchema }).parse(req.body);
   if (String(format.nextNumber).length > format.digits) return res.status(400).json({ error: 'Next number must fit the selected number of digits' });
   if ((format.prefix.match(/\d/g) || []).length + (format.suffix.match(/\d/g) || []).length + Math.max(format.digits, String(format.nextNumber).length) > 10) return res.status(400).json({ error: 'Code format may contain at most 10 digits in total' });
   const org = await platformPrisma.org.findFirst({ where: { id: orgId, accountId }, select: { id: true, profileJson: true } });
   if (!org) return res.status(404).json({ error: 'No such company.' });
   const profile = parseProfile(org.profileJson);
-  const partyCodeSettings = { ...(profile.partyCodeSettings || {}), [kind]: format };
-  const otherKind = kind === 'customer' ? 'vendor' : 'customer';
-  const otherFormat = { prefix: otherKind === 'customer' ? 'CUST' : 'VEND', suffix: '', separator: '-', digits: 5, includeBranchCode: false, includeYear: false, componentOrder: ['prefix', 'branch', 'year', 'sequence', 'suffix'], ...(partyCodeSettings[otherKind] || {}) };
-  const signature = (value: typeof otherFormat) => JSON.stringify([value.prefix, value.suffix, value.separator, value.digits, value.includeBranchCode, value.includeYear, value.componentOrder]);
-  if (signature({ ...otherFormat, ...format }) === signature(otherFormat)) return res.status(409).json({ error: 'Customer and vendor code series must use different formats' });
+  const partyCodeSettings = { ...savedPartyFormats(org.profileJson), [kind]: format };
+  const signature = (value: ReturnType<typeof codeFormatFor>) =>
+    JSON.stringify([value.prefix, value.suffix, value.separator, value.digits, value.componentOrder]);
+  for (const [key, otherKind] of Object.entries(codeKinds)) {
+    if (key !== kind && signature(format) === signature(codeFormatFor(org.profileJson, otherKind))) {
+      return res.status(409).json({ error: 'Customer, vendor and ledger code series must use different formats' });
+    }
+  }
   /*
    * The company record and the counters live in different databases, so the
    * two writes cannot share a transaction. The format is saved first: a
@@ -251,11 +254,11 @@ featuresRouter.put(
       return res.status(409).json({ error: 'Period Lock cannot be disabled after it has been enabled.', code: 'PERIOD_LOCK_PERMANENT', feature: 'periodLock' });
     }
     for (const key of ['customerCodes', 'vendorCodes']) {
-      if (current[key] && body.features[key] === false) return res.status(409).json({ error: `${key === 'customerCodes' ? 'Customer' : 'Vendor'} Code Numbering cannot be disabled after it has been enabled.`, code: 'CODE_NUMBERING_PERMANENT', feature: key });
+      if (current[key] && body.features[key] === false) return res.status(409).json({ error: `${key === 'customerCodes' ? 'Customer' : 'Vendor'} codes cannot be disabled once enabled.`, code: 'CODE_NUMBERING_PERMANENT', feature: key });
     }
     const newlyEnabledCodes = (['customerCodes', 'vendorCodes'] as const).filter((key) => !current[key] && body.features[key] === true);
     if (newlyEnabledCodes.length && !body.confirmCodeBackfill) {
-      return res.status(409).json({ error: 'Confirm automatic numbering of existing customers and vendors before enabling code numbering.', code: 'CODE_BACKFILL_CONFIRMATION_REQUIRED' });
+      return res.status(409).json({ error: 'Confirm automatic numbering of existing customers and vendors before enabling ledger codes.', code: 'CODE_BACKFILL_CONFIRMATION_REQUIRED' });
     }
     for (const [key, enabled] of Object.entries(body.features)) {
       if (!enabled && current[key]) {

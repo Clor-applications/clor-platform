@@ -85,13 +85,30 @@ export const getCompanyStateCode = (company) => {
   return Object.keys(GST_STATE_BY_CODE).find((code) => GST_STATE_BY_CODE[code].toLowerCase() === state) || '';
 };
 
+export const partyGstRegistration = party => {
+  const type = String(party?.gstRegistrationType || party?.gstRegistration || '').trim();
+  if (type) {
+    const labels = { REGULAR: 'Registered', REGISTERED: 'Registered', COMPOSITION: 'Composition', UNREGISTERED: 'Unregistered', SEZ: 'SEZ' };
+    return labels[type.toUpperCase()] || type;
+  }
+  // Older party masters stored the GSTIN without a registration type.
+  return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i.test(String(party?.gstin || '').trim())
+    ? 'Registered' : 'Unregistered';
+};
+
 export const getPartyGstProfile = (party) => {
   return {
     gstin: String(party?.gstin || '').trim(),
     state: String(party?.billingAddress?.state || party?.state || '').trim(),
-    gstRegistration: party?.gstRegistration || 'Unregistered',
+    gstRegistration: partyGstRegistration(party),
   };
 };
+
+export const vendorChargesGst = vendor =>
+  String(getPartyGstProfile(vendor).gstRegistration).trim().toLowerCase() === 'registered';
+
+export const purchaseTaxLines = (lines, chargeGst) =>
+  chargeGst ? lines : lines.map(line => ({ ...line, gstRate: 0 }));
 
 export const isIntraStateSupply = ({ companyState, partyState }) => {
   const a = normalizeState(companyState);

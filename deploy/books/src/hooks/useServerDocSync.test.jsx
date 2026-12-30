@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 
@@ -83,6 +83,7 @@ beforeEach(() => {
   getJournalEntries.mockReset().mockResolvedValue({ entries: [] });
   getLedgerAccounts.mockReset().mockResolvedValue({ accounts: [] });
   getFiscalYears.mockReset().mockResolvedValue({ fiscalYears: [] });
+  getLedgerAccounts.mockReset().mockResolvedValue({ accounts: [] });
   listPosDayCloses.mockReset().mockResolvedValue({ dayCloses: [] });
   listBankBook.mockReset().mockResolvedValue({ entries: [] });
   api.listOrgMasters.mockResolvedValue({ masters: [] });
@@ -345,6 +346,8 @@ describe('journal entries', () => {
     entryNo: 'JV/2026/0007',
     date: '2026-09-10T00:00:00.000Z',
     narration: 'September rent',
+    refNo: 'RENT-41',
+    refDate: '2026-09-01',
     sourceDocType: 'MANUAL',
     status: 'POSTED',
     lines: [
@@ -442,10 +445,27 @@ describe('journal entries', () => {
     expect(jv.number).toBe('JV/2026/0007');
     expect(jv.date).toBe('2026-09-10');
     expect(jv.narration).toBe('September rent');
+    expect(jv.refNo).toBe('RENT-41');
+    expect(jv.refDate).toBe('2026-09-01');
     expect(jv.totalDebit).toBe(25000);
     expect(jv.totalCredit).toBe(25000);
     expect(jv.lines[0]).toMatchObject({ accountName: 'Rent', accountCode: '5100', debit: 25000, credit: 0 });
     expect(jv.lines[1]).toMatchObject({ accountName: 'Bank', serverLedgerAccountId: 'srv-bank', credit: 25000 });
+  });
+
+  it('refreshes released documents without duplicating them after approval', async () => {
+    let book = {};
+    const update = vi.fn(fn => { book = fn(book); });
+    render(<Harness setDb={update} />);
+    await waitFor(() => expect(update).toHaveBeenCalledOnce());
+    listInvoicesApi.mockResolvedValue([{ id: 'released', number: 'INV-123', status: 'Unpaid', total: 500 }]);
+    getJournalEntries.mockResolvedValue({ entries: [{ ...serverJv, sourceDocType: 'JOURNAL' }] });
+    for (const count of [2, 3]) {
+      act(() => { window.dispatchEvent(new Event('books:approval-changed')); });
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(count));
+      expect(book.invoices.map(row => row.backendInvoiceId)).toEqual(['released']);
+      expect(book.journalEntries.map(row => row.backendEntryId)).toEqual(['srv-jv-1']);
+    }
   });
 
   it('leaves out postings a document already made, so nothing is listed twice', async () => {
@@ -791,4 +811,63 @@ it('matches a statement to the local voucher by server ID after a fresh login', 
   const local = result.payments.find((row) => row.backendPaymentId === 'pay-remote');
   expect(local.id).toBe(9);
   expect(result.bankTransactions[0].linkedPaymentId).toBe(local.id);
+});
+
+
+describe('ledger identity integration', () => {
+  it('binds existing masters and restores payment direction and bank IDs without changing saved amounts', async () => {
+    api.listVendors.mockResolvedValue({ vendors: [{ id: 'vendor-server', name: 'ABC' }] });
+    getLedgerAccounts.mockResolvedValue({ accounts: [{ id: 'bank-server', name: 'Current Bank', accountType: 'ASSET', controlKind: 'BANK' }] });
+    listPayments.mockImplementation(async ({ direction }) => direction === 'PAYMENT' ? [{ id: 'payment-server', number: 'PAY-1', direction: 'PAYMENT', partyType: 'VENDOR', partyId: 'vendor-server', ledgerAccountId: 'bank-server', amount: 90 }] : []);
+    const book = await hydrate({ chartOfAccounts: [{ id: 1, companyId: 1, name: 'Current Bank' }], vendors: [{ id: 2, companyId: 1, name: 'ABC', accountId: 3 }], payments: [{ id: 4, companyId: 1, number: 'PAY-1', amount: 100, backendPaymentId: 'payment-server' }] });
+    expect(book.chartOfAccounts).toHaveLength(1);
+    expect(book.chartOfAccounts[0].serverLedgerAccountId).toBe('bank-server');
+    expect(book.vendors[0]).toMatchObject({ id: 2, backendPartyId: 'vendor-server', accountId: 3 });
+    expect(book.payments[0]).toMatchObject({ id: 4, amount: 100, direction: 'OUT', partyId: 'vendor-server', vendorId: 'vendor-server', ledgerAccountId: 'bank-server' });
+  });
+  it('keeps document postings separately from the manual journal list', async () => {
+    getJournalEntries.mockResolvedValue({ entries: [{ id: 'sale-entry', sourceDocType: 'INVOICE', sourceDocId: 'sale-server', status: 'POSTED', lines: [] }] });
+    const book = await hydrate();
+    expect(book.journalEntries || []).toHaveLength(0);
+    expect(book.postedLedgerEntries[0]).toMatchObject({ id: 'sale-entry', companyId: 1, sourceDocId: 'sale-server' });
+  });
+  it('retains the selected receipt ledgers and deductions across hydration', async () => {
+    getLedgerAccounts.mockResolvedValue({ accounts: [{ id: 'rent-server', name: 'Rent', accountType: 'EXPENSE' }] });
+    listPayments.mockImplementation(async ({ direction }) => direction === 'RECEIPT' ? [{ id: 'receipt-server', number: 'RCPT-1', direction: 'RECEIPT', amount: 90, deductions: [{ kind: 'TDS', amount: 10 }], ledgerAllocations: [{ ledgerAccountId: 'rent-server', amount: 100 }] }] : []);
+    const book = await hydrate({ chartOfAccounts: [{ id: 7, companyId: 1, name: 'Rent' }] });
+    expect(book.payments[0]).toMatchObject({ direction: 'IN', amount: 100, netCashAmount: 90, tdsAmount: 10 });
+    expect(book.payments[0].ledgerAllocations[0].ledgerId).toBe('7');
+  });
+});
+
+it('loads every journal page across permitted locations before replacing the snapshot',async()=>{
+ getJournalEntries.mockResolvedValueOnce({entries:[{id:'first',sourceDocType:'IMPORT_JOURNAL',lines:[]}],nextCursor:'first'}).mockResolvedValueOnce({entries:[{id:'older',sourceDocType:'INVOICE',lines:[]}],nextCursor:null});
+ const book=await hydrate();
+ expect(book.postedLedgerEntries.map(entry=>entry.id)).toEqual(['first','older']);
+ expect(getJournalEntries).toHaveBeenNthCalledWith(1,200,'',{allBranches:true,cursor:''});
+ expect(getJournalEntries).toHaveBeenNthCalledWith(2,200,'',{allBranches:true,cursor:'first'});
+});
+
+it('places backend income and expense ledgers in their proper groups and repairs prior generated cash placement',async()=>{
+ getLedgerAccounts.mockResolvedValue({accounts:[{id:'professional',name:'Professional fees',accountType:'EXPENSE'},{id:'sales',name:'Sales Accounts',accountType:'INCOME',controlKind:'SALES'}]});
+ const book=await hydrate({accountTypes:[{id:1,companyId:1,name:'Assets',accountClass:'Asset'},{id:2,companyId:1,name:'Expenses',accountClass:'Expense',main:'P&L'},{id:3,companyId:1,name:'Income',accountClass:'Income',main:'P&L'}],accountGroups:[{id:10,companyId:1,name:'Cash-in-Hand',typeId:1},{id:20,companyId:1,name:'Indirect Expenses',typeId:2},{id:30,companyId:1,name:'Sales Accounts',typeId:3}],chartOfAccounts:[{id:1,companyId:1,name:'Professional fees',serverLedgerAccountId:'professional',type:'Asset',groupId:10,hydratedFromServer:true}]});
+ expect(book.chartOfAccounts.find(account=>account.name==='Professional fees')).toMatchObject({id:1,type:'Expense',groupId:20,main:'P&L'});
+ expect(book.chartOfAccounts.find(account=>account.name==='Sales Accounts')).toMatchObject({type:'Income',groupId:30,main:'P&L'});
+});
+
+it.each([{}, { backendItemId: 'cycle' }])('refreshes cached item type during company sync', async (link) => {
+  api.listItems.mockResolvedValue({ items: [{ id: 'cycle', code: '20000', name: 'Cycle 14m', itemType: 'STOCK' }] });
+  const local = { companyId: 1, id: 17, code: '20000', name: 'Cycle 14m', type: 'Service', ...link };
+  const book = await hydrate({ items: [local] });
+  expect(book.items).toEqual([{ ...local, backendItemId: 'cycle', type: 'Goods' }]);
+});
+
+it.each([{}, { backendItemId: 'cmuhdyc970005glg6mykesktb' }])('repairs stale Cycle 14m inventory tracking on refresh', async (link) => {
+  const server = { id: 'cmuhdyc970005glg6mykesktb', name: 'Cycle 14m', code: '20000', itemType: 'STOCK' };
+  api.listItems.mockResolvedValue({ items: [server, { ...server, id: 'other', code: '20001', name: 'Other' }] });
+  const local = { companyId: 1, id: 17, name: server.name, code: server.code, type: 'Goods', trackInventory: false, ...link };
+  const other = { ...local, id: 18, name: 'Other', code: '20001', backendItemId: 'other' };
+  const book = await hydrate({ items: [local, other] });
+  expect(book.items[0]).toMatchObject({ id: 17, type: 'Goods', trackInventory: true, backendItemId: server.id });
+  expect(book.items[1]).toEqual(other);
 });

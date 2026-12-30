@@ -57,13 +57,21 @@ export const saveItemToServer = async (item) => {
 };
 
 /** Keep edits made from either the master screen or a document picker shared. */
-export const updateItemOnServer = async (item, options) => {
+export const updateItemOnServer = async (item, priceRemarks = '', previous, options) => {
   const id = String(item?.backendItemId || '').trim();
   if (!id || !hasApiSession()) return;
   try {
-    await updateItem(id, toServerItem(item, options));
+    const payload = toServerItem(item, options);
+    if (previous) {
+      const before = toServerItem(previous);
+      for (const key of Object.keys(payload)) {
+        if (payload[key] === before[key]) delete payload[key];
+      }
+    }
+    return await updateItem(id, { ...payload, priceSource: 'Edit Item', priceRemarks });
   } catch (e) {
-    notify.error(`Changed on this device only — the server refused it: ${String(e?.message || e)}`);
+    notify.error(`Item changes could not be saved: ${String(e?.message || e)}`);
+    return { refused: true };
   }
 };
 

@@ -18,7 +18,7 @@ import { runInTenant } from '../utils/tenantScope.js';
 const app = buildApp();
 const rnd = () => Math.random().toString(36).slice(2, 8);
 
-let ctx: { accountId: string; orgId: string; userId: string };
+let ctx: { branchId: string; accountId: string; orgId: string; userId: string };
 
 beforeAll(async () => {
   const email = `numrace.${Date.now()}.${rnd()}@example.com`;
@@ -29,7 +29,7 @@ beforeAll(async () => {
     .send({ companyName: `Race Co ${rnd()}`, state: 'Karnataka' })
     .expect(200);
   const user = await platformPrisma.user.findFirstOrThrow({ where: { email }, select: { id: true, accountId: true } });
-  ctx = { accountId: user.accountId, orgId: setup.body.company.orgId, userId: user.id };
+  ctx = { branchId: setup.body.branch.id, accountId: user.accountId, orgId: setup.body.company.orgId, userId: user.id };
 });
 
 describe('number allocation', () => {
@@ -52,5 +52,18 @@ describe('number allocation', () => {
     const nextYear = await runInTenant(ctx.orgId, () => prisma.$transaction((tx) => allocateNumber(tx, { ...opts, date: '2026-04-01' })));
     expect(second.value).toBe(first.value + 1);
     expect(nextYear.value).toBe(1);
+  });
+});
+
+it('adopts an old company counter once without restarting it', async () => {
+  const opts = { ...ctx, docType: 'legacy-counter', date: '2026-10-20' };
+  await runInTenant(ctx.orgId, async () => {
+    const row = await prisma.numberSeries.create({ data: {
+      accountId: ctx.accountId, orgId: ctx.orgId, createdByUserId: ctx.userId, docType: opts.docType,
+      name: 'Legacy', resetPolicy: 'NEVER', nextNumber: 327, isDefault: true,
+    } });
+    const adopted = await Promise.all([ensureDefaultSeries(opts), ensureDefaultSeries(opts)]);
+    for (const series of adopted) expect(series).toMatchObject({ id: row.id, branchId: ctx.branchId, nextNumber: 327 });
+    expect((await prisma.$transaction(tx => allocateNumber(tx, opts))).value).toBe(327);
   });
 });

@@ -15,7 +15,7 @@ describe('invoice series settings', () => {
     const setDb = vi.fn((update) => { db = typeof update === 'function' ? update(db) : update; });
     const onSaved = vi.fn();
     render(<DocNumberingPopover db={db} setDb={setDb} currentCompany={company} voucherKey="invoice" settings={{ seriesId: 'export', mode: 'auto', prefix: 'EXP-', nextNumber: 3 }} onClose={vi.fn()} onSaved={onSaved} />);
-    fireEvent.change(screen.getByLabelText('Prefix'), { target: { value: 'EX/' } });
+    fireEvent.change(screen.getByLabelText('Custom text 1'), { target: { value: 'EX/' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(db.companies[0].docSettings.numberingSeries.invoice[0].prefix).toBe('EX/');
     expect(db.companies[0].docSettings.numbering.invoice.prefix).toBe('INV-');

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -82,6 +82,7 @@ describe('the transfer', () => {
     await user.type(screen.getByLabelText('Amount'), '25000');
     await user.click(screen.getByRole('button', { name: 'Record transfer' }));
 
+    await waitFor(() => expect(latest.db.journalEntries).toHaveLength(db0.journalEntries.length + 1));
     const jv = latest.db.journalEntries.find((j) => j.voucherKind === 'contra');
     expect(jv).toBeTruthy();
     expect(jv.totalDebit).toBe(25000);
@@ -93,6 +94,21 @@ describe('the transfer', () => {
     expect(postJournalToLedger).toHaveBeenCalledTimes(1);
     expect(jv.narration).toBe('Transfer from Cash to HDFC Bank');
     expect(closed).toBe(true);
+  });
+
+  it('keeps the form open and the journal unchanged if the ledger refuses the transfer', async () => {
+    postJournalToLedger.mockResolvedValueOnce({ failed: true });
+    const user = userEvent.setup();
+    render(<Host />);
+    await pick(user, 'From account', 'Cash');
+    await pick(user, 'To account', 'HDFC Bank');
+    await user.type(screen.getByLabelText('Amount'), '25000');
+    await user.click(screen.getByRole('button', { name: 'Record transfer' }));
+
+    expect(postJournalToLedger).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('button', { name: 'Record transfer' })).toBeEnabled();
+    expect(latest.db.journalEntries).toEqual(db0.journalEntries);
+    expect(closed).toBe(false);
   });
 
   it('refuses a transfer from an account to itself, and a zero amount', async () => {

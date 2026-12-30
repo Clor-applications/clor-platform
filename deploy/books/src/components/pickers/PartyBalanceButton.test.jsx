@@ -30,3 +30,18 @@ describe('shared vendor ledger drawer', () => {
     expect(within(table).queryByText('BILL-1')).toBeNull();
   });
 });
+
+
+it('opens a complete manual journal from a party statement with its tax line retained', () => {
+  const company = { id: 1, name: 'Books' };
+  const db = { customers: [{ id: 2, companyId: 1, name: 'XYZ', accountId: 'party' }], chartOfAccounts: [{ id: 'party', companyId: 1, name: 'XYZ' }, { id: 'bank', companyId: 1, name: 'Main Bank' }, { id: 'tds', companyId: 1, name: 'TDS Receivable' }], journalEntries: [{ id: 3, companyId: 1, number: 'JV-3', date: '2026-12-09', lines: [{ accountId: 'party', credit: 100 }, { accountId: 'bank', debit: 90 }, { accountId: 'tds', debit: 10 }] }] };
+  render(<PartyBalanceButton db={db} currentCompany={company} partyId={2} kind="customer" />);
+  fireEvent.click(screen.getByRole('button', { name: 'View XYZ balance and transactions' }));
+  const drawer = screen.getByRole('dialog', { name: 'XYZ' });
+  expect(within(drawer).getByText('Main Bank')).toBeInTheDocument();
+  expect(within(drawer).queryByText('TDS Receivable')).toBeNull();
+  fireEvent.click(within(drawer).getByText('JV-3'));
+  const detail = screen.getByRole('dialog', { name: 'JV-3' });
+  expect(within(detail).getByText('Main Bank')).toBeInTheDocument();
+  expect(within(detail).getByText('TDS Receivable')).toBeInTheDocument();
+});

@@ -191,3 +191,19 @@ describe('the freeze pins a signature', () => {
     expect(filingFor(withFiling, 2, Q)).toBeNull();
   });
 });
+
+
+describe('incomplete legacy TDS records', () => {
+  it('keeps missing sections blank and reports validation errors without crashing the page', () => {
+    const legacy = { companies: [COMPANY], tdsTransactions: [
+      event({ id: 901, sectionCode: undefined, rate: 1 }),
+      event({ id: 902, sectionCode: '194C', rate: 2 }),
+      event({ id: 903, sectionCode: null, rate: 3 }),
+    ] };
+    const dataset = returnDataset(legacy, 1, Q);
+    expect(dataset.lines).toHaveLength(3);
+    expect(dataset.lines.filter(row => row.sectionCode === '')).toHaveLength(2);
+    expect(dataset.totals.tdsAmount).toBe(6000);
+    expect(quarterValidation(legacy, 1, Q).blocking.some(problem => problem.code === 'NO_SECTION')).toBe(true);
+  });
+});

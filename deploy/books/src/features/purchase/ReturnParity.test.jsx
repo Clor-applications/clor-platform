@@ -91,8 +91,8 @@ describe('the purchase return asks what the bill asks', () => {
     await user.click(screen.getByRole('button', { name: 'Return numbering settings' }));
 
     const panel = screen.getByRole('dialog');
-    await user.clear(within(panel).getByLabelText('Prefix'));
-    await user.type(within(panel).getByLabelText('Prefix'), 'PR-');
+    await user.clear(within(panel).getByLabelText('Custom text 1'));
+    await user.type(within(panel).getByLabelText('Custom text 1'), 'PR-');
     await user.clear(within(panel).getByLabelText('Starting Number'));
     await user.type(within(panel).getByLabelText('Starting Number'), '4');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));

@@ -10,7 +10,7 @@ import Popover from '../ui/Popover';
 import { createVendor, updateVendor, listVendors, toServerCustomer } from '../../api/masters';
 import { apiFetch } from '../../api/http';
 import { useServerMasters, mirrorServerRows } from '../../hooks/useServerMasters';
-import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../../utils/gst';
+import { GST_STATE_BY_CODE, getGstStateFromGstin, partyGstRegistration } from '../../utils/gst';
 import { getVendorDisplayName } from '../../utils/contacts';
 import { activePriceListOptions, mergeGstinFetch, validateParty } from '../../utils/partyMaster';
 import PopupSelect from './PopupSelect';
@@ -69,7 +69,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
         mobile: String(initialData.mobile || initialData.phone || ''),
         email: String(initialData.email || ''),
         alternatePhone: String(initialData.alternatePhone || ''),
-        gstRegistration: String(initialData.gstRegistration || 'Unregistered'),
+        gstRegistration: partyGstRegistration(initialData),
         gstin: String(initialData.gstin || ''),
         pan: String(initialData.pan || ''),
         legalName: String(initialData.legalName || ''),
@@ -581,11 +581,8 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
     const billingStateFinal = String(gstStateAuto || formData.billingAddress.state || '').trim();
 
     const codeFormat = partyCodeFormat(currentCompany, 'vendor');
-    const activeCodeBranchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '');
-    const codeBranch = (db?.branches || []).find((row) => String(row.backendBranchId || row.id) === activeCodeBranchId && String(row.companyId) === String(currentCompany.id));
-    if (isEnabled('vendorCodes') && codeFormat.includeBranchCode && !codeBranch) { notify.error('The active location is unavailable for vendor code numbering.'); return; }
     if (isEnabled('vendorCodes') && codeFormat.mode === 'manual' && !String(formData.code || '').trim()) { notify.error('Enter a vendor code.'); return; }
-    const allottedVendorCode = isEnabled('vendorCodes') ? (String(formData.code || '').trim() || (codeFormat.mode === 'manual' ? '' : nextPartyCode(db?.vendors, currentCompany, 'vendor', codeBranch?.branchCode || codeBranch?.code || ''))) : (isEdit ? String(formData.code || '').trim() : '');
+    const allottedVendorCode = isEnabled('vendorCodes') ? (String(formData.code || '').trim() || (codeFormat.mode === 'manual' ? '' : nextPartyCode(db?.vendors, currentCompany, 'vendor'))) : (isEdit ? String(formData.code || '').trim() : '');
     if (allottedVendorCode && !isValidPartyCode(allottedVendorCode)) { notify.error('Vendor code may contain letters, numbers, hyphens and underscores, with at most 10 digits.'); return; }
     if (allottedVendorCode && (db.vendors || []).some((row) => String(row.companyId) === String(currentCompany.id) && String(row.id) !== String(initialData?.id || '') && String(row.code || '').toUpperCase() === allottedVendorCode.toUpperCase())) { notify.error('Vendor code is already in use.'); return; }
     const payloadBase = {
@@ -817,7 +814,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
             setGroupCreateOpen(true);
           }}
           codesEnabled={true}
-          automaticCode={isEdit ? String(formData.code || '') : nextPartyCode(db?.vendors, currentCompany, 'vendor', (db?.branches || []).find((row) => String(row.backendBranchId || row.id) === String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '') && String(row.companyId) === String(currentCompany.id))?.branchCode || '')}
+          automaticCode={isEdit ? String(formData.code || '') : nextPartyCode(db?.vendors, currentCompany, 'vendor')}
           setDb={setDb}
           priceListOptions={priceListOptions}
           branchOptions={branchOptions}
@@ -925,14 +922,14 @@ const VendorPicker = ({
       setDb,
       collection: 'vendors',
       backendKey: 'backendPartyId',
-      syncFields: ['code'],
+      syncFields: ['code', 'gstRegistration', 'gstin'],
       serverRows: serverVendors.rows,
       companyId: currentCompany?.id,
       mapRow: (srv) => ({
         name: srv.name || '',
         code: srv.code || '',
         gstin: srv.gstin || '',
-        gstRegistration: srv.gstRegistration || 'Unregistered',
+        gstRegistration: partyGstRegistration(srv),
         state: srv.state || srv.billingState || '',
         email: srv.email || '',
         mobile: srv.phone || srv.mobile || '',

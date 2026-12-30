@@ -46,11 +46,13 @@ export const getLedgerAccounts = (includeInactive = false) => apiFetch(`${base()
  * Used when a cash/bank ledger is added to the client chart of accounts so it
  * becomes a real payment mode in receipt/payment entry.
  */
-export const createLedgerAccount = ({ code, name, accountType, controlKind, sourceKey }) =>
+export const getLedgerCodeFormat = () => apiFetch(base() + '/code-format', opts);
+
+export const createLedgerAccount = ({ code, name, accountType, controlKind, sourceKey, useLedgerSeries, unavailableCodes }) =>
   apiFetch(`${base()}/accounts`, {
     ...opts,
     method: 'POST',
-    body: { code, name, accountType, controlKind, sourceKey },
+    body: { code, name, accountType, controlKind, sourceKey, useLedgerSeries, unavailableCodes },
   });
 
 export const getDocumentPostings = async (docType, docId, { includeReversals = false } = {}) => {
@@ -66,9 +68,13 @@ export const getDocumentPostings = async (docType, docId, { includeReversals = f
 };
 
 export const getJournalEntries = (limit = 50, docType = '', offset = 0, allBranches = false) => {
+  let cursor = '', docId = '';
+  if (offset && typeof offset === 'object') ({ cursor = '', docId = '', allBranches = false, offset = 0 } = offset);
   const query = new URLSearchParams({ limit: String(limit) });
   if (docType) query.set('docType', docType);
   if (offset) query.set('offset', String(offset));
+  if (docId) query.set('docId', docId);
+  if (cursor) query.set('cursor', cursor);
   if (allBranches) query.set('allBranches', 'true');
   return apiFetch(`${base()}/entries?${query}`, opts);
 };
@@ -82,10 +88,10 @@ export const getJournalEntries = (limit = 50, docType = '', offset = 0, allBranc
  * trial balance, the P&L and the balance sheet differed by machine, and the
  * server's own books were missing entries somebody had made on purpose.
  */
-export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId, replacesEntryId, requestId, entryNo }) =>
+export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId, replacesEntryId, requestId, entryNo, seriesId, refNo, refDate }) =>
   apiFetch(`${base()}/entries`, {
     method: 'POST',
-    body: { date, journalCode, narration: narration || null, lines, replacesEntryId, requestId, entryNo },
+    body: { date, journalCode, narration: narration || null, lines, replacesEntryId, requestId, entryNo, seriesId, refNo: refNo?.trim() || null, refDate: refDate || null },
     ...opts,
     headers: {
       ...(branchId ? { 'x-branch-id': String(branchId) } : {}),

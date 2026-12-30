@@ -29,7 +29,7 @@ const COMPANY = {
   id: 1,
   name: 'Neev Steels',
   state: 'Karnataka',
-  docSettings: { numbering: { receipt: { mode: 'auto', prefix: 'RC-', nextNumber: 41 } } },
+  docSettings: { numbering: { receipt: { serverId: 'rc-series', mode: 'auto', prefix: 'RC-', nextNumber: 41 } } },
 };
 
 const db0 = {
@@ -84,14 +84,14 @@ describe('the receipt number', () => {
     expect(screen.getByRole('button', { name: /Receipt numbering settings/ })).toBeInTheDocument();
   });
 
-  it('is sent to the server rather than left for it to invent', async () => {
+  it('sends the series for atomic allocation instead of reserving a preview', async () => {
     const user = userEvent.setup();
     render(<Host />);
     await fill(user);
     await user.click(screen.getByRole('button', { name: /Record Receipt/ }));
 
     await waitFor(() => expect(createPayment).toHaveBeenCalled());
-    expect(createPayment.mock.calls[0][0]).toMatchObject({ number: 'RC-41', direction: 'RECEIPT' });
+    expect(createPayment.mock.calls[0][0]).toMatchObject({ seriesId: 'rc-series', number: undefined, direction: 'RECEIPT' });
   });
 
   /* The server stays the authority where it answers: two tabs cannot both

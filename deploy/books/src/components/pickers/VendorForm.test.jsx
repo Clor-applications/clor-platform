@@ -207,11 +207,11 @@ describe('the money fields', () => {
     const user = userEvent.setup();
     render(<VendorForm db={{ ...db, vendors: [vendor] }} setDb={() => {}} currentCompany={company} initialData={vendor} onClose={() => {}} />);
 
-    expect(screen.getByLabelText('Opening Balance')).toHaveValue(25000);
+    expect(Number(screen.getByLabelText('Opening Balance').value.replaceAll(',', ''))).toBe(25000);
     expect(screen.getByRole('radio', { name: /Cr \(Default\)/ })).toBeChecked();
 
     await user.click(screen.getByRole('tab', { name: 'Credit Details' }));
-    expect(screen.getByLabelText('Credit Limit')).toHaveValue(200000);
+    expect(screen.getByLabelText('Credit Limit')).toHaveValue('2,00,000.00');
     expect(screen.getByLabelText('Credit Period (days)')).toHaveValue(45);
   });
 

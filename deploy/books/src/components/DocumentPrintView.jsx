@@ -1,3 +1,4 @@
+import { documentTitle } from '../utils/draftDocument';
 import React, { useMemo } from 'react';
 
 import { ACCENT_OPTIONS, getDocSettings } from '../utils/docSettings';
@@ -105,7 +106,7 @@ export const DocumentPrintView = ({
               {optionOn('companyPhone') && company?.phone ? <div className="text-xs text-gray-600">Phone: {company.phone}</div> : null}
             </div>
             <div className="text-right">
-              <div className="text-3xl font-extrabold tracking-wide">{docTitle}</div>
+              <div className="text-3xl font-extrabold tracking-wide">{['creditNote', 'debitNote', 'bill'].includes(selectedTemplateKey) ? documentTitle(doc, docTitle) : docTitle}</div>
               <div className="mt-2 text-xs text-gray-600">No: {doc?.number || '-'}</div>
               <div className="text-xs text-gray-600">Date: {doc?.date || '-'}</div>
               {rows.map((r) => (

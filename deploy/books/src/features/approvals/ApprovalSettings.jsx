@@ -46,7 +46,7 @@ export default function ApprovalSettings() {
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} aria-label="Enable approval management" />
       </label>
       <label className="flex items-center justify-between gap-4 text-sm">
-        <span><strong>Allow self approval</strong><span className="block ui-muted text-xs">A creator who holds the approver role may approve their own request.</span></span>
+        <span><strong>Allow self approval</strong><span className="block ui-muted text-xs">The company owner and assigned approvers can approve their own requests. Each level still requires a decision.</span></span>
         <input type="checkbox" checked={policy.allowSelfApproval} onChange={(e) => setPolicy({ ...policy, allowSelfApproval: e.target.checked })} />
       </label>
       <label className="flex items-center justify-between gap-4 text-sm">

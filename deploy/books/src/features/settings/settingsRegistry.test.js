@@ -104,10 +104,10 @@ describe('what a person may open', () => {
     expect(visibleSettings({ can: () => true, isEnabled: () => true }).some((item) => item.key === 'dimensionSettings')).toBe(false);
   });
 
-  it('lists code numbering only under Master Data', () => {
+  it('lists Ledger codes only under Master Data', () => {
     const keys = visibleSettings({ can: () => true, isEnabled: () => true }).map((i) => i.key);
     expect(keys).not.toContain('codeNumbering');
-    expect(SETTINGS_ITEMS.map((i) => i.key)).toContain('codeNumbering');
+    expect(SETTINGS_ITEMS.find((i) => i.key === 'codeNumbering')?.title).toBe('Ledger codes');
   });
 
   it('honours permission and feature checks on direct settings links', () => {

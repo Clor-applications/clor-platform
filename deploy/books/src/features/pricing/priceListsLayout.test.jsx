@@ -54,6 +54,13 @@ describe('Price Lists, laid out like every other list', () => {
     expect(wholesale).toHaveTextContent('0 items priced');
   });
 
+  it('keeps the list compact without summary cards', () => {
+    view();
+    expect(screen.queryByRole('region', { name: /Summary/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retail' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Wholesale' })).toBeTruthy();
+  });
+
   it('keeps the status filter in the header and export behind More', () => {
     view();
     expect(screen.getByRole('button', { name: /^More$/i })).toBeTruthy();

@@ -43,6 +43,7 @@ const checkoutSchema = z.object({
      only one spelling ever reaches the books. */
   tender: z.string().transform((v) => v.trim().toUpperCase()).pipe(z.enum(POS_TENDERS)),
   date: z.string().min(1),
+  seriesId: z.string().optional(),
   number: z.string().optional(),
   customerId: z.string().optional(),
   customerName: z.string().optional(),
@@ -78,6 +79,7 @@ posCheckoutRouter.post(
           checkoutId: body.checkoutId,
           tender: body.tender,
           date: body.date,
+          seriesId: body.seriesId,
           number: body.number ?? null,
           customerId: body.customerId ?? null,
           customerName: body.customerName ?? '',

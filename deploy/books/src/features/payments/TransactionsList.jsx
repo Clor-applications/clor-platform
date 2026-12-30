@@ -1,3 +1,4 @@
+import DocumentApprovals, { ApprovalOptions, isApprovalFilter } from '../approvals/DocumentApprovals';
 import TransactionDetailPage from '../../components/TransactionDetailPage';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -335,7 +336,7 @@ export const TransactionView = ({ title, payload, actionsRef, setDb }) => {
   );
 };
 
-const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, onReverse = null, onEdit = null, onDelete = null }) => {
+const TransactionsTable = ({ title, db, rows, currentCompany, rightActions, onView, onReverse = null, onEdit = null, onDelete = null }) => {
   const isReceiptList = title === 'Receipts';
   const isCashList = isReceiptList || title === 'Payments';
   const receiptColumns = ['date', 'documentNumber', 'partyName', 'accountName', 'againstInvoice', 'amount'];
@@ -461,6 +462,18 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
     };
   }, [shown, isReceiptList]);
 
+  const approvalPicker = (
+    <select className="ui-select ui-ctl-compact w-48" value={txStatus} aria-label={title + ' filter'}
+      onChange={event => { setTxStatus(event.target.value); setPage(1); }}>
+      {TX_STATUS_TABS.map(tab => <option key={tab.value} value={tab.value}>{tab.label} ({txStatusCounts[tab.value] || 0})</option>)}
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(txStatus)) {
+    return <DocumentApprovals type={isReceiptList ? 'RECEIPT' : 'PAYMENT'} title={title} status={txStatus} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
   return (
     <DocumentListShell
       entity="transfer"
@@ -469,6 +482,7 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
       denseCards
       company={currentCompany}
       search={{
+        before: approvalPicker,
         value: search.query,
         onChange: (v) => {
           search.setQuery(v);
@@ -495,11 +509,7 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
       statusInHeader
       statusValue={txStatus}
       className={isCashList ? `receipts-list-page ${isReceiptList ? '' : 'payments-list-page'}` : ''}
-      statusCounts={txStatusCounts}
-      onStatusChange={(v) => {
-        setTxStatus(v);
-        setPage(1);
-      }}
+
     >
         {/* Eight columns in a card that stops at the page's edge, so the
             table needs somewhere to scroll. Without this wrapper the card's
@@ -724,6 +734,7 @@ export const ReceiptsTransactionsList = ({ db, setDb, currentCompany, openModal,
 
 return (
     <TransactionsTable
+      db={db}
       title="Receipts"
       rows={rows}
       currentCompany={currentCompany}
@@ -823,6 +834,7 @@ export const PaymentsTransactionsList = ({ db, setDb, currentCompany, openModal,
 
 return (
     <TransactionsTable
+      db={db}
       title="Payments"
       rows={rows}
       currentCompany={currentCompany}

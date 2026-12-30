@@ -1,4 +1,5 @@
 import PayrollJournal from '@ui/components/PayrollJournal';
+import DocumentApprovals, { ApprovalOptions, isApprovalFilter } from '../approvals/DocumentApprovals';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Plus, Receipt, Upload } from 'lucide-react';
@@ -54,6 +55,8 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
           number: entry.entryNo || '',
           date: String(entry.date || '').slice(0, 10),
           narration: entry.narration || '',
+          refNo: entry.refNo || '',
+          refDate: entry.refDate || '',
           lines,
           totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
           totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
@@ -82,6 +85,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
     return query.get('open') === 'journalEntries' && query.get('drawer') && query.get('payrollRun')
       ? { id: query.get('drawer'), runId: query.get('payrollRun') } : null;
   });
+  const [journalStatus, setJournalStatus] = useState('');
   const [selectedJournalId, setSelectedJournalId] = useState(null);
   const actionAnchorRef = useRef(null);
   const journalEntries = jvFilters.applyFilters(jvSearch.filtered.filter((r) => jvPeriod.inRange(r?.date)), {
@@ -187,6 +191,18 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   }} />;
   if (selectedJournal) return <JournalEntryDetail entry={selectedJournal} db={db} company={currentCompany} onBack={() => setSelectedJournalId(null)} />;
 
+  const approvalPicker = (
+    <select className="ui-select ui-ctl-compact w-48" value={journalStatus} aria-label="Journal status"
+      onChange={event => setJournalStatus(event.target.value)}>
+      <option value="">All</option>
+      <ApprovalOptions />
+    </select>
+  );
+  if (isApprovalFilter(journalStatus)) {
+    return <DocumentApprovals type="JOURNAL" title="Manual Journals" status={journalStatus} picker={approvalPicker}
+      db={db} currentCompany={currentCompany} />;
+  }
+
   return (
     <DocumentListShell
       entity="journal"
@@ -197,6 +213,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
       className="journal-list-page"
       company={currentCompany}
       search={{
+        before: approvalPicker,
         value: jvSearch.query,
         onChange: jvSearch.setQuery,
         placeholder: 'Search journal entries…',

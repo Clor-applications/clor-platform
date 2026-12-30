@@ -127,12 +127,14 @@ async function auditScope(req: Request, selected?: string) {
 }
 const noBranch = { error: 'This activity report is no longer available with your branch access. Choose an available branch.', code: 'AUDIT_BRANCH_DENIED' };
 
-auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
+auditRouter.get(['/orgs/:orgId/audit', '/orgs/:orgId/document-activities'], AUDIT_VIEW, async (req, res) => {
   if (String(req.params.orgId) !== req.tenant!.orgId) {
     return otherCompany(res);
   }
   const { accountId, orgId } = req.tenant!;
-  const q = querySchema.parse(req.query);
+  const isDocumentActivity = req.path.endsWith('/document-activities');
+  const q = querySchema.parse(isDocumentActivity ? { ...req.query, documentOnly: 'true' } : req.query);
+  if (isDocumentActivity && (!q.entity || !q.entityId)) return res.status(400).json({ error: 'Choose a document.' });
   const scope = await auditScope(req, q.branchId);
   if (!scope) return res.status(403).json(noBranch);
   if (q.report === 'export' && !scope.canExport) return res.status(403).json({ error: 'Export requires permission for every selected branch.', code: 'AUDIT_EXPORT_DENIED' });

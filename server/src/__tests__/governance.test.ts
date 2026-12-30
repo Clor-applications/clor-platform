@@ -335,6 +335,15 @@ describe('approval thresholds', () => {
     });
     expect(before).toHaveLength(0);
 
+    const filtered = (token: string, type = 'INVOICE') => request(app)
+      .get('/api/orgs/' + org.orgId + '/approvals?scope=mine&status=PENDING&docType=' + type)
+      .set(auth(ctxFor(token, org))).expect(200);
+    const queue = (await filtered(approver.token)).body.requests;
+    expect(queue).toHaveLength(1);
+    expect(queue[0].document).toMatchObject({ id: big.body.invoice.id, items: big.body.invoice.items, total: 80000 });
+    expect((await filtered(approver.token, 'BILL')).body.requests).toHaveLength(0);
+    expect((await filtered(raiser.token)).body.requests).toHaveLength(0);
+
     const pending = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=requested`).set(auth(ctxFor(raiser.token, org))).expect(200);
     const reqId = pending.body.requests.find((r: any) => r.docId === big.body.invoice.id).id;
 
@@ -351,6 +360,7 @@ describe('approval thresholds', () => {
       .send({ approve: true, comment: 'Checked' })
       .expect(200);
     expect(decided.body.posted).toBe(true);
+    expect((await filtered(approver.token)).body.requests).toHaveLength(0);
 
     const after = await prisma.journalEntry.findMany({
       where: { orgId: org.orgId, sourceDocType: 'INVOICE', sourceDocId: big.body.invoice.id, status: 'POSTED' },
@@ -392,6 +402,57 @@ describe('approval thresholds', () => {
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     const posted = await prisma.journalEntry.findMany({ where: { orgId: org.orgId, sourceDocType: 'INVOICE', sourceDocId: big.body.invoice.id, status: 'POSTED' } });
     expect(posted).toHaveLength(1);
+  });
+
+  it('keeps a held quotation out of the register until an assigned reviewer releases it', async () => {
+    const org = await makeOwner();
+    const base = '/api/orgs/' + org.orgId;
+    const roleId = await makeRole('Quotation reviewer', ['SALES::Invoices::VIEW'], undefined, org);
+    const reviewer = await makeUser(org);
+    const headers = auth(ctxFor(reviewer.token, org));
+    await request(app).post(base + '/users/' + reviewer.id + '/roles').set(auth(org)).send({ roleId, branchId: null }).expect(201);
+    await request(app).post(base + '/approval-rules').set(auth(org))
+      .send({ docType: 'QUOTE', name: 'Check quotation', minAmount: 1, approverRoleId: roleId }).expect(201);
+    const created = await request(app).post(base + '/estimates').set(auth(org))
+      .send({ date: '2026-08-18', partyName: 'Customer', subtotal: 900, total: 900 }).expect(201);
+    const { id, number } = created.body.document;
+    expect(created.body.document.status).toBe('Pending Approval');
+    const list = async () => (await request(app).get(base + '/estimates').set(auth(org)).expect(200)).body.documents;
+    expect(await list()).toHaveLength(0);
+    await request(app).patch(base + '/estimates/' + id).set(auth(org)).send({ status: 'Converted' }).expect(409);
+    await request(app).delete(base + '/estimates/' + id).set(auth(org)).expect(409);
+    const queue = await request(app).get(base + '/approvals?docType=QUOTE&scope=mine').set(headers).expect(200);
+    const row = queue.body.requests[0];
+    expect(row.document).toMatchObject({ id, number, total: 900 });
+    await request(app).post(base + '/approvals/' + row.id + '/decide').set(headers).send({ approve: true }).expect(200);
+    expect(await list()).toMatchObject([{ id, number, status: 'Draft' }]);
+  });
+
+  it.each(['PAYMENT', 'RECEIPT'])('reviews a held %s and posts it just once across a retry', async (direction) => {
+    const org = await makeOwner();
+    const base = '/api/orgs/' + org.orgId;
+    const role = await makeRole('Payment approver', ['SALES::Invoices::VIEW'], undefined, org);
+    const reviewer = await makeUser(org);
+    const headers = auth(ctxFor(reviewer.token, org));
+    await request(app).post(base + '/users/' + reviewer.id + '/roles').set(auth(org)).send({ roleId: role, branchId: null }).expect(201);
+    await request(app).post(base + '/approval-rules').set(auth(org))
+      .send({ docType: direction, name: 'Review', minAmount: 1, approverRoleId: role }).expect(201);
+    const cash = await request(app).post(base + '/ledger/accounts').set(auth(org))
+      .send({ name: 'Shop cash', accountType: 'ASSET', controlKind: 'CASH' }).expect(201);
+    const held = await request(app).post(base + '/payments').set(auth(org)).send({
+      direction, date: '2026-08-17', partyType: direction === 'PAYMENT' ? 'VENDOR' : 'CUSTOMER', partyName: 'Supplier',
+      ledgerAccountId: cash.body.account.id, amount: 1200,
+    }).expect(202);
+    const queue = await request(app).get(base + '/approvals?docType=' + direction + '&scope=mine').set(headers).expect(200);
+    const row = queue.body.requests[0];
+    expect(row.document).toMatchObject({ partyName: 'Supplier', amount: 1200 });
+    const where = { orgId: org.orgId, sourceDocType: direction, sourceDocId: held.body.docId };
+    expect(await prisma.journalEntry.count({ where })).toBe(0);
+    const url = base + '/approvals/' + row.id;
+    await request(app).post(url + '/decide').set(headers).send({ approve: true }).expect(200);
+    await request(app).post(url + '/retry-post').set(headers).send({}).expect(200);
+    expect(await prisma.payment.count({ where: { orgId: org.orgId, id: held.body.docId } })).toBe(1);
+    expect(await prisma.journalEntry.count({ where })).toBe(1);
   });
 
   it('blocks submission when no active approver can take the first level', async () => {
@@ -442,6 +503,50 @@ describe('approval thresholds', () => {
     const approvalId = ownRequests.body.requests.find((r: any) => r.docId === res.body.invoice.id).id;
     await request(app).post(`/api/orgs/${org.orgId}/approvals/${approvalId}/decide`)
       .set(auth(ctxFor(user.token, org))).send({ approve: true }).expect(403);
+  });
+
+  it('allows the company owner to review their own existing requests only while self-approval is enabled', async () => {
+    const org = await makeOwner();
+    const base = '/api/orgs/' + org.orgId;
+    const accountant = await makeRole('Invoice reviewer', ['SALES::Invoices::VIEW'], undefined, org);
+    const sales = await makeRole('Sales creator', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], invoiceIssueLevel, org);
+    const reviewer = await makeUser(org);
+    const creator = await makeUser(org);
+    for (const [id, roleId] of [[reviewer.id, accountant], [creator.id, sales]]) {
+      await request(app).post(base + '/users/' + id + '/roles').set(auth(org)).send({ roleId, branchId: null }).expect(201);
+    }
+    await request(app).post(base + '/approval-rules').set(auth(org))
+      .send({ docType: 'INVOICE', name: 'Sales', minAmount: 1, approverRoleId: accountant }).expect(201);
+    const queue = async (scope: string, ctx = org) => (await request(app)
+      .get(base + '/approvals?status=PENDING&docType=INVOICE&scope=' + scope).set(auth(ctx)).expect(200)).body.requests;
+    const create = (ctx: Ctx) => request(app).post(base + '/invoices').set(auth(ctx))
+      .send(invoiceBody({ subtotal: 500, total: 500 })).expect(201);
+    const setPolicy = (enabled: boolean) => request(app).put(base + '/approval-settings').set(auth(org))
+      .send({ allowSelfApproval: enabled, requireApprovalRemarks: true }).expect(200);
+    const submit = (id: string, ctx = org, comment = 'Reviewed') => request(app)
+      .post(base + '/approvals/' + id + '/decide').set(auth(ctx)).send({ approve: true, comment });
+    const invoice = await create(org);
+    const [own] = await queue('requested');
+    expect(own.canReview).toBe(false);
+    await submit(own.id).expect(403);
+    await setPolicy(true);
+    expect(await queue('mine')).toMatchObject([{ id: own.id, canReview: true, requireApprovalRemarks: true }]);
+    expect((await queue('requested'))[0].canReview).toBe(true);
+    await submit(own.id, org, '').expect(400);
+    const other = ctxFor(creator.token, org);
+    await create(other);
+    const [theirs] = await queue('requested', other);
+    expect(theirs.canReview).toBe(false);
+    await submit(theirs.id, other).expect(403);
+    await submit(theirs.id).expect(403);
+    await setPolicy(false);
+    expect(await queue('mine')).toHaveLength(0);
+    await submit(own.id).expect(403);
+    await setPolicy(true);
+    await submit(own.id).expect(200);
+    await submit(own.id).expect(409);
+    expect(await prisma.journalEntry.count({ where: { orgId: org.orgId, sourceDocId: invoice.body.invoice.id } })).toBe(1);
+    expect(await queue('mine')).toHaveLength(0);
   });
 
   it('moves through two approval levels and posts only after the final decision', async () => {
@@ -612,5 +717,30 @@ describe('user permissions (document restrictions)', () => {
     const V1 = await party('vendors', 'Vend');
     await request(app).post(url).set(auth(owner)).send({ entityType: 'VENDOR', entityId: V1 }).expect(201);
     await request(app).post(url).set(auth(owner)).send({ entityType: 'VENDOR', entityId: V1 }).expect(409);
+  });
+});
+
+
+describe('journal reference approval persistence', () => {
+  it('keeps references from submission through approval and journal reload', async () => {
+    const org = await makeOwner();
+    const role = await makeRole('Journal reference approver', ['ACCOUNTING::Ledger::VIEW'], undefined, org);
+    const approver = await makeUser(org);
+    await request(app).post(`/api/orgs/${org.orgId}/users/${approver.id}/roles`).set(auth(org)).send({ roleId: role, branchId: null }).expect(201);
+    await request(app).post(`/api/orgs/${org.orgId}/approval-rules`).set(auth(org))
+      .send({ docType: 'JOURNAL', name: 'Journal references', minAmount: 1, approverRoleId: role }).expect(201);
+    const accounts = await request(app).get(`/api/orgs/${org.orgId}/ledger/accounts`).set(auth(org)).expect(200);
+    const ar = accounts.body.accounts.find((row: any) => row.controlKind === 'AR');
+    const sales = accounts.body.accounts.find((row: any) => row.controlKind === 'SALES');
+    const created = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send({
+      date: '2026-08-16', journalCode: 'JV', refNo: 'APPROVAL-REF-42', refDate: '2026-08-10',
+      lines: [{ ledgerAccountId: ar.id, debit: 50 }, { ledgerAccountId: sales.id, credit: 50 }],
+    }).expect(202);
+    const assigned = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=mine`).set(auth(ctxFor(approver.token, org))).expect(200);
+    const pending = assigned.body.requests.find((row: any) => row.docId === created.body.docId);
+    expect(pending.document).toMatchObject({ refNo: 'APPROVAL-REF-42', refDate: '2026-08-10' });
+    await request(app).post(`/api/orgs/${org.orgId}/approvals/${pending.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: true }).expect(200);
+    const posted = await prisma.journalEntry.findFirst({ where: { orgId: org.orgId, sourceDocId: created.body.docId } });
+    expect(posted).toMatchObject({ refNo: 'APPROVAL-REF-42', refDate: '2026-08-10', entryNo: created.body.number });
   });
 });

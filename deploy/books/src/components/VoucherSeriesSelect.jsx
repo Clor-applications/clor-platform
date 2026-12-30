@@ -1,17 +1,18 @@
-import { getNumberingVoucherDef, getVoucherSeries, nextFreeVoucherNumber } from '../utils/docSettings';
+import { useLocationSeries } from '../api/locationSeries';
+import { getActiveVoucherSeries, selectVoucherSeries, getNumberingDocuments, getNumberingVoucherDef, getVoucherSeries, nextFreeVoucherNumber } from '../utils/docSettings';
 
 export default function VoucherSeriesSelect({ db, setDb, currentCompany, voucherKey, branchId = null, onNumberChange, onSelect, className = '' }) {
+  useLocationSeries(currentCompany?.id, setDb, branchId, voucherKey);
   if (!db || !setDb || !currentCompany || !voucherKey) return null;
-  const choices = getVoucherSeries(currentCompany, voucherKey).filter((series) => series.isActive);
+  const choices = getVoucherSeries(currentCompany, voucherKey, branchId).filter((series) => series.isActive);
   if (!choices.length) return null;
-  const activeId = currentCompany.docSettings?.activeNumberingSeries?.[voucherKey];
+  const activeId = getActiveVoucherSeries(currentCompany, voucherKey, branchId).id;
   const selectedId = choices.some((series) => series.id === activeId) ? activeId : choices[0].id;
   const choose = (seriesId) => {
-    const company = { ...currentCompany, docSettings: { ...(currentCompany.docSettings || {}), activeNumberingSeries: { ...(currentCompany.docSettings?.activeNumberingSeries || {}), [voucherKey]: seriesId } } };
-    const listKey = getNumberingVoucherDef(voucherKey)?.listKey;
-    const takenNumbers = listKey ? (db[listKey] || []).filter((document) => document.companyId === currentCompany.id).map((document) => String(document.number || '').trim()) : [];
+    const company = selectVoucherSeries(currentCompany, voucherKey, seriesId, branchId);
+    const takenNumbers = getNumberingDocuments(db, currentCompany.id, voucherKey).map((document) => String(document.number || '').trim());
     const nextNumber = nextFreeVoucherNumber({ db, company, voucherKey, branchId, takenNumbers });
-    setDb((old) => ({ ...old, companies: old.companies.map((item) => item.id === currentCompany.id ? { ...item, docSettings: { ...(item.docSettings || {}), activeNumberingSeries: { ...(item.docSettings?.activeNumberingSeries || {}), [voucherKey]: seriesId } } } : item) }));
+    setDb((old) => ({ ...old, companies: old.companies.map((item) => item.id === currentCompany.id ? selectVoucherSeries(item, voucherKey, seriesId, branchId) : item) }));
     onNumberChange?.(nextNumber);
     onSelect?.(seriesId);
   };

@@ -427,7 +427,7 @@ export default function TdsModule({ db, setDb = null, currentCompany, onBack = n
                     <td className="ui-mono">{c.number || '—'}</td>
                     <td className="ui-mono">{c.tan || '—'}</td>
                     <td>{c.taxYear || '—'}</td>
-                    <td>{c.paymentDate || '—'}</td>
+                    <td>{formatDateIn(c.paymentDate, currentCompany) || '—'}</td>
                     <td className="truncate">{[c.bankName, c.bsrCode].filter(Boolean).join(' · ') || '—'}</td>
                     <td className="ui-money">{formatMoney(c.taxAmount, currentCompany)}</td>
                     <td className="ui-money">{formatMoney(c.interest, currentCompany)}</td>

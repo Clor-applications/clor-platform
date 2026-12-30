@@ -1,13 +1,32 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AddressFields from './AddressFields';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { TableSkeleton } from '../../components/ui/Primitives';
+import { PageHeader, TableSkeleton } from '../../components/ui/Primitives';
 import { exportRows } from '../../components/ListToolbar';
 import { confirmDialog, notify } from '../../components/ui/notify';
 import { listBranches, listWarehouses, createWarehouse, updateWarehouse, deleteWarehouse } from '../../api/admin';
 import PopupSelect from '../../components/pickers/PopupSelect';
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../../utils/gst';
-import Popover from '../../components/ui/Popover';
-import { Download, MoreVertical, Pencil, Plus, Power, Search, Trash2 } from 'lucide-react';
+import { useLocationRowMenu } from './useLocationRowMenu';
+import { Download, Plus, Search } from 'lucide-react';
+
+function warehouseValues(w, companyGstEnabled = false) {
+  return {
+    branchId: String(w.branchId || ''),
+    code: String(w.code || ''),
+    name: String(w.name || '').trim(),
+    addressLine1: String(w.addressLine1 || ''),
+    addressLine2: String(w.addressLine2 || ''),
+    city: String(w.city || ''),
+    state: String(w.state || ''),
+    country: String(w.country || 'India'),
+    gstRegistrationType: companyGstEnabled && String(w.gstRegistrationType || '') === 'UNREGISTERED' ? 'REGULAR' : String(w.gstRegistrationType || 'UNREGISTERED'),
+    gstin: String(w.gstin || ''),
+    contactPerson: String(w.contactPerson || ''),
+    phone: String(w.phone || ''),
+    email: String(w.email || ''),
+  };
+}
 
 export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChanged }) {
   const [headerHost, setHeaderHost] = useState(null);
@@ -19,9 +38,6 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [openMenuForWarehouseId, setOpenMenuForWarehouseId] = useState(null);
-  /** The trigger the open menu hangs from; only one row's menu is open. */
-  const menuAnchorRef = useRef(null);
   const [viewWarehouseId, setViewWarehouseId] = useState(null);
   const [editingWarehouseId, setEditingWarehouseId] = useState(null);
   const [editSaving, setEditSaving] = useState(false);
@@ -68,7 +84,6 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
     return Object.keys(GST_STATE_BY_CODE || {})
       .sort()
       .map((code) => ({
-        code,
         value: String(GST_STATE_BY_CODE[code] || '').trim(),
         label: String(GST_STATE_BY_CODE[code] || '').trim(),
       }))
@@ -148,7 +163,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
         return;
       }
       if (branchLookup.get(selectedBranchId)?.branchType === 'SERVICE') {
-        setError('Service locations cannot have warehouses. Select a Trading or Both location.');
+        setError('Service locations cannot have warehouses. Select a Trade or Service & Trade location.');
         return;
       }
 
@@ -213,7 +228,6 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
   const openView = (warehouseId) => {
     setViewWarehouseId(String(warehouseId));
     setEditingWarehouseId(null);
-    setOpenMenuForWarehouseId(null);
   };
 
   const closeDetails = () => {
@@ -224,22 +238,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
   const beginEdit = (w) => {
     setEditingWarehouseId(String(w.id));
     setViewWarehouseId(String(w.id));
-    setEditForm({
-      branchId: String(w.branchId || ''),
-      code: String(w.code || ''),
-      name: String(w.name || '').trim(),
-      addressLine1: String(w.addressLine1 || ''),
-      addressLine2: String(w.addressLine2 || ''),
-      city: String(w.city || ''),
-      state: String(w.state || ''),
-      country: String(w.country || 'India'),
-      gstRegistrationType: companyGstEnabled && String(w.gstRegistrationType || '') === 'UNREGISTERED' ? 'REGULAR' : String(w.gstRegistrationType || 'UNREGISTERED'),
-      gstin: String(w.gstin || ''),
-      contactPerson: String(w.contactPerson || ''),
-      phone: String(w.phone || ''),
-      email: String(w.email || ''),
-    });
-    setOpenMenuForWarehouseId(null);
+    setEditForm(warehouseValues(w, companyGstEnabled));
     setError('');
   };
 
@@ -266,7 +265,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
       };
 
       if (!payload.branchId) throw new Error('Location is required');
-      if (branchLookup.get(payload.branchId)?.branchType === 'SERVICE' && payload.branchId !== String(selectedWarehouse?.branchId || '')) throw new Error('Service locations cannot have warehouses. Select a Trading or Both location.');
+      if (branchLookup.get(payload.branchId)?.branchType === 'SERVICE' && payload.branchId !== String(selectedWarehouse?.branchId || '')) throw new Error('Service locations cannot have warehouses. Select a Trade or Service & Trade location.');
       if (!payload.code) throw new Error('Warehouse code is required');
       if (!payload.name) throw new Error('Warehouse name is required');
       if ((companyGstEnabled || payload.gstRegistrationType !== 'UNREGISTERED') && !payload.gstin) {
@@ -304,7 +303,6 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
   };
 
   const toggleWarehouseStatus = async (warehouse) => {
-    setOpenMenuForWarehouseId(null);
     setError('');
     try {
       const res = await updateWarehouse(orgId, warehouse.id, { isActive: warehouse.isActive === false });
@@ -339,11 +337,18 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
     return warehouses.find((w) => String(w.id) === String(viewWarehouseId)) || null;
   }, [warehouses, viewWarehouseId]);
 
+  const viewing = !editingWarehouseId;
+  const record = selectedWarehouse && viewing ? warehouseValues(selectedWarehouse) : editForm;
+  const update = (key, value) => {
+    const state = key === 'gstin' && getGstStateFromGstin(value.trim());
+    setEditForm(previous => ({ ...previous, [key]: value, ...(state ? { state } : {}) }));
+    setError('');
+  };
+  const change = key => event => update(key, event.target.value);
+  const rowActions = useLocationRowMenu(openView, beginEdit, toggleWarehouseStatus, removeWarehouse);
   const toolbar = (
-      <div className="branch-list-toolbar flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[rgb(var(--heading-bg))] px-3 py-2">
-        <div><div className="ui-t-sec">Warehouses</div><div className="ui-caption">{filteredWarehouses.length} {filteredWarehouses.length === 1 ? 'warehouse' : 'warehouses'}</div></div>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
-          <div className="relative w-full max-w-xs">
+    <PageHeader title="Warehouses" actions={<>
+          <div className="relative w-64 max-w-full">
             <Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 ui-muted" aria-hidden="true" />
             <input
               value={search}
@@ -374,214 +379,70 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
           <button type="button" onClick={() => { setShowForm((value) => !value); closeDetails(); }} className="ui-btn ui-btn-primary ui-btn-sm">
             <Plus size={14} /> Create Warehouse
           </button>
-        </div>
-      </div>
+    </>} />
   );
 
   return (
     <div className="settings-warehouses settings-branches space-y-3">
       {headerHost ? createPortal(toolbar, headerHost) : toolbar}
 
-      {error && <div className="text-sm text-[rgb(var(--neg))] bg-[rgb(var(--neg-soft))] border border-[rgb(var(--neg)/0.35)] rounded-lg p-3">{error}</div>}
+      {error && !editingWarehouseId && <div className="text-sm text-[rgb(var(--neg))] bg-[rgb(var(--neg-soft))] border border-[rgb(var(--neg)/0.35)] rounded-lg p-3">{error}</div>}
 
       {selectedWarehouse || showForm ? <button type="button" className="settings-drawer-backdrop" aria-label="Close warehouse drawer" onClick={() => { setShowForm(false); closeDetails(); }} /> : null}
 
-      {selectedWarehouse ? (
-        <div className="settings-side-drawer branch-detail-card space-y-3">
-          <div className="settings-drawer-heading flex items-center justify-between">
-            <div>
-              <div className="ui-t-sec">{editingWarehouseId ? 'Edit Warehouse' : 'Warehouse Details'}</div>
-              <div className="ui-caption">{selectedWarehouse.name || ''}</div>
-            </div>
-            <div className="flex gap-2">
-              {editingWarehouseId ? null : (
-                <button
-                  type="button"
-                  onClick={() => beginEdit(selectedWarehouse)}
-                  className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken"
-                >
-                  Edit
-                </button>
-              )}
-              <button type="button" onClick={closeDetails} className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken">
-                Close
+      {selectedWarehouse && (
+        <form onSubmit={saveEdit} className="settings-side-drawer branch-create-form branch-editor-form location-form">
+          <div className="settings-drawer-heading flex items-center justify-between gap-2">
+            <h2 className="ui-t-sec">{viewing ? 'Warehouse Details' : 'Edit Warehouse'}</h2>
+            <span className={selectedWarehouse.isActive === false ? 'ui-pill ui-pill-neutral' : 'ui-pill ui-pill-pos'}>
+              {selectedWarehouse.isActive === false ? 'Inactive' : 'Active'}
+            </span>
+            {viewing ? <div key="view" className="flex items-center gap-2">
+              <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={closeDetails}>Close</button>
+              <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => beginEdit(selectedWarehouse)}>Edit</button>
+            </div> : <div key="edit" className="flex items-center gap-2">
+              <button type="button" disabled={editSaving} className="ui-btn ui-btn-secondary ui-btn-sm"
+                onClick={() => { setError(''); setEditingWarehouseId(null); }}>Cancel</button>
+              <button type="submit" disabled={editSaving} className="ui-btn ui-btn-primary ui-btn-sm">
+                {editSaving ? 'Saving…' : 'Save Changes'}
               </button>
-            </div>
+            </div>}
           </div>
-
-          {editingWarehouseId ? (
-            <form onSubmit={saveEdit} className="branch-editor-form space-y-3">
-              <div className="branch-editor-section grid grid-cols-12 gap-3">
-                <div className="col-span-12 sm:col-span-6">
-                  <label className="ui-label">Warehouse Code</label>
-                  <input className="ui-input w-full ui-mono" value={editForm.code} onChange={(e) => setEditForm((p) => ({ ...p, code: e.target.value }))} required maxLength={20} />
-                </div>
-                <div className="col-span-12 sm:col-span-6">
-                  <label className="ui-label" htmlFor="edit-warehouse-branch">Location *</label>
-                  <select id="edit-warehouse-branch" className="ui-select w-full" value={editForm.branchId || ''} onChange={(e) => { setEditForm((p) => ({ ...p, branchId: e.target.value })); setError(''); }} required>
-                    <option value="">Select location</option>
-                    {branchOptions.map((option) => <option key={option.value} value={option.value} disabled={option.branchType === 'SERVICE'}>{option.code ? `${option.code} - ` : ''}{option.label}{option.branchType === 'SERVICE' ? ' (Service location)' : ''}</option>)}
-                  </select>
-                </div>
-                <div className="col-span-12">
-                  <label className="ui-label">Warehouse Name *</label>
-                  <input className="ui-input w-full" value={editForm.name} onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))} required />
-                </div>
-              </div>
-
-              <div className="branch-editor-section grid grid-cols-2 gap-3">
-                <div className="branch-editor-section-title col-span-2">Address</div>
-                <div>
-                  <label className="ui-label">Address Line 1</label>
-                  <input className="ui-input w-full" value={editForm.addressLine1} onChange={(e) => setEditForm((p) => ({ ...p, addressLine1: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="ui-label">Address Line 2</label>
-                  <input className="ui-input w-full" value={editForm.addressLine2} onChange={(e) => setEditForm((p) => ({ ...p, addressLine2: e.target.value }))} />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="ui-label">City</label>
-                  <input className="ui-input w-full" value={editForm.city} onChange={(e) => setEditForm((p) => ({ ...p, city: e.target.value }))} />
-                </div>
-                <div>
-                  <PopupSelect
-                    label="State"
-                    value={editForm.state}
-                    onChange={(v) => {
-                      setEditForm((p) => ({ ...p, state: v }));
-                      setError('');
-                    }}
-                    options={stateOptions}
-                    placeholder="Select state"
-                  />
-                </div>
-                <div>
-                  <label className="ui-label">Country</label>
-                  <input className="ui-input w-full" value={editForm.country} onChange={(e) => setEditForm((p) => ({ ...p, country: e.target.value }))} />
-                </div>
-              </div>
-
-              <div className="branch-editor-section grid grid-cols-2 gap-3">
-                <div className="branch-editor-section-title col-span-2">GST Details</div>
-                <div>
-                  <label className="ui-label">GST Registration</label>
-                  <select className="ui-select w-full ui-surface" value={editForm.gstRegistrationType} onChange={(e) => setEditForm((p) => ({ ...p, gstRegistrationType: e.target.value }))}>
-                    {!companyGstEnabled ? <option value="UNREGISTERED">Unregistered</option> : null}
-                    <option value="REGULAR">Regular</option>
-                    <option value="COMPOSITION">Composition</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="ui-label">GSTIN</label>
-                  <input
-                    className="ui-input w-full"
-                    value={editForm.gstin}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      const maybeState = getGstStateFromGstin(String(next || '').trim());
-                      setEditForm((p) => ({ ...p, gstin: next, state: maybeState ? maybeState : p.state }));
-                      setError('');
-                    }}
-                    placeholder="15 characters"
-                  />
-                </div>
-              </div>
-
-              <div className="branch-editor-section grid grid-cols-3 gap-3">
-                <div className="branch-editor-section-title col-span-3">Contact</div>
-                <div>
-                  <label className="ui-label">Contact Person</label>
-                  <input className="ui-input w-full" value={editForm.contactPerson} onChange={(e) => setEditForm((p) => ({ ...p, contactPerson: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="ui-label">Phone</label>
-                  <input className="ui-input w-full" value={editForm.phone} onChange={(e) => setEditForm((p) => ({ ...p, phone: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="ui-label">Email</label>
-                  <input type="email" className="ui-input w-full" value={editForm.email} onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setEditingWarehouseId(null)} className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken">
-                  Cancel
-                </button>
-                <button type="submit" disabled={editSaving} className="px-4 py-2 rounded-lg ui-btn ui-btn-primary disabled:opacity-50">
-                  {editSaving ? 'Saving…' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="grid grid-cols-12 gap-4 text-sm">
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Warehouse Code</div>
-                <div className="ui-detail-value ui-detail-mono">{selectedWarehouse.code || ''}</div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Warehouse Name</div>
-                <div className="ui-detail-value">{selectedWarehouse.name || ''}</div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Location</div>
-                <div className="ui-detail-value">
-                  {(() => {
-                    const b = branchLookup.get(String(selectedWarehouse.branchId || ''));
-                    return (b && (b.branchName || b.name)) ? String(b.branchName || b.name) : '—';
-                  })()}
-                </div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">GST Registration</div>
-                <div className="ui-detail-value">{selectedWarehouse.gstRegistrationType || 'UNREGISTERED'}</div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">GSTIN</div>
-                <div className="ui-detail-value">{selectedWarehouse.gstin || '—'}</div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Status</div>
-                <div className="ui-detail-value">{selectedWarehouse.isActive !== false ? 'Active' : 'Inactive'}</div>
-              </div>
-
-              <div className="col-span-12 branch-editor-section grid grid-cols-2 gap-3">
-                <div className="branch-editor-section-title col-span-2">Address</div>
-              <div>
-                <div className="ui-detail-label">Address</div>
-                <div className="ui-detail-value">
-                  {[selectedWarehouse.addressLine1, selectedWarehouse.addressLine2].filter(Boolean).join(', ') || '—'}
-                </div>
-              </div>
-              <div>
-                <div className="ui-detail-label">Location</div>
-                <div className="ui-detail-value">
-                  {[selectedWarehouse.city, selectedWarehouse.state, selectedWarehouse.country].filter(Boolean).join(', ') || '—'}
-                </div>
-              </div>
-              </div>
-
-              <div className="col-span-12 branch-editor-section grid grid-cols-3 gap-3">
-                <div className="branch-editor-section-title col-span-3">Contact</div>
-              <div>
-                <div className="ui-detail-label">Contact Person</div>
-                <div className="ui-detail-value">{selectedWarehouse.contactPerson || '—'}</div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Phone</div>
-                <div className="ui-detail-value">{selectedWarehouse.phone || '—'}</div>
-              </div>
-              <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Email</div>
-                <div className="ui-detail-value">{selectedWarehouse.email || '—'}</div>
-              </div>
-              </div>
+          {editingWarehouseId && error && <div role="alert" className="ui-caption text-[rgb(var(--neg))]">{error}</div>}
+          <fieldset className="location-body" disabled={viewing}>
+            <div className="location-fields warehouse-identity">
+              <label className="ui-label">Code *<input className="ui-input w-full" value={record.code} onChange={change('code')} required maxLength={20} /></label>
+              <label className="ui-label">Warehouse Name *<input className="ui-input w-full" value={record.name} onChange={change('name')} required /></label>
             </div>
-          )}
-        </div>
-      ) : null}
+            <label className="ui-label">Location *
+              <select id="edit-warehouse-branch" className="ui-select w-full" value={record.branchId} onChange={change('branchId')} required>
+                <option value="">Select location</option>
+                {branchOptions.map(option => <option key={option.value} value={option.value} disabled={option.branchType === 'SERVICE'}>
+                  {option.code ? option.code + ' - ' : ''}{option.label}{option.branchType === 'SERVICE' ? ' (Service location)' : ''}
+                </option>)}
+              </select>
+            </label>
+            <div className="branch-editor-section-title">Address</div>
+            <AddressFields address={record} update={update} stateOptions={stateOptions} required={false} disabled={viewing} />
+            <div className="branch-editor-section-title">GST &amp; Contact</div>
+            <div className="location-fields">
+              <label className="ui-label">GST Registration
+                <select className="ui-select w-full" value={record.gstRegistrationType} onChange={change('gstRegistrationType')}>
+                  {(!companyGstEnabled || viewing) && <option value="UNREGISTERED">Unregistered</option>}
+                  <option value="REGULAR">Regular</option>
+                  <option value="COMPOSITION">Composition</option>
+                </select>
+              </label>
+              <label className="ui-label">GSTIN<input className="ui-input w-full" value={record.gstin} onChange={change('gstin')} placeholder="15-char GSTIN" /></label>
+            </div>
+            <div className="location-fields">
+              <label className="ui-label">Contact Person<input className="ui-input w-full" value={record.contactPerson} onChange={change('contactPerson')} /></label>
+              <label className="ui-label">Phone<input type="tel" className="ui-input w-full" value={record.phone} onChange={change('phone')} /></label>
+              <label className="ui-label">Email<input type="email" className="ui-input w-full" value={record.email} onChange={change('email')} /></label>
+            </div>
+          </fieldset>
+        </form>
+      )}
 
       {showForm && (
         <form onSubmit={onSubmit} className="settings-side-drawer branch-create-form branch-editor-form space-y-3">
@@ -694,76 +555,45 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
         ) : filteredWarehouses.length === 0 ? (
           <div className="px-6 py-10 text-center ui-muted">No warehouses found.</div>
         ) : (
-          <table className="branch-table ui-table w-full table-fixed ui-settled">
-            <colgroup><col style={{ width: '14%' }} /><col style={{ width: '21%' }} /><col style={{ width: '17%' }} /><col style={{ width: '14%' }} /><col style={{ width: '17%' }} /><col style={{ width: '9%' }} /><col style={{ width: '8%' }} /></colgroup>
+          <table className="branch-table ui-table w-full ui-settled">
+            <colgroup>
+              <col style={{ width: '16%' }} />
+              <col />
+              <col style={{ width: '22%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '6rem' }} />
+            </colgroup>
             <thead className="ui-sunken border-b">
               <tr>
                 <th className="ui-th">Warehouse Code</th>
                 <th className="ui-th">Warehouse Name</th>
                 <th className="ui-th">Location</th>
-                <th className="ui-th">Location</th>
-                <th className="ui-th">GSTN</th>
+                <th className="ui-th">GSTIN</th>
                 <th className="ui-th">Status</th>
-                <th className="ui-th ui-num">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody>
               {filteredWarehouses.map((w) => (
-                <tr key={w.id} className="ui-hover-sunken">
-                  <td className="ui-col-id px-4 py-3 ui-fg ui-mono">{w.code || ''}</td>
-                  <td className="px-4 py-3 font-medium ui-fg">
+                <tr key={w.id} {...rowActions.props(w)}>
+                  <td>{w.code || ''}</td>
+                  <td>
                     <button type="button" className="text-left hover:underline" onClick={() => openView(w.id)}>{w.name || ''}</button>
                   </td>
-                  <td className="ui-col-meta px-4 py-3 ui-fg">
+                  <td>
                     {(() => {
                       const b = branchLookup.get(String(w.branchId || ''));
                       return (b && (b.branchName || b.name)) ? String(b.branchName || b.name) : '—';
                     })()}
                   </td>
-                  <td className="ui-col-meta px-4 py-3 ui-fg">{w.city || ''}</td>
-                  <td className="ui-col-id px-4 py-3 ui-fg">{w.gstin || ''}</td>
-                  <td className="ui-col-meta px-4 py-3"><span className={`px-2 py-1 rounded-lg text-xs font-medium ${w.isActive !== false ? 'bg-[rgb(var(--pos-soft))] text-[rgb(var(--pos))]' : 'bg-[rgb(var(--neg-soft))] text-[rgb(var(--neg))]'}`}>{w.isActive !== false ? 'Active' : 'Inactive'}</span></td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="relative inline-block text-left" data-warehouse-actions>
-                      <button
-                        type="button"
-                        ref={openMenuForWarehouseId === w.id ? menuAnchorRef : null}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuForWarehouseId((prev) => (prev === w.id ? null : w.id));
-                        }}
-                        className="ui-icon-btn"
-                        aria-label={`Actions for ${w.name}`}
-                      >
-                        <MoreVertical size={15} />
-                      </button>
-
-                      {openMenuForWarehouseId === w.id ? (
-                        <Popover
-                          anchorRef={menuAnchorRef}
-                          onClose={() => setOpenMenuForWarehouseId(null)}
-                          minWidth={176}
-                          maxWidth={240}
-                        >
-                          <button type="button" onClick={() => beginEdit(w)} className="report-menu-item flex items-center gap-2">
-                            <Pencil size={14} /> Edit
-                          </button>
-                          <button type="button" onClick={() => toggleWarehouseStatus(w)} className="report-menu-item flex items-center gap-2">
-                            <Power size={14} /> Mark {w.isActive !== false ? 'inactive' : 'active'}
-                          </button>
-                          <button type="button" onClick={() => removeWarehouse(w.id)} className="report-menu-item flex items-center gap-2 text-[rgb(var(--neg))] hover:bg-[rgb(var(--neg-soft))]">
-                            <Trash2 size={14} /> Delete
-                          </button>
-                        </Popover>
-                      ) : null}
-                    </div>
-                  </td>
+                  <td>{w.gstin || ''}</td>
+                  <td><span className={`ui-pill ${w.isActive !== false ? 'bg-[rgb(var(--pos-soft))] text-[rgb(var(--pos))]' : 'bg-[rgb(var(--neg-soft))] text-[rgb(var(--neg))]'}`}>{w.isActive !== false ? 'Active' : 'Inactive'}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+      {rowActions.menu}
     </div>
   );
 }

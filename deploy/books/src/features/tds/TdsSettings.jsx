@@ -1,6 +1,8 @@
+import { contextMenuAnchor, dispatchRowAction } from '../../components/table/rowActionProps';
+import Popover from '../../components/ui/Popover';
 import { formatNumber } from '../../utils/money';
-import { cloneElement, useId, useMemo, useState } from 'react';
-import { MoreVertical, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useId, cloneElement, useMemo, useRef, useState } from 'react';
+import { Plus, Search } from 'lucide-react';
 import { PageHeader, StatusPill } from '../../components/ui/Primitives';
 import { notify } from '../../components/ui/notify';
 import { fyRange } from '../../utils/tdsTcs';
@@ -32,6 +34,7 @@ export default function TdsSettings({ db, setDb, currentCompany, sectionsOnly = 
   const [type, setType] = useState('ALL');
   const [drawer, setDrawer] = useState(null);
   const [menu, setMenu] = useState(null);
+  const actionAnchorRef = useRef(null);
   const [form, setForm] = useState({
     enabled: Boolean(saved.enabled), tan: String(saved.tan || ''), deductorName: String(saved.deductorName || currentCompany?.name || ''),
     deductorType: String(saved.deductorType || 'Company'), pan: String(saved.pan || currentCompany?.pan || ''),
@@ -61,10 +64,9 @@ export default function TdsSettings({ db, setDb, currentCompany, sectionsOnly = 
     if (showNotice) notify.success('TDS settings saved.'); return true;
   };
   const saveDrawer = (event) => { event.preventDefault(); const draft = drawer.draft; if (!draft.code.trim() || !draft.name.trim()) return notify.error('Section and description are required.'); if (rows.some((x, i) => i !== drawer.index && x.code.toUpperCase() === draft.code.trim().toUpperCase())) return notify.error('This TDS section already exists.'); const clean = { ...draft, code: draft.code.trim().toUpperCase(), name: draft.name.trim(), rate: Number(draft.rate) || 0, threshold: Number(draft.threshold) || 0 }; const next = drawer.index == null ? [...rows, clean] : rows.map((x, i) => i === drawer.index ? clean : x); setRows(next); persist(next, false); setDrawer(null); notify.success('TDS section saved.'); };
-  const openMenu = (event, index) => {
-    if (!canEdit) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    setMenu((old) => old?.index === index ? null : { index, top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+  const openMenu = (row, rect, index) => {
+    actionAnchorRef.current = contextMenuAnchor(row, rect);
+    setMenu({ index });
   };
   const openEditor = (index) => {
     const row = rows[index];
@@ -86,8 +88,8 @@ export default function TdsSettings({ db, setDb, currentCompany, sectionsOnly = 
     </>} />
 
     {tab === 'sections' && <>
-      <div className="ui-card overflow-hidden"><table className="ui-table tds-sections-table"><colgroup><col className="tds-col-section" /><col className="tds-col-description" /><col className="tds-col-applicable" /><col className="tds-col-rate" /><col className="tds-col-threshold" /><col className="tds-col-ledger" /><col className="tds-col-status" /><col className="tds-col-action" /></colgroup><thead><tr><th>Section</th><th>Description</th><th>Applicable To</th><th className="text-end">Rate (%)</th><th className="text-end">Threshold Limit (₹)</th><th>Linked Ledger</th><th>Status</th><th className="ui-action-col"><span className="sr-only">Actions</span></th></tr></thead><tbody>{filtered.map((row) => { const index = rows.indexOf(row); const ledger = payable.find((x) => String(x.id) === row.linkedLedgerId); return <tr key={`${row.natureCode || 'custom'}-${row.code}`}><td className="font-semibold ui-mono" title={row.code}>{row.code}</td><td title={row.name}>{row.name}</td><td>{row.applicableTo}</td><td className="ui-money">{formatNumber(row.rate, currentCompany, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="ui-money">{formatNumber(row.threshold, currentCompany)}</td><td title={ledger?.name || ''}>{ledger?.name || '—'}</td><td><StatusPill status={row.active ? 'Active' : 'Inactive'} /></td><td className="ui-action-col"><div className="tds-row-actions"><button type="button" className="ui-icon-btn" aria-label={`Edit ${row.code}`} title="Edit" onClick={() => openEditor(index)}><Pencil size={13} /></button><button type="button" className="ui-icon-btn" aria-label={`Actions for ${row.code}`} title="More actions" onClick={(event) => openMenu(event, index)}><MoreVertical size={14} /></button></div></td></tr>; })}</tbody></table></div>
-      {menu && <><button type="button" className="fixed inset-0 z-[89] cursor-default bg-transparent" aria-label="Close action menu" onClick={() => setMenu(null)} /><div className="fixed z-[90] w-40 rounded border border-[rgb(var(--border))] bg-[rgb(var(--surface))] p-1 shadow-lg" style={{ top: menu.top, right: menu.right }}><button type="button" className="report-menu-item flex items-center gap-2 whitespace-nowrap" onClick={() => openEditor(menu.index)}><Pencil size={14} /> Edit</button><button type="button" className="report-menu-item whitespace-nowrap" onClick={() => toggle(menu.index)}>{rows[menu.index]?.active ? 'Mark inactive' : 'Mark active'}</button><button type="button" className="report-menu-item flex items-center gap-2 whitespace-nowrap text-[rgb(var(--neg))]" onClick={() => remove(menu.index)}><Trash2 size={14} /> Delete</button></div></>}
+      <div className="ui-card overflow-hidden"><table className="ui-table tds-sections-table"><colgroup><col className="tds-col-section" /><col className="tds-col-description" /><col className="tds-col-applicable" /><col className="tds-col-rate" /><col className="tds-col-threshold" /><col className="tds-col-ledger" /><col className="tds-col-status" /></colgroup><thead><tr><th>Section</th><th>Description</th><th>Applicable To</th><th className="text-end">Rate (%)</th><th className="text-end">Threshold Limit (₹)</th><th>Linked Ledger</th><th>Status</th></tr></thead><tbody>{filtered.map((row) => { const index = rows.indexOf(row); const ledger = payable.find((x) => String(x.id) === row.linkedLedgerId); return <tr key={`${row.natureCode || 'custom'}-${row.code}`} tabIndex={0} onContextMenu={event => dispatchRowAction(event, (element, rect) => openMenu(element, rect, index))} onKeyDown={event => dispatchRowAction(event, (element, rect) => openMenu(element, rect, index))}><td className="font-medium" title={row.code}>{row.code}</td><td title={row.name}>{row.name}</td><td>{row.applicableTo}</td><td className="ui-money">{formatNumber(row.rate, currentCompany, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td className="ui-money">{formatNumber(row.threshold, currentCompany)}</td><td title={ledger?.name || ''}>{ledger?.name || '—'}</td><td><StatusPill status={row.active ? 'Active' : 'Inactive'} /></td></tr>; })}</tbody></table></div>
+      {menu && <Popover anchorRef={actionAnchorRef} onClose={() => setMenu(null)} minWidth={160}><div role="menu"><button type="button" role="menuitem" className="report-menu-item flex items-center gap-2 whitespace-nowrap" onClick={() => openEditor(menu.index)}>Edit</button><button type="button" role="menuitem" className="report-menu-item whitespace-nowrap" onClick={() => toggle(menu.index)}>{rows[menu.index]?.active ? 'Mark inactive' : 'Mark active'}</button><button type="button" role="menuitem" className="report-menu-item flex items-center gap-2 whitespace-nowrap text-[rgb(var(--neg))]" onClick={() => remove(menu.index)}>Delete</button></div></Popover>}
     </>}
 
     <fieldset disabled={!canEdit} className="min-w-0">

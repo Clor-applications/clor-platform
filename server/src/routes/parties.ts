@@ -331,11 +331,6 @@ function register(kind: PartyKind, basePath: string) {
     const format = codeFormatFor(org?.profileJson || null, kind);
     if (enabled && format.mode === 'manual' && !requestedCode) return res.status(400).json({ error: 'Enter a code for this party' });
     if (enabled && format.mode === 'automatic' && requestedCode) return res.status(400).json({ error: 'Manual code entry is disabled in Code Numbering settings' });
-    const branch = format.includeBranchCode
-      ? await platformPrisma.branch.findFirst({ where: { accountId, orgId, id: req.tenant!.branchId }, select: { id: true, branchCode: true } })
-      : null;
-    if (enabled && format.includeBranchCode && !branch) return res.status(400).json({ error: 'The active branch is unavailable for code numbering' });
-
     if (body.gstin) {
       // Throws a 400-shaped error when the checksum or state code is wrong.
       validateGstinOrThrow(body.gstin, body.billingState || body.placeOfSupplyState || '');
@@ -345,7 +340,7 @@ function register(kind: PartyKind, basePath: string) {
 
     try {
       const full = await prisma.$transaction(async (tx) => {
-      const partyCode = !enabled ? null : requestedCode || await reservePartyCode(tx, accountId, orgId, kind, format, branch?.id || '', branch?.branchCode || '');
+      const partyCode = !enabled ? null : requestedCode || await reservePartyCode(tx, accountId, orgId, kind, format);
       const created = await tx.party.create({
         data: {
           accountId,
@@ -356,7 +351,6 @@ function register(kind: PartyKind, basePath: string) {
            * does not use is still a column somebody has to explain later.
            */
           code: partyCode,
-          codeBranchId: branch?.id || null,
           name: body.name.trim(),
           legalName: body.legalName ?? null,
           gstin: body.gstin ? body.gstin.trim().toUpperCase() : null,

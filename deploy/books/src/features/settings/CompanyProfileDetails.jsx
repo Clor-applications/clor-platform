@@ -1,5 +1,6 @@
 import { Building2, Image, MapPin, ShieldCheck } from 'lucide-react';
 
+import { formatDateIn } from '../../utils/dates';
 import { GST_STATE_BY_CODE } from '../../utils/gst';
 
 const Detail = ({ label, value, mono = false }) => (
@@ -35,13 +36,13 @@ export const CompanyProfileDetails = ({ form, company }) => {
         </div>
         <Detail label="Company Name" value={form.companyName || company?.name} />
         <Detail label="Legal Name" value={form.legalName} />
-        <Detail label="Date of Incorporation" value={form.incorporationDate} />
+        <Detail label="Date of Incorporation" value={formatDateIn(form.incorporationDate, form)} />
         <Detail label="Currency" value={form.baseCurrency} />
         <Detail label="Number Format" value={form.numberFormat} mono />
         <Detail label="Decimal Places" value={String(form.decimalPlaces ?? 2)} />
         <Detail label="Date Format" value={form.dateFormat} mono />
-        <Detail label="Financial Year Begins From" value={form.financialYearStart} />
-        <Detail label="Books Begin From" value={form.booksBeginDate} />
+        <Detail label="Financial Year Begins From" value={formatDateIn(form.financialYearStart, form)} />
+        <Detail label="Books Begin From" value={formatDateIn(form.booksBeginDate, form)} />
       </Section>
 
       <Section icon={MapPin} title="Address Details">

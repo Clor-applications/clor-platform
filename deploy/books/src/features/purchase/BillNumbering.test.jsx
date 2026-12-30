@@ -77,8 +77,8 @@ describe('the bill number carries its series', () => {
     render(<Host />);
     await user.click(gear());
 
-    await user.clear(within(panel()).getByLabelText('Prefix'));
-    await user.type(within(panel()).getByLabelText('Prefix'), 'PB/25-26/');
+    await user.clear(within(panel()).getByLabelText('Custom text 1'));
+    await user.type(within(panel()).getByLabelText('Custom text 1'), 'PB/25-26/');
     await user.clear(within(panel()).getByLabelText('Starting Number'));
     await user.type(within(panel()).getByLabelText('Starting Number'), '41');
 
@@ -91,8 +91,8 @@ describe('the bill number carries its series', () => {
     render(<Host />);
     await user.click(gear());
 
-    await user.clear(within(panel()).getByLabelText('Prefix'));
-    await user.type(within(panel()).getByLabelText('Prefix'), 'PB-');
+    await user.clear(within(panel()).getByLabelText('Custom text 1'));
+    await user.type(within(panel()).getByLabelText('Custom text 1'), 'PB-');
     await user.clear(within(panel()).getByLabelText('Starting Number'));
     await user.type(within(panel()).getByLabelText('Starting Number'), '7');
     await user.click(within(panel()).getByRole('button', { name: 'Save' }));
@@ -108,8 +108,8 @@ describe('the bill number carries its series', () => {
     };
     render(<Host company={company} />);
     await user.click(gear());
-    await user.clear(within(panel()).getByLabelText('Prefix'));
-    await user.type(within(panel()).getByLabelText('Prefix'), 'PB-');
+    await user.clear(within(panel()).getByLabelText('Custom text 1'));
+    await user.type(within(panel()).getByLabelText('Custom text 1'), 'PB-');
     await user.click(within(panel()).getByRole('button', { name: 'Save' }));
 
     /* The invoice series is untouched, so a sales document still numbers the

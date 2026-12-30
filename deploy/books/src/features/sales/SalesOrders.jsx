@@ -1,6 +1,8 @@
 import SourceDocumentPicker from '../../components/SourceDocumentPicker';
 import { matchesPartyDocument } from '../../utils/partyStanding';
 import { PermissionButton } from '../../permissions/ActionGuard';
+import { blockIfClosed } from '../../utils/bookClose';
+import { numberRequest } from '../../api/locationSeries';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensionOptions as listDimensions, selectedDimensionOrg } from '../../api/dimensions';
@@ -8,7 +10,7 @@ import DimensionLineAllocation from '../../components/DimensionLineAllocation';
 import CentrePicker from '../../components/pickers/CentrePicker';
 import { createPortal } from 'react-dom';
 import FormSection from '../../components/ui/FormSection';
-import { Ban, Calculator, ClipboardList, Download, FileText, Package, Pencil, Plus, Printer, Receipt, Settings2, Trash2, Truck } from 'lucide-react';
+import { Printer, Pencil, Ban, Calculator, ClipboardList, Download, FileText, Package, Plus, Receipt, Settings2, Trash2, Truck } from 'lucide-react';
 import { EmptyState, StatusPill, TableTotals } from '../../components/ui/Primitives';
 import DocumentListShell from '../../components/list/DocumentListShell';
 import { useListSearch } from '../../components/ListToolbar';
@@ -141,7 +143,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     salesmanId: '',
     notes: '',
     customFields: {},
-    dimensions: [],
     items: [emptyLine],
   });
 
@@ -157,7 +158,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const formRef = useRef(null);
   const savingRef = useRef(false);
 
-  const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, dimensions: [], items: [{ ...emptyLine }] });
+  const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, items: [{ ...emptyLine }] });
   const openNewOrder = () => { setEditingOrder(null); setForm(emptyForm()); setOpen(true); };
   const startFromQuotation = (quotation) => {
     const customer = customers.find((row) => matchesPartyDocument(quotation, row));
@@ -184,18 +185,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     });
     setOpen(true);
   };
-  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, { ...emptyLine, dimensions: p.dimensions || [] }] }));
-  const setHeaderCentre = (kind, id) => setForm((previous) => {
-    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
-    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-    return { ...previous, dimensions, items: previous.items.map((item) => {
-      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
-      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
-      if (manual) groups.push(manual);
-      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-      return { ...item, dimensions: groups };
-    }) };
-  });
+  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, { ...emptyLine }] }));
   const duplicateLine = (idx) =>
     setForm((p) => {
       const items = [...p.items];
@@ -314,6 +304,9 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   };
 
   const save = async () => {
+    const periodError = blockIfClosed(db, companyId, editingOrder?.date, 'This sales order') ||
+      blockIfClosed(db, companyId, form.date, 'This sales order');
+    if (periodError) { notify.error(periodError); return; }
     if (savingRef.current) return;
     if (!form.customerId) {
       notify.error('Customer is required');
@@ -341,7 +334,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     if (hasApiSession()) {
       try {
         const payload = {
-          number: orderNumber,
+          ...numberRequest(orderNumbering, orderNumber, !editingOrder, branchIdForNumbering),
           date: form.date,
           expectedDate: form.expectedDate || null,
           warehouseId: warehouseIdForEntry || null,
@@ -355,7 +348,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           salesmanId: form.salesmanId || undefined,
           sourceEstimateBackendId: form.sourceEstimateBackendId || undefined,
           items: computed.lines.filter((l) => String(l.itemId || '').trim()),
-          dimensions: form.dimensions,
         };
         const saved = editingOrder?.backendDocId
           ? await updateDocApi('salesOrder', editingOrder.backendDocId, payload, editingOrder.branchId || branchIdForNumbering)
@@ -378,13 +370,12 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       /* The configured series is authoritative. The same number is sent to
          the server, so a backend default can never replace it with another
          fiscal-year pattern. */
-      number: orderNumber || serverNumber || `SO-${nextId}`,
+      number: serverNumber || orderNumber || `SO-${nextId}`,
       date: form.date,
       expectedDate: form.expectedDate || '',
       customerId: form.customerId,
       customerName: getCustomerDisplayName(customer),
       items: computed.lines.filter((l) => String(l.itemId || '').trim()),
-      dimensions: form.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -422,6 +413,8 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   };
 
   const deleteOrder = async (order) => {
+    const periodError = blockIfClosed(db, currentCompany.id, order?.date, 'This sales order');
+    if (periodError) { notify.error(periodError); return; }
     const prog = progressOf(order);
     if (prog.delivered > 0 || prog.billed > 0) {
       notify.error('This order already has a challan or invoice and cannot be deleted.');
@@ -582,7 +575,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
               className="lg:col-span-6 space-y-4 lg:ps-6"
               style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="document-number-row has-two-dates">
                 {/* The number this order will take, and the series it comes
                     from — an order numbered only at save is a number nobody
                     can correct until it is too late to. */}
@@ -633,12 +626,11 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       title="Line Items"
             description="What the customer has ordered."
             action={
-              <button type="button" onClick={addLine} className="ui-btn ui-btn-secondary">
-                <Plus size={16} aria-hidden="true" /> Add Item
+              <button type="button" onClick={addLine} className="ui-btn ui-btn-ghost ui-btn-sm">
+                <Plus size={14} aria-hidden="true" /> Add Item
               </button>
             }
           >
-            <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => centreData[kind]?.settings?.enabled && centreData[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={centreData[kind]?.centres || []} value={(form.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setHeaderCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Sales order cost centre' : 'Sales order profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
             <div className="border rounded-lg overflow-hidden">
               <table className="ui-table ui-grid-dense w-full ui-table-wide">
                 <thead className="ui-sunken">
@@ -662,7 +654,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                   {form.items.map((l, idx) => (
                     <tr key={idx} className="border-t" data-line-row={idx}>
                       <td className="ui-col-meta px-3 py-2">
-                        <ItemPicker db={db} setDb={setDb} currentCompany={currentCompany} value={l.itemId} onChange={(id, picked) => updateLine(idx, 'itemId', id, picked)} label={null} />
+                        <ItemPicker warehouseId={warehouseIdForEntry} db={db} setDb={setDb} currentCompany={currentCompany} value={l.itemId} onChange={(id, picked) => updateLine(idx, 'itemId', id, picked)} label={null} />
                       </td>
                       <td className="px-3 py-2">
                         <input
@@ -671,7 +663,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                           onChange={(e) => updateLine(idx, 'description', e.target.value)}
                           className="ui-input w-full min-w-0 px-2 py-1"
                         />
-                        {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={centreData[kind]?.settings} centres={centreData[kind]?.centres || []} group={(l.dimensions || []).find((group) => group.kind === kind)} amount={Number(computed.lines[idx]?.taxableAmount || 0)} onChange={(next) => setForm((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                       </td>
                       <td className="px-3 py-2">
                         <input type="number" min="1" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />

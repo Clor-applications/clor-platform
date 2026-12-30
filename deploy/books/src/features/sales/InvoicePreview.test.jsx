@@ -16,6 +16,16 @@ const invoiceWith = (items) => ({
 const LINE = { itemId: 11, name: 'MS Angle 50mm', description: '', quantity: 4, rate: 100, gstRate: 18, taxable: 400, lineTotal: 472 };
 
 describe('InvoicePreview', () => {
+  it('labels the printable invoice as draft until finalised', () => {
+    const db = { companies: [COMPANY], customers: [], items: [], uoms: [], gstRates: [] };
+    const preview = status => <InvoicePreview db={db} currentCompany={COMPANY} invoice={{ ...invoiceWith([LINE]), status }} />;
+    const { rerender } = render(preview('Draft'));
+    expect(screen.getByText('DRAFT INVOICE')).toBeVisible();
+    expect(screen.queryByText(/original for recipient/i)).toBeNull();
+    rerender(preview('Unpaid'));
+    expect(screen.queryByText('DRAFT INVOICE')).toBeNull();
+  });
+
   it('names a line from the item master', () => {
     const db = { companies: [COMPANY], customers: [], uoms: [], gstRates: [],
       items: [{ id: 11, companyId: 1, name: 'MS Angle 50mm' }] };

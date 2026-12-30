@@ -25,10 +25,13 @@ import {
 } from '../services/roleGuards.js';
 import { PermissionAction } from '../constants/enums.js';
 import { permKey } from '../constants/permissionCatalog.js';
-import { ApprovalError, decide, notifyDecision, reopen } from '../services/approvals.js';
+import { ApprovalError, approvalAccess, decide, notifyDecision, reopen } from '../services/approvals.js';
 import { isAppEntitled } from '../services/subscriptions.js';
 import { entityExists } from '../services/integrity/crossStore.js';
-import { postApprovedPurchaseDoc } from './purchaseDocs.js';
+import { normalizeInvoiceResponse } from './invoices.js';
+import { normalizeQuote } from './quoteDocs.js';
+import { releasePayment } from './payments.js';
+import { normalizePurchaseDoc, postApprovedPurchaseDoc } from './purchaseDocs.js';
 import { assertPeriodUnlocked, periodLockModuleForSource } from '../services/periodLock.js';
 import { getApprovalPolicy } from '../services/approvalPolicy.js';
 import { otherCompany } from '../utils/companyWords.js';
@@ -319,7 +322,7 @@ const hasPending = async (accountId: string, orgId: string, docType: string) =>
   (await prisma.approvalRequest.count({ where: { accountId, orgId, docType, status: 'PENDING' } })) > 0;
 
 const ruleSchema = z.object({
-  docType: z.enum(['INVOICE', 'BILL', 'EXPENSE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'JOURNAL']),
+  docType: z.enum(['INVOICE', 'BILL', 'EXPENSE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'RECEIPT', 'JOURNAL', 'QUOTE']),
   name: z.string().min(1).max(80),
   minAmount: z.number().nonnegative().default(0),
   maxAmount: z.number().positive().optional().nullable(),
@@ -486,54 +489,63 @@ governanceRouter.get('/orgs/:orgId/approvals', async (req, res) => {
   const allBranches = (scope === 'all' || scope === 'inbox') && String(req.query.allBranches || '') === 'true';
   const inbox =
     scope !== 'inbox' || access.isAdmin ? {} : { OR: [{ requestedByUserId: userId }, { rule: { approverRoleId: { in: access.roleIds } } }] };
-  const policy = scope === 'mine' ? await getApprovalPolicy(accountId, orgId) : null;
+  const { canReview, policy } = await approvalAccess({ accountId, orgId, branchId, userId }, access.roleIds);
 
-  const requests = await prisma.approvalRequest.findMany({
+  const docType = String(req.query.docType || '');
+  const candidates = await prisma.approvalRequest.findMany({
     where: {
       accountId,
       orgId,
+      ...(docType ? { docType } : {}),
       ...(String(req.query.status || 'PENDING') === 'ALL' ? {} : { status: String(req.query.status || 'PENDING') }),
-      ...(allBranches ? {} : { branchId }),
+      branchId: allBranches ? { in: req.tenant!.allowedBranchIds } : branchId,
       ...inbox,
       ...(scope === 'requested' ? { requestedByUserId: userId } : {}),
       ...(scope === 'mine'
         ? {
-            rule: { approverRoleId: { in: access.roleIds } },
-            ...(policy?.allowSelfApproval ? {} : { requestedByUserId: { not: userId } }),
+            OR: [{ rule: { approverRoleId: { in: access.roleIds } } }, ...(policy.allowSelfApproval ? [{ requestedByUserId: userId }] : [])],
           }
         : {}),
     },
     orderBy: { createdAt: 'desc' },
-    take: 500,
+    ...(docType && (req.query.status || 'PENDING') === 'PENDING' ? {} : { take: 500 }),
     include: { rule: { select: { name: true, approverRoleId: true, docType: true } } },
   });
 
   // The document each request is about, so the inbox can name it.
+  const requests = scope === 'mine' ? candidates.filter(canReview) : candidates;
   const invoiceIds = requests.filter((r) => r.docType === 'INVOICE').map((r) => r.docId);
   const invoices = invoiceIds.length
     ? await prisma.invoice.findMany({
-        where: { accountId, orgId, id: { in: invoiceIds } },
-        select: { id: true, number: true, customerName: true, date: true, status: true, itemsJson: true, extrasJson: true },
+        where: { accountId, orgId, branchId: { in: req.tenant!.allowedBranchIds }, id: { in: invoiceIds } },
       })
     : [];
-  const invoicesById = new Map(invoices.map((i) => [i.id, i]));
+  const invoicesById = new Map(invoices.map((i) => [i.id, normalizeInvoiceResponse(i)]));
   const otherDocuments = new Map<string, unknown>();
   for (const kind of PURCHASE_SIDE) {
     const ids = requests.filter((r) => r.docType === kind).map((r) => r.docId);
     if (!ids.length) continue;
     const rows: Array<{ id: string; number: string; partyName: string; date: string; status: string }> = await purchaseSideTable(kind).findMany({
-      where: { accountId, orgId, id: { in: ids } },
-      select: { id: true, number: true, partyName: true, date: true, status: true, itemsJson: true },
+      where: { accountId, orgId, branchId: { in: req.tenant!.allowedBranchIds }, id: { in: ids } },
     });
-    for (const row of rows) otherDocuments.set(`${kind}:${row.id}`, row);
+    for (const row of rows) otherDocuments.set(`${kind}:${row.id}`, normalizePurchaseDoc(row));
   }
 
-  const journals = await prisma.pendingApprovalDoc.findMany({ where: { accountId, orgId, branchId: { in: req.tenant!.allowedBranchIds }, id: { in: requests.filter(r => r.docType === 'JOURNAL').map(r => r.docId) } } });
+  const quoteIds = requests.filter(r => r.docType === 'QUOTE').map(r => r.docId);
+  if (quoteIds.length) {
+    const quotes = await prisma.estimate.findMany({ where: { accountId, orgId, branchId: { in: req.tenant!.allowedBranchIds }, id: { in: quoteIds } } });
+    for (const quote of quotes) otherDocuments.set('QUOTE:' + quote.id, normalizeQuote(quote));
+  }
+  const journals = await prisma.pendingApprovalDoc.findMany({ where: { accountId, orgId, branchId: { in: req.tenant!.allowedBranchIds }, id: { in: requests.filter(r => ['JOURNAL','PAYMENT','RECEIPT'].includes(r.docType)).map(r => r.docId) } } });
   for (const journal of journals) {
     const payload = JSON.parse(journal.dataJson);
+    if (journal.docType !== 'JOURNAL') {
+      otherDocuments.set(journal.docType + ':' + journal.id, { ...payload.body, id: journal.id, branchId: journal.branchId, status: journal.status });
+      continue;
+    }
     const accounts = await prisma.ledgerAccount.findMany({ where: { accountId, orgId, id: { in: (payload.lines || []).map((line: any) => line.ledgerAccountId).filter(Boolean) } }, select: { id: true, name: true } });
     const names = new Map(accounts.map(row => [row.id, row.name]));
-    otherDocuments.set(`JOURNAL:${journal.id}`, { number: payload.entryNo, date: payload.date, narration: payload.narration, status: journal.status,
+    otherDocuments.set(`JOURNAL:${journal.id}`, { number: payload.entryNo, date: payload.date, narration: payload.narration, refNo: payload.refNo, refDate: payload.refDate, status: journal.status,
       lines: (payload.lines || []).map((line: any) => ({ ...line, accountName: names.get(line.ledgerAccountId) || line.accountName })) });
   }
   const requesters = await companyUserNames({ accountId, orgId }, [...new Set(requests.map(r => r.requestedByUserId))]);
@@ -541,6 +553,7 @@ governanceRouter.get('/orgs/:orgId/approvals', async (req, res) => {
   res.json({
     requests: requests.map((r) => ({
       ...r,
+      canReview: canReview(r), requireApprovalRemarks: policy.requireApprovalRemarks,
       requestedByName: requesterNames.get(r.requestedByUserId) || '—',
       amount: Number(r.amount),
       document: r.docType === 'INVOICE' ? invoicesById.get(r.docId) || null : otherDocuments.get(`${r.docType}:${r.docId}`) || null,
@@ -562,6 +575,10 @@ async function releaseApprovedDocument(opts: {
   docType: string;
   docId: string;
 }) {
+  if (opts.docType === 'QUOTE') {
+    await prisma.estimate.updateMany({ where: { id: opts.docId, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, status: 'Pending Approval' }, data: { status: 'Draft' } });
+    return false;
+  }
   if (opts.docType === 'JOURNAL') {
     const pending = await prisma.pendingApprovalDoc.findFirst({ where: { id: opts.docId, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, docType: 'JOURNAL' } });
     if (!pending) throw new ApprovalError('Approval document not found', 404);
@@ -575,6 +592,15 @@ async function releaseApprovedDocument(opts: {
     });
     return true;
   }
+  if (['PAYMENT', 'RECEIPT'].includes(opts.docType)) {
+
+    const held = await prisma.pendingApprovalDoc.findFirst({ where: { id: opts.docId, accountId: opts.accountId, orgId: opts.orgId, docType: opts.docType } });
+    if (!held || held.branchId !== opts.branchId) throw new ApprovalError('Pending payment not found', 404);
+    if (held.status === 'POSTED') return true;
+    if (held.status === 'CANCELLED') throw new ApprovalError('Cancelled payment', 409);
+    await releasePayment(opts, held.dataJson);
+    return true;
+  }
   if (opts.docType === 'INVOICE') {
     const existing = await prisma.journalEntry.findFirst({
       where: { accountId: opts.accountId, orgId: opts.orgId, sourceDocType: opts.docType, sourceDocId: opts.docId, status: 'POSTED', reversesId: null },
@@ -585,6 +611,7 @@ async function releaseApprovedDocument(opts: {
     });
     if (!inv) throw new ApprovalError('Approval document not found', 404);
     if (inv.status !== 'Pending Approval') return Boolean(existing);
+    await assertPeriodUnlocked({ accountId: opts.accountId, orgId: opts.orgId, userId: opts.userId, module: 'sales', date: inv.date });
     if (!existing) {
       await postInvoice(inv, opts.userId);
     }
@@ -601,10 +628,13 @@ async function releaseApprovedDocument(opts: {
 /** The date of the document a request is about, for the period-lock check. */
 async function approvalDocumentDate(accountId: string, orgId: string, docType: string, docId: string): Promise<string | undefined> {
   const where = { id: docId, accountId, orgId };
+  if (docType === 'QUOTE') return (await prisma.estimate.findFirst({ where, select: { date: true } }))?.date;
   if (docType === 'INVOICE') return (await prisma.invoice.findFirst({ where, select: { date: true } }))?.date;
-  if (docType === 'JOURNAL') {
-    const pending = await prisma.pendingApprovalDoc.findFirst({ where });
-    return pending ? JSON.parse(pending.dataJson).date : undefined;
+  if (['JOURNAL', 'PAYMENT', 'RECEIPT'].includes(docType)) {
+    const pending = await prisma.pendingApprovalDoc.findFirst({ where: { ...where, docType } });
+    if (!pending) throw new ApprovalError('Missing pending document', 404);
+    const payload = JSON.parse(pending.dataJson);
+    return docType === 'JOURNAL' ? payload.date : payload.body.date;
   }
   if (isPurchaseSide(docType)) return (await purchaseSideTable(docType).findFirst({ where, select: { date: true } }))?.date;
   return undefined;
@@ -682,10 +712,13 @@ governanceRouter.post('/orgs/:orgId/approvals/:requestId/decide', async (req, re
       }
     }
 
+    if (!body.approve && decided.docType === 'QUOTE') {
+      await prisma.estimate.updateMany({ where: { id: decided.docId, accountId: req.tenant!.accountId, orgId: req.tenant!.orgId, branchId: req.tenant!.branchId, status: 'Pending Approval' }, data: { status: 'Cancelled' } });
+    }
     if (!body.approve && decided.docType === 'INVOICE') {
       await prisma.invoice.updateMany({ where: { id: decided.docId, accountId: req.tenant!.accountId, orgId: req.tenant!.orgId }, data: { status: 'Rejected' } });
     }
-    if (!body.approve && decided.docType === 'JOURNAL') {
+    if (!body.approve && ['JOURNAL','PAYMENT','RECEIPT'].includes(decided.docType)) {
       await prisma.pendingApprovalDoc.updateMany({ where: { id: decided.docId, accountId: req.tenant!.accountId, orgId: req.tenant!.orgId }, data: { status: 'CANCELLED' } });
     }
     if (!body.approve && isPurchaseSide(decided.docType)) {
@@ -734,7 +767,7 @@ governanceRouter.post('/orgs/:orgId/approvals/:requestId/retry-post', async (req
   });
   if (later) return res.status(409).json({ error: 'A later approval level has started on this, so it cannot be undone here. Reload it.' });
   const access = await accessForRequest(req, branchId);
-  if (!access.roleIds.includes(row.rule.approverRoleId)) return res.status(403).json({ error: 'Only someone with the approver role can decide this.' });
+  if (!(await approvalAccess({ accountId, orgId, branchId, userId: req.auth!.userId }, access.roleIds)).canReview(row)) return res.status(403).json({ error: 'Only someone with the approver role can decide this.' });
   try {
     const posted = await releaseApprovedDocument({ accountId, orgId, branchId, userId: req.auth!.userId, docType: row.docType, docId: row.docId });
     res.json({ posted });

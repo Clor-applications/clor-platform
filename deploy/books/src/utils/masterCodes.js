@@ -6,7 +6,7 @@ export const nextNumericCode = (rows, start, end) => {
   );
   for (let value = start; value <= end; value += 1) {
     const code = String(value);
-    if (!used.has(code)) return code;
+    if (!used.has(code.toUpperCase())) return code;
   }
   return '';
 };
@@ -15,28 +15,41 @@ export const nextCustomerCode = (rows) => nextNumericCode(rows, 200000, 599999);
 export const nextVendorCode = (rows) => nextNumericCode(rows, 600000, 999999);
 export const isValidCustomerCode = (value) => /^[2-5]\d{5}$/.test(String(value || '').trim());
 
-export const PARTY_CODE_COMPONENTS = ['prefix', 'branch', 'year', 'sequence', 'suffix'];
+const PARTY_CODE_COMPONENTS = ['prefix', 'sequence', 'suffix'];
 
-export const partyCodeFormat = (company, kind) => ({
-  prefix: kind === 'vendor' ? 'VEND' : 'CUST', suffix: '', separator: '-', digits: 5, nextNumber: 1,
-  mode: 'automatic', includeBranchCode: false, includeYear: false, componentOrder: PARTY_CODE_COMPONENTS,
-  ...(company?.profile?.partyCodeSettings?.[kind] || {}),
-});
-
-export const formatPartyCode = (format, number, branchCode = '', date = new Date()) => {
-  const separator = format.separator ?? '-';
-  const values = { prefix: format.prefix, branch: format.includeBranchCode ? branchCode : '', year: format.includeYear ? String(date.getFullYear()).slice(-2) : '', sequence: String(number).padStart(Number(format.digits) || 1, '0'), suffix: format.suffix };
-  const order = Array.isArray(format.componentOrder) && format.componentOrder.length === PARTY_CODE_COMPONENTS.length && new Set(format.componentOrder).size === PARTY_CODE_COMPONENTS.length && format.componentOrder.every((part) => PARTY_CODE_COMPONENTS.includes(part)) ? format.componentOrder : PARTY_CODE_COMPONENTS;
-  const parts = order.map((part) => values[part]).filter(Boolean);
-  return parts.join(separator);
+const componentOrder = (order) => {
+  const parts = Array.isArray(order) ? order.filter(part => PARTY_CODE_COMPONENTS.includes(part)) : [];
+  return parts.length === PARTY_CODE_COMPONENTS.length && new Set(parts).size === parts.length
+    ? parts : PARTY_CODE_COMPONENTS;
 };
 
-export const nextPartyCode = (rows, company, kind, branchCode = '') => {
-  const format = partyCodeFormat(company, kind);
+export const partyCodeFormat = (company, kind, settings) => {
+  const saved = { ...company?.profile?.partyCodeSettings?.[kind], ...settings };
+  return {
+    prefix: saved.prefix ?? (kind === 'ledger' ? 'LED' : kind === 'vendor' ? 'VEND' : 'CUST'),
+    suffix: saved.suffix ?? '',
+    separator: saved.separator ?? '-',
+    digits: saved.digits ?? 5,
+    nextNumber: saved.nextNumber ?? 1,
+    mode: saved.mode ?? 'automatic',
+    componentOrder: componentOrder(saved.componentOrder),
+  };
+};
+
+export const formatPartyCode = (format, number) => {
+  const values = {
+    prefix: format.prefix,
+    sequence: String(number).padStart(Number(format.digits) || 1, '0'),
+    suffix: format.suffix,
+  };
+  return componentOrder(format.componentOrder).map(part => values[part]).filter(Boolean).join(format.separator ?? '-');
+};
+
+export const nextPartyCode = (rows, company, kind, format = partyCodeFormat(company, kind)) => {
   const { nextNumber } = format;
-  const used = new Set((rows || []).filter((row) => String(row.companyId) === String(company?.id)).map((row) => String(row.code || '')));
+  const used = new Set((rows || []).filter((row) => String(row.companyId) === String(company?.id)).map((row) => String(row.code || '').trim().toUpperCase()));
   for (let number = Number(nextNumber) || 1; number <= 9999999999; number += 1) {
-    const code = formatPartyCode(format, number, branchCode);
+    const code = formatPartyCode(format, number);
     if (!used.has(code)) return code;
   }
   return '';

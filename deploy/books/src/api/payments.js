@@ -1,3 +1,4 @@
+import { locationOptions } from './locationSeries';
 import { apiFetch } from './http';
 
 /**
@@ -50,7 +51,10 @@ export async function listPayments({ direction = 'RECEIPT', unreconciled = false
 export async function createPayment(payload, { idempotencyKey } = {}) {
   const data = await apiFetch(`${base()}/payments`, {
     method: 'POST', body: payload, ...opts,
-    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+    headers: {
+      ...locationOptions(payload.branchId).headers,
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
   });
   if (data?.approvalRequired) return { approvalRequired: true, docId: data.docId, ruleName: data.ruleName };
   if (!data?.payment) return null;
@@ -60,7 +64,7 @@ export async function createPayment(payload, { idempotencyKey } = {}) {
 /** Replace a posted receipt and its ledger/settlement entries atomically. */
 export async function updateReceipt(paymentId, payload) {
   const data = await apiFetch(`${base()}/payments/${encodeURIComponent(paymentId)}`, {
-    method: 'PUT', body: { ...payload, direction: 'RECEIPT' }, ...opts,
+    method: 'PUT', body: { ...payload, direction: 'RECEIPT' }, ...opts, ...locationOptions(payload.branchId),
   });
   if (!data?.payment) return null;
   return { ...data.payment, settlements: Array.isArray(data.settlements) ? data.settlements : [] };

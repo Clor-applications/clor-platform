@@ -40,9 +40,9 @@ describe('CustomerDetailPage', () => {
     expect(screen.getAllByText('SKAN Enterprises').length).toBeGreaterThan(0);
     expect(screen.getAllByText('200001').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Retail Customers').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('9876543210').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('accounts@skan.example').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('29ABCDE1234F1Z5').length).toBeGreaterThan(0);
+    expect(screen.queryByText('9876543210')).not.toBeInTheDocument();
+    expect(screen.queryByText('accounts@skan.example')).not.toBeInTheDocument();
+    expect(screen.getByText('29ABCDE1234F1Z5')).toBeInTheDocument();
     expect(screen.getByText('55, 5th Main')).toBeInTheDocument();
     expect(screen.getByText('Warehouse Road')).toBeInTheDocument();
     const addressTable = screen.getByRole('table', { name: 'Customer addresses' });
@@ -59,6 +59,7 @@ describe('CustomerDetailPage', () => {
     expect(screen.getAllByText('Net 30').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Statutory Details' }));
+    expect(screen.getAllByText('29ABCDE1234F1Z5')).toHaveLength(2);
     expect(screen.getByText('ABCDE1234F')).toBeInTheDocument();
     expect(screen.getByText('UDYAM-KA-01-1234567')).toBeInTheDocument();
 
@@ -91,12 +92,13 @@ describe('CustomerDetailPage', () => {
     expect(rows[1]).toHaveTextContent('OPENING');
 
     fireEvent.click(screen.getByRole('button', { name: 'INV-1' }));
-    const invoiceDialog = screen.getByRole('dialog');
-    expect(invoiceDialog).toHaveTextContent('Invoice · INV-1');
-    expect(invoiceDialog).toHaveTextContent(/bill to/i);
-    expect(within(invoiceDialog).getByRole('button', { name: 'Print' })).toBeInTheDocument();
-    expect(within(invoiceDialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
-    expect(within(invoiceDialog).queryByLabelText('Close')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'INV-1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to statement' }));
+    fireEvent.click(screen.getByText('RCPT-1').closest('tr'));
+    expect(screen.getByRole('heading', { name: 'RCPT-1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to statement' }));
+    expect(screen.getByRole('tab', { name: 'Statement' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('uses the customer form series when a legacy record has an old generated code', () => {

@@ -27,7 +27,7 @@ const GROUPS = [
     title: 'Documents',
     items: [
       { key: 'invoiceTemplates', label: 'Invoice Templates', icon: FileText, perm: 'SETTINGS::Document Templates::VIEW' },
-      { key: 'docNumbering', label: 'Numbering', icon: Settings, perm: 'SETTINGS::Document Numbering::VIEW' },
+      { key: 'docNumbering', label: 'Transaction series', icon: Settings, perm: 'SETTINGS::Document Numbering::VIEW' },
     ],
   },
 ];

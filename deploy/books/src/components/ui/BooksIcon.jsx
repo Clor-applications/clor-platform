@@ -16,7 +16,7 @@ const aliases = {
   complianceMenu: 'gst', gstCompliance: 'gst', gstRates: 'gst', gstr1: 'gst', gstr2bReco: 'gst', gstr3b: 'gst',
   dimensionReport: 'centres', costCentreSummary: 'centres', costCentreProfitLoss: 'centres',
   costCenters: 'centres', profitCenters: 'centres', mdm: 'chartOfAccounts',
-  approvalsMenu: 'approvals', approvalConfig: 'workflows', approvalRules: 'workflows',
+  approvalConfig: 'workflows', approvalRules: 'workflows',
   invoiceTemplates: 'documents', docNumbering: 'documents', roles: 'users',
   settingsUsers: 'users', settingsRoles: 'users', auditTrail: 'audit',
   fixedAssets: 'assets', features: 'settings',

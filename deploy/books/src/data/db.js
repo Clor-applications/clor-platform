@@ -1,3 +1,7 @@
+import { canonicalLedgerProjection, ledgerBindings, ledgerDocumentPosted, paymentLedgerLines } from '../utils/ledgerBindings';
+import { primaryOppositeLedger } from '../utils/statementCounterparty';
+import { statementPrimaryLedger } from '../utils/statementCounterparty';
+import { migratePeriodLocks } from './migratePeriodLocks';
 // Centralized DB initialization + migrations
 import { computeInventorySummaryByItemId, getItemOpeningQty, isStockItem } from '../utils/inventory.js';
 import { COMMON_UOMS } from './uoms.js';
@@ -100,6 +104,7 @@ export const initEmptyDB = () => {
 
 export const normalizeDB = (db) => {
   const next = { ...db };
+  if (Array.isArray(next.periodLockPolicies)) next.periodLockPolicies = migratePeriodLocks(next.periodLockPolicies);
 
   if (!Array.isArray(next.bankTransactions)) next.bankTransactions = [];
 
@@ -1653,12 +1658,13 @@ export const normalizeDB = (db) => {
 
       const accounts = allAccounts.filter((a) => Number(a.companyId) === companyId);
       const accountById = new Map(accounts.map((a) => [String(a.id), a]));
+  const { resolve: resolveLedgerId, control: controlLedgerId } = ledgerBindings(accounts);
 
       const customers = allCustomers.filter((c) => Number(c.companyId) === companyId);
-      const customerById = new Map(customers.map((c) => [String(c.id), c]));
+      const customerById = new Map(customers.flatMap(c => [[String(c.id), c], ...(c.backendPartyId ? [[String(c.backendPartyId), c]] : [])]));
 
       const vendors = allVendors.filter((v) => Number(v.companyId) === companyId);
-      const vendorById = new Map(vendors.map((v) => [String(v.id), v]));
+      const vendorById = new Map(vendors.flatMap(v => [[String(v.id), v], ...(v.backendPartyId ? [[String(v.backendPartyId), v]] : [])]));
 
       const findAccountIdByName = (nameLower) => {
         const hit = accounts.find((a) => lower(a.name) === String(nameLower || '').trim().toLowerCase());
@@ -1675,7 +1681,7 @@ export const normalizeDB = (db) => {
         String(accounts.find((a) => lower(a.name).includes('bank'))?.id || '') ||
         cashAccountId;
 
-      const salesRevenueId = findAccountIdByName('sales revenue') || String(accounts.find((a) => lower(a.type) === 'income')?.id || '');
+      const salesRevenueId = controlLedgerId('SALES', ['Sales Accounts', 'Sales Revenue']) || findAccountIdByName('sales revenue') || String(accounts.find((a) => lower(a.type) === 'income')?.id || '');
       const purchaseAccountsId =
         findAccountIdByName('purchase accounts') || String(accounts.find((a) => lower(a.name).includes('purchase'))?.id || '');
       const stockInHandId = findAccountIdByName('stock-in-hand') || findAccountIdByName('stock in hand');
@@ -1718,13 +1724,13 @@ export const normalizeDB = (db) => {
         findAccountIdByName('suspense');
       const outstandingExpensesId = findAccountIdByName('outstanding expenses') || suspenseAccountId;
 
-      const gstOutCgstId = findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
-      const gstOutSgstId = findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');
-      const gstOutIgstId = findAccountIdByCode('gst-out-igst') || findAccountIdByName('output igst');
+      const gstOutCgstId = controlLedgerId('CGST_OUT') || findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
+      const gstOutSgstId = controlLedgerId('SGST_OUT') || findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');
+      const gstOutIgstId = controlLedgerId('IGST_OUT') || findAccountIdByCode('gst-out-igst') || findAccountIdByName('output igst');
 
-      const gstInCgstId = findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
-      const gstInSgstId = findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
-      const gstInIgstId = findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
+      const gstInCgstId = controlLedgerId('CGST_IN') || findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
+      const gstInSgstId = controlLedgerId('SGST_IN') || findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
+      const gstInIgstId = controlLedgerId('IGST_IN') || findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
 
       const deltaById = new Map();
       const addDelta = (accountId, debit, credit) => {
@@ -1743,16 +1749,20 @@ export const normalizeDB = (db) => {
       };
 
       const post = (accountId, debit, credit) => addDelta(accountId, debit, credit);
+      const projected = canonicalLedgerProjection(next, companyId);
+      for (const record of projected.entries) for (const line of record.lines) post(line.accountId, line.debit, line.credit);
 
       // Journal Entries (direct postings)
       for (const j of allJournals) {
         if (Number(j?.companyId) !== companyId) continue;
+        if (!ledgerDocumentPosted(j) && !(j.hydratedFromServer && lower(j.status) === 'reversed')) continue;
+        if (j.backendEntryId && projected.entries.some(({ entry }) => String(entry.id) === String(j.backendEntryId))) continue;
+        if (j.backendEntryId && allPayments.some(payment => Number(payment.companyId) === companyId && String(payment.allocationBackendEntryId || '') === String(j.backendEntryId))) continue;
         const lines = safeArray(j?.lines);
         let totalDebit = 0;
         let totalCredit = 0;
         for (const l of lines) {
-          const rawId = String(l?.accountId || '').trim();
-          const id = rawId && accountById.has(rawId) ? rawId : suspenseAccountId;
+          const id = resolveLedgerId(l?.accountId || l?.ledgerId, l);
 
           const d = Number(l?.debit ?? 0);
           const c = Number(l?.credit ?? 0);
@@ -1773,13 +1783,13 @@ export const normalizeDB = (db) => {
       // Invoices (accrual)
       for (const inv of allInvoices) {
         if (Number(inv?.companyId) !== companyId) continue;
-        const st = lower(inv?.status);
-        if (st === 'draft' || st === 'cancelled') continue;
+        if (projected.keys.has(`invoice:${inv.id}`)) continue;
+        if (!ledgerDocumentPosted(inv)) continue;
 
-        const customerId = String(inv?.customerId || '').trim();
+        const customerId = String(inv?.customerId || inv?.partyId || '').trim();
         const customer = customerById.get(customerId) || null;
         const customerAccountIdRaw = customer?.accountId !== undefined && customer?.accountId !== null ? String(customer.accountId) : '';
-        const customerAccountId = customerAccountIdRaw && accountById.has(customerAccountIdRaw) ? customerAccountIdRaw : suspenseAccountId;
+        const customerAccountId = resolveLedgerId(customerAccountIdRaw) ? resolveLedgerId(customerAccountIdRaw) : suspenseAccountId;
 
         const subtotal = Number(inv?.subtotal ?? inv?.taxableTotal ?? 0);
         const cgst = Number(inv?.cgstTotal ?? 0);
@@ -1797,13 +1807,13 @@ export const normalizeDB = (db) => {
       // Credit Notes (reverse sales)
       for (const cn of allCreditNotes) {
         if (Number(cn?.companyId) !== companyId) continue;
-        const st = lower(cn?.status);
-        if (st === 'draft' || st === 'cancelled') continue;
+        if (projected.keys.has(`creditNote:${cn.id}`)) continue;
+        if (!ledgerDocumentPosted(cn)) continue;
 
-        const customerId = String(cn?.customerId || '').trim();
+        const customerId = String(cn?.customerId || cn?.partyId || '').trim();
         const customer = customerById.get(customerId) || null;
         const customerAccountIdRaw = customer?.accountId !== undefined && customer?.accountId !== null ? String(customer.accountId) : '';
-        const customerAccountId = customerAccountIdRaw && accountById.has(customerAccountIdRaw) ? customerAccountIdRaw : suspenseAccountId;
+        const customerAccountId = resolveLedgerId(customerAccountIdRaw) ? resolveLedgerId(customerAccountIdRaw) : suspenseAccountId;
 
         const subtotal = Number(cn?.subtotal ?? cn?.taxableTotal ?? 0);
         const cgst = Number(cn?.cgstTotal ?? 0);
@@ -1821,13 +1831,13 @@ export const normalizeDB = (db) => {
       // Bills (accrual purchases)
       for (const b of allBills) {
         if (Number(b?.companyId) !== companyId) continue;
-        const st = lower(b?.status);
-        if (st === 'draft' || st === 'cancelled') continue;
+        if (projected.keys.has(`bill:${b.id}`)) continue;
+        if (!ledgerDocumentPosted(b)) continue;
 
-        const vendorId = String(b?.vendorId || '').trim();
+        const vendorId = String(b?.vendorId || b?.partyId || '').trim();
         const vendor = vendorById.get(vendorId) || null;
         const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-        const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : suspenseAccountId;
+        const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : suspenseAccountId;
 
         const subtotal = Number(b?.subtotal ?? b?.taxableTotal ?? 0);
         const cgst = Number(b?.cgstTotal ?? 0);
@@ -1840,18 +1850,21 @@ export const normalizeDB = (db) => {
         post(gstInSgstId, sgst, 0);
         post(gstInIgstId, igst, 0);
         post(vendorAccountId, 0, total);
+        const tds = Math.min(total, Math.max(0, Number(b?.tdsAmount || 0)));
+        const tdsLedger = resolveLedgerId(b?.tdsLedgerId) || controlLedgerId('TDS_PAYABLE', ['TDS Payable']);
+        if (tds && tdsLedger) { post(vendorAccountId, tds, 0); post(tdsLedger, 0, tds); }
       }
 
       // Debit Notes (reverse purchases)
       for (const dn of allDebitNotes) {
         if (Number(dn?.companyId) !== companyId) continue;
-        const st = lower(dn?.status);
-        if (st === 'draft' || st === 'cancelled') continue;
+        if (projected.keys.has(`debitNote:${dn.id}`)) continue;
+        if (!ledgerDocumentPosted(dn)) continue;
 
-        const vendorId = String(dn?.vendorId || '').trim();
+        const vendorId = String(dn?.vendorId || dn?.partyId || '').trim();
         const vendor = vendorById.get(vendorId) || null;
         const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-        const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : suspenseAccountId;
+        const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : suspenseAccountId;
 
         const subtotal = Number(dn?.subtotal ?? dn?.taxableTotal ?? 0);
         const cgst = Number(dn?.cgstTotal ?? 0);
@@ -1869,8 +1882,8 @@ export const normalizeDB = (db) => {
       // Expenses (accrual)
       for (const ex of allExpenses) {
         if (Number(ex?.companyId) !== companyId) continue;
-        const st = lower(ex?.status);
-        if (st === 'draft' || st === 'cancelled') continue;
+        if (projected.keys.has(`expense:${ex.id}`)) continue;
+        if (!ledgerDocumentPosted(ex)) continue;
 
         const taxable = Number(ex?.taxableTotal ?? ex?.amount ?? 0);
         const cgst = Number(ex?.cgstTotal ?? 0);
@@ -1878,17 +1891,24 @@ export const normalizeDB = (db) => {
         const igst = Number(ex?.igstTotal ?? 0);
         const total = r2(taxable + cgst + sgst + igst);
 
-        const vendorId = String(ex?.vendorId || '').trim();
+        const vendorId = String(ex?.vendorId || ex?.partyId || '').trim();
         const vendor = vendorById.get(vendorId) || null;
         const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-        const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : '';
+        const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : '';
         const creditAccountId = vendorAccountId || outstandingExpensesId || suspenseAccountId;
 
-        post(operatingExpensesId, taxable, 0);
+        const expenseLines = safeArray(ex.lines?.length ? ex.lines : ex.items);
+        if (expenseLines.length) for (const line of expenseLines) {
+          const id = resolveLedgerId(line.ledgerId || line.accountId || line.ledgerAccountId, { ...line, accountName: line.ledgerName || String(line.description || '').split(' — ')[0] }) || (!line.ledgerId && !line.accountId && !line.ledgerAccountId ? operatingExpensesId : '');
+          post(id, Number(line.amount ?? line.taxableAmount ?? (Number(line.quantity ?? 1) * Number(line.rate || 0))), 0);
+        } else post(operatingExpensesId, taxable, 0);
         post(gstInCgstId, cgst, 0);
         post(gstInSgstId, sgst, 0);
         post(gstInIgstId, igst, 0);
         post(creditAccountId, 0, total);
+        const tds = Math.min(total, Math.max(0, Number(ex?.tdsAmount || 0)));
+        const tdsLedger = resolveLedgerId(ex?.tdsLedgerId) || controlLedgerId('TDS_PAYABLE', ['TDS Payable']);
+        if (tds && tdsLedger) { post(creditAccountId, tds, 0); post(tdsLedger, 0, tds); }
       }
 
       // Payments / Receipts (settlement)
@@ -1897,6 +1917,8 @@ export const normalizeDB = (db) => {
         const ledger = accounts.find((row) => [row.id, row.serverLedgerAccountId, row.backendLedgerId]
           .some((id) => keys.includes(String(id || ''))));
         if (ledger) return String(ledger.id);
+        const explicit = p.ledgerAccountId || p.cashBankAccountId || p.serverLedgerAccountId;
+        if (explicit) return resolveLedgerId(explicit);
         const mode = lower(p?.mode);
         if (mode === 'cash') return cashAccountId;
         return defaultBankAccountId || cashAccountId;
@@ -1919,13 +1941,18 @@ export const normalizeDB = (db) => {
       );
 
       for (const p of allPayments) {
-        if (Number(p?.companyId) !== companyId || lower(p?.status) === 'reversed') continue;
+        if (Number(p?.companyId) !== companyId || !ledgerDocumentPosted(p)) continue;
+        if (projected.keys.has(`receipt:${p.id}`) || projected.keys.has(`payment:${p.id}`)) continue;
 
-        const dir = lower(p?.direction);
+        const dir = ['in', 'receipt'].includes(lower(p?.direction || p?.voucherType)) ? 'in' : ['out', 'payment'].includes(lower(p?.direction || p?.voucherType)) ? 'out' : '';
         const amount = Number(p?.amount ?? 0);
         if (!Number.isFinite(amount) || amount <= 0) continue;
 
         const cashBankId = resolveCashBankAccountId(p);
+        const party = (dir === 'in' ? customerById : vendorById).get(String(p.customerId || p.vendorId || p.partyId || ''));
+        const explicitLines = paymentLedgerLines(p, { resolve: resolveLedgerId, control: controlLedgerId, bankId: cashBankId, partyAccountId: resolveLedgerId(party?.accountId), incoming: dir === 'in' });
+        if (explicitLines) { for (const line of explicitLines) post(line.accountId, line.debit, line.credit); continue; }
+        if (safeArray(p.ledgerAllocations).length) continue;
 
         if (dir === 'in') {
           // Credit customer (reduce receivable / create advance), Debit cash/bank
@@ -1937,7 +1964,7 @@ export const normalizeDB = (db) => {
 
           const customer = customerById.get(String(customerId || '').trim()) || null;
           const customerAccountIdRaw = customer?.accountId !== undefined && customer?.accountId !== null ? String(customer.accountId) : '';
-          const customerAccountId = customerAccountIdRaw && accountById.has(customerAccountIdRaw) ? customerAccountIdRaw : suspenseAccountId;
+          const customerAccountId = resolveLedgerId(customerAccountIdRaw) ? resolveLedgerId(customerAccountIdRaw) : suspenseAccountId;
 
           post(cashBankId, amount, 0);
           post(customerAccountId, 0, amount);
@@ -1956,7 +1983,7 @@ export const normalizeDB = (db) => {
 
           const vendor = vendorById.get(String(vendorId || '').trim()) || null;
           const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-          const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : '';
+          const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : '';
           const debitAccountId = vendorAccountId || outstandingExpensesId || suspenseAccountId;
 
           post(debitAccountId, amount, 0);
@@ -1966,7 +1993,8 @@ export const normalizeDB = (db) => {
 
       // Cash/Bank module transactions (only when not already linked to a payment/receipt record)
       for (const t of allBankTxns) {
-        if (Number(t?.companyId) !== companyId) continue;
+        if (Number(t?.companyId) !== companyId || !ledgerDocumentPosted(t)) continue;
+        if (projected.keys.has(`cashBank:${t.id}`)) continue;
         const linked = t?.linkedPaymentId !== undefined && t?.linkedPaymentId !== null ? Number(t.linkedPaymentId) : null;
         if (linked) continue;
         const cashBankId = String(t?.cashBankAccountId || '').trim();
@@ -2327,6 +2355,7 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
 
   const accounts = safeArray(db?.chartOfAccounts).filter((a) => Number(a?.companyId) === cid);
   const accountById = new Map(accounts.map((a) => [String(a.id), a]));
+  const { resolve: resolveLedgerId, control: controlLedgerId } = ledgerBindings(accounts);
   const target = accountById.get(requestedId) || accounts.find((account) =>
     [account.serverLedgerAccountId, account.backendLedgerId].some((id) => String(id || '') === requestedId)
   );
@@ -2343,14 +2372,14 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   };
 
   const suspenseId = findAccountIdByCode('9999') || findAccountIdByName('suspense / uncategorised') || findAccountIdByName('suspense');
-  const arId = findAccountIdByCode('1100') || findAccountIdByName('accounts receivable') || findAccountIdByName('sundry debtors');
-  const apId = findAccountIdByCode('2000') || findAccountIdByName('accounts payable') || findAccountIdByName('sundry creditors');
-  const outstandingExpensesId = findAccountIdByName('outstanding expenses') || suspenseId;
+  const arId = controlLedgerId('AR', ['Accounts Receivable', 'Sundry Debtors']) || findAccountIdByCode('1100') || findAccountIdByName('accounts receivable') || findAccountIdByName('sundry debtors');
+  const apId = controlLedgerId('AP', ['Accounts Payable', 'Sundry Creditors']) || findAccountIdByCode('2000') || findAccountIdByName('accounts payable') || findAccountIdByName('sundry creditors');
+  const outstandingExpensesId = findAccountIdByCode('2050') || findAccountIdByName('outstanding expenses') || suspenseId;
 
   const customers = safeArray(db?.customers).filter((c) => Number(c?.companyId) === cid);
-  const customerById = new Map(customers.map((c) => [String(c.id), c]));
+  const customerById = new Map(customers.flatMap(c => [[String(c.id), c], ...(c.backendPartyId ? [[String(c.backendPartyId), c]] : [])]));
   const vendors = safeArray(db?.vendors).filter((v) => Number(v?.companyId) === cid);
-  const vendorById = new Map(vendors.map((v) => [String(v.id), v]));
+  const vendorById = new Map(vendors.flatMap(v => [[String(v.id), v], ...(v.backendPartyId ? [[String(v.backendPartyId), v]] : [])]));
 
   const items = safeArray(db?.items).filter((i) => Number(i?.companyId) === cid);
   const itemById = new Map(items.map((i) => [String(i.id), i]));
@@ -2431,10 +2460,18 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const ledger = accounts.find((row) => [row.id, row.serverLedgerAccountId, row.backendLedgerId]
       .some((id) => keys.includes(String(id || ''))));
     if (ledger) return String(ledger.id);
+    const explicit = p?.ledgerAccountId || p?.cashBankAccountId || p?.serverLedgerAccountId || '';
+    if (explicit) return resolveLedgerId(explicit);
     const mode = lower(p?.mode);
     if (mode === 'cash') return findAccountIdByName('cash');
     return findAccountIdByName('hdfc bank') || String(accounts.find((a) => lower(a?.name).includes('bank'))?.id || '') || findAccountIdByName('cash');
   };
+
+  const authoritative = canonicalLedgerProjection(db, companyId);
+  const authoritativeSources = authoritative.keys;
+  for (const { entry, key, source, lines } of authoritative.entries) {
+    for (const line of lines) if (line.accountId === targetId) pushRow({ date: String(entry.date || source.date).slice(0, 10), voucherType: ({ invoice: 'Invoice', bill: 'Bill', expense: 'Expense', creditNote: 'Credit Note', debitNote: 'Debit Note', receipt: 'Receipt', payment: 'Payment', cashBank: 'Bank', journalEntry: 'Journal' })[key] || 'Journal', voucherNo: source.number || entry.entryNo, narration: entry.narration || source.narration || source.notes, debit: line.debit, credit: line.credit, particulars: primaryOppositeLedger(lines, targetId, accounts, [...customers, ...vendors].map(party => party.accountId)), meta: { voucherKey: key, voucherId: source.id, partyName: source.customerName || source.vendorName || source.partyName || '', branchId: source.branchId, backendEntryId: entry.id } });
+  }
 
   // Journal Entries
   for (const j of [...safeArray(db?.journalEntries), ...safeArray(db?.payrollJournalEntries)]) {
@@ -2444,14 +2481,15 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const durable = Boolean(j.backendEntryId);
     if (payroll ? !['posted', 'reversed'].includes(st) : ['draft', 'cancelled', 'rejected', 'pending', 'pending approval'].includes(st)) continue;
     if (st === 'reversed' && !payroll && (!durable || !j.reversedById)) continue;
+    if (j.backendEntryId && authoritative.entries.some(({ entry }) => String(entry.id) === String(j.backendEntryId))) continue;
+    if (j.backendEntryId && safeArray(db.payments).some(payment => Number(payment.companyId) === cid && String(payment.allocationBackendEntryId || '') === String(j.backendEntryId))) continue;
     const date = j?.date || j?.createdAt || '';
     const voucherNo = j?.number || j?.voucherNo || String(j?.id || '');
     const narration = j?.narration || j?.notes || '';
     const lines = safeArray(j?.lines);
 
     for (const l of lines) {
-      const rawId = String(l?.accountId || '').trim();
-      const id = rawId && accountById.has(rawId) ? rawId : durable ? '' : suspenseId;
+      const id = resolveLedgerId(l?.accountId || l?.ledgerId, l);
       if (String(id) !== targetId) continue;
       pushRow({
         date,
@@ -2491,8 +2529,8 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   // Invoices
   for (const inv of safeArray(db?.invoices)) {
     if (Number(inv?.companyId) !== cid) continue;
-    const st = lower(inv?.status);
-    if (st === 'draft' || st === 'cancelled') continue;
+    if (authoritativeSources.has(`invoice:${inv.id}`)) continue;
+    if (!ledgerDocumentPosted(inv)) continue;
 
     const date = inv?.date || inv?.issueDate || inv?.createdAt || '';
     const voucherNo = inv?.number || String(inv?.id || '');
@@ -2504,15 +2542,15 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const igst = Number(inv?.igstTotal ?? 0);
     const total = r2(subtotal + cgst + sgst + igst);
 
-    const customerId = String(inv?.customerId || '').trim();
+    const customerId = String(inv?.customerId || inv?.partyId || '').trim();
     const customer = customerById.get(customerId) || null;
     const customerAccountIdRaw = customer?.accountId !== undefined && customer?.accountId !== null ? String(customer.accountId) : '';
-    const customerAccountId = customerAccountIdRaw && accountById.has(customerAccountIdRaw) ? customerAccountIdRaw : arId || suspenseId;
+    const customerAccountId = resolveLedgerId(customerAccountIdRaw) ? resolveLedgerId(customerAccountIdRaw) : arId || suspenseId;
 
-    const salesRevenueId = findAccountIdByName('sales revenue') || String(accounts.find((a) => lower(a?.type) === 'income')?.id || '');
-    const gstOutCgstId = findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
-    const gstOutSgstId = findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');
-    const gstOutIgstId = findAccountIdByCode('gst-out-igst') || findAccountIdByName('output igst');
+    const salesRevenueId = controlLedgerId('SALES', ['Sales Accounts', 'Sales Revenue']) || findAccountIdByName('sales revenue') || String(accounts.find((a) => lower(a?.type) === 'income')?.id || '');
+    const gstOutCgstId = controlLedgerId('CGST_OUT') || findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
+    const gstOutSgstId = controlLedgerId('SGST_OUT') || findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');
+    const gstOutIgstId = controlLedgerId('IGST_OUT') || findAccountIdByCode('gst-out-igst') || findAccountIdByName('output igst');
 
     const invoiceMeta = {
       voucherKey: 'invoice',
@@ -2548,8 +2586,8 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   // Credit Notes
   for (const cn of safeArray(db?.creditNotes)) {
     if (Number(cn?.companyId) !== cid) continue;
-    const st = lower(cn?.status);
-    if (st === 'draft' || st === 'cancelled') continue;
+    if (authoritativeSources.has(`creditNote:${cn.id}`)) continue;
+    if (!ledgerDocumentPosted(cn)) continue;
 
     const date = cn?.date || cn?.issueDate || cn?.createdAt || '';
     const voucherNo = cn?.number || String(cn?.id || '');
@@ -2561,15 +2599,15 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const igst = Number(cn?.igstTotal ?? 0);
     const total = r2(subtotal + cgst + sgst + igst);
 
-    const customerId = String(cn?.customerId || '').trim();
+    const customerId = String(cn?.customerId || cn?.partyId || '').trim();
     const customer = customerById.get(customerId) || null;
     const customerAccountIdRaw = customer?.accountId !== undefined && customer?.accountId !== null ? String(customer.accountId) : '';
-    const customerAccountId = customerAccountIdRaw && accountById.has(customerAccountIdRaw) ? customerAccountIdRaw : arId || suspenseId;
+    const customerAccountId = resolveLedgerId(customerAccountIdRaw) ? resolveLedgerId(customerAccountIdRaw) : arId || suspenseId;
 
-    const salesRevenueId = findAccountIdByName('sales revenue') || String(accounts.find((a) => lower(a?.type) === 'income')?.id || '');
-    const gstOutCgstId = findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
-    const gstOutSgstId = findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');
-    const gstOutIgstId = findAccountIdByCode('gst-out-igst') || findAccountIdByName('output igst');
+    const salesRevenueId = controlLedgerId('SALES', ['Sales Accounts', 'Sales Revenue']) || findAccountIdByName('sales revenue') || String(accounts.find((a) => lower(a?.type) === 'income')?.id || '');
+    const gstOutCgstId = controlLedgerId('CGST_OUT') || findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
+    const gstOutSgstId = controlLedgerId('SGST_OUT') || findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');
+    const gstOutIgstId = controlLedgerId('IGST_OUT') || findAccountIdByCode('gst-out-igst') || findAccountIdByName('output igst');
 
     const creditNoteMeta = {
       voucherKey: 'creditNote',
@@ -2604,8 +2642,8 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   // Bills
   for (const b of safeArray(db?.bills)) {
     if (Number(b?.companyId) !== cid) continue;
-    const st = lower(b?.status);
-    if (st === 'draft' || st === 'cancelled') continue;
+    if (authoritativeSources.has(`bill:${b.id}`)) continue;
+    if (!ledgerDocumentPosted(b)) continue;
 
     const date = b?.date || b?.issueDate || b?.createdAt || '';
     const voucherNo = b?.number || String(b?.id || '');
@@ -2617,15 +2655,15 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const igst = Number(b?.igstTotal ?? 0);
     const total = r2(subtotal + cgst + sgst + igst);
 
-    const vendorId = String(b?.vendorId || '').trim();
+    const vendorId = String(b?.vendorId || b?.partyId || '').trim();
     const vendor = vendorById.get(vendorId) || null;
     const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-    const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : apId || suspenseId;
+    const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : apId || suspenseId;
 
-    const purchaseAccountsId = findAccountIdByName('purchase accounts') || String(accounts.find((a) => lower(a?.name || '').includes('purchase'))?.id || '');
-    const gstInCgstId = findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
-    const gstInSgstId = findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
-    const gstInIgstId = findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
+    const purchaseAccountsId = controlLedgerId('PURCHASES', ['Purchase Accounts', 'Purchases']) || findAccountIdByName('purchase accounts') || String(accounts.find((a) => lower(a?.name || '').includes('purchase'))?.id || '');
+    const gstInCgstId = controlLedgerId('CGST_IN') || findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
+    const gstInSgstId = controlLedgerId('SGST_IN') || findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
+    const gstInIgstId = controlLedgerId('IGST_IN') || findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
 
     const billMeta = {
       voucherKey: 'bill',
@@ -2652,6 +2690,10 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     addPostingIfMatches({ date, voucherType: 'Bill', voucherNo, narration, debitId: gstInSgstId || suspenseId, creditId: vendorAccountId, amount: sgst, meta: billMeta });
     addPostingIfMatches({ date, voucherType: 'Bill', voucherNo, narration, debitId: gstInIgstId || suspenseId, creditId: vendorAccountId, amount: igst, meta: billMeta });
 
+    const tds = Math.min(total, Math.max(0, Number(b?.tdsAmount || 0)));
+    const tdsLedger = resolveLedgerId(b?.tdsLedgerId) || controlLedgerId('TDS_PAYABLE', ['TDS Payable']);
+    if (tds && tdsLedger) addPostingIfMatches({ date, voucherType: 'Bill', voucherNo, narration, debitId: vendorAccountId, creditId: tdsLedger, amount: tds, meta: billMeta });
+
     if (!subtotal && !cgst && !sgst && !igst && total) {
       addPostingIfMatches({ date, voucherType: 'Bill', voucherNo, narration, debitId: purchaseAccountsId || suspenseId, creditId: vendorAccountId, amount: total, meta: billMeta });
     }
@@ -2660,8 +2702,8 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   // Debit Notes
   for (const dn of safeArray(db?.debitNotes)) {
     if (Number(dn?.companyId) !== cid) continue;
-    const st = lower(dn?.status);
-    if (st === 'draft' || st === 'cancelled') continue;
+    if (authoritativeSources.has(`debitNote:${dn.id}`)) continue;
+    if (!ledgerDocumentPosted(dn)) continue;
 
     const date = dn?.date || dn?.issueDate || dn?.createdAt || '';
     const voucherNo = dn?.number || String(dn?.id || '');
@@ -2673,15 +2715,15 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const igst = Number(dn?.igstTotal ?? 0);
     const total = r2(subtotal + cgst + sgst + igst);
 
-    const vendorId = String(dn?.vendorId || '').trim();
+    const vendorId = String(dn?.vendorId || dn?.partyId || '').trim();
     const vendor = vendorById.get(vendorId) || null;
     const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-    const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : apId || suspenseId;
+    const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : apId || suspenseId;
 
-    const purchaseAccountsId = findAccountIdByName('purchase accounts') || String(accounts.find((a) => lower(a?.name || '').includes('purchase'))?.id || '');
-    const gstInCgstId = findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
-    const gstInSgstId = findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
-    const gstInIgstId = findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
+    const purchaseAccountsId = controlLedgerId('PURCHASES', ['Purchase Accounts', 'Purchases']) || findAccountIdByName('purchase accounts') || String(accounts.find((a) => lower(a?.name || '').includes('purchase'))?.id || '');
+    const gstInCgstId = controlLedgerId('CGST_IN') || findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
+    const gstInSgstId = controlLedgerId('SGST_IN') || findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
+    const gstInIgstId = controlLedgerId('IGST_IN') || findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
 
     const debitNoteMeta = {
       voucherKey: 'debitNote',
@@ -2716,8 +2758,8 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   // Expenses
   for (const ex of safeArray(db?.expenses)) {
     if (Number(ex?.companyId) !== cid) continue;
-    const st = lower(ex?.status);
-    if (st === 'draft' || st === 'cancelled') continue;
+    if (authoritativeSources.has(`expense:${ex.id}`)) continue;
+    if (!ledgerDocumentPosted(ex)) continue;
 
     const date = ex?.date || ex?.expenseDate || ex?.createdAt || '';
     const voucherNo = ex?.number || String(ex?.id || '');
@@ -2729,19 +2771,16 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const igst = Number(ex?.igstTotal ?? 0);
     const total = r2(taxable + cgst + sgst + igst);
 
-    const vendorId = String(ex?.vendorId || '').trim();
+    const vendorId = String(ex?.vendorId || ex?.partyId || '').trim();
     const vendor = vendorById.get(vendorId) || null;
     const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-    const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : '';
+    const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : '';
     const creditId = vendorAccountId || outstandingExpensesId || suspenseId;
 
-    const operatingExpensesId = String(accounts.find((a) => !a.branchId && a.controlKind === 'EXPENSES')?.id || '')
-        || findAccountIdByName('indirect expenses')
-        || findAccountIdByName('operating expenses')
-        || String(accounts.find((a) => lower(a?.type) === 'expense')?.id || '');
-    const gstInCgstId = findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
-    const gstInSgstId = findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
-    const gstInIgstId = findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
+    const operatingExpensesId = findAccountIdByName('operating expenses') || String(accounts.find((a) => lower(a?.type) === 'expense')?.id || '');
+    const gstInCgstId = controlLedgerId('CGST_IN') || findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
+    const gstInSgstId = controlLedgerId('SGST_IN') || findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
+    const gstInIgstId = controlLedgerId('IGST_IN') || findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
 
     const expenseMeta = {
       voucherKey: 'expense',
@@ -2763,19 +2802,34 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
       reference: safeText(ex?.refNo || ''),
     };
 
-    addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: operatingExpensesId || suspenseId, creditId, amount: taxable, meta: expenseMeta });
+    const expenseLines = safeArray(ex.lines?.length ? ex.lines : ex.items);
+    if (expenseLines.length) for (const line of expenseLines) {
+      const descriptionLedger = safeText(line.ledgerName || String(line.description || '').split(' — ')[0]);
+      const ledgerId = resolveLedgerId(line.ledgerId || line.accountId || line.ledgerAccountId, { ...line, accountName: descriptionLedger }) || (!line.ledgerId && !line.accountId ? operatingExpensesId || suspenseId : '');
+      addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: ledgerId, creditId, amount: Number(line.amount ?? line.taxableAmount ?? (Number(line.quantity ?? 1) * Number(line.rate || 0))), meta: expenseMeta });
+    } else addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: operatingExpensesId || suspenseId, creditId, amount: taxable, meta: expenseMeta });
     addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: gstInCgstId || suspenseId, creditId, amount: cgst, meta: expenseMeta });
     addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: gstInSgstId || suspenseId, creditId, amount: sgst, meta: expenseMeta });
     addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: gstInIgstId || suspenseId, creditId, amount: igst, meta: expenseMeta });
+
+    const tds = Math.min(total, Math.max(0, Number(ex?.tdsAmount || 0)));
+    const tdsLedger = resolveLedgerId(ex?.tdsLedgerId) || controlLedgerId('TDS_PAYABLE', ['TDS Payable']);
+    if (tds && tdsLedger) addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: creditId, creditId: tdsLedger, amount: tds, meta: expenseMeta });
 
     if (!taxable && !cgst && !sgst && !igst && total) {
       addPostingIfMatches({ date, voucherType: 'Expense', voucherNo, narration, debitId: operatingExpensesId || suspenseId, creditId, amount: total, meta: expenseMeta });
     }
   }
 
+  const addVoucherLines = (lines, doc, key, type, party = null) => {
+    const normalized = lines.map(line => ({ ...line, accountId: resolveLedgerId(line.accountId || line.ledgerId, line) }));
+    for (const line of normalized) if (line.accountId === targetId) pushRow({ date: doc.date || doc.paymentDate, voucherType: type, voucherNo: doc.number || doc.receiptNo || doc.paymentNo || String(doc.id), narration: doc.narration || doc.notes || '', debit: line.debit, credit: line.credit, particulars: primaryOppositeLedger(normalized, targetId, accounts, [...customers, ...vendors].map(party => party.accountId)), meta: { voucherKey: key, voucherId: doc.id, partyName: party?.displayName || party?.name || doc.partyName || doc.customerName || doc.vendorName || '', partyId: party?.id, partyType: key === 'receipt' ? 'Customer' : 'Vendor', branchId: doc.branchId } });
+  };
+
   // Payments / Receipts
   for (const p of safeArray(db?.payments)) {
-    if (Number(p?.companyId) !== cid || lower(p?.status) === 'reversed') continue;
+    if (Number(p?.companyId) !== cid || !ledgerDocumentPosted(p)) continue;
+    if (authoritativeSources.has(`receipt:${p.id}`) || authoritativeSources.has(`payment:${p.id}`)) continue;
     const amount = Number(p?.amount ?? 0);
     if (!Number.isFinite(amount) || amount <= 0) continue;
     const dir = lower(p?.direction);
@@ -2785,16 +2839,24 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
 
     const cashBankId = resolveCashBankAccountId(p) || suspenseId;
     const cashBankName = labelForAccountId(cashBankId) || '';
+    const partyRows = dir === 'in' ? customerById : vendorById;
+    const party = partyRows.get(String(p.customerId || p.vendorId || p.partyId || '')) || null;
+    const partyLedger = resolveLedgerId(party?.accountId) || (party ? dir === 'in' ? arId : apId : '');
+    const paymentLines = paymentLedgerLines(p, { resolve: resolveLedgerId, control: controlLedgerId, bankId: cashBankId, partyAccountId: partyLedger, incoming: dir === 'in' });
+    if (paymentLines) { addVoucherLines(paymentLines, p, dir === 'in' ? 'receipt' : 'payment', dir === 'in' ? 'Receipt' : 'Payment', party); continue; }
+    // Never reroute explicit allocation ledgers to a generic party or suspense.
+    if (safeArray(p.ledgerAllocations).length) continue;
+
 
     if (dir === 'in') {
       let customerId = p?.customerId !== undefined && p?.customerId !== null ? String(p.customerId) : '';
       if (!customerId && lower(p?.voucherType) === 'invoice') {
         const inv = safeArray(db?.invoices).find((i) => Number(i?.companyId) === cid && String(i?.id) === String(p?.voucherId || '')) || null;
-        customerId = inv ? String(inv?.customerId || '') : '';
+        customerId = inv ? String(inv?.customerId || inv?.partyId || '') : '';
       }
       const customer = customerById.get(String(customerId || '').trim()) || null;
       const customerAccountIdRaw = customer?.accountId !== undefined && customer?.accountId !== null ? String(customer.accountId) : '';
-      const customerAccountId = customerAccountIdRaw && accountById.has(customerAccountIdRaw) ? customerAccountIdRaw : arId || suspenseId;
+      const customerAccountId = resolveLedgerId(customerAccountIdRaw) ? resolveLedgerId(customerAccountIdRaw) : arId || suspenseId;
 
       addPostingIfMatches({
         date,
@@ -2827,11 +2889,11 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
       }
       if (!vendorId && vt === 'expense') {
         const ex = safeArray(db?.expenses).find((e) => Number(e?.companyId) === cid && String(e?.id) === String(p?.voucherId || '')) || null;
-        vendorId = ex ? String(ex?.vendorId || '') : '';
+        vendorId = ex ? String(ex?.vendorId || ex?.partyId || '') : '';
       }
       const vendor = vendorById.get(String(vendorId || '').trim()) || null;
       const vendorAccountIdRaw = vendor?.accountId !== undefined && vendor?.accountId !== null ? String(vendor.accountId) : '';
-      const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : '';
+      const vendorAccountId = resolveLedgerId(vendorAccountIdRaw) ? resolveLedgerId(vendorAccountIdRaw) : '';
       const debitId = vendorAccountId || outstandingExpensesId || apId || suspenseId;
 
       addPostingIfMatches({
@@ -2866,6 +2928,7 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     if (t.imported || t.source === 'STATEMENT') {
       if (!t.ledgerId || t.linkedPaymentId || t.linkedJournalEntryId || t.contraJournalEntryId || t.allocationJournalId) continue;
     }
+    if (authoritativeSources.has(`cashBank:${t.id}`)) continue;
     const linked = t?.linkedPaymentId !== undefined && t?.linkedPaymentId !== null ? Number(t.linkedPaymentId) : null;
     if (linked) continue;
 
@@ -2873,9 +2936,10 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const voucherNo = String(t?.reference || t?.id || '');
     const narration = String(t?.narration || t?.description || '');
 
-    const cashBankId = String(t?.cashBankAccountId || '').trim();
-    const counterRaw = String(t?.ledgerId || '').trim();
-    const counterId = counterRaw && accountById.has(counterRaw) ? counterRaw : suspenseId;
+    if (!ledgerDocumentPosted(t)) continue;
+    const cashBankId = resolveLedgerId(t.cashBankAccountId || t.serverLedgerAccountId || t.ledgerAccountId);
+    const counterRaw = String(t.ledgerId || t.serverContraLedgerAccountId || t.contraLedgerAccountId || '').trim();
+    const counterId = resolveLedgerId(counterRaw) || (!counterRaw ? suspenseId : '');
     if (!cashBankId) continue;
 
     const amt = Number(t?.amount ?? 0);
@@ -2934,7 +2998,8 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const d = Number(r.debit ?? 0);
     const c = Number(r.credit ?? 0);
     running = r2(running + (debitNature ? d - c : c - d));
-    return { ...r, runningBalance: running };
+    const primaryLedger = statementPrimaryLedger(db, companyId, targetId, r) || r.particulars;
+    return { ...r, detailParticulars: r.particulars, particulars: primaryLedger, primaryLedger, runningBalance: running };
   });
 
   return {

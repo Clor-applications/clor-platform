@@ -1,4 +1,5 @@
 import { matchesPartyDocument } from '../../utils/partyStanding';
+import { useGeneratedNumber, numberRequest } from '../../api/locationSeries';
 import InvoiceJournal, { JournalTabs, cashJournalRows } from '../sales/InvoiceJournal';
 import React, { useMemo, useState, useRef } from 'react';
 import { useDocumentFormKeys } from '../../components/ui/useDocumentFormKeys';
@@ -10,7 +11,7 @@ import { blockIfClosed } from '../../utils/bookClose';
 import AllocationTable, { useAllocationCentres } from './AllocationTable';
 import OutstandingBillsModal from './OutstandingBillsModal';
 import { allocationError, allocationJournalLines, emptyAllocationRow, usableRows } from './allocationLines';
-import { postJournalToLedger } from '../../utils/journalSync';
+import { syncPaymentLedgerAllocations, syncTdsLedger } from '../../utils/paymentLedgerSync';
 import { useFieldErrors } from '../../components/ui/useFieldErrors';
 import { FieldError, FieldErrorSummary } from '../../components/ui/Primitives';
 import { createPayment } from '../../api/payments';
@@ -108,21 +109,22 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
     [db.payments, currentCompany]
   );
 
-  const paymentNumbering = getDocSettings(db, currentCompany, { branchId: null })?.numbering?.payment;
+  const paymentNumbering = getDocSettings(db, currentCompany, { branchId: paymentBranchId })?.numbering?.payment;
 
-  const [formData, setFormData] = useState(() => ({
-    date: initial.date,
-    number:
-      initial.number ||
-      nextFreeVoucherNumber({
+  const generatedPaymentNumber = nextFreeVoucherNumber({
         db,
         company: currentCompany,
-        voucherKey: 'payment',
+        voucherKey: 'payment', branchId: paymentBranchId,
         takenNumbers: safeArray(db.payments)
           .filter((x) => x.companyId === currentCompany?.id)
           .map((x) => String(x.number || '').trim())
           .filter(Boolean),
-      }),
+      });
+  const [formData, setFormData] = useState(() => ({
+    date: initial.date,
+    number:
+      initial.number ||
+      generatedPaymentNumber,
     vendorId: initial.vendorId,
     amount: initial.amount,
     mode: initial.mode,
@@ -135,6 +137,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
     notes: initial.notes,
   }));
 
+  useGeneratedNumber(setFormData, paymentBranchId, generatedPaymentNumber, initialData?.id);
   const { modes, loading: modesLoading, error: modesError } = usePaymentModes(db, companyId);
   const [saving, setSaving] = useState(false);
 
@@ -605,12 +608,13 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
         posted = await createPayment({
           direction: 'PAYMENT',
           sourceBankEntryId: initialData?.sourceBankEntryId,
-          number: String(formData.number || '').trim() || undefined,
+          ...numberRequest(paymentNumbering, paymentNumber, paymentNumber === generatedPaymentNumber, paymentBranchId),
           date: formData.date,
           partyType: 'VENDOR',
           partyId: vendor?.backendPartyId ? String(vendor.backendPartyId) : null,
           partyName: vendorName || null,
           ledgerAccountId: String(ledgerAccountId).trim(),
+          ledgerAllocations: await syncPaymentLedgerAllocations({ chartRows: safeArray(db.chartOfAccounts).filter(account => Number(account.companyId) === Number(companyId)), rows: usableRows(ledgerRows), party: vendor, partyType: 'VENDOR' }),
           instrumentRef: formData.reference || null,
           /* What left the account, which is the gross less what was held back —
              posting the gross here overstates the bank by the TDS every time. */
@@ -631,7 +635,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
            * account — TDS to TDS Payable, where the challan later finds it.
            */
           deductions: [
-            computed.tds > 0 ? { kind: 'TDS', amount: round2(computed.tds) } : null,
+            computed.tds > 0 ? { kind: 'TDS', amount: round2(computed.tds), ledgerAccountId: await syncTdsLedger(db, companyId, formData.tdsLedgerId || tds.ledgerId, computed.tds) } : null,
             computed.bankCharges > 0 ? { kind: 'BANK_CHARGES', amount: round2(computed.bankCharges) } : null,
             computed.otherCharges > 0 ? { kind: 'OTHER', amount: round2(computed.otherCharges) } : null,
           ].filter(Boolean),
@@ -643,6 +647,8 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       }
       setSaving(false);
     }
+
+    if (posted?.approvalRequired) { notify.info('Submitted for approval. Ledgers update after approval.'); onClose?.(); return; }
 
     const paymentNo = String(posted?.number || '').trim() || String(formData.number || '').trim() || `PAY-${paymentId}`;
 
@@ -679,7 +685,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       // money actually left from.
       backendPaymentId: posted?.id ? String(posted.id) : undefined,
       ledgerAccountId: String(ledgerAccountId || "").trim() || undefined,
-      number: paymentNumber,
+      number: posted?.number || paymentNumber,
       reference: formData.reference,
       referenceDate: String(formData.referenceDate || '').slice(0, 10) || undefined,
       /*
@@ -707,43 +713,6 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       notes: formData.notes,
       createdAt: new Date().toISOString(),
     };
-
-    /*
-     * The ledger side of a payment that is not only bills.
-     *
-     * Dr every allocated account, Cr the bank once — the same engine every
-     * other entry goes through. The bill lines are already posted by the
-     * party's own settlement, so only the ledger rows are written here.
-     */
-    let allocationJournal = {};
-    const ledgerLines = usableRows(ledgerRows);
-    if (ledgerLines.length && String(ledgerAccountId || '').trim()) {
-      const accounts = safeArray(db.chartOfAccounts).filter((a) => Number(a.companyId) === Number(companyId));
-      const nameOf = (id) => accounts.find((a) => String(a.id) === String(id))?.name || '';
-      const lines = allocationJournalLines({
-        rows: ledgerLines,
-        direction: 'OUT',
-        bankLedgerId: String(ledgerAccountId).trim(),
-        amount: ledgerLines.reduce((t, r) => t + round2(r.amount), 0),
-        nameOf,
-      });
-      try {
-        allocationJournal = await postJournalToLedger({
-          chartRows: accounts,
-          entry: {
-            date: String(formData.date).slice(0, 10),
-            branchId: paymentBranchId,
-            narration: `Payment ${paymentNo}`,
-            lines,
-          },
-        });
-      } catch {
-        /* The payment still stands locally; the entry retries with the rest of
-           the book. Losing the record because the ledger was unreachable is
-           the worse failure. */
-        allocationJournal = {};
-      }
-    }
 
     const nowIso = new Date().toISOString();
 
@@ -832,7 +801,6 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       ...db,
       /* The allocation's own entry, merged with whatever else the save
          writes — journalEntries and the chart rows it may have created. */
-      ...allocationJournal,
       tdsTransactions: tdsEvent ? [...tdsEvents, tdsEvent] : db.tdsTransactions,
       bills: nextBills,
       expenses: nextExpenses,
@@ -843,7 +811,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
         db,
         companyId,
         voucherKey: 'payment',
-        usedNumber: paymentRecord.number,
+        usedNumber: paymentRecord.number, branchId: paymentBranchId,
       }),
     });
 
@@ -868,6 +836,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
   const journalAllocations = usableRows(ledgerRows);
   const journalRows = ledgerAccountId ? cashJournalRows({
     direction: 'OUT',
+    tdsLedgerName: journalAccountName(formData.tdsLedgerId || tds.ledgerId),
     directLines: allocationJournalLines({
       rows: journalAllocations,
       direction: 'OUT',
@@ -877,6 +846,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
     }),
     payment: computed,
     bank: journalAccountName(ledgerAccountId),
+    bankLedgerId: ledgerAccountId,
     party: partyVendor?.name || partyVendor?.displayName,
   }) : [];
 
@@ -984,7 +954,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
           className="lg:col-span-6 space-y-4 lg:ps-6"
           style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="document-number-row">
             <div className="min-w-0">
               <DocNumberField
                 id="pay-number"
@@ -999,7 +969,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       title="Payment numbering"
                 sampleLabel="Next payment will be"
                 manualLabel="Typed on each payment"
-                settings={paymentNumbering}
+                branchId={paymentBranchId} settings={paymentNumbering}
                 db={db}
                 setDb={setDb}
                 currentCompany={currentCompany}

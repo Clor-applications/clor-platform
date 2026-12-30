@@ -58,6 +58,24 @@ describe('journal tabs on transaction forms', () => {
     localStorage.setItem('activeBranchId', 'branch-1');
   });
 
+  it('blocks invoice creation and drafts through the saved Sales cutoff', () => {
+    const sales = { enabled: true, manualThrough: '2026-11-30' };
+    const policy = { enabled: true, modules: { sales } };
+    const locked = { ...db, periodLockPolicies: [{ companyId: company.id, policy }] };
+    const { container } = render(<InvoiceForm {...props} db={locked} />);
+    const date = container.querySelector('#invoice-date');
+    const create = screen.getByRole('button', { name: 'Create Invoice' });
+    const draft = screen.getByRole('button', { name: 'Save Draft' });
+    fireEvent.change(date, { target: { value: '2026-11-30' } });
+    expect(screen.getByText(/Sales is locked through/)).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    expect(draft).toBeDisabled();
+    fireEvent.change(date, { target: { value: '2026-12-01' } });
+    expect(screen.queryByText(/Sales is locked through/)).toBeNull();
+    expect(create).toBeEnabled();
+    expect(draft).toBeEnabled();
+  });
+
   it.each([
     ['sales invoice', InvoiceForm],
     ['sales return', CreditNoteForm],
@@ -71,8 +89,9 @@ describe('journal tabs on transaction forms', () => {
     ['TDS challan', ChallanForm],
   ])('opens a read-only journal and preserves entry fields on the %s form', (_, Form) => {
     render(<Form {...props} />);
+    const journalLabel = Form === InvoiceForm || Form === StockTransferEditor ? 'Journal' : 'Journal Items';
     const lines = screen.getByRole('tab', { name: 'Line Items' });
-    const journal = screen.getByRole('tab', { name: 'Journal Items' });
+    const journal = screen.getByRole('tab', { name: journalLabel });
     expect(lines).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Line Items' })).toBeVisible();
 
@@ -80,14 +99,14 @@ describe('journal tabs on transaction forms', () => {
     expect(journal).toHaveAttribute('aria-selected', 'true');
     expect(journal).toHaveFocus();
     expect(screen.queryByRole('tabpanel', { name: 'Line Items' })).toBeNull();
-    const preview = screen.getByRole('tabpanel', { name: 'Journal Items' });
+    const preview = screen.getByRole('tabpanel', { name: journalLabel });
     expect(preview).toBeVisible();
     expect(within(preview).queryByRole('textbox')).toBeNull();
     expect(within(preview).queryByRole('spinbutton')).toBeNull();
 
     fireEvent.click(lines);
     expect(screen.getByRole('tabpanel', { name: 'Line Items' })).toBeVisible();
-    expect(screen.queryByRole('tabpanel', { name: 'Journal Items' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: journalLabel })).toBeNull();
   });
 
   it('updates a purchase journal from edited lines without clearing those lines', () => {
@@ -100,7 +119,10 @@ describe('journal tabs on transaction forms', () => {
 
     fireEvent.click(journal);
     const preview = () => within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
-    expect(preview().getByRole('cell', { name: 'Purchase Accounts' })).toBeVisible();
+    const purchaseLedger = preview().getAllByRole('cell', { name: 'Purchase Accounts' })
+      .filter(cell => cell.cellIndex === 0);
+    expect(purchaseLedger).toHaveLength(1);
+    expect(purchaseLedger[0]).toBeVisible();
     expect(preview().getAllByRole('cell', { name: /100/ }).length).toBeGreaterThan(1);
 
     fireEvent.click(lines);
@@ -112,8 +134,8 @@ describe('journal tabs on transaction forms', () => {
 
   it('shows the named IGST ledgers on an interstate transfer', () => {
     render(<StockTransferEditor {...props} initial={transfer} />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
-    const preview = within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal' }));
+    const preview = within(screen.getByRole('tabpanel', { name: 'Journal' }));
     expect(preview.getByRole('cell', { name: 'Input IGST' })).toBeVisible();
     expect(preview.getByRole('cell', { name: 'Output IGST' })).toBeVisible();
   });

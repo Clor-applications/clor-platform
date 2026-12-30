@@ -1,4 +1,5 @@
 import { serverLines } from '../../utils/documentItems';
+import { useLocationSeries } from '../../api/locationSeries';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensions } from '../../api/dimensions';
 import CentrePicker from '../../components/pickers/CentrePicker';
@@ -7,11 +8,12 @@ import { BarChart3, Clock3, List, RotateCcw, Settings, ShoppingCart, SlidersHori
 import { notify } from '../../components/ui/notify';
 import { computeGstForLines } from '../../utils/gst';
 import { formatMoney } from '../../utils/money';
+import { blockIfClosed } from '../../utils/bookClose';
 import { formatDateIn } from '../../utils/dates';
 import { checkoutErrorCode, newCheckoutId, posCheckoutApi } from '../../api/posCheckout';
 import { createPosDayClose } from '../../api/posDayClose';
 import { hasApiSession } from '../../api/purchaseDocs';
-import { bumpCompanyNextNumber, getDocSettings, nextFreeVoucherNumber } from '../../utils/docSettings';
+import { bumpCompanyNextNumber, getDocSettings } from '../../utils/docSettings';
 import DocNumberingPopover from '../../components/DocNumberingPopover';
 
 /**
@@ -51,6 +53,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
   const numberingBtnRef = useRef(null);
   const [numberingOpen, setNumberingOpen] = useState(false);
   const posBranchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim() || null;
+  useLocationSeries(currentCompany.id, setDb, posBranchId, 'pos');
   const posNumbering = getDocSettings(db, currentCompany, { branchId: posBranchId })?.numbering?.pos;
 
   const companyId = currentCompany.id;
@@ -284,8 +287,9 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
       const activeBranchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
       if (!activeBranchId) { notify.error('Select a location before recording a POS sale.'); return; }
       const today = new Date().toISOString().slice(0, 10);
-      const selectedPosNumber = nextFreeVoucherNumber({ db, company: currentCompany, voucherKey: 'pos', branchId: activeBranchId || null, takenNumbers: (db.invoices || []).filter((invoice) => invoice.companyId === companyId).map((invoice) => String(invoice.number || '').trim()) });
-
+      const closed = blockIfClosed(db, companyId, today, 'This POS sale') ||
+        blockIfClosed(db, companyId, today, 'This receipt');
+      if (closed) { notify.error(closed); return; }
       if (!checkoutIdRef.current) checkoutIdRef.current = newCheckoutId();
       const checkoutId = checkoutIdRef.current;
 
@@ -293,7 +297,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
       try {
         sale = await posCheckoutApi({
           checkoutId,
-          number: selectedPosNumber || undefined,
+          seriesId: posNumbering?.serverId,
           tender,
           date: today,
           customerName: buyer,
@@ -447,7 +451,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
             aria-label="POS numbering settings"
             aria-haspopup="dialog"
             aria-expanded={numberingOpen}
-      title="Numbering"
+      title="Transaction series"
           >
             <SlidersHorizontal size={16} aria-hidden="true" />
           </button>

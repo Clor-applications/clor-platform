@@ -47,6 +47,7 @@ export default function DocumentListShell({
   onStatusChange = null,
   tabsLabel = 'Status',
   statusInHeader = false,
+  statusPicker = null,
   /*
    * Controls that ride the far end of the status row.
    *
@@ -86,7 +87,7 @@ export default function DocumentListShell({
       description={description}
       actions={
         <>
-          {statusInHeader && tabs?.length ? (
+          {statusPicker || (statusInHeader && tabs?.length ? (
             <select
               className="ui-select ui-ctl-compact w-44"
               value={statusValue}
@@ -99,7 +100,7 @@ export default function DocumentListShell({
                 </option>
               ))}
             </select>
-          ) : null}
+          ) : null)}
           {search?.before || null}
           {search ? (
             <ListSearch

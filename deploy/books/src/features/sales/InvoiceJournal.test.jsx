@@ -39,6 +39,16 @@ describe('transaction journal previews', () => {
   const centre = [{ kind: 'COST_CENTRE', allocations: [{ dimensionId: '1' }] }];
   const document = { subtotal: 100, igstTotal: 18, total: 118, lines: [{ taxableAmount: 100 }] };
 
+  it('shows the bill vendor on its credit with notes or a purchase description', () => {
+    const bill = { subtotal: 13100, total: 15458, cgstTotal: 1179, sgstTotal: 1179 };
+    for (const notes of ['', 'November maintenance']) {
+      const rows = documentJournalRows('bill', { ...bill, notes }, 'Sample Office Services');
+      expect(rows.find(row => row.kind === 'AP')).toMatchObject({
+        ledger: 'Sample Office Services', credit: 1545800, description: notes || 'Purchase Accounts',
+      });
+    }
+  });
+
   it.each([
     ['bill', 'PURCHASES', 'IGST_IN', 'AP', 'debit', 'credit', 5],
     ['expense', 'EXPENSES', 'IGST_IN', 'AP', 'debit', 'credit', 5],
@@ -60,17 +70,29 @@ describe('transaction journal previews', () => {
   ])('reflects the cash leg, deductions and ledger allocations for %s', (direction, bankSide, partySide, tds, party) => {
     const rows = cashJournalRows({
       direction,
-      directLines: [{ accountName: 'Services', [partySide]: 100, dimensions: centre }],
+      directLines: [{ accountName: 'Services', [partySide]: 30, dimensions: centre }],
       bank: 'Main Bank',
       party: 'Acme',
       payment: { totalAmount: 100, netCash: 90, tds: 8, bankCharges: 2 },
     });
+    for (const side of ['debit', 'credit']) {
+      expect(rows.reduce((sum, row) => sum + (row[side] || 0), 0)).toBe(10000);
+    }
     expect(rows).toEqual(expect.arrayContaining([
       expect.objectContaining({ ledger: 'Main Bank', [bankSide]: 9000 }),
-      expect.objectContaining({ kind: party, [partySide]: 10000 }),
+      expect.objectContaining({ kind: party, ledger: 'Acme', [partySide]: 7000 }),
       expect.objectContaining({ kind: tds, [bankSide]: 800 }),
       expect.objectContaining({ kind: 'BANK_CHARGES', [bankSide]: 200 }),
-      expect.objectContaining({ ledger: 'Services', [partySide]: 10000, dimensions: centre }),
+      expect.objectContaining({ ledger: 'Services', [partySide]: 3000, dimensions: centre }),
     ]));
   });
+});
+
+it('shows the selected expense and withholding accounts separately from narration', () => {
+  const document = { subtotal: 100000, total: 118000, cgstTotal: 9000, sgstTotal: 9000,
+    tdsLedgerName: 'Professional fees TDS', lines: [{ ledgerName: 'Professional fees', description: 'Consultation', amount: 100000 }] };
+  const rows = documentJournalRows('expense', document, 'Vendor', [], 10000);
+  expect(rows[0]).toMatchObject({ ledger: 'Professional fees', description: 'Consultation', debit: 10000000 });
+  expect(rows.find(row => row.kind === 'TDS_PAYABLE')).toMatchObject({ ledger: 'Professional fees TDS', credit: 1000000 });
+  expect(rows.at(-1)).toMatchObject({ ledger: 'Vendor', credit: 10800000 });
 });

@@ -9,8 +9,8 @@ const base = () => `/orgs/${encodeURIComponent(orgId())}`;
 const opts = { skipWarehouseHeader: true };
 
 // Approvals
-export const getApprovals = (status = 'PENDING', scope = 'mine') =>
-  apiFetch(`${base()}/approvals?status=${encodeURIComponent(status)}&scope=${encodeURIComponent(scope)}`, opts);
+export const getApprovals = (status = 'PENDING', scope = 'mine', docType = '') =>
+  apiFetch(`${base()}/approvals?status=${encodeURIComponent(status)}&scope=${encodeURIComponent(scope)}` + (docType ? '&docType=' + encodeURIComponent(docType) : ''), opts);
 export const getApprovalHistory = (requestId) =>
   apiFetch(`${base()}/approvals/${encodeURIComponent(requestId)}/history`, opts);
 export const getApprovalSettings = () => apiFetch(`${base()}/approval-settings`, opts);

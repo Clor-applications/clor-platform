@@ -76,6 +76,7 @@ describe('sales invoice draft lifecycle', () => {
   it('saves edits with Ctrl+S and posts only with the explicit Finalize Invoice action', async () => {
     const user = userEvent.setup();
     const setDb = renderInvoice({ ...source, id: 9, backendInvoiceId: 'invoice-server' });
+    fireEvent.focus(screen.getByLabelText('Rate for line 1'));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Rate for line 1' }), { target: { value: '225' } });
     fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'QA-EDIT-225' } });
     screen.getByRole('button', { name: 'Save Draft' }).focus();

@@ -460,3 +460,64 @@ describe('reconciliation', () => {
     expect(list.body.payments.some((p: any) => p.id === created.body.payment.id)).toBe(false);
   });
 });
+
+it('records one receipt creation and its reversal automatically', async () => {
+  const org = await makeOwner();
+  const bankId = await openLedger(org, 'Audit bank', 'BANK');
+  const saved = await request(app).post(`/api/orgs/${org.orgId}/payments`).set(auth(org))
+    .send({ direction: 'RECEIPT', date: '2026-12-05', ledgerAccountId: bankId, amount: 100 }).expect(201);
+  const id = saved.body.payment.id;
+  const activity = () => request(app).get(`/api/orgs/${org.orgId}/document-activities`).set(auth(org)).query({ entity: 'RECEIPT', entityId: id });
+  const first = await activity().expect(200);
+  expect(first.body.entries.filter((entry: any) => entry.action === 'CREATE')).toHaveLength(1);
+  expect(first.body.entries[0].by.name).toBe('Pay owner');
+  await request(app).post(`/api/orgs/${org.orgId}/payments/${id}/reverse`).set(auth(org)).send({}).expect(200);
+  const second = await activity().expect(200);
+  expect(second.body.entries.filter((entry: any) => entry.action === 'REVERSE')).toHaveLength(1);
+});
+
+describe('explicit counter-ledger allocations', () => {
+  it('posts a split payment once, retains allocations and does not post a generic AP line', async () => {
+    const org = await makeOwner();
+    const bank = (await modesFor(org)).find(mode => mode.controlKind === 'BANK')!;
+    const createAccount = async (name: string) => (await request(app).post(`/api/orgs/${org.orgId}/ledger/accounts`).set(auth(org)).send({ name, accountType: 'EXPENSE' }).expect(201)).body.account.id;
+    const rent = await createAccount('Rent selected');
+    const travel = await createAccount('Travel selected');
+    const created = await request(app).post(`/api/orgs/${org.orgId}/payments`).set(auth(org)).send({ direction: 'PAYMENT', date: '2026-08-20', ledgerAccountId: bank.id, amount: 90, deductions: [{ kind: 'TDS', amount: 10 }], ledgerAllocations: [{ ledgerAccountId: rent, amount: 60 }, { ledgerAccountId: travel, amount: 40 }] }).expect(201);
+    expect(created.body.payment.ledgerAllocations).toHaveLength(2);
+    const entries = await prisma.journalEntry.findMany({ where: { orgId: org.orgId, sourceDocType: 'PAYMENT', sourceDocId: created.body.payment.id }, include: { lines: true } });
+    expect(entries).toHaveLength(1);
+    const lines = entries[0].lines;
+    expect(lines.filter(line => line.ledgerAccountId === bank.id)).toHaveLength(1);
+    expect(Number(lines.find(line => line.ledgerAccountId === bank.id)!.credit)).toBe(90);
+    expect(Number(lines.find(line => line.ledgerAccountId === rent)!.debit)).toBe(60);
+    expect(Number(lines.find(line => line.ledgerAccountId === travel)!.debit)).toBe(40);
+    const tb = await request(app).get(`/api/orgs/${org.orgId}/ledger/trial-balance`).set(auth(org)).expect(200);
+    expect(tb.body.rows.find((row: any) => row.controlKind === 'AP')?.debit || 0).toBe(0);
+    expect(tb.body.totals.balanced).toBe(true);
+    const list = await request(app).get(`/api/orgs/${org.orgId}/payments?direction=PAYMENT`).set(auth(org)).expect(200);
+    expect(list.body.payments.find((payment: any) => payment.id === created.body.payment.id).deductions[0].amount).toBe(10);
+  });
+  it('edits a direct receipt by reversing its old lines and posting the new selected ledger', async () => {
+    const org = await makeOwner();
+    const bank = (await modesFor(org)).find(mode => mode.controlKind === 'BANK')!;
+    const account = (await request(app).post(`/api/orgs/${org.orgId}/ledger/accounts`).set(auth(org)).send({ name: 'Service Revenue Selected', accountType: 'INCOME' }).expect(201)).body.account.id;
+    const created = await request(app).post(`/api/orgs/${org.orgId}/payments`).set(auth(org)).send({ direction: 'RECEIPT', date: '2026-08-20', ledgerAccountId: bank.id, amount: 100, ledgerAllocations: [{ ledgerAccountId: account, amount: 100 }] }).expect(201);
+    await request(app).put(`/api/orgs/${org.orgId}/payments/${created.body.payment.id}`).set(auth(org)).send({ direction: 'RECEIPT', date: '2026-08-21', ledgerAccountId: bank.id, amount: 70, ledgerAllocations: [{ ledgerAccountId: account, amount: 70 }] }).expect(200);
+    const tb = await request(app).get(`/api/orgs/${org.orgId}/ledger/trial-balance`).set(auth(org)).expect(200);
+    const counter = tb.body.rows.find((row: any) => row.accountId === account);
+    expect(counter.credit - counter.debit).toBe(70);
+    const cash = tb.body.rows.find((row: any) => row.accountId === bank.id);
+    expect(cash.debit - cash.credit).toBe(70);
+    expect(tb.body.totals.balanced).toBe(true);
+  });
+  it('refuses an allocation to another organisation before creating a payment', async () => {
+    const org = await makeOwner();
+    const bank = (await modesFor(org)).find(mode => mode.controlKind === 'BANK')!;
+    const other = await makeOwner();
+    const foreign = await openLedger(other, 'Foreign bank', 'BANK');
+    const before = await prisma.payment.count({ where: { orgId: org.orgId } });
+    await request(app).post(`/api/orgs/${org.orgId}/payments`).set(auth(org)).send({ direction: 'PAYMENT', date: '2026-08-20', ledgerAccountId: bank.id, amount: 100, ledgerAllocations: [{ ledgerAccountId: foreign, amount: 100 }] }).expect(400);
+    expect(await prisma.payment.count({ where: { orgId: org.orgId } })).toBe(before);
+  });
+});
