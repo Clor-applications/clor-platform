@@ -47,6 +47,21 @@ it('shows owner priorities, morning comparison and links to source records', asy
   expect(go).toHaveBeenCalledWith('invoices', {}, 'invoice');
 });
 
+it('distinguishes saved wording from a live model and still waits for approval', async () => {
+  const wordingSource = 'reviewed-model';
+  opsAssistants.mockResolvedValue({ ...data, wordingSource, modelConfigured: false,
+    brief: { ...brief, advice: { text: 'Check the oldest urgent support ticket.', source: wordingSource } } });
+  opsPreviewDraft.mockResolvedValue({ id: 'saved', text: 'Would a short demo still be helpful?', source: wordingSource });
+  show('SUPER_ADMIN');
+  expect(await screen.findByText('· Saved AI wording')).toBeVisible();
+  expect(screen.getByText(/2 of 30 previews today · Saved AI wording/)).toBeVisible();
+  click('Draft follow-up');
+  expect(await screen.findByText('Pilot company · Saved AI wording')).toBeVisible();
+  expect(screen.queryByText(/Local model/)).toBeNull();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+});
+
 it('requires approval before copying a Sales suggestion', async () => {
   opsAssistants.mockResolvedValue({ ...data, finance: null, brief: null });
   opsReviewDraft.mockResolvedValue({ decision: 'COPY' });

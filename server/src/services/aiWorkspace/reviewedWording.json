@@ -1,0 +1,11 @@
+{
+  "intro": "What time works for a product demo?",
+  "follow": "Do you have any questions about the demo?",
+  "payment": "Could you confirm your payment status?",
+  "contacted": "Would a short demo still be helpful?",
+  "incidents": "Review the oldest unresolved critical alert first.",
+  "support": "Check the oldest urgent support ticket.",
+  "reviews": "Check payments awaiting review.",
+  "leads": "Find the oldest sales enquiry with pending follow-up.",
+  "invoices": "Check whether overdue invoices have already been paid."
+}

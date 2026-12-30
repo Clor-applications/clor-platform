@@ -8,7 +8,7 @@ import { DraftError, todayIST } from './support.js';
 import { founderBrief } from './brief.js';
 import { liveChecks } from './enquiryChecks.js';
 import { orderedSales } from './salesRouting.js';
-import { localModel, suggest } from './localModel.js';
+import { localModel, suggest, wordingSource } from './localModel.js';
 
 const MAX_PER_DAY = 30;
 const created = 'OPS_ASSISTANT_PREVIEW';
@@ -20,7 +20,9 @@ export const reviewRequest = z.object({
   decision: z.enum(['COPY', 'DISCARD']), text: z.string().min(1).max(1000),
 }).strict();
 type Input = z.infer<typeof draftRequest>;
-const saved = draftRequest.extend({ digest: z.string(), revision: z.string() });
+const saved = draftRequest.extend({
+  digest: z.string(), revision: z.string(), task: z.string().optional(), source: z.string().optional(),
+});
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const count = (operatorUserId: string) => ({ operatorUserId, action: created, at: { gte: todayIST() } });
 
@@ -50,7 +52,7 @@ export async function dashboard(operator: string, role: string) {
   const team = owner ? { followUpsDue: brief?.work.due, ...(sorted && { salesRanked: true }), lastRun: run?.at ?? null, urgent, reviewed,
     ...(checks && { attention: { sales: checks.sales, support: checks.support } }),
     work: run?.work.map(({ id, kind, updatedAt, held }) => ({ id, kind, updatedAt, held })) ?? [] } : null;
-  return { brief, sales: sorted ?? sales, finance, team, used, limit: MAX_PER_DAY, prices: prices?.version ?? null, modelConfigured: Boolean(localModel()) };
+  return { brief, sales: sorted ?? sales, finance, team, used, limit: MAX_PER_DAY, prices: prices?.version ?? null, modelConfigured: Boolean(localModel()), wordingSource: wordingSource() };
 }
 
 // A slow model response must never validate an old enquiry, invoice or switch.
@@ -70,7 +72,7 @@ async function lockVersion(tx: PlatformDb, input: Input, revision: string) {
 export async function preview(operator: string, input: Input) {
   const revision = await requireEnabled();
   const item = await source(input, new Date());
-  const task = item.invoice ? 'payment' : item.afterDemo ? 'follow' : 'intro';
+  const { task } = item;
   const question = await preparedQuestion(input, revision, task) ?? await suggest(task);
   const inv = item.invoice;
   const amount = inv && (inv.total / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
@@ -86,7 +88,7 @@ export async function preview(operator: string, input: Input) {
     return tx.operatorAuditEvent.create({ data: {
       // Use the same UTC clock as review expiry and the IST reporting windows.
       at: new Date(), operatorUserId: operator, action: created, targetAccountId: item.accountId,
-      detail: { ...input, digest: digest(text), revision },
+      detail: { ...input, digest: digest(text), revision, task, source: question.source },
     } });
   });
   return { id: audit.id, text, source: question.source };

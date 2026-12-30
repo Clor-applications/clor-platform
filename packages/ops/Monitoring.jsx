@@ -137,7 +137,7 @@ function Report({ data, onSaved }) {
       <p className="ws-item-sub">Reviews follow the draft’s creation date. Chosen means selected for editing in Support or approved for copying in Sales and Finance. Delivery is unverified. No decision includes expired drafts.</p>
     </Panel>
     <Panel title="Local model performance">
-      <p className="ws-card-blurb">{data.modelConfigured ? 'Local model configured.' : 'Local model currently off.'} Only actual attempts count. Cached wording and template-only requests are excluded.</p>
+      <p className="ws-card-blurb">{data.modelConfigured ? 'Local model configured.' : 'Local model currently off.'} Only live model requests count. Saved wording and templates are excluded.</p>
       {model.length ? <ReportTable name="Model results by assistant" columns={['Assistant', 'Attempts', 'Usable', 'Rejected', 'Failed', 'Mean time', 'Tokens', 'Estimate']}
         rows={['founder', 'sales', 'finance'].map(agent => {
           const rows = model.filter(r => r.agent === agent);

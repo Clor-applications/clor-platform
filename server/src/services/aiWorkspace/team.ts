@@ -13,10 +13,15 @@ import { exclusive, leaseFor } from '../jobLease.js';
 import { DraftError, todayIST } from './support.js';
 import { overdue, salesDue } from './brief.js';
 import { salesOpening } from './replyContext.js';
-import { localModel, suggest, validWording } from './localModel.js';
+import { currentWording, suggest } from './localModel.js';
 
 type Input = { id: string; kind: 'sales' | 'finance'; updatedAt: string };
 export const changed = () => new DraftError(409, 'The record or settings changed. Refresh the workspace and check the source.');
+
+function salesTask(status: string) {
+  if (status === 'DEMO_DONE') return 'follow' as const;
+  return status === 'CONTACTED' ? 'contacted' as const : 'intro' as const;
+}
 
 // These are CLOR's internal leads and subscription invoices. Never read a
 // tenant's accounting or payroll records. Recheck the source on final review.
@@ -25,7 +30,7 @@ export async function source(input: Input, now: Date) {
   if (input.kind === 'sales') {
     const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true, apps: true } });
     if (!lead) throw changed();
-    return { opening: salesOpening(lead.status, lead.apps), accountId: null, afterDemo: lead.status === 'DEMO_DONE', invoice: null };
+    return { opening: salesOpening(lead.status, lead.apps), accountId: null, task: salesTask(lead.status), invoice: null };
   }
   const inv = await db.billingInvoice.findFirst({
     where: { ...where, ...overdue(now), remindersOff: false },
@@ -43,14 +48,14 @@ export async function source(input: Input, now: Date) {
     const gate = await reminderGate(inv.accountId, 'renewal:' + inv.renewalFor, now);
     if (gate) throw new DraftError(409, typeof gate === 'string' ? gate : 'Try again during the customer’s reminder hours.');
   }
-  return { accountId: inv.accountId, afterDemo: false, invoice: inv };
+  return { accountId: inv.accountId, task: 'payment' as const, invoice: inv };
 }
 
 const interval = 15 * 60_000;
 const key = 'ops.ai.team';
 const question = z.object({
-  task: z.enum(['intro', 'follow', 'payment']),
-  text: z.string().max(150), source: z.enum(['template', 'local-model']),
+  task: z.enum(['intro', 'contacted', 'follow', 'payment']),
+  text: z.string().max(150), source: z.enum(['template', 'local-model', 'reviewed-model']),
 });
 const workItem = z.object({
   kind: z.enum(['sales', 'finance']), id: z.string(), updatedAt: z.string().datetime(),
@@ -73,11 +78,11 @@ export async function readTeam(now: Date, revision: string) {
 
 // Only reuse generic wording for the exact record version checked by the worker.
 // The live source, opt-outs, payment state and owner approval are still checked.
-export async function preparedQuestion(input: Input, revision: string, task: 'intro' | 'follow' | 'payment') {
+export async function preparedQuestion(input: Input, revision: string, task: z.infer<typeof question>['task']) {
   const run = await readTeam(new Date(), revision);
   const match = run?.work.find(r => !r.held && r.kind === input.kind && r.id === input.id && r.updatedAt === input.updatedAt);
   const q = match?.question;
-  if (q?.task !== task || (q.source === 'local-model' && !localModel()) || !validWording(task, q.text)) return null;
+  if (q?.task !== task || !currentWording(task, q)) return null;
   return { source: q.source, text: q.text };
 }
 
@@ -171,7 +176,7 @@ export async function prepareTeam(now = new Date()) {
         const input = { kind, id: row.id, updatedAt: row.updatedAt.toISOString() };
         try {
           const item = await source(input, now);
-          const task = item.invoice ? 'payment' : item.afterDemo ? 'follow' : 'intro';
+          const { task } = item;
           work.push({ ...input, held: false, question: { task, ...await suggest(task) } });
         } catch (err) {
           if (!(err instanceof DraftError && err.status === 409)) throw err;
