@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { ArrowLeft, ArrowRight, Clock3, Pencil, RefreshCw, ShieldCheck, WandSparkles } from 'lucide-react';
+import { Reference } from './Knowledge';
 import { AgentFollowUps } from './AgentFollowUps';
 import { AgentIcon, AiHeader } from './AiLayout';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
@@ -229,12 +230,17 @@ function AgentChat({ team, agent, go, me, reload, refreshing }) {
   const enabled = team.enabled && agent.schedule !== 'paused';
   async function ask(text) {
     if (!enabled || busy) return;
-    const next = planReport(text, reply?.rows.map(row => row.check));
+    const next = planReport(text, reply?.rows?.map(row => row.check));
     setReply(null);
     setProblem('');
     try {
       if (next instanceof Promise) setBusy(true);
       const intent = next instanceof Promise ? await next : next;
+      if (intent.article) {
+        setReply({ article: intent.article, text });
+        setQuestion('');
+        return;
+      }
       const plan = match(intent, agent.checks);
       if (plan.error) return setProblem(plan.error);
       if (intent.compare) return setProblem('Use My AI team to compare with this morning.');
@@ -258,11 +264,12 @@ function AgentChat({ team, agent, go, me, reload, refreshing }) {
           <button className={quiet + ' justify-self-start'} disabled={busy} onClick={() => ask(agent.starter || defaultQuestion)}>{agent.starter || defaultQuestion}</button>
           <form className="flex gap-2" onSubmit={e => { e.preventDefault(); ask(question); }}>
             <input className="ui-input min-w-0 flex-1" aria-label="Agent question" disabled={busy} value={question} maxLength={300}
-              onChange={e => setQuestion(e.target.value)} placeholder="Ask about a queue or request a summary" />
+              onChange={e => setQuestion(e.target.value)} placeholder="Ask about work, products or policies" />
             <button className={primary} disabled={busy || !question.trim()}>{busy ? 'Checking…' : 'Ask'}</button>
           </form>
         </> : <p>{team.enabled ? 'This report is paused. Edit the agent to resume.' : 'Enable internal assistants in My AI team to run checks.'}</p>}
         <Err>{problem}</Err>
+        {enabled && reply?.article && <Reference article={reply.article} question={reply.text} />}
       </div>
     </Panel>
     <AgentFollowUps team={team} agent={agent} reload={reload} refreshing={refreshing} />
@@ -275,7 +282,7 @@ function AgentChat({ team, agent, go, me, reload, refreshing }) {
       {work === 'finance' && <FinanceDesk go={go} />}
       {(work === 'support' || work === 'sales') && <EnquiryDesk kind={work} go={go} me={me} />}
     </>}
-    {enabled && reply && <Panel title={reply.text} action={<span className="ws-item-sub">{reply.source && reply.source + ' · '}{when(reply.at)}</span>}><Report agent={agent} view={reply.view} rows={reply.rows} go={go} /></Panel>}
+    {enabled && reply?.rows && <Panel title={reply.text} action={<span className="ws-item-sub">{reply.source && reply.source + ' · '}{when(reply.at)}</span>}><Report agent={agent} view={reply.view} rows={reply.rows} go={go} /></Panel>}
     {enabled && !reply && scheduled && <Panel title="Last scheduled report" action={<span className="ws-item-sub">{when(team.latest.at)}</span>}>
       <Report agent={agent} rows={scheduled.rows} go={go} />
     </Panel>}

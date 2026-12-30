@@ -42,7 +42,16 @@ export function AiWorkspace({ me, go, initial }) {
   const support = owner || me?.role === 'SUPPORT';
   const success = support || me?.role === 'SALES';
   const delegate = owner && settings?.internal?.open;
-  const sections = ['Assistants', ...(success && settings?.internal?.open ? ['Enquiries', 'Knowledge'] : []), ...(delegate ? ['Delegate work'] : []), ...(success ? ['Customer success'] : []), ...(support ? ['Communications'] : []), ...(owner ? ['Monitoring'] : [])];
+  const internal = settings?.internal?.open;
+  const sections = [
+    'Assistants',
+    ...(success && internal ? ['Enquiries'] : []),
+    ...(internal && (success || me.role === 'BILLING') ? ['Knowledge'] : []),
+    ...(delegate ? ['Delegate work'] : []),
+    ...(success ? ['Customer success'] : []),
+    ...(support ? ['Communications'] : []),
+    ...(owner ? ['Monitoring'] : []),
+  ];
   const active = sections.includes(section) ? section : 'Assistants';
   const sectionLabel = name => name === 'Assistants' ? 'Overview' : name;
   const load = useCallback(() => {

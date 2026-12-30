@@ -1,3 +1,6 @@
+import { publicPricing } from './pricing.js';
+import { publishedBook } from '../services/pricing/books.js';
+import { taxSetting } from '../services/pricing/settings.js';
 import { followUpInput } from '../services/aiWorkspace/agentFollowUps.js';
 import { assignChecks, assignChecksInput, agentDirectory, manageFollowUp, runAgents, saveAgent, saveAgentInput } from '../services/aiWorkspace/agents.js';
 import { Router, type Request, type Response } from 'express';
@@ -10,7 +13,7 @@ import { assignmentCommand, assignmentReport, runAssignmentCommand } from '../se
 import { costsRequest, saveCosts } from '../services/aiWorkspace/meter.js';
 import { lastCheck, period, usageReport } from '../services/aiWorkspace/monitor.js';
 import { DraftError } from '../services/aiWorkspace/support.js';
-import { dashboard, draftRequest, preview, review, reviewRequest } from '../services/aiWorkspace/opsDrafts.js';
+import { dashboard, draftRequest, preview, requireEnabled, review, reviewRequest } from '../services/aiWorkspace/opsDrafts.js';
 
 export const opsAssistantsRouter = Router();
 opsAssistantsRouter.use('/ops/assistants', requireAuth, requireOperator);
@@ -27,6 +30,17 @@ function staffOnly(load: (req: Request, role: string) => Promise<unknown>) {
     }
   };
 }
+
+// Same visibility and calculated periods as clor.in. Never return samples,
+// hidden plans or draft books. The question stays in the staff browser.
+opsAssistantsRouter.get('/ops/assistants/pricing', requireOperatorRole('SALES', 'SUPPORT', 'BILLING'), staffOnly(async () => {
+  const revision = await requireEnabled();
+  const [book, tax] = await Promise.all([publishedBook(), taxSetting()]);
+  if (await requireEnabled() !== revision) throw new DraftError(409, 'Assistant settings changed. Refresh and try again.');
+  if (!book) return { version: null, plans: [] };
+  const { version, plans, gst, apps } = publicPricing(book, tax);
+  return { version, plans, gst, apps };
+}));
 
 opsAssistantsRouter.get('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), staffOnly(() => agentDirectory()));
 

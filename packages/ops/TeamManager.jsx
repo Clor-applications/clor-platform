@@ -87,6 +87,13 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   async function ask(words) {
     if (busy || !words.trim()) return;
     setDone('');
+    const topic = words.trim().toLowerCase().replace(/[?.]$/, '').replace(/^show (?:me )?/, '');
+    if (inbox.openBrief && /^(?:(?:my|the|today[’']?s|daily|team|morning) ){0,3}(?:briefing|brief|pending decisions|pending approvals|completed work|what needs my approval|what did (?:my |the )?team complete today)$/.test(topic)) {
+      setQuery('');
+      setPlan(null);
+      inbox.openBrief();
+      return;
+    }
     const request = agentRequest(words, plan);
     const next = request?.error ? request : request ? planAgent(request, assignments) : planReport(words, plan?.queues);
     if (next instanceof Promise) {
@@ -95,7 +102,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
       try { setPlan(await next); }
       catch (err) { setPlan({ error: errorWords(err, 'check this request') }); }
       finally { setThinking(false); }
-    } else setPlan(next);
+    } else setPlan(next.article ? { ...next, question: words } : next);
     setQuery('');
   }
   async function confirmAssignment() {
@@ -126,7 +133,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
   }
 
   return <>
-    {inbox.data.team.followUpsDue > 0 && <button className="ops-link" type="button" onClick={() => go('agents')}>
+    {!brief.work && inbox.data.team.followUpsDue > 0 && <button className="ops-link" type="button" onClick={() => go('agents')}>
       Follow-ups due · {inbox.data.team.followUpsDue}
     </button>}
     <form className="ai-question" onSubmit={e => { e.preventDefault(); ask(query); }}>
@@ -155,7 +162,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
         <button type="button" className={quiet} disabled={busy} onClick={() => setPlan(null)}>{plan.preview ? 'Cancel' : 'Clear'}</button>
       </div>
     </div>}
-    {plan?.article && <Reference article={plan.article} />}
+    {plan?.article && <Reference article={plan.article} question={plan.question} />}
     {plan?.error && <p role="status">{plan.error} No changes made.</p>}
     {rows.length > 0 && <div className="grid gap-2" aria-label="Manager report" role="region">
       <div className="flex flex-wrap gap-2 justify-between items-center">

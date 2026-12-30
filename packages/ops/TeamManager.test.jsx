@@ -2,11 +2,11 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AiWorkspace } from './AiWorkspace';
-import { opsAgents, opsAgentReport, opsAssignChecks, opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
+import { opsAssistantPricing, opsAgents, opsAgentReport, opsAssignChecks, opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
 import { interpretRequest } from './teamRequest';
 
 vi.mock('./api', () => ({
-  opsAgents: vi.fn(), opsAgentReport: vi.fn(), opsAssignChecks: vi.fn(),
+  opsAssistantPricing: vi.fn().mockResolvedValue({ plans: [] }), opsAgents: vi.fn(), opsAgentReport: vi.fn(), opsAssignChecks: vi.fn(),
   opsAssignments: vi.fn(), opsAssignmentCommand: vi.fn(), opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsSwitches: vi.fn(),
   opsAiHealth: vi.fn().mockResolvedValue(null), opsDraftActivity: vi.fn().mockResolvedValue(null),
 }));
@@ -164,6 +164,7 @@ it('offers staff a searchable public guide with a safe no-match state', async ()
   click('Clear');
   click('Plans and pricing');
   expect(screen.getByText(/published plans/)).toBeVisible();
+  expect(await screen.findByText(/No matching published plan/)).toBeVisible();
   expect(opsPreviewDraft).not.toHaveBeenCalled();
 });
 
@@ -311,3 +312,58 @@ it('opens due follow-ups without running a check', async () => {
   expect(go).toHaveBeenCalledWith('agents');
   expect(opsAgentReport).not.toHaveBeenCalled();
 });
+
+it('opens the owner briefing by question, links to decisions and keeps the briefing read-only', async () => {
+  const work = { completed: { active: 2, paid: 1 }, cleared: 3, decisions: 4, awaiting: 2, due: 1, nextExpiry: at };
+  opsAssistants.mockResolvedValue({ ...dashboard, brief: { ...dashboard.brief, work } });
+  await openManager();
+  const summary = screen.getByText('Daily briefing');
+  expect(summary.closest('details').open).toBe(false);
+  ask('Show me my daily briefing');
+  expect(summary.closest('details').open).toBe(true);
+  expect(screen.getByText('Renewals paid 1 · Trials converted 2 · Queues cleared 3')).toBeVisible();
+  expect(screen.getByText(/First approval expires/)).toBeVisible();
+  expect(screen.getByText('Awaiting another reviewer · 2')).toBeVisible();
+  click('For your approval · 4');
+  expect(go).toHaveBeenCalledWith('approvals');
+  click('Follow-ups due · 1');
+  expect(go).toHaveBeenCalledWith('agents');
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsAgentReport).not.toHaveBeenCalled();
+});
+
+it('answers pricing questions from the matching published plans and clears previous prices on error', async () => {
+  const monthly = { basePrice: 120500, extraUnitPrice: 5000 };
+  const plan = { code: 'b', name: 'Example Books', unit: 'USER', includedUnits: 2, apps: ['accounting'], monthly, gstApplies: true };
+  opsAssistantPricing.mockResolvedValueOnce({ version: 7, gst: { charged: true, ratePercent: 18 },
+    plans: [plan, { ...plan, code: 'p', apps: ['payroll'], name: 'Example Payroll' }] }).mockRejectedValueOnce(new Error('offline'));
+  await openManager();
+  ask('How much does Books cost per month?');
+  expect(await screen.findByText('Example Books')).toBeVisible();
+  expect(screen.getByText('Monthly · ₹1,205 + ₹50 per extra user')).toBeVisible();
+  expect(screen.getByText('2 users included · Plus 18% GST')).toBeVisible();
+  expect(screen.queryByText('Example Payroll')).toBeNull();
+  expect(opsAssistantPricing).toHaveBeenCalledWith();
+  click('Refresh prices');
+  expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+  expect(screen.queryByText('Example Books')).toBeNull();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+});
+
+it('lets Billing look up internal controls but keeps unknown policies unanswered', async () => {
+  render(<AiWorkspace me={{ role: 'BILLING' }} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Knowledge' }));
+  click('Approval rules');
+  expect(screen.getByText(/cannot approve it/)).toBeVisible();
+  expect(screen.getByText('Source · Ops → Approvals')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Search CLOR knowledge'), { target: { value: 'What is the Books refund policy?' } });
+  expect(screen.getByText(/No verified answer/)).toBeVisible();
+  expect(screen.queryByText('CLOR Books')).toBeNull();
+  expect(opsAssistantPricing).not.toHaveBeenCalled();
+});
+
+it.each(['What is our refund policy for Payroll?', 'What is the retention policy for invoices?', 'Who approves refunds?'])(
+  'keeps unsupported policy questions out of reports and actions for %s', words => {
+    expect(interpretRequest(words)).toEqual({ error: expect.stringMatching(/No verified policy/) });
+  });

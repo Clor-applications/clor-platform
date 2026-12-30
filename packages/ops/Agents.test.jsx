@@ -159,3 +159,19 @@ it('links escalations to the responsible agent and keeps the team list read-only
   expect(screen.queryByText('Stop tracking')).toBeNull();
   expect(opsAgentFollowUp).not.toHaveBeenCalled();
 });
+
+it('answers product and policy questions within an agent without running work or changing its scope', async () => {
+  render(<Agents id="support" go={vi.fn()} />);
+  await screen.findByLabelText('Agent question');
+  change('Agent question', 'Can we move from Tally?');
+  fireEvent.click(button('Ask'));
+  expect(await screen.findByText(/masters and opening balances/)).toBeVisible();
+  change('Agent question', 'Who can approve a discount?');
+  fireEvent.click(button('Ask'));
+  expect(await screen.findByText(/cannot approve it/)).toBeVisible();
+  change('Agent question', 'Show overdue invoices');
+  fireEvent.click(button('Ask'));
+  expect(await screen.findByText(/Choose a check assigned/)).toBeVisible();
+  expect(opsAgentReport).not.toHaveBeenCalled();
+  expect(opsSaveAgent).not.toHaveBeenCalled();
+});

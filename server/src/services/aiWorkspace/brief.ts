@@ -55,11 +55,29 @@ export async function captureMorning(now = new Date()) {
   });
 }
 
-export async function founderBrief(now: Date) {
-  const [current, morning] = await Promise.all([snapshot(now), savedMorning(now)]);
+// Count verified outcomes, not every task that left a queue. An expired
+// approval or one requested by this owner is never theirs to approve.
+export async function dailyWork(now: Date, operator: string) {
+  const closedAt = { gte: todayIST(+now), lte: now };
+  const pending = { status: 'PENDING', expiresAt: { gt: now } };
+  const [outcomes, cleared, due, decisions, awaiting] = await db.$transaction([
+    db.opsAiTask.groupBy({ by: ['outcome'], orderBy: { outcome: 'asc' }, where: { closedAt, outcome: { in: ['paid', 'active', 'returned', 'setup'] } }, _count: true }),
+    db.opsAgentFollowUp.count({ where: { closedAt, outcome: 'clear' } }),
+    db.opsAgentFollowUp.count({ where: { closedAt: null, dueAt: { lte: now } } }),
+    db.opsApproval.aggregate({ where: { ...pending, requestedBy: { not: operator } }, _count: true, _min: { expiresAt: true } }),
+    db.opsApproval.count({ where: { ...pending, requestedBy: operator } }),
+  ], { isolationLevel: 'RepeatableRead' });
+  return {
+    completed: Object.fromEntries(outcomes.map(row => [row.outcome!, row._count])),
+    cleared, due, decisions: decisions._count, nextExpiry: decisions._min.expiresAt, awaiting,
+  };
+}
+
+export async function founderBrief(now: Date, operator: string) {
+  const [current, morning, work] = await Promise.all([snapshot(now), savedMorning(now), dailyWork(now, operator)]);
   const first = priority.find(key => current[key] > 0);
   const advice = first ? await suggest(first) : { text: 'No open items in these five checks.', source: 'template' };
-  return { current, morning, first: first ?? null, advice };
+  return { current, morning, work, first: first ?? null, advice };
 }
 
 export function startMorningBrief() {
