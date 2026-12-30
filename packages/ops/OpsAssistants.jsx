@@ -20,7 +20,8 @@ const checks = [
   ['leads', 'Sales follow-ups', 'demos'],
   ['invoices', 'Overdue invoices', 'invoices'],
 ];
-const provider = source => source === 'local-model' ? 'Local model' : 'Template';
+const provider = source => source === 'reviewed-model' ? 'Saved AI wording'
+  : source === 'local-model' ? 'Local model' : 'Template';
 
 const outcomes = { paid: 'Renewals paid', active: 'Trials converted', setup: 'Companies set up', returned: 'Customers returned' };
 
@@ -33,7 +34,7 @@ function Brief({ brief, go, refresh, locked }) {
   return <Panel title="Today’s priorities" action={refresh && <button type="button" className={quiet}
     disabled={locked} onClick={refresh}>Refresh briefing</button>}>
     <div className="grid gap-3">
-      <div><strong>{next}</strong> {next === advice.text && advice.source === 'local-model' && <span className="ws-item-sub">· Local model</span>}</div>
+      <div><strong>{next}</strong> {next === advice.text && advice.source && advice.source !== 'template' && <span className="ws-item-sub">· {provider(advice.source)}</span>}</div>
       {work && <>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={quiet} onClick={() => go('approvals')}>For your approval · {work.decisions}</button>
@@ -278,7 +279,7 @@ export function DraftReview({ data, refreshing, reload, children }) {
   const panel = data.limit == null && !busy && !pending && !problem && !notice && !manual ? null : (
     <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
       <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
-        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {data.modelConfigured ? 'Local model with template fallback' : 'Templates only'}</p>}
+        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {provider(data.wordingSource ?? (data.modelConfigured ? 'local-model' : 'template'))}</p>}
         {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
         {problem && <Err>{problem}</Err>}
         {notice && <p role="status">{notice}</p>}

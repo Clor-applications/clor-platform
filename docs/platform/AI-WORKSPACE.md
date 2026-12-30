@@ -129,9 +129,19 @@ The same 15-minute worker remembers the start of supervision, escalation deadlin
 
 An agreed follow-up that is due goes directly to the owner. Escalations appear at the top of **My AI team** on the next check. There is no outbound notification. Use **Review tasks** to see the full queue. **Agent activity** lists cases under supervision and up to ten recent verified outcomes from the last seven days. Holds, cancellations and lost eligibility alone never count as verified progress. The team closes internal tasks only. It cannot change customer records, record contact or process payments.
 
-### Optional local generation
+### Saved AI wording
 
-The default is template wording. To use a model, run a local-only chat completion server in the API's network namespace. Set `OPS_AI_LOCAL_MODEL` to the installed model alias and `OPS_AI_LOCAL_PORT` to the loopback port (default 11434). Restart the API. The adapter uses POST to `http://127.0.0.1:<port>/v1/chat/completions`, refuses redirects and has a 6.5 second timeout. Keep cloud routing disabled on the model server. No provider token or model installation is bundled.
+With internal assistants enabled and no model configured, Ops uses nine fixed lines generated on a Mac with Qwen 3 4B Instruct. A server can run without a model, network access to the Mac or a paid service. The dashboard labels this source **Saved AI wording**. This adds no live inference attempts to Monitoring.
+
+Sales asks for a demo time on a new enquiry, checks interest after contact and asks for questions after a demo. Finance asks for payment status. The owner sees a recommendation for the highest priority open queue. Only the server adds verified product or invoice details. Support ticket replies retain their separate consent and template checks. An operator still reviews each draft before copying. Nothing is sent automatically.
+
+Set `OPS_AI_WORDING=template` and restart to use templates only, or `OPS_AI_WORDING=reviewed` to force saved wording even when a local model alias is present. Unknown modes use templates. Scheduled copy must match the current wording and task before reuse.
+
+To propose replacement lines, run the check below with `--candidate` on a Mac with the model installed and `OPS_AI_WORDING` unset. It prints JSON only if every sentence passes validation. Review all nine lines before updating `server/src/services/aiWorkspace/reviewedWording.json` in a code review. The command never updates the running service.
+
+### Optional live local generation
+
+Leave `OPS_AI_WORDING` unset. To use a model, run a local-only chat completion server in the API's network namespace. Set `OPS_AI_LOCAL_MODEL` to the installed model alias and `OPS_AI_LOCAL_PORT` to the loopback port (default 11434). Restart the API. The adapter uses POST to `http://127.0.0.1:<port>/v1/chat/completions`, refuses redirects and has a 6.5 second timeout. Keep cloud routing disabled on the model server. No provider token or model installation is bundled.
 
 Before enabling a model, run the following from the server directory in the same network namespace as the API. Use the installed local alias and port.
 
@@ -141,7 +151,7 @@ OPS_AI_LOCAL_MODEL=qwen3:4b-instruct OPS_AI_LOCAL_PORT=11434 node --import tsx s
 
 This checks the fixed prompts without reading tickets or recording test usage. Review accepted wording before activation. A rejected answer or failed request returns a nonzero exit code. The Support prompt is an internal priority check. Ticket replies still use the consent-controlled templates. A successful test on a laptop only confirms the model on that laptop.
 
-Only a predefined writing instruction goes to inference. The model never receives raw messages, customer identifiers, amounts or queue totals. The server supplies the verified invoice details separately. Failed or rejected suggestions use a template. Generic phrases are cached per task and model for an hour, with a one-minute retry window after failure. The screen labels the wording source on each preview. Clear the model setting and restart to return to templates.
+Only a predefined writing instruction goes to inference. The model never receives raw messages, customer identifiers, amounts or queue totals. The server supplies the verified invoice details separately. Failed or rejected suggestions use a template. Generic phrases are cached per task and model for an hour, with a one-minute retry window after failure. The screen labels the wording source on each preview. Clear the model setting and restart to return to saved wording.
 
 ### Acceptance checks
 
@@ -155,7 +165,7 @@ Only a predefined writing instruction goes to inference. The model never receive
 An Ops owner (`SUPER_ADMIN`) can open **Ops → AI Workspace → Monitoring** for today, the last seven days or the last 30 days. Each period includes today in India. Select **Refresh report** for current figures.
 
 - Draft reviews group Support, Sales and Finance decisions by the draft's creation day. The chosen percentage divides drafts selected for editing or approved for copying by all reviewed drafts. Expired or undecided drafts are excluded from that percentage. Delivery is unverified.
-- The model report counts local text generation attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
+- The model report counts local text generation attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Saved wording, cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
 - Under **Cost settings**, enter an optional rupee rate per 1,000 combined input and output tokens and a daily warning budget. Saving requires operator verification. Both fields start blank. A zero rate explicitly records zero cost for measured tokens. Each attempt keeps its original rate. Missing rates or token counts leave estimates unknown or partial. Estimates exclude audio, hosting and other AI services. These settings have no effect on customer prices or invoices.
 - The `ops.ai.monitor` job checks about every five minutes while the server is awake. A configured budget enables warnings for reaching the threshold or missing estimates today. With internal assistants enabled, it flags a missing morning snapshot after 09:00 IST or 30 minutes after enabling, whichever is later. With a local model configured it also flags three or more failures or rejected responses in the past hour.
 - Warnings appear in the owner's AI Workspace and clear on a successful check once the condition resolves. A check from a previous IST day or older than 15 minutes is marked stale. Check **System health** if updates stop. These checks never contact customers or pause work.

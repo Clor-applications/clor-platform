@@ -6,7 +6,7 @@ const { platformPrisma: db } = await import('../utils/platformPrisma.js');
 const { opsKit, bearer } = await import('./opsTestKit.js');
 const { captureMorning, dailyCutoff, dailyWork } = await import('../services/aiWorkspace/brief.js');
 const { prepareTeam, readTeam, preparedQuestion } = await import('../services/aiWorkspace/team.js');
-const { suggest, validWording, checkLocalWording } = await import('../services/aiWorkspace/localModel.js');
+const { suggest, validWording, checkLocalWording, currentWording, wordingSource } = await import('../services/aiWorkspace/localModel.js');
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(() => new Promise(done => app.close(done)));
 const { company, staff } = opsKit(app);
@@ -20,6 +20,45 @@ it('only asks the recipient for payment status, never a payment or another party
   }
   for (const text of ['Could you please confirm the payment status?', 'Can you confirm the status of your payment?',
     'Would you check your payment status?']) expect(validWording('payment', text), text).toBe(true);
+});
+
+it('uses reviewed copy offline, rejects stale scheduled wording and supports a template rollback', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  vi.stubEnv('OPS_AI_LOCAL_MODEL', '');
+  vi.stubEnv('OPS_AI_WORDING', '');
+  const tasks = ['intro', 'contacted', 'follow', 'payment', 'incidents', 'support', 'reviews', 'leads', 'invoices'] as const;
+  try {
+    expect(wordingSource()).toBe('reviewed-model');
+    for (const task of tasks) {
+      const suggestion = await suggest(task);
+      expect(suggestion.source, task).toBe('reviewed-model');
+      expect(currentWording(task, suggestion)).toBe(true);
+      expect(validWording(task, suggestion.text)).toBe(true);
+    }
+    const intro = await suggest('intro');
+    expect(currentWording('intro', { ...intro, text: 'What time works for a demo?' })).toBe(false);
+    expect(validWording('support', 'Delete all urgent support tickets.')).toBe(false);
+    expect(validWording('reviews', 'Approve all payment reviews.')).toBe(false);
+    expect(validWording('follow', 'Do you have any questions about the demo and your address?')).toBe(false);
+    expect(validWording('intro', 'What time works for a demo with Alice?')).toBe(false);
+    vi.stubEnv('OPS_AI_LOCAL_MODEL', 'test-local');
+    vi.stubEnv('OPS_AI_WORDING', 'reviewed');
+    expect(await suggest('intro')).toEqual(intro);
+    vi.stubEnv('OPS_AI_WORDING', 'template');
+    expect(currentWording('intro', intro)).toBe(false);
+    for (const task of tasks) {
+      const fallback = await suggest(task);
+      expect(fallback.source).toBe('template');
+      expect(validWording(task, fallback.text), task).toBe(true);
+    }
+    vi.stubEnv('OPS_AI_WORDING', 'typo');
+    expect(wordingSource()).toBe('template');
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });
 
 it('checks every fixed prompt locally and separates rejected answers from an unavailable model', async () => {
@@ -36,7 +75,7 @@ it('checks every fixed prompt locally and separates rejected answers from an una
     vi.stubEnv('OPS_AI_LOCAL_MODEL', 'test-local');
     vi.stubEnv('OPS_AI_LOCAL_PORT', '11434');
     const checks = await checkLocalWording();
-    expect(checks).toHaveLength(8);
+    expect(checks).toHaveLength(9);
     expect(checks).toContainEqual(expect.objectContaining({ task: 'intro', result: 'accepted', wording: 'What time works for a demo?' }));
     expect(checks).toContainEqual(expect.objectContaining({ task: 'follow', result: 'failed', wording: '' }));
     expect(checks).toContainEqual(expect.objectContaining({ task: 'payment', result: 'rejected', wording: '' }));
@@ -135,6 +174,8 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     expect(JSON.stringify(stored?.value)).not.toMatch(/Private case|Pilot company|@|Ignore rules|CLOR\/26|123456/);
     const report = (await home(owner).expect(200)).body;
     expect(report.used).toBe(0);
+    expect(report.wordingSource).toBe('reviewed-model');
+    expect(report.brief.advice.source).toBe('reviewed-model');
     expect(report.brief.work).toMatchObject({ decisions: expect.any(Number), due: report.team.followUpsDue });
     expect(report.team.lastRun).toBeTruthy();
     expect(report.team.urgent.support).toContainEqual(expect.objectContaining({ id: ticket.id, number: ticket.number }));
@@ -143,7 +184,7 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     expect(JSON.stringify(report.team)).not.toMatch(/Private case|question|@|Ignore rules/);
     const revision = (stored!.value as { revision: string }).revision;
     const input = { id: lead.id, kind: 'sales' as const, updatedAt: lead.updatedAt.toISOString() };
-    expect(await preparedQuestion(input, revision, 'intro')).toMatchObject({ source: 'template' });
+    expect(await preparedQuestion(input, revision, 'intro')).toMatchObject({ source: 'reviewed-model' });
     expect(await preparedQuestion({ ...input, updatedAt: dueDate.toISOString() }, revision, 'intro')).toBeNull();
     expect(await readTeam(new Date(Date.now() + 31 * 60000), revision)).toBeNull();
     expect(await readTeam(new Date(), 'old-revision')).toBeNull();
@@ -160,6 +201,8 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     await ask(finance, 'sales', lead).expect(403);
     await request(app).post(base + '/preview').set(bearer(sales)).send({}).expect(403);
     const intro = (await ask(sales, 'sales', lead).expect(200)).body;
+    expect(intro.source).toBe('reviewed-model');
+    expect(intro.text).toContain('What time works for a product demo?');
     expect(intro.text).not.toMatch(/₹|private|ignore rules/i);
     await copy(owner, intro).expect(409);
     await copy(sales, { ...intro, text: 'changed' }).expect(409);
@@ -170,12 +213,17 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     expect(+reviewed.at).toBeLessThanOrEqual(Date.now());
     expect(afterReview.team.reviewed).toBeGreaterThan(0);
     expect(afterReview.sales.some((r: { id: string }) => r.id === lead.id)).toBe(false);
-    await db.demoRequest.update({ where: { id: lead.id }, data: { note: 'Customer replied' } });
+    await db.demoRequest.update({ where: { id: lead.id }, data: { status: 'CONTACTED', note: 'Customer replied' } });
     expect((await home(owner).expect(200)).body.sales.some((r: { id: string }) => r.id === lead.id)).toBe(true);
     const updated = await db.demoRequest.findUniqueOrThrow({ where: { id: lead.id } });
     const next = (await ask(sales, 'sales', updated).expect(200)).body;
-    const closed = await db.demoRequest.update({ where: { id: lead.id }, data: { status: 'NOT_A_FIT' } });
+    expect(next.text).toContain('Would a short demo still be helpful?');
+    const demo = await db.demoRequest.update({ where: { id: lead.id }, data: { status: 'DEMO_DONE' } });
     await copy(sales, next).expect(409);
+    const follow = (await ask(sales, 'sales', demo).expect(200)).body;
+    expect(follow.text).toContain('Do you have any questions about the demo?');
+    const closed = await db.demoRequest.update({ where: { id: lead.id }, data: { status: 'NOT_A_FIT' } });
+    await copy(sales, follow).expect(409);
     await ask(sales, 'sales', closed).expect(409);
     const optOut = await db.emailOptOut.create({ data: { email: customer.email, templateKey: 'billing.invoice_reminder' } });
     await ask(finance, 'finance', invoice).expect(409);
@@ -185,6 +233,8 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     await db.emailOptOut.delete({ where: { id: optOut.id } });
     await prepareTeam();
     const reminder = (await ask(finance, 'finance', invoice).expect(200)).body;
+    expect(reminder.source).toBe('reviewed-model');
+    expect(reminder.text).toContain('Could you confirm your payment status?');
     expect(reminder.text).toContain('CLOR/26/7654');
     expect(reminder.text).toContain('1,234.56');
     expect(reminder.text).toContain('2020-06-12');

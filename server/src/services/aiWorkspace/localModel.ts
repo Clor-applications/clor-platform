@@ -1,40 +1,73 @@
+import reviewed from './reviewedWording.json' with { type: 'json' };
 import { type Attempt, metered, reportedTokens } from './meter.js';
 
 // The provider boundary accepts a fixed task only. No prompt, customer text,
 // record ID, email, amount or business metric can be forwarded by the caller.
 const tasks = {
-  intro: ['ask what time works for a product demo', 'What time would work for a short demo?', /\b(demo|demonstration)\b/i],
-  follow: ['ask if there are questions after a product demo', 'Do you have any questions after the demo?', /\b(questions?|feedback)\b/i],
+  intro: ['ask what time works for a product demo', 'What time would work for a short demo?',
+    /^What time (?:works|would work)(?: for you)? for a (?:(?:short|product) )?demo\?$/],
+  follow: ['ask if the recipient has questions about the demo', 'Do you have any questions after the demo?',
+    /^Do you have any questions (?:about|after|following) the demo\?$/],
   // The sender is CLOR. Allow a status enquiry only, never a request for
   // money, proof or the status of the sender's own payment.
   payment: ['ask the recipient to confirm their payment status using the words "your payment status"',
     'Could you please confirm the payment status?',
     /^(?:Can|Could|Would) you (?:please )?(?:confirm|check) (?:(?:your|the) payment status|the status of (?:your|the) payment)\?$/],
-  incidents: ['review critical alerts first', 'Check the oldest unresolved critical alert first.', /\balerts?\b/i],
-  support: ['review urgent support tickets', 'Check which urgent support ticket has waited the longest.', /\btickets?\b/i],
-  reviews: ['resolve payment reviews before collection', 'Resolve payment reviews before following up on invoices.', /\bpayment reviews?\b/i],
-  leads: ['review due sales enquiries', 'Check the oldest sales follow-ups first.', /\b(sales|leads|enquiries)\b/i],
-  invoices: ['review overdue invoices before reminders', 'Check overdue invoices before requesting payment.', /\binvoices?\b/i],
+  contacted: ['ask if a short demo would still be helpful', 'Are you still interested in a demo?',
+    /^(?:Would a (?:short )?demo still be (?:useful|helpful)|Are you still interested in a demo)\?$/],
+  incidents: ['check the oldest unresolved critical alert first', 'Check the oldest unresolved critical alert first.',
+    /^(?:Check|Review) the oldest unresolved critical alert first\.$/],
+  support: ['Start with Check and keep the phrase oldest urgent support ticket.', 'Check which urgent support ticket has waited the longest.',
+    /^(?:Check|Review) (?:the oldest urgent support ticket(?: first)?|which urgent support ticket has waited the longest)\.$/],
+  reviews: ['Start with Check and keep the phrase payments awaiting review.', 'Resolve payment reviews before following up on invoices.',
+    /^(?:(?:Check|Review) payments awaiting review|Resolve payment reviews before following up on invoices)\.$/],
+  leads: ['Check the oldest sales enquiry that needs a follow-up', 'Check the oldest sales follow-ups first.',
+    /^(?:Find|Review|Check) the oldest sales (?:enquiry with (?:a )?pending follow-up|follow-ups first)\.$/],
+  invoices: ['Check whether overdue invoices have already been paid. Start with Check.', 'Check overdue invoices before requesting payment.',
+    /^(?:Check|Verify) (?:whether overdue invoices have already been paid|overdue invoices before requesting payment)\.$/],
 } as const;
 
 export type Task = keyof typeof tasks;
-type Suggestion = { text: string; source: 'local-model' | 'template' };
+type Suggestion = { text: string; source: 'local-model' | 'reviewed-model' | 'template' };
 const cache = new Map<Task, { until: number; model: string; value: Promise<Suggestion> }>();
 
 // Local models only. Never accept a client-specified model, host or cloud tag.
 export function localModel() {
+  if (process.env.OPS_AI_WORDING?.trim()) return '';
   const model = process.env.OPS_AI_LOCAL_MODEL?.trim() || '';
   return /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(model) && !/cloud/i.test(model) ? model : '';
 }
 
+// An invalid explicit configuration must not silently select a different model.
+export function wordingSource(): Suggestion['source'] {
+  const mode = process.env.OPS_AI_WORDING?.trim();
+  if (mode) return mode === 'reviewed' ? 'reviewed-model' : 'template';
+  if (localModel()) return 'local-model';
+  return process.env.OPS_AI_LOCAL_MODEL?.trim() ? 'template' : 'reviewed-model';
+}
+
+function offlineWording(task: Task): Suggestion {
+  if (wordingSource() === 'reviewed-model' && validWording(task, reviewed[task])) {
+    return { text: reviewed[task], source: 'reviewed-model' };
+  }
+  return { text: tasks[task][1], source: 'template' };
+}
+
+// Recheck scheduled copy after a release or configuration change.
+export function currentWording(task: Task, saved: Suggestion) {
+  if (saved.source === 'local-model') return Boolean(localModel()) && validWording(task, saved.text);
+  const current = offlineWording(task);
+  return saved.source === current.source && saved.text === current.text;
+}
+
 export function suggest(task: Task): Promise<Suggestion> {
   const model = localModel();
-  const fallback: Suggestion = { text: tasks[task][1], source: 'template' };
+  const fallback = offlineWording(task);
   if (!model) return Promise.resolve(fallback);
   const entry = cache.get(task);
   if (entry && entry.model === model && entry.until > Date.now()) return entry.value;
   // Coalesce concurrent calls. Only generic wording is cached, never a draft.
-  const agent = task === 'payment' ? 'finance' : task === 'intro' || task === 'follow' ? 'sales' : 'founder';
+  const agent = task === 'payment' ? 'finance' : isQuestion(task) ? 'sales' : 'founder';
   const item = { model, until: Date.now() + 3_600_000, value: metered(agent, attempt => generate(model, task, attempt)).catch(() => {
     item.until = Date.now() + 60_000;
     return fallback;
@@ -44,7 +77,7 @@ export function suggest(task: Task): Promise<Suggestion> {
 }
 
 async function generate(model: string, task: Task, attempt: Attempt): Promise<Suggestion> {
-  const question = ['intro', 'follow', 'payment'].includes(task);
+  const question = isQuestion(task);
   const port = process.env.OPS_AI_LOCAL_PORT || '11434';
   if (!/^\d{1,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw new Error('Invalid local port');
   const response = await fetch('http://127.0.0.1:' + port + '/v1/chat/completions', {
@@ -54,7 +87,7 @@ async function generate(model: string, task: Task, attempt: Attempt): Promise<Su
       model, stream: false, temperature: 0, max_tokens: 48,
       messages: [
         { role: 'system', content: 'Write only one short, professional English ' + (question ? 'question ending in ?' : 'instruction ending in a period') +
-          ' in under twenty words. No greeting, names, figures, dates, links, job titles or promises.' },
+          ' in under twenty words. Use plain words. No greeting, names, figures, dates, links, job titles or promises.' },
         { role: 'user', content: tasks[task][0] },
       ],
     }),
@@ -71,10 +104,11 @@ async function generate(model: string, task: Task, attempt: Attempt): Promise<Su
   return { text, source: 'local-model' };
 }
 
+const isQuestion = (task: Task) => ['intro', 'contacted', 'follow', 'payment'].includes(task);
+
+// Match the entire sentence. A keyword alone cannot rule out a second action.
 export function validWording(task: Task, text: string) {
-  const question = ['intro', 'follow', 'payment'].includes(task);
-  return text.split(/\s+/).length < 20 && /^[A-Z][A-Za-z ,’'-]{14,145}[.?]$/.test(text) && text.endsWith('?') === question &&
-    tasks[task][2].test(text) && !/\b(not|never|ignore|skip|owner|customer|password|credentials?|otp|pins?|bank|card|account|link|click|transfer|pay|discount|price|cost|fee|free|offer|guarantee|send|share|provide|call|immediately|today|tomorrow|will|must|overcharge|refund|cancel|penalty|suspend|legal)\b/i.test(text);
+  return typeof text === 'string' && text.length <= 147 && tasks[task][2].test(text);
 }
 
 // Exercise the same fixed tasks, timeout and validation as production without
