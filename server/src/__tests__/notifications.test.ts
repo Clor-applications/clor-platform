@@ -171,3 +171,58 @@ describe('the books, in the shared bell', () => {
   });
 });
 
+
+describe('Books automation settings', () => {
+  it('keeps existing defaults, honours company-specific switches and records deliveries without posting or approving', async () => {
+    const c = await makeOwner();
+    const other = await makeOwner();
+    const path = (x: Ctx) => `/api/orgs/${x.orgId}/automations?module=accounting`;
+    const read = (x: Ctx) => request(app).get(path(x)).set(at(x));
+    const save = (automations: object) => request(app).put(path(c)).set(at(c)).send({ automations });
+    const rules = (await read(c).expect(200)).body.automations;
+    expect(Object.fromEntries(rules.map((r: any) => [r.key, r.on]))).toEqual({
+      'accounting.overdue': true, 'accounting.payables': true, 'accounting.approvals': false, 'accounting.drafts': false,
+    });
+    await save({ 'accounting.drafts': { on: true, n: 31 } }).expect(400);
+    await save({ 'workspace.closureSoon': { on: true } }).expect(400);
+    await save({ 'accounting.overdue': { on: false }, 'accounting.payables': { on: false },
+      'accounting.drafts': { on: true, n: 2 }, 'accounting.approvals': { on: true, n: 3 } }).expect(200);
+    expect((await read(other).expect(200)).body.automations).toMatchObject(rules.map((r: any) => ({ key: r.key, on: r.on })));
+    const { prisma } = await import('../utils/prisma.js');
+    const { accountId, orgId, branchId, userId } = c;
+    const doc = { accountId, orgId, branchId, createdByUserId: userId, itemsJson: '[]', total: 500, date: '2026-09-01', dueDate: '2026-09-15' };
+    await prisma.invoice.create({ data: { ...doc, number: 'QA-1', customerName: 'QA', status: 'Unpaid' } });
+    const draft = await prisma.invoice.create({ data: { ...doc, number: 'QA-2', customerName: 'QA', status: 'Draft' } });
+    await prisma.bill.create({ data: { ...doc, number: 'QA-3', partyName: 'QA', status: 'Unpaid', dueDate: '2026-10-20' } });
+    const rule = await prisma.approvalRule.create({ data: { accountId, orgId, docType: 'INVOICE', name: 'Review', approverRoleId: 'review', createdByUserId: userId } });
+    const pending = await prisma.approvalRequest.create({ data: { accountId, orgId, branchId, docType: 'INVOICE', docId: draft.id, ruleId: rule.id, requestedByUserId: userId, createdAt: new Date('2026-10-15T04:00:00Z') } });
+    const alerts = async () => (await inbox(c).expect(200)).body.notifications.map((n: any) => n.kind).filter((k: string) => k.startsWith('books.')).sort();
+    await runBooksDigest(new Date('2026-10-18T03:59:59Z'));
+    expect(await alerts()).toEqual(['books.drafts']);
+    await runBooksDigest(new Date('2026-10-18T04:00:00Z'));
+    await runBooksDigest(new Date('2026-10-19T04:00:00Z'));
+    expect(await alerts()).toEqual(['books.approvals', 'books.drafts']);
+    expect((await read(c).expect(200)).body.automations.find((r: any) => r.key === 'accounting.approvals').lastRun).toMatchObject({ count: 1, on: '2026-10-18' });
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe('Draft');
+    expect((await prisma.approvalRequest.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('PENDING');
+    await save({ 'accounting.overdue': { on: true }, 'accounting.payables': { on: true } }).expect(200);
+    await runBooksDigest(new Date('2026-10-19T05:00:00Z'));
+    expect(await alerts()).toEqual(['books.approvals', 'books.drafts', 'books.overdue', 'books.payables']);
+  });
+
+  it('denies settings and history to a non-admin even if they can read invoices', async () => {
+    const c = await makeOwner();
+    const email = `books-viewer-${rnd()}@example.com`;
+    const password = 'Qa-Viewer-27!';
+    const roles = (await request(app).get(`/api/orgs/${c.orgId}/roles`).set(at(c)).expect(200)).body;
+    const roleId = (roles.roles || roles).find((r: any) => r.name === 'Accountant').id;
+    const viewer = await request(app).post('/api/users').set(at(c)).send({ email, password, fullName: 'Accounts QA', orgIds: [c.orgId], branchIdsByOrg: { [c.orgId]: [c.branchId] } }).expect(201);
+    await request(app).post(`/api/orgs/${c.orgId}/users/${viewer.body.user.id}/roles`).set(at(c)).send({ roleId }).expect(201);
+    const token = (await request(app).post('/api/auth/login').send({ email, password }).expect(200)).body.token;
+    const headers = at({ ...c, token });
+    const base = `/api/orgs/${c.orgId}/automations`;
+    await request(app).get(base + '?module=accounting').set(headers).expect(403);
+    await request(app).put(base + '?module=accounting').set(headers).send({ automations: { 'accounting.drafts': { on: true } } }).expect(403);
+    await request(app).get(base + '/accounting.drafts/history').set(headers).expect(403);
+  });
+});
