@@ -1,4 +1,5 @@
 import { demoPricingStatus } from '../services/ops/demoPricing.js';
+import { homeStaffChecks } from '../services/ops/staffChecks.js';
 import { switchState } from '../services/platformSwitches.js';
 import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
@@ -843,7 +844,13 @@ const HOME_ITEMS = 5;
 opsRouter.get('/ops/home', (req, res) =>
   outsideTenant('ops: home', async () => {
     const now = Date.now();
-    const marks = await queueMarks(req.auth!.userId, now);
+    const [marks, staffChecks] = await Promise.all([
+      queueMarks(req.auth!.userId, now),
+      homeStaffChecks().catch(() => {
+        console.error('[ops.home] staff check results unavailable');
+        return null;
+      }),
+    ]);
     const startOfDay = new Date(`${new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`);
     const weekAgo = new Date(now - 7 * DAY);
     const endOfDay = new Date(startOfDay.getTime() + DAY);
@@ -983,7 +990,7 @@ opsRouter.get('/ops/home', (req, res) =>
         items: stalledRows.map((x) => ({ trialDeclined: declined.has(x.accountId), accountId: x.accountId, customer: customer(x.accountId), signedUpAt: x.createdAt, trialEndsAt: x.trialEndsAt, lastActiveAt: x.lastActiveAt })),
       },
     };
-    res.json({ marks, demoPricingStatus: pricing, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });
+    res.json({ marks, staffChecks, demoPricingStatus: pricing, newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, approvalsWaiting, invoicesOverdue, renewalsDue, ticketsOverADay, yesterday, work });
   }),
 );
 

@@ -52,10 +52,10 @@ describe('operator console: alerts', () => {
     await waitFor(() => expect(api.opsSaveAlertRules).toHaveBeenCalledWith({ reviewed: rules, rules: { ...rules, emailsFailingPerHour: 8 } }));
   });
 
-  it('says plainly when nothing is wrong, and lists the rules', async () => {
+  it('avoids giving an all-clear when automation details are missing', async () => {
     api.opsAlerts.mockResolvedValue({ open: [], closed: [], counts: { open: 0, critical: 0, unacknowledged: 0 }, rules: RULES });
     render(<Alerts go={() => {}} me={{ role: 'READ_ONLY', user: { id: 'x' } }} />);
-    expect(await screen.findByText('Nothing needs CLOR staff right now.')).toBeInTheDocument();
+    expect(await screen.findByText('No open alerts. Check new enquiries and attendance manually.')).toBeInTheDocument();
     expect(screen.getByText(/urgent ticket has no answer after 60 minutes/)).toBeInTheDocument();
   });
 });
@@ -209,4 +209,20 @@ it('does not save from an unavailable alert list', async () => {
   await screen.findByText('Check current thresholds');
   expect(screen.getByText('Save alert thresholds')).toBeDisabled();
   expect(api.opsSaveAlertRules).not.toHaveBeenCalled();
+});
+
+it('retains an unsaved rule and disables publishing while the check read is unavailable', async () => {
+  api.opsAlerts.mockResolvedValueOnce(queue(check))
+    .mockResolvedValueOnce({ ...queue(check), automations: [] }).mockResolvedValue(queue(check));
+  render(<Alerts showChecks me={{ role: 'SUPER_ADMIN' }} />);
+  fireEvent.click(await screen.findByText('Set up check'));
+  fireEvent.change(screen.getByLabelText('Wait in minutes'), { target: { value: '40' } });
+  fireEvent.click(screen.getByText('Refresh'));
+  await screen.findByText(/Staff automation details are unavailable/);
+  expect(screen.getByLabelText('Wait in minutes')).toHaveValue('40');
+  expect(screen.getByText('Preview matches')).toBeDisabled();
+  fireEvent.click(screen.getByText('Refresh'));
+  await waitFor(() => expect(screen.getByText('Preview matches')).toBeEnabled());
+  expect(screen.getByLabelText('Wait in minutes')).toHaveValue('40');
+  expect(api.opsPublishStaffCheck).not.toHaveBeenCalled();
 });

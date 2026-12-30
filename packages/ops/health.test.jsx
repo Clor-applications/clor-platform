@@ -117,6 +117,23 @@ describe('System health', () => {
   });
 });
 
+it('keeps a staff rule separate from the general job status and returns to its latest results', async () => {
+  const go = vi.fn();
+  api.opsHealth.mockResolvedValueOnce({ ...health, overall: 'ok', workers: [{ ...health.workers[1], worker: 'ops.alerts' }] })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(health);
+  render(<Health fromChecks go={go} role="READ_ONLY" />);
+  expect(await screen.findByText(/A rule can still fail/)).toBeVisible();
+  expect(screen.getByLabelText('Find a background job')).toHaveValue('ops.alerts');
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  await waitFor(() => expect(screen.queryByText(/A rule can still fail/)).toBeNull());
+  expect(screen.getByText('Return to staff checks')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/No recent Ops alerts job/)).toBeVisible();
+  fireEvent.click(screen.getByText('Return to staff checks'));
+  expect(go).toHaveBeenCalledWith('alerts', { section: 'automations' });
+});
+
 describe('the search box', () => {
   it('finds customers, people, invoices and request IDs, and opens the one picked', async () => {
     api.opsSearch.mockResolvedValue({
