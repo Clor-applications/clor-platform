@@ -1038,10 +1038,10 @@ function ShellScreens() {
     if (publicPage === 'signup') {
       return <SignUp onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
     }
-    if (publicPage === 'forgot') {
-      return <ForgotPassword onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
-    }
     const signInApp = appFromHost() || appIntent();
+    if (publicPage === 'forgot') {
+      return <ForgotPassword app={signInApp} onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
+    }
     const product = new URLSearchParams(window.location.search).get('from') === 'trial' && signInApp ? appById(signInApp)?.name : null;
     return <SignIn onHome={toSite} product={product} onSignUp={() => {
       window.location.assign(signInApp ? `/start?app=${encodeURIComponent(signInApp)}` : '/start');

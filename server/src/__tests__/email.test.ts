@@ -392,6 +392,20 @@ describe('notifications on real events', () => {
     expect(msg?.bodyText).toContain('/?reset=');
   });
 
+  it.each([
+    ['accounting', '&app=accounting'],
+    ['https://example.com', ''],
+  ])('uses only a known Books destination for reset requests with app %s', async (appId, expected) => {
+    await request(app).post('/api/auth/forgot-password')
+      .send({ email: owner.email, app: appId }).expect(200);
+    const msg = await platformPrisma.emailOutbox.findFirst({
+      where: { toEmail: owner.email, templateKey: 'auth.password_reset' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const link = msg?.bodyText?.match(/\?reset=[^\s]+/)?.[0];
+    expect(link).toBe(`?reset=[removed-after-sending]${expected}`);
+  });
+
   it('exposes the delivery log', async () => {
     const res = await request(app).get(`/api/orgs/${owner.orgId}/email/outbox`).set(auth(owner)).expect(200);
     expect(Array.isArray(res.body.messages)).toBe(true);

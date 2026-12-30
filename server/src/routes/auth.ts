@@ -870,7 +870,9 @@ authRouter.post('/setup-company', requireLiveAuth, async (req: Request, res: Res
 });
 
 authRouter.post('/forgot-password', resetLimiter, async (req: Request, res: Response) => {
-  const body = z.object({ email: z.string().email() }).parse(req.body);
+  const body = z.object({ email: z.string().email(), app: z.unknown().optional() }).parse(req.body);
+  // Only the existing Books landing hint may follow the token into a fresh tab.
+  const destination = body.app === 'accounting' ? '&app=accounting' : '';
   const email = body.email.trim().toLowerCase();
   const ip = clientIp(req);
 
@@ -898,7 +900,7 @@ authRouter.post('/forgot-password', resetLimiter, async (req: Request, res: Resp
     data: {
       /* The person's name, never their address; with no name the greeting is a plain "Hello," (services/mailer.ts). */
       userName: user.fullName || '',
-      resetUrl: `${process.env.APP_URL || 'http://localhost:5173'}/?reset=${token}`,
+      resetUrl: `${process.env.APP_URL || 'http://localhost:5173'}/?reset=${token}${destination}`,
     },
     relatedType: 'User',
     relatedId: user.id,
