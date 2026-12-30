@@ -27,6 +27,15 @@ describe('forgot password', () => {
     expect(api.forgotPassword).toHaveBeenCalledWith('owner@example.com');
   });
 
+  it('keeps the Books destination for a reset link opened in a different tab', async () => {
+    api.forgotPassword.mockResolvedValue({});
+    render(<ForgotPassword app="accounting" onHome={() => {}} onSignIn={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'books@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /email me a reset link/i }));
+    await screen.findByRole('status');
+    expect(api.forgotPassword).toHaveBeenCalledWith('books@example.com', 'accounting');
+  });
+
   it('needs an email before sending', () => {
     render(<ForgotPassword onHome={() => {}} onSignIn={() => {}} />);
     const email = screen.getByLabelText('Email address');

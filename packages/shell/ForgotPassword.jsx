@@ -13,7 +13,7 @@ import { forgotPassword } from '../platform/auth';
  * stranger "no such user" tells them which addresses are registered. The server
  * already replies generically; this screen does not undo that.
  */
-export default function ForgotPassword({ onHome, onSignIn }) {
+export default function ForgotPassword({ onHome, onSignIn, app }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -29,7 +29,8 @@ export default function ForgotPassword({ onHome, onSignIn }) {
     if (fields.failed()) return;
     setBusy(true);
     try {
-      await forgotPassword(email.trim());
+      if (app === 'accounting') await forgotPassword(email.trim(), app);
+      else await forgotPassword(email.trim());
       setSent(true);
     } catch (err) {
       setError(String(err?.message || 'Could not send the link. Try again in a minute.'));

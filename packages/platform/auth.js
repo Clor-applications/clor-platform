@@ -52,8 +52,8 @@ export const companyStart = (orgId) =>
  * following a reset link is by definition not signed in, and a stale token in
  * this browser must not ride along with them.
  */
-export const forgotPassword = (email) =>
-  apiFetch('/auth/forgot-password', { method: 'POST', body: { email }, skipAuth: true });
+export const forgotPassword = (email, app) =>
+  apiFetch('/auth/forgot-password', { method: 'POST', body: app === 'accounting' ? { email, app } : { email }, skipAuth: true });
 
 export const resetPassword = ({ token, password }) =>
   apiFetch('/auth/reset-password', { method: 'POST', body: { token, password }, skipAuth: true });
