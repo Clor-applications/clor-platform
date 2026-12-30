@@ -89,9 +89,11 @@ function Queue({ kind, rows, disabled, preview, go }) {
 
 const ticketStatus = { follow_up: 'Follow-up due', unassigned: 'Unassigned', reply: 'Awaiting reply' };
 
-function TeamInbox({ data, go, disabled, preview }) {
+function TeamInbox({ data, go, disabled, preview, onEnquiries }) {
   const { team, brief } = data;
   const { incidents, support, payments } = team.urgent;
+  const attention = team.attention;
+  const reviews = onEnquiries && attention && (attention.sales > 0 || attention.support > 0);
   const urgent = [
     ...incidents.map(r => ({ key: 'alert-' + r.id, desk: 'Operations', title: r.title,
       why: (r.signal === 'unacknowledged' ? 'Unacknowledged · Critical since ' : 'Critical alert since ') + clock(r.firstSeenAt), action: 'Check alerts', open: () => go('alerts', {}) })),
@@ -127,6 +129,14 @@ function TeamInbox({ data, go, disabled, preview }) {
             ['On hold', held.length], ['Reviewed today', team.reviewed]].map(([label, n]) =>
             <div key={label}><dt className="ws-item-sub">{label}</dt><dd className="text-xl font-semibold tabular-nums">{n}</dd></div>)}
         </dl>
+        {reviews && <div className="flex flex-wrap gap-2">
+          {attention.sales > 0 && <button type="button" className={quiet} onClick={() => onEnquiries('salesReview')}>
+            Review unscheduled leads ({attention.sales})
+          </button>}
+          {attention.support > 0 && <button type="button" className={quiet} onClick={() => onEnquiries('supportReview')}>
+            Review overdue tickets ({attention.support})
+          </button>}
+        </div>}
         {urgent.length > 0 && <div>
           <h3 className="font-semibold">Needs your attention</h3>
           <ul className="ws-list ai-urgent">{urgent.map(item => <li className="ws-item flex-wrap justify-between" key={item.key}>
@@ -140,7 +150,7 @@ function TeamInbox({ data, go, disabled, preview }) {
           <div><strong>Next draft · {next.title}</strong><p className="ws-item-sub">{next.purpose}</p></div>
           <button type="button" className={primary} disabled={disabled} onClick={() => preview(next.kind, next.row)}>Review next draft</button>
         </div>}
-        {!urgent.length && !drafts.length && !brief.work?.decisions && !brief.work?.due && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
+        {!reviews && !urgent.length && !drafts.length && !brief.work?.decisions && !brief.work?.due && <p className="ws-card-blurb">No urgent decisions or new drafts waiting.</p>}
       </Panel>
     </div>
     <details>
@@ -194,7 +204,7 @@ function Assistants({ go, expand, onEnquiries }) {
         </summary>
         <Brief brief={data.brief} go={go} refresh={reload} locked={disabled || refreshing} />
       </details>}
-      {data.team ? <TeamInbox data={data} go={go} disabled={disabled} preview={preview} />
+      {data.team ? <TeamInbox data={data} go={go} onEnquiries={onEnquiries} disabled={disabled} preview={preview} />
         : data.brief && <Brief brief={data.brief} go={go} />}
       {panel}
       {!data.team && data.sales && <Queue kind="sales" rows={data.sales} go={go} disabled={disabled} preview={preview} />}

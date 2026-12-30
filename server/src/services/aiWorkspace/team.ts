@@ -1,5 +1,6 @@
 import { prepareTriage, reviewTriage, triagePlan } from './triage.js';
 import { ranking, rankSales } from './salesRouting.js';
+import { checkEnquiries, enquiryChecks } from './enquiryChecks.js';
 import { runAgents } from './agents.js';
 import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
@@ -56,7 +57,7 @@ const workItem = z.object({
   held: z.boolean(), question: question.optional(),
 });
 const plan = z.object({
-  salesRanking: ranking.optional(), triage: triagePlan.optional(),
+  checks: enquiryChecks.optional(), salesRanking: ranking.optional(), triage: triagePlan.optional(),
   revision: z.string().datetime(), at: z.string().datetime(), work: z.array(workItem).max(16),
   urgent: z.object({ incidents: z.number(), support: z.number(), payments: z.number() }),
 });
@@ -179,10 +180,10 @@ export async function prepareTeam(now = new Date()) {
       }
     }
     // Never persist the source text, invoice values, names or addresses.
-    const [salesRanking, triage] = await Promise.all([
-      rankSales(queues.sales ?? [], work, now), prepareTriage(urgent),
+    const [salesRanking, triage, checks] = await Promise.all([
+      rankSales(queues.sales ?? [], work, now), prepareTriage(urgent), checkEnquiries(now),
     ]);
-    const value = { at: now.toISOString(), revision, work, ...(salesRanking && { salesRanking }), ...(triage && { triage }), urgent: {
+    const value = { at: now.toISOString(), revision, work, ...(checks && { checks }), ...(salesRanking && { salesRanking }), ...(triage && { triage }), urgent: {
       incidents: urgent.incidents.length, support: urgent.support.length, payments: urgent.payments.length,
     } };
     const latest = await switchState('opsCopilots');

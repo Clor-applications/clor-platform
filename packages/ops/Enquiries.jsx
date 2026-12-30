@@ -9,6 +9,12 @@ import { ticketActions } from './ticketActions';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const primary = 'ws-btn ws-btn--primary ws-btn--small';
+const desks = {
+  sales: ['Sales', 'Sales enquiries'],
+  support: ['Support', 'Support follow-ups'],
+  salesReview: ['Unscheduled leads', 'Unscheduled leads'],
+  supportReview: ['Overdue tickets', 'Overdue tickets'],
+};
 const leadSteps = {
   NEW: 'Ask what time suits them for a demo.',
   CONTACTED: 'Check whether they still need a walkthrough.',
@@ -68,7 +74,9 @@ function Queue({ data, reload, go, me, page, setPage, preview, disabled, panel }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
-  const sales = data.kind === 'sales';
+  const salesReview = data.kind === 'salesReview';
+  const supportReview = data.kind === 'supportReview';
+  const sales = salesReview || data.kind === 'sales';
   const locked = Boolean(disabled || busy || editing || suggesting);
   useEffect(() => {
     if (locked || problem) return;
@@ -78,31 +86,37 @@ function Queue({ data, reload, go, me, page, setPage, preview, disabled, panel }
   const refresh = () => { setProblem(''); setNotice(''); reload(); };
   return <>
     {panel}
-    <Panel title={sales ? 'Sales enquiries' : 'Support follow-ups'} action={
+    <Panel title={desks[data.kind][1]} action={
       <button type="button" className={quiet} onClick={refresh} disabled={locked}>Refresh queue</button>}>
-      <p className="ws-card-blurb">Your work and unassigned enquiries · Updated {when(data.at)} IST.
-        {sales ? ' New enquiries and due callbacks without a booked demo or quote. Drafts omit prices.' :
-          ' Customer replies and due tasks, urgent first. Suggestions use the company’s draft allowance.'}</p>
+      <p className="ws-card-blurb">
+        {salesReview ? 'No next step after 24 hours.' : supportReview ? 'Late replies and overdue tasks across Support.' :
+          'Your work and unassigned enquiries.'} Updated {when(data.at)} IST.
+        {data.kind === 'sales' && ' Drafts omit prices.'}
+        {data.kind === 'support' && ' Suggestions use the company’s draft allowance.'}
+      </p>
       {notice && <p role="status">{notice}</p>}
       <Err>{problem}</Err>
-      {!data.items.length && <p className="ws-item-sub">{page ? 'No more items on this page.' : 'Nothing due in this queue.'}</p>}
+      {!data.items.length && <p className="ws-item-sub">{data.unavailable ? 'No current check. See the agent schedule.' :
+        page ? 'No more items on this page.' : 'Nothing due in this queue.'}</p>}
       <ul className="ws-list">{data.items.map(row => {
         const open = () => go(sales ? 'demos' : 'tickets', {}, row.id);
         const blocked = Boolean(locked || problem);
-        const timing = row.followUpAt ? 'Due ' + (sales ? day(row.followUpAt) : when(row.followUpAt)) :
+        const timing = salesReview ? 'Last updated ' + when(row.updatedAt) :
+          supportReview ? 'Due ' + when(row.deadline) : row.followUpAt ? 'Due ' + (sales ? day(row.followUpAt) : when(row.followUpAt)) :
           'Received ' + when(row.receivedAt);
         return <li key={row.id} className="grid gap-2 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="ws-name-link" onClick={open}>{row.title || 'Open enquiry'}</button>
             {row.priority && <span className={row.priority === 'URGENT' ? 'ws-pill ws-pill--warn' : 'ws-pill'}>{row.priority}</span>}
-            <span className="ws-item-sub">{[row.products, row.mine ? 'Mine' : 'Unassigned', timing + ' IST'].filter(Boolean).join(' · ')}</span>
+            <span className="ws-item-sub">{[row.products, row.delegated ? 'Assigned to staff' : row.mine ? 'Mine' : 'Unassigned', timing + ' IST'].filter(Boolean).join(' · ')}</span>
           </div>
-          <p>{sales ? leadSteps[row.status] : ticketActions[row.task] || 'Review the latest customer message.'}</p>
+          <p>{salesReview ? (row.status === 'DEMO_DONE' ? 'Demo completed' : 'Contacted') :
+            sales ? leadSteps[row.status] : ticketActions[row.task] || (supportReview ? 'Reply overdue' : 'Review the latest customer message.')}</p>
           <div className="flex flex-wrap items-center gap-2">
-            {sales && (row.reviewed ? <span className="ws-item-sub">Draft reviewed today · Check follow-up</span> :
+            {sales && !salesReview && (row.reviewed ? <span className="ws-item-sub">Draft reviewed today · Check follow-up</span> :
               <button type="button" className={quiet} disabled={blocked} onClick={() => preview('sales', { ...row, company: row.title })}>Preview sales draft</button>)}
             <button type="button" className={quiet} onClick={open}>{sales ? 'View enquiry' : 'Open ticket'}</button>
-            {me.user?.id && <button type="button" className={quiet} disabled={blocked}
+            {me.user?.id && !row.delegated && <button type="button" className={quiet} disabled={blocked}
               onClick={() => { setNotice(''); setEditing(row.id); }}>{row.followUpAt ? 'Reschedule' : 'Plan follow-up'}</button>}
           </div>
           {!sales && row.canDraft && <SupportDraft key={row.updatedAt} ticket={row} continueInTicket={open}
@@ -134,9 +148,9 @@ export function EnquiryDesk({ kind, go, me }) {
 export function Enquiries({ me, go, initial = 'sales' }) {
   const [kind, setKind] = useState(me.role === 'SUPER_ADMIN' ? initial : me.role.toLowerCase());
   return <>
-    {me.role === 'SUPER_ADMIN' && <div className="flex gap-2" role="group" aria-label="Enquiry team">
-      {['sales', 'support'].map(k => <button key={k} type="button" className={kind === k ? primary : quiet}
-        aria-pressed={kind === k} onClick={() => setKind(k)}>{k === 'sales' ? 'Sales' : 'Support'}</button>)}
+    {me.role === 'SUPER_ADMIN' && <div className="flex flex-wrap gap-2" role="group" aria-label="Enquiry team">
+      {Object.keys(desks).map(k => <button key={k} type="button" className={kind === k ? primary : quiet}
+        aria-pressed={kind === k} onClick={() => setKind(k)}>{desks[k][0]}</button>)}
     </div>}
     <EnquiryDesk key={kind} kind={kind} me={me} go={go} />
   </>;

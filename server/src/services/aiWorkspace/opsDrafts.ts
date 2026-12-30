@@ -6,6 +6,7 @@ import { istDate } from '../../utils/istDate.js';
 import { switchState } from '../platformSwitches.js';
 import { DraftError, todayIST } from './support.js';
 import { founderBrief } from './brief.js';
+import { liveChecks } from './enquiryChecks.js';
 import { orderedSales } from './salesRouting.js';
 import { localModel, suggest } from './localModel.js';
 
@@ -34,18 +35,20 @@ export async function dashboard(operator: string, role: string) {
   const now = new Date();
   const owner = role === 'SUPER_ADMIN';
   const saved = owner ? readTeam(now, revision) : Promise.resolve(null);
-  const [brief, queues, run, urgent, used, prices] = await Promise.all([
+  const [brief, queues, run, urgent, used, prices, checks] = await Promise.all([
     owner ? founderBrief(now, operator) : null,
     candidates(now, role),
     saved,
     owner ? saved.then(plan => ownerExceptions(now, plan)) : null,
     db.operatorAuditEvent.count({ where: count(operator) }),
     owner || role === 'SALES' ? db.priceBook.findFirst({ where: { status: 'PUBLISHED' }, select: { version: true } }) : null,
+    owner ? saved.then(liveChecks) : null,
   ]);
   const sorted = queues.sales && run?.salesRanking ? await orderedSales(queues.sales, run.work, run.salesRanking) : undefined;
   if (await requireEnabled() !== revision) throw changed();
   const { sales, finance, reviewed } = queues;
   const team = owner ? { followUpsDue: brief?.work.due, ...(sorted && { salesRanked: true }), lastRun: run?.at ?? null, urgent, reviewed,
+    ...(checks && { attention: { sales: checks.sales, support: checks.support } }),
     work: run?.work.map(({ id, kind, updatedAt, held }) => ({ id, kind, updatedAt, held })) ?? [] } : null;
   return { brief, sales: sorted ?? sales, finance, team, used, limit: MAX_PER_DAY, prices: prices?.version ?? null, modelConfigured: Boolean(localModel()) };
 }
