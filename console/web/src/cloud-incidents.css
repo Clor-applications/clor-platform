@@ -170,6 +170,13 @@
 }
 .con-cloud-incidents details[open] > summary { list-style-type: disclosure-open; }
 .con-cloud-incidents summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.con-handover .con-brief-refresh {
+  background: rgb(var(--surface-sunken));
+  border-radius: 8px;
+  padding: 12px;
+}
+.con-brief-refresh strong { display: block; margin-bottom: 4px; }
+.con-brief-refresh button { display: flex; margin-top: 12px; min-height: 44px; }
 .con-support-reports .con-handover { margin-block: 0; }
 .con-support-reports .con-handover pre { padding: 8px; }
 .con-support-reports .con-handover button { white-space: normal; }

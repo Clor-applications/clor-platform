@@ -142,7 +142,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
               ? <a className="con-link con-related-alert" href={`#alarm-${alarm.id}`}>Check the separate active warning</a>
               : <AlarmStatus state={reading} />}
           </p> : null}
-          {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={available} />}
+          {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={listed && available} validUntil={result.validUntil} refresh={reload} loading={loading} />}
           {expanded && <IncidentContact key={incident.id + ':' + incident.events.length} incident={incident}
             editable={canEdit && available && data.contactEnabled && incident.step !== 'VERIFIED'} busy={Boolean(action.busy)}
             preview={data.preview} confirm={minutes => action.run(incident.id + '-contact',
@@ -194,7 +194,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
           {untracked.map((alarm) => <li className="con-incident-item con-incident-alert" key={alarm.id} id={`alarm-${alarm.id}`} tabIndex={-1}>
             <div className="con-incident-heading"><h3>{checkTitle(alarm)}</h3><AlarmStatus state={alarm.state} /></div>
             {alarm.changedAt && <small>Started <When at={alarm.changedAt} /></small>}
-            <IncidentBrief alarm={alarm} preview={data.preview} available={available} />
+            <IncidentBrief alarm={alarm} preview={data.preview} available={listed && available} validUntil={result.validUntil} refresh={reload} loading={loading} />
             <EngineeringCheck alarm={alarm} />
             {otherIncident.has(alarm.id) ? <>
               <p>An incident for this service is already open. Check both before reporting recovery.</p>

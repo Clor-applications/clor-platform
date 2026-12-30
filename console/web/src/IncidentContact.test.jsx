@@ -15,9 +15,9 @@ function setup(contact, options = {}) {
     events: [{ step: 'OPEN', at: 10, actor: 'Ada' }], contact,
   };
   if (contact) incident.events.push({ kind: 'CONTACT', at: 12, nextAt: contact.nextAt, actor: contact.name });
-  const data = { connected: true, reachable: true, alarms: [{ id: incident.alarmId, changedAt: 10, state: 'ALARM' }],
+  const data = { preview: false, connected: true, reachable: true, alarms: [{ id: incident.alarmId, changedAt: 10, state: 'ALARM' }],
     incidents: [incident], contactEnabled: true, ...options };
-  const result = { data, reload: vi.fn() };
+  const result = { data, reload: vi.fn(), validUntil: Date.now() + 300000 };
   const panel = (edit = true) => <GuardProvider><CloudIncidents incidentId={incident.id} canEdit={edit} result={result} /></GuardProvider>;
   return { panel, result, incident };
 }
@@ -29,7 +29,9 @@ it('uses the recorded contact even when someone else opened the incident and sta
   expect(screen.getByText(/Handling this · Mira/)).toHaveTextContent('Next update by');
   expect(screen.queryByText('Take over this incident')).toBeNull();
   expect(document.querySelector('pre').textContent).not.toMatch(/Mira|Ada/);
+  expect(document.querySelector('pre')).toHaveTextContent(/Team update by .* IST/);
   act(() => vi.advanceTimersByTime(1001));
+  expect(document.querySelector('pre')).toHaveTextContent(/Update overdue since .* IST. Ask for progress now/);
   expect(screen.getByText(/Handling this · Mira/)).toHaveTextContent('Update overdue');
   expect(screen.getByText(/Ask for an update privately now/)).toBeVisible();
   expect(shiftAdvice({}, result, {}, 'VIEWER').detail).toContain('Mira');

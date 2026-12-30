@@ -31,12 +31,25 @@ On a practice instance, use the warning in Daily overview to open Monitoring & f
 
 Record the build, role, device, any assistance given, the participant’s words and the first confusing step. Leave personal and client information out of the record. A completed scripted exercise alone does not demonstrate independent operation.
 
+## Recheck an incident before copying
+
+Use an isolated Console with a test Viewer, an Engineer, sample service readings and a substitute clipboard. Use simulated live responses for this check. The practice copy must stay labelled as practice.
+
+1. Ask the Engineer to link one fictional Support ticket to an open incident. As the Viewer, use the incident link and open **Prepare an internal handover** using the keyboard. Check the affected task, first report time in India and ticket count.
+2. Before copying, have the Engineer link a second ticket. Choose **Copy handover**. Expect the old text to disappear and focus to move to **Check again**. Nothing should have reached the clipboard.
+3. Press Enter. Check the same incident and the two-ticket count. Review before copying again. Confirm the note includes no ticket numbers, names, client records or sign-in codes. Ask who should retest each case. No message should be sent.
+4. Interrupt the check, then restore the connection. Ask the Viewer who can help if retrying fails. Delay a reply and close the handover before it arrives. Reopening the panel must never copy automatically. Repeat after switching tabs.
+5. Change the assigned engineer or close the incident in the other session. Check that the old note cannot be copied. If the update deadline passes, the note should ask for an update now. A cleared warning alone does not confirm recovery.
+
 ## Hand over a shift
 
 Ask the Viewer to prepare for a colleague taking over. Observe the first attempt before explaining the controls. Use only fictional data and keep the exercise private.
 
 - On Daily overview, choose **Prepare shift handover**. A practice service should identify itself and withhold the copy button. If a real result cannot be confirmed, ask the operator who should check it and what they can safely say.
 - In the isolated browser rehearsal, use a test account with synthetic results and a local clipboard substitute. Open the note with Enter while the queue is filtered. Check the incident link, possible customer impact, update time in India, team to contact and approval waiting for an owner. Compare the note with the original record. Exclude names, ticket text, private searches and request details.
+- In the local service, mark a fictional pending release decision complete while the Viewer reads the note. Allow time for the service to reflect the change. Use **Copy handover** before the next inbox refresh. The old note must disappear without reaching the clipboard. Ask the Viewer which decision needs the owner now. Press Enter on **Refresh handover** and confirm the finished decision is absent. No approval is needed for this exercise.
+- Have the test Engineer link a second support ticket. The old single-ticket note must be withdrawn when the Viewer tries to copy. Check the corrected note and copy again. Expect just one clipboard entry, two linked tickets and no client details, staff names or case numbers. No notifications should be marked read.
+- Interrupt a check. Ask who can confirm outstanding work if a second check fails. If records were already unavailable, check that a partial note identifies what is missing. Restore the records before copying and verify the Viewer must review them. A refusal of access must stop the copy. Closing the panel or hiding the tab while waiting must also cancel it.
 - Open the copied incident link in the signed-in Console. It should focus and expand that incident. Confirm responsibility in the record. Copying a note neither contacts the next person nor changes who is handling the problem.
 - Simulate an overdue update, an unavailable incident list and a disconnected alarm service separately. Confirm the operator can still find known warnings or open work, with missing information clearly marked. Avoid opening another incident. Recover and refresh.
 - After five minutes the note should disappear. Ask the Viewer to refresh before copying and confirm the next person has acknowledged the handover privately.
