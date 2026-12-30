@@ -83,6 +83,8 @@ export const KIND = {
   'payment.claimed': 'UPI payments to confirm',
   'books.overdue': 'Overdue invoices',
   'books.payables': 'Payables due this week',
+  'books.drafts': 'Draft invoices awaiting review',
+  'books.approvals': 'Pending Books approvals',
 };
 /** The plain name of a kind; one not listed yet is "notices like this one", never its raw key. */
 export const kindLabel = (k) => KIND[k] || 'Notices like this one';
