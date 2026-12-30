@@ -27,6 +27,7 @@ export function useInvoices() {
   const [payOnline, setPayOnline] = useState(false);
   const [open, setOpen] = useState(null);
   const [paying, setPaying] = useState(false);
+  const [paymentRevision, setPaymentRevision] = useState(0);
 
   const live = useRef(true);
   const detailRequest = useRef(0);
@@ -47,6 +48,8 @@ export function useInvoices() {
     }
   }, []);
   const reload = () => {
+    setInvoices(null);
+    setPayOnline(false);
     setFailure(null);
     listInvoices();
   };
@@ -73,7 +76,11 @@ export function useInvoices() {
           return;
         }
       } finally {
-        if (live.current) listInvoices();
+        // The status check can settle a renewal even if its reply is lost.
+        if (live.current) {
+          setPaymentRevision(n => n + 1);
+          listInvoices();
+        }
       }
     }
     if (!current()) return;
@@ -140,7 +147,7 @@ export function useInvoices() {
 
   const resume = () => setOpen(previous => previous?.canResume ? { inv: previous.inv } : previous);
   return { invoices, failed: Boolean(failure), restricted: failure === 'restricted', reload, payOnline,
-    open, openInvoice, loadInvoice, close, payNow, paying, resume };
+    open, openInvoice, loadInvoice, close, payNow, paying, resume, paymentRevision };
 }
 
 /** One invoice as the document, with Print or save as PDF and, when CLOR takes payments online, Pay. */

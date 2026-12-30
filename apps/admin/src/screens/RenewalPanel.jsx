@@ -32,6 +32,10 @@ function Period({ period: p, openInvoice }) {
       <p>Includes current add-ons and GST. This amount is for a later period.</p>
     </div>}
     {p.stopping && inv && inv.status === 'ISSUED' && <p>Turning renewal off leaves this invoice in place. Check with Billing before paying if you expected it to be cancelled.</p>}
+    {inv?.status === 'ISSUED' && inv.paymentStarted && !inv.held && <div className="ws-notice">
+      <p>A payment link was created. Open this invoice and choose Check payment status.</p>
+      <p>Do not pay again if money left your account or payment is pending. Ask Billing if you are unsure.</p>
+    </div>}
     {inv?.held ? <p className="ws-notice">Finance is checking this payment. Please do not pay again.</p> :
       inv?.status === 'ISSUED' && inv.due ? <p>Due {day(inv.due)}</p> : inv?.status === 'PAID' ? <p>Paid</p> : null}
     {inv && <button className="ws-name-link justify-self-start" onClick={() => openInvoice(inv.id)}>Open invoice {inv.number}</button>}
@@ -40,7 +44,7 @@ function Period({ period: p, openInvoice }) {
 
 const sameChoices = (a, b) => ['trials', 'renewals', 'fromHour', 'untilHour'].every(key => a[key] === b[key]);
 
-function Delivery({ data, reload }) {
+function Delivery({ data, reload, onEditing }) {
   const [form, setForm] = useState(data.preferences);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,6 +53,11 @@ function Delivery({ data, reload }) {
   const pref = data.preferences;
   const conflict = form.version !== pref.version || refused;
   const dirty = !sameChoices(form, pref);
+  const editing = data.mayEdit && (dirty || busy || uncertain || conflict);
+  useEffect(() => {
+    onEditing?.(Boolean(editing));
+    return () => onEditing?.(false);
+  }, [editing, onEditing]);
   const invalid = form.fromHour >= form.untilHour;
   const change = key => e => setForm({ ...form, [key]: e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value) });
   async function save(e) {
@@ -111,7 +120,7 @@ function Delivery({ data, reload }) {
   </div>;
 }
 
-export function RenewalPanel({ openInvoice, refresh = 0 }) {
+export function RenewalPanel({ openInvoice, onEditing, refresh = 0 }) {
   const [state, setState] = useState(null);
   const [request, setRequest] = useState({});
   const reload = (check = {}) => { setState(null); setRequest({ ...check, refresh }); };
@@ -130,6 +139,6 @@ export function RenewalPanel({ openInvoice, refresh = 0 }) {
     : 'Your current choices differ from what you submitted. Review the saved choices below before making another change.');
   return <section className="ws-billing-summary" aria-label="Renewal and reminders" style={{ overflowWrap: 'anywhere' }}>
     {state.refresh !== refresh ? <p role="status">Checking your next bill…</p> : state.period ? <Period period={state.period} openInvoice={openInvoice} /> : <p>No subscription to renew.</p>}
-    <div>{result && <p role="status">{result}</p>}<Delivery data={state} reload={reload} /></div>
+    <div>{result && <p role="status">{result}</p>}<Delivery data={state} reload={reload} onEditing={onEditing} /></div>
   </section>;
 }

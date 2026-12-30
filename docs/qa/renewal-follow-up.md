@@ -41,6 +41,14 @@ Under **Change reminder settings**, choose trial and renewal emails separately. 
 
 The earliest date is an estimate. Trial emails use seven, three and one day before expiry and one final step after expiry. Payment reminders follow the Finance schedule and cap. These choices concern reminders. Issued invoices are separate billing documents. No text or WhatsApp messages are sent by this workflow.
 
+## When a renewal says Check payment
+
+A link means the client could start paying. Only a confirmed payment settles the invoice. A Finance hold is a separate result. A link alone leaves the reminder schedule and the client’s contact choices unchanged.
+
+1. Use an issued renewal on a disposable account. Open **My work** and **Renewals** as Sales. Create a test payment link before opening the follow-up. Reopen the row to check the current invoice. After refresh, find **Check payment** in both lists and in **Needs review**. Ask Finance to check that invoice before contacting the customer. Keep any refusal in place.
+2. As the account owner, open **Admin Centre → Billing → Plan & seats**. Make an unsaved reminder edit. Open the same renewal invoice and choose **Check payment status**. If money left the account or the result is uncertain, wait for Billing. A Console Viewer can find these steps under the payment question and **Check payment**.
+3. Simulate successful settlement. Check one receipt, the new billing period, the unchanged reminder draft and removal of the old work. Confirm there was no new payment request. Repeat with a Finance hold and a cancelled invoice. Neither should suggest collecting payment. Verify a different account cannot open the invoice.
+
 ## Checks before release
 
 Use a disposable account, captured email and simulated payments. Keep customer delivery disabled.
@@ -52,6 +60,13 @@ Use a disposable account, captured email and simulated payments. Keep customer d
 - Check loading, retry, no matches and read-only access. Exercise the list, drawer, settings and invoice at 320, 390, 768 and 1280 pixels with keyboard and screen reader.
 
 Run the platform web tests for `packages/ops` and `apps/admin`. In the isolated server test environment run `renewalWork`, `trialReminders`, `invoiceReminders`, `invoiceEmail`, `billingAuto`, `emailRetry`, `selfServeApps`, `billingInvoices`, `opsWorkQueue`, `accountHealth`, `billingOperator` and `accountOverview`. Check server types, route inventory and the production web build.
+
+## Checking a trial conversion in two sessions
+
+1. As the account owner, keep **Plan & seats** open on a trial. In Ops, have Sales request a three-seat Books Starter plan for ₹900 per month with 40% off for two periods and no GST in the test fixture. A different authorised person approves it once.
+2. Return to the same customer tab and use the keyboard to choose **Refresh billing**. Check the active plan, the new seat limit, the renewal date, ₹540 for the next period and the later ₹900 estimate. Check the current invoice balance separately. An estimate alone must never prompt a payment.
+3. Delay the invoice response and fail the plan or directory read. Old payment prompts, trial details and seat totals must disappear. Restore service and try again. Remove billing access and confirm documents and reminder controls disappear.
+4. Edit the reminder hours, collapse the form and try to refresh. The page must explain why it is waiting and retain the edit. Cancel or finish the edit, then check again. Refreshing must never approve a plan, apply an offer again or send a reminder.
 
 ## Rollout and recovery
 

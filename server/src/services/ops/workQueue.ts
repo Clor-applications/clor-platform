@@ -52,7 +52,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
              CASE WHEN w.status='trialing' THEN CASE WHEN w.finish <= w.clock THEN 'Trial ended' ELSE 'Trial ending' END
                   WHEN w.ending THEN CASE WHEN w."offerEndsAt" <= w.clock THEN 'Offer ended' ELSE 'Offer ending' END
                   ELSE 'Renewal' END ||
-             coalesce(' · ' || w."planName", ''),
+             coalesce(' · ' || w."paymentCheck", '') || coalesce(' · ' || w."planName", ''),
              coalesce((SELECT o.name FROM "Org" o WHERE o."accountId"=w."accountId" AND o."archivedAt" IS NULL
                ORDER BY o."createdAt", o.id LIMIT 1), w."accountName"),
              w."ownerId", false, false, w."workDue", coalesce(w."lastChange", w."updatedAt"), NULL, NULL,

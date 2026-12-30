@@ -106,3 +106,16 @@ it('keeps the discounted bill separate from the later estimated amount including
   expect(screen.getByText(/1,062/)).toBeVisible();
   expect(screen.queryByText(/Open invoice/)).toBeNull();
 });
+
+it('takes the owner to the same invoice to check a payment before another attempt', async () => {
+  const invoice = { id: 'renew-12', status: 'ISSUED', number: 'INV12', paymentStarted: true, due: '2030-01-02' };
+  apiFetch.mockResolvedValue({ ...data, period: { ...period, invoice } });
+  const open = vi.fn();
+  render(<RenewalPanel openInvoice={open} />);
+  expect(await screen.findByText(/A payment link was created/)).toHaveTextContent(/Check payment status/);
+  expect(screen.getByText(/Do not pay again/)).toBeVisible();
+  expect(screen.getByText(/Due 2 Jan 2030/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Open invoice INV12' }));
+  expect(open).toHaveBeenCalledWith('renew-12');
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+});

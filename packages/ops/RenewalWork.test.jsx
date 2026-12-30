@@ -106,3 +106,31 @@ it('shows the same future renewal estimate without asking staff to collect it', 
   expect(screen.getByText(/current add-ons and GST/i)).toBeVisible();
   expect(screen.queryByText('Save follow-up')).toBeNull();
 });
+
+it('refreshes payment advice before a call and keeps the exact invoice and opt-out available', async () => {
+  const invoice = { id: 'renew-12', status: 'ISSUED', number: 'INV12', paymentStarted: true };
+  const linked = { ...item, invoice, attention: true };
+  api.get.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [linked] });
+  const open = vi.fn();
+  render(<RenewalWork role="SALES" openInvoice={open} />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/A payment link exists/)).toHaveTextContent(/Finance/);
+  expect(screen.queryByText(/Check the invoice and recent emails before calling/)).toBeNull();
+  expect(screen.getByRole('option', { name: 'Customer declined follow-up' })).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Open INV12'));
+  expect(open).toHaveBeenCalledWith('renew-12');
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it('identifies payment checks in the list and keeps declined follow-ups closed', async () => {
+  const invoice = { status: 'ISSUED', paymentStarted: true, number: 'INV12' };
+  api.get.mockResolvedValue({ items: [{ ...item, invoice, attention: true }] });
+  render(<RenewalWork role="READ_ONLY" />);
+  expect(await screen.findByText('Check payment')).toBeVisible();
+  api.get.mockResolvedValue({ items: [{ ...item, invoice, declined: true, enabled: false }] });
+  fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'declined' } });
+  fireEvent.click(await screen.findByText('View follow-up'));
+  expect(await screen.findByText(/Customer declined/)).toBeVisible();
+  expect(screen.queryByLabelText('Action')).toBeNull();
+  expect(api.save).not.toHaveBeenCalled();
+});

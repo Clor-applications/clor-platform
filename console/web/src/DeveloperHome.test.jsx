@@ -111,7 +111,7 @@ describe('Daily overview', () => {
     const select = screen.getByRole('combobox', { name: 'What does the CLOR invoice say?' });
     for (const [value, words] of [
       ['Payment under review', /Leave this invoice out of reminders/],
-      ['Check payment', /does not prove that money moved/],
+      ['Check payment', /does not prove that money moved.*Plan & seats.*Check payment status.*same invoice/],
       ['Paid', /second charge/],
       ['Due, unpaid or overdue', /before sending a reminder/],
       ['Cancelled', /Do not pay a cancelled invoice/],
