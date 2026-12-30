@@ -13,7 +13,7 @@ const shortDay = (iso) => SHORT.format(new Date(`${iso}T00:00:00Z`));
 
 /**
  * New accounts over the last 30 days, two ways (style H): day by day, and in
- * weeks counted back from today. The newest column is drawn strong.
+ * complete weeks through yesterday. The newest column is drawn strong.
  */
 export function signupViews(signups = []) {
   if (!signups.length) return [];
@@ -26,15 +26,22 @@ export function signupViews(signups = []) {
     value: d.count,
     words: n(d.count, 'new account', 'new accounts'),
   }));
-  const weeks = [];
-  for (let end = signups.length; end > 0; end -= 7) {
-    const part = signups.slice(Math.max(0, end - 7), end);
-    const c = part.reduce((s, d) => s + d.count, 0);
-    weeks.unshift({ key: part[0].day, label: `${shortDay(part[0].day)} to ${shortDay(part[part.length - 1].day)}`, tick: shortDay(part[0].day), value: c, words: n(c, 'new account', 'new accounts') });
-  }
-  const week = weeks[weeks.length - 1].value;
-  return [
-    { key: 'days', label: 'Last 30 days', value: n(total, 'new account', 'new accounts'), short: total.toLocaleString('en-IN'), note: 'Sign-ups day by day', colsLabel: 'New accounts, day by day', points: days },
-    { key: 'weeks', label: 'Week by week', value: n(week, 'new account', 'new accounts'), short: `${week} this week`, note: 'The last seven days, against the weeks before', colsLabel: 'New accounts, week by week', points: weeks },
+  const views = [
+    { key: 'days', label: 'Last 30 days', value: n(total, 'new account', 'new accounts'), short: total.toLocaleString('en-IN'), note: `${days.at(-1).value} today so far · India time`, colsLabel: 'New accounts, day by day', points: days },
   ];
+  // Leave today's unfinished bar and any short week out of the comparison.
+  const weeks = [];
+  for (let end = signups.length - 1; end >= 7; end -= 7) {
+    const part = signups.slice(end - 7, end);
+    const c = part.reduce((s, d) => s + d.count, 0);
+    weeks.unshift({ key: part[0].day, label: `${shortDay(part[0].day)} to ${shortDay(part[6].day)}`, tick: shortDay(part[0].day), value: c, words: n(c, 'new account', 'new accounts') });
+  }
+  if (weeks.length >= 2) {
+    const last = weeks.at(-1);
+    const diff = last.value - weeks.at(-2).value;
+    const change = diff ? Math.abs(diff) + (diff > 0 ? ' more' : ' fewer') + ' than the previous 7 days' : 'Same as the previous 7 days';
+    views.push({ key: 'weeks', label: 'Last 7 full days', value: last.words, short: last.value.toLocaleString('en-IN'),
+      note: `${last.label} · ${change} · India time`, colsLabel: 'New accounts, week by week', points: weeks });
+  }
+  return views;
 }

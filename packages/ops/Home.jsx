@@ -50,6 +50,7 @@ const getOverview = () => opsOverview();
 const getHome = () => opsHome();
 const getHealth = () => opsHealth();
 const getAudit = () => opsAudit({});
+const openEndingTrials = (go, has) => has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'ending' });
 
 export function Home({ go, has, me }) {
   const ov = usePart(getOverview);
@@ -122,9 +123,15 @@ export function Home({ go, has, me }) {
         <div className="dashboard-panel ops-home-wide"><NeedsAction role={me?.role} d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
         <div className="dashboard-panel"><Handover canWrite={canTriage} /></div>
         {views.length > 0 && views[0].points.some(point => point.value > 0) && (
-          <section className="dashboard-panel ops-signups" aria-labelledby="ops-signups">
-            <h2 id="ops-signups" className="ops-h2">Sign-ups</h2>
-            <ViewSwitch views={views} label="Sign-ups, how to look" />
+          <section className="dashboard-panel ops-signups ops-section" aria-labelledby="ops-signups">
+            <h2 id="ops-signups" className="ops-h2">New accounts</h2>
+            <p className="ws-card-blurb">Weekly Support review · Who still needs help with setup?</p>
+            <ViewSwitch views={views} initial="weeks" label="Sign-up period" />
+            {has('customers') && ov.d.newThisWeek > 0 && (
+              <div><button type="button" className="ops-link" onClick={() => go('customers', { status: 'new-week' })}>
+                Review {nf(ov.d.newThisWeek, 'account', 'accounts')} from the past 7 full days
+              </button></div>
+            )}
           </section>
         )}
         <div className="dashboard-panel"><RecentActions d={audit.d} error={audit.error} onRetry={audit.reload} go={go} has={has} /></div>
@@ -153,22 +160,21 @@ function Figures({ d, error, onRetry, go, has }) {
     label: 'Customer accounts',
     value: all.toLocaleString('en-IN'),
     words: people ? `${people} signed up` : 'Accounts on CLOR',
-    pill: d.newThisWeek ? `+${d.newThisWeek} this week` : 'None new this week',
-    tone: d.newThisWeek ? 'pos' : undefined,
   };
+  const accountList = status => has('customers') ? () => go('customers', { status }) : undefined;
   const rows = [
-    { key: 'paying', label: 'Paying', sub: `${pct}% of accounts`, value: paying, share: share(paying), tone: 'pos', onClick: () => go('customers', { status: 'active' }) },
+    { key: 'paying', label: 'Active subscriptions', sub: `${pct}% of accounts`, value: paying, share: share(paying), tone: 'pos', onClick: accountList('subscribed') },
     {
       key: 'trials',
-      label: 'Trials ending in 7 days',
-      sub: 'Each owner is emailed before it ends',
+      label: 'Trials ending in the next 7 days',
+      sub: 'Check contact preferences before following up',
       value: d.trialsEndingIn7d,
       share: share(d.trialsEndingIn7d),
       tone: 'warn',
-      onClick: () => (has('trials') ? go('trials') : go('customers', { status: 'trialing' })),
+      onClick: has('trials') || has('customers') ? () => openEndingTrials(go, has) : undefined,
     },
-    { key: 'legacy', label: 'Older accounts with no plan', sub: 'Every app is open to them: move each to a plan', value: d.legacy ?? 0, share: share(d.legacy), tone: 'neg', onClick: () => go('customers') },
-    { key: 'suspended', label: 'Suspended', sub: 'Signed out until staff bring them back', value: d.suspended ?? 0, share: share(d.suspended), onClick: () => go('customers', { status: 'suspended' }) },
+    { key: 'legacy', label: 'Older accounts with no plan', sub: 'Review unrestricted access with the account owner', value: d.legacy ?? 0, share: share(d.legacy), tone: 'neg', onClick: accountList('legacy') },
+    { key: 'suspended', label: 'Suspended', sub: 'Signed out until staff bring them back', value: d.suspended ?? 0, share: share(d.suspended), onClick: accountList('suspended') },
   ];
   return <div className="dashboard-panel"><FigureLedger label="Customers in numbers" hero={hero} rows={rows} /></div>;
 }
@@ -265,8 +271,8 @@ function workGroups(d, go, has, now) {
   return [
     {
       k: 'trials',
-      title: 'Trials ending this week',
-      more: seeAll('trials', () => (has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'trialing' }))),
+      title: 'Trials ending in the next 7 days',
+      more: seeAll('trials', () => openEndingTrials(go, has)),
       rows: items('trials').map((t) => ({
         id: t.accountId,
         pill: [daysLeft(t.trialEndsAt, now).replace(/^./, (c) => c.toUpperCase()), 'warn'],
@@ -424,7 +430,7 @@ function countRows(d, go, has, role) {
         }
       : null,
     d.trialsEnding && !listed('trials')
-      ? { k: 'trials', tag: 'Trials', tone: 'warn', label: 'Trials ending this week', title: n(d.trialsEnding, 'trial ends this week', 'trials end this week'), note: `${n(d.trialsEnding, 'trial ends', 'trials end')} in the next 7 days`, open: () => (has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'trialing' })) }
+      ? { k: 'trials', tag: 'Trials', tone: 'warn', label: 'Trials ending in the next 7 days', title: `${n(d.trialsEnding, 'trial ends', 'trials end')} in the next 7 days`, note: 'Check the latest contact before calling.', open: () => openEndingTrials(go, has) }
       : null,
     d.failedPayments && !listed('payments')
       ? { k: 'payments', tag: 'Billing', tone: 'danger', label: 'Failed payments', title: n(d.failedPayments, 'payment failed', 'payments failed'), note: `${n(d.failedPayments, 'payment', 'payments')} this week could not be applied`, open: () => (has('payments') ? go('payments', { status: 'failed-week' }) : go('customers', { status: 'overdue' })) }

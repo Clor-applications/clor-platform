@@ -49,9 +49,8 @@ describe('Overview', () => {
     render(<Home go={go} has={(k) => k !== 'trials' && k !== 'payments'} />);
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     expect(await screen.findByText('412')).toBeInTheDocument();
-    expect(screen.getByText('+9 this week')).toBeInTheDocument();
     expect(screen.getByText('70% of accounts')).toBeInTheDocument();
-    expect(screen.getByText('Every app is open to them: move each to a plan')).toBeInTheDocument();
+    expect(screen.getByText('Review unrestricted access with the account owner')).toBeInTheDocument();
     expect(await screen.findByText('Notify email')).toBeInTheDocument();
     expect(screen.getByText('Failing')).toBeInTheDocument();
     expect(await screen.findByText('3 new requests wait for a call · 1 came in today')).toBeInTheDocument();
@@ -62,14 +61,39 @@ describe('Overview', () => {
     expect(await screen.findByText(/Reason: #4821/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open Failed emails' }));
     expect(go).toHaveBeenCalledWith('emailLog', { status: 'failed-week' });
-    fireEvent.click(screen.getByRole('button', { name: 'Open Trials ending this week' }));
-    expect(go).toHaveBeenCalledWith('customers', { status: 'trialing' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Trials ending in the next 7 days' }));
+    expect(go).toHaveBeenCalledWith('customers', { status: 'ending' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo requests' }));
     expect(go).toHaveBeenCalledWith('demos', { status: 'NEW' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo callbacks' }));
     expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
-    fireEvent.click(screen.getByRole('button', { name: /Paying/ }));
-    expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
+    fireEvent.click(screen.getByRole('button', { name: /Active subscriptions/ }));
+    expect(go).toHaveBeenCalledWith('customers', { status: 'subscribed' });
+  });
+
+  it('helps Support plan onboarding and opens only the records behind the totals', async () => {
+    const signups = Array.from({ length: 30 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 11, i + 1)).toISOString().slice(0, 10),
+      count: i === 29 ? 55 : i === 28 ? 9 : i === 21 ? 11 : 0,
+    }));
+    api.opsHome.mockResolvedValue(quiet);
+    api.opsOverview.mockResolvedValue({ ...overview, signups, suspended: 1 });
+    const go = vi.fn();
+    const { rerender } = render(<Home go={go} has={() => true} />);
+    const panel = within(await screen.findByRole('region', { name: 'New accounts' }));
+    expect(panel.getByText(/23 Dec to 29 Dec · 2 fewer than the previous 7 days/)).toBeVisible();
+    fireEvent.click(panel.getByRole('button', { name: /Review 9 accounts/ }));
+    expect(go).toHaveBeenLastCalledWith('customers', { status: 'new-week' });
+    fireEvent.click(panel.getByRole('button', { name: /Last 30 days/ }));
+    expect(panel.getByText(/55 today so far/)).toBeVisible();
+    const ledger = within(screen.getByRole('region', { name: 'Customers in numbers' }));
+    fireEvent.click(ledger.getByRole('button', { name: /Older accounts/ }));
+    expect(go).toHaveBeenLastCalledWith('customers', { status: 'legacy' });
+    fireEvent.click(ledger.getByRole('button', { name: /Suspended/ }));
+    expect(go).toHaveBeenLastCalledWith('customers', { status: 'suspended' });
+    rerender(<Home go={go} has={() => false} />);
+    expect(panel.queryByRole('button', { name: /Review 9/ })).toBeNull();
+    expect(ledger.queryByRole('button')).toBeNull();
   });
 
   it('opens the matching queue when the demo reminder is about due calls', async () => {
@@ -86,8 +110,8 @@ describe('Overview', () => {
     render(<Home go={go} has={() => true} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Failed payments' }));
     expect(go).toHaveBeenCalledWith('payments', { status: 'failed-week' });
-    fireEvent.click(screen.getByRole('button', { name: /Trials ending in 7 days/ }));
-    expect(go).toHaveBeenCalledWith('trials');
+    fireEvent.click(screen.getByRole('button', { name: /Trials ending in the next 7 days/ }));
+    expect(go).toHaveBeenCalledWith('trials', { ending: '7' });
     fireEvent.click(screen.getByRole('button', { name: 'Post an announcement' }));
     expect(go).toHaveBeenCalledWith('announcements');
   });
@@ -122,11 +146,11 @@ describe('Overview', () => {
     expect(await screen.findByRole('heading', { name: 'Needs you today' })).toBeInTheDocument();
 
     /* A trial opens the account's Subscription tab; "See all" opens Trials narrowed to the same week. */
-    const trials = within(screen.getByRole('list', { name: 'Trials ending this week' }));
+    const trials = within(screen.getByRole('list', { name: 'Trials ending in the next 7 days' }));
     expect(trials.getByText('3 days left')).toBeInTheDocument();
     fireEvent.click(trials.getByRole('button', { name: 'Rao Textiles' }));
     expect(go).toHaveBeenLastCalledWith('customers', {}, 'a1', 'subscription');
-    fireEvent.click(screen.getByRole('button', { name: 'See all 9: Trials ending this week' }));
+    fireEvent.click(screen.getByRole('button', { name: 'See all 9: Trials ending in the next 7 days' }));
     expect(go).toHaveBeenLastCalledWith('trials', { ending: '7' });
 
     /* An invoice shows who, its number, the amount and how late, and opens the invoice. */
@@ -162,7 +186,7 @@ describe('Overview', () => {
 
     /* What is listed is not counted a second time underneath. */
     expect(screen.queryByRole('button', { name: 'Open Tickets' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open Trials ending this week' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Trials ending in the next 7 days' })).toBeNull();
   });
 
   it('lists paying customers gone quiet and trials nobody came back to, and says yesterday in numbers', async () => {
@@ -206,7 +230,7 @@ describe('Overview', () => {
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
     expect(await screen.findByRole('list', { name: 'Overdue invoices' })).toBeInTheDocument();
-    for (const name of ['Trials ending this week', 'Tickets: urgent or not taken', 'Approvals waiting', 'Failed payments']) expect(screen.queryByRole('heading', { name })).toBeNull();
+    for (const name of ['Trials ending in the next 7 days', 'Tickets: urgent or not taken', 'Approvals waiting', 'Failed payments']) expect(screen.queryByRole('heading', { name })).toBeNull();
     expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
     /* Four open tickets, all taken and none urgent: still said, as a number that opens Tickets. */
     fireEvent.click(screen.getByRole('button', { name: 'Open Tickets' }));

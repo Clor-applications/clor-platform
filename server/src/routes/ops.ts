@@ -194,43 +194,58 @@ opsRouter.post('/ops/step-up', ...codeLimiter, async (req, res) => {
   res.json(issueOperatorStepUp(u.id, req.auth!.sessionId));
 });
 
+// A week for the onboarding review is seven completed India dates. Today
+// stays separate so a morning shift never compares a partial day to a full one.
+function signupWeek(now: number) {
+  const lt = new Date(istDate(new Date(now)) + 'T00:00:00+05:30');
+  return { gte: new Date(+lt - 7 * DAY), lt };
+}
+
+// Subscription has no Account relation in Prisma. Join before taking the
+// preview so a suspended trial cannot displace a customer from today's list.
+function endingTrials(now: number, limit: number) {
+  return platformPrisma.$queryRaw<{ accountId: string; trialEndsAt: Date; total: number }[]>`
+    SELECT s."accountId", s."trialEndsAt", count(*) OVER ()::int AS total
+    FROM "Subscription" s JOIN "Account" a ON a.id = s."accountId"
+    WHERE a."suspendedAt" IS NULL AND s.status = 'trialing'
+      AND s."trialEndsAt" BETWEEN (${new Date(now).toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND (${new Date(now + 7 * DAY).toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    ORDER BY s."trialEndsAt", a."createdAt" DESC, a.id
+    LIMIT ${limit}`;
+}
+
 /** The numbers on the console's first page. */
 opsRouter.get('/ops/overview', (_req, res) =>
   outsideTenant('ops: overview', async () => {
     const now = Date.now();
-    const since30 = new Date(now - 30 * DAY);
-    const [accounts, companies, users, active7, suspended, recent, trialsEnding] = await Promise.all([
-      platformPrisma.account.count(),
+    const week = signupWeek(now);
+    const since30 = new Date(+week.lt - 29 * DAY);
+    const [[counts], companies, users, active7, recent, trials] = await Promise.all([
+      platformPrisma.$queryRaw<{ accounts: number; suspended: number; paying: number; legacy: number }[]>`
+        SELECT count(*)::int AS accounts,
+          count(*) FILTER (WHERE a."suspendedAt" IS NOT NULL)::int AS suspended,
+          count(*) FILTER (WHERE a."suspendedAt" IS NULL AND s.status = 'active')::int AS paying,
+          count(*) FILTER (WHERE a."suspendedAt" IS NULL AND a."legacyUnrestrictedAt" IS NOT NULL AND s.id IS NULL)::int AS legacy
+        FROM "Account" a LEFT JOIN "Subscription" s ON a.id = s."accountId"`,
       platformPrisma.org.count(),
       platformPrisma.user.count({ where: { isActive: true } }),
       platformPrisma.user.count({ where: { lastLoginAt: { gte: new Date(now - 7 * DAY) } } }),
-      platformPrisma.account.count({ where: { suspendedAt: { not: null } } }),
-      platformPrisma.account.findMany({ where: { createdAt: { gte: since30 } }, select: { createdAt: true } }),
-      platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
+      platformPrisma.account.findMany({ where: { createdAt: { gte: since30, lte: new Date(now) } }, select: { createdAt: true } }),
+      endingTrials(now, 1),
     ]);
-    /* Paying: a subscription that is active. Legacy: an older account on the fail-open rule (every app, no subscription yet). */
-    const [paying, legacyAccounts] = await Promise.all([
-      platformPrisma.subscription.count({ where: { status: 'active' } }),
-      platformPrisma.account.findMany({ where: { legacyUnrestrictedAt: { not: null }, suspendedAt: null }, select: { id: true } }),
-    ]);
-    const legacyWithPlan = legacyAccounts.length ? await platformPrisma.subscription.count({ where: { accountId: { in: legacyAccounts.map((a) => a.id) } } }) : 0;
-    const newThisWeek = recent.filter((a) => a.createdAt.getTime() >= now - 7 * DAY).length;
-    /* Signups per day for the last 30 days, oldest first, every day present. */
+    const newThisWeek = recent.filter(a => a.createdAt >= week.gte && a.createdAt < week.lt).length;
     const byDay = new Map<string, number>();
-    for (let i = 29; i >= 0; i--) byDay.set(new Date(now - i * DAY).toISOString().slice(0, 10), 0);
+    for (let i = 29; i >= 0; i--) byDay.set(istDate(new Date(now - i * DAY)), 0);
     for (const a of recent) {
-      const k = a.createdAt.toISOString().slice(0, 10);
-      if (byDay.has(k)) byDay.set(k, (byDay.get(k) || 0) + 1);
+      const k = istDate(a.createdAt);
+      byDay.set(k, (byDay.get(k) || 0) + 1);
     }
     res.json({
-      accounts,
+      ...counts,
       companies,
       users,
       activeUsers7d: active7,
-      suspended,
-      trialsEndingIn7d: trialsEnding,
-      paying,
-      legacy: legacyAccounts.length - legacyWithPlan,
+      trialsEndingIn7d: trials[0]?.total ?? 0,
       newThisWeek,
       signups: [...byDay.entries()].map(([day, count]) => ({ day, count })),
     });
@@ -296,7 +311,7 @@ async function declinedTrials(trials: { accountId: string; trialEndsAt: Date | n
 const listQuery = z.object({
   queue: z.literal('customerSuccess').optional(),
   q: z.string().trim().max(120).optional(),
-  status: z.enum(['all', 'active', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end', 'quiet', 'stalled']).optional(),
+  status: z.enum(['all', 'active', 'subscribed', 'legacy', 'new-week', 'ending', 'trialing', 'overdue', 'suspended', 'cancelled', 'no-plan', 'no-end', 'quiet', 'stalled']).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
   /* Only customers carrying this staff tag (routes/opsNotes.ts). */
   tag: z.string().trim().max(40).optional(),
@@ -324,8 +339,9 @@ opsRouter.get('/ops/accounts', (req, res) =>
       if (!['all', 'quiet', 'stalled'].includes(status)) return res.status(400).json({ error: 'Choose a customer success view.' });
     }
     if (trialQuote && !canReviewTrialQuote(res.locals.operatorRole)) return res.status(403).json({ error: 'Ask Sales or Billing to review trial quotes.' });
-    const trialList = status === 'trialing' || status === 'stalled';
-    if (trialQuote && !trialList) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
+    const trialsOnly = status === 'trialing' || status === 'stalled' || status === 'ending';
+    const trialList = trialsOnly || status === 'new-week';
+    if (trialQuote && !trialsOnly) return res.status(400).json({ error: 'Choose trials to filter by quote.' });
     const where: any = {};
     if (tag) {
       const tagged = await platformPrisma.accountTag.findMany({ where: { tag: { equals: tag, mode: 'insensitive' } }, select: { accountId: true } });
@@ -347,10 +363,11 @@ opsRouter.get('/ops/accounts', (req, res) =>
       const byPhone = await accountsByPhone(q);
       if (byPhone.length) where.OR.push({ id: { in: byPhone } });
     }
+    if (status === 'new-week') where.createdAt = signupWeek(Date.now());
     if (status === 'suspended') where.suspendedAt = { not: null };
     const accountsAll = await platformPrisma.account.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       select: { id: true, name: true, code: true, createdAt: true, suspendedAt: true, legacyUnrestrictedAt: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 }, _count: { select: { orgs: true, users: true } } },
     });
     const ids = accountsAll.map((a) => a.id);
@@ -410,6 +427,8 @@ opsRouter.get('/ops/accounts', (req, res) =>
         }),
       };
     });
+    if (status === 'subscribed') rows = rows.filter(r => r.plan === 'active');
+    if (status === 'legacy') rows = rows.filter(r => r.plan === 'legacy');
     if (status === 'active') rows = rows.filter((r) => r.plan === 'active' || r.plan === 'legacy');
     if (status === 'trialing') rows = rows.filter((r) => r.plan === 'trialing');
     if (status === 'no-plan') rows = rows.filter((r) => r.plan === 'no-plan');
@@ -442,6 +461,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
       rows = rows.filter(r => !declined.has(r.id));
     }
     const trialsEndingIn7d = rows.filter((r) => endsWithin(r, 7)).length;
+    if (status === 'ending') rows = rows.filter(r => endsWithin(r, 7));
     if (endingWithin) rows = rows.filter((r) => endsWithin(r, endingWithin));
     if (sort === 'trialEnd') {
       const ends = (r: (typeof rows)[number]) => (r.trialEndsAt ? new Date(r.trialEndsAt).getTime() : Number.POSITIVE_INFINITY);
@@ -847,12 +867,12 @@ opsRouter.get('/ops/home', (req, res) =>
     const startOfDay = new Date(`${new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00+05:30`);
     const weekAgo = new Date(now - 7 * DAY);
     const endOfDay = new Date(startOfDay.getTime() + DAY);
-    const [newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, pricing] = await Promise.all([
+    const [newDemos, demosToday, followUpsDue, trialRows, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen, pricing] = await Promise.all([
       platformPrisma.demoRequest.count({ where: { status: 'NEW' } }),
       platformPrisma.demoRequest.count({ where: { createdAt: { gte: startOfDay } } }),
       /* Promised calls stay due when the demo becomes a trial. */
       platformPrisma.demoRequest.count({ where: { followUpAt: { lt: endOfDay }, status: { in: ['NEW', 'CONTACTED', 'DEMO_DONE', 'ACCOUNT_CREATED'] } } }),
-      platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
+      endingTrials(now, HOME_ITEMS),
       /* A payment the gateway told us about that could not be applied, this week. */
       platformPrisma.paymentEvent.count({ where: { status: 'FAILED', receivedAt: { gte: weekAgo } } }),
       platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gte: weekAgo } } }),
@@ -864,15 +884,14 @@ opsRouter.get('/ops/home', (req, res) =>
       canReviewTrialQuote(res.locals.operatorRole) ? demoPricingStatus() : undefined,
     ]);
     const at = new Date(now);
-    const trialsWhere = { status: 'trialing', trialEndsAt: { gte: at, lte: new Date(now + 7 * DAY) } };
+    const trialsEnding = trialRows[0]?.total ?? 0;
     const invoicesWhere = { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: at } };
     /* A ticket with CLOR that is urgent, or that nobody has taken. */
     const ticketsWhere = { status: 'OPEN', OR: [{ priority: 'URGENT' }, { assignedOperatorId: null }] };
     const approvalsWhere = { status: 'PENDING', expiresAt: { gt: at } };
     /* FAILED is a payment that could not be applied and can be tried again (billing/events.ts). */
     const paymentsWhere = { status: 'FAILED', receivedAt: { gte: weekAgo } };
-    const [trialRows, invoiceRows, invoicesOverdue, urgentTickets, unassignedTickets, ticketsWaiting, approvalRows, approvalsWaiting, paymentRows, paymentsFailed] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: trialsWhere, orderBy: { trialEndsAt: 'asc' }, take: HOME_ITEMS, select: { accountId: true, trialEndsAt: true } }),
+    const [invoiceRows, invoicesOverdue, urgentTickets, unassignedTickets, ticketsWaiting, approvalRows, approvalsWaiting, paymentRows, paymentsFailed] = await Promise.all([
       /* Longest overdue first. */
       platformPrisma.billingInvoice.findMany({ where: invoicesWhere, orderBy: { dueDate: 'asc' }, take: HOME_ITEMS, select: { id: true, number: true, accountId: true, total: true, dueDate: true } }),
       platformPrisma.billingInvoice.count({ where: invoicesWhere }),

@@ -937,6 +937,12 @@ html[data-portal='ops'] .ws-stat-value {
   gap: 12px;
   min-width: 0;
 }
+.ops-signups .ops-link {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  min-height: 44px;
+}
 .ops-section-head {
   display: flex;
   align-items: center;

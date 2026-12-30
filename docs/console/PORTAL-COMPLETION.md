@@ -52,6 +52,11 @@ The 12 journeys in the portal blueprint map to the checks below. First-shift usa
 - [x] **Admin Centre.** Added the [account sign-in report checks](../qa/admin-audit-reports.md). On a separate branch, 943 Admin Centre and Ops tests passed, including clearing Usage on a company or viewer change. The 16 security tests covered India midnight, more than 200 events, repeated members and permission denials. A fresh platform migration matched the schema. Both charts exposed accessible tables and keyboard values in the local browser. Moving the clipping boundary outside the table removed 26 pixels of page overflow at 320 pixels. Also checked 390 and 1440 pixels.
 - [ ] **Hosted verification.** Record GitHub results and the release versions separately. Verify the platform service and database before the customer web release. Console requires its own service, membership migration and web publication. No local exercise establishes production behaviour or closes a journey below.
 
+### Ops account review, 28 December 2026 UTC
+
+- [x] Locally reproduced a suspended subscription inflating the Overview count. Verified the account lists, trial preview, completed India dates, trial contact choice and retry with disposable records and simulated screens.
+- [ ] Run the [weekly onboarding and daily trial checks](../qa/ops-overview-accounts.md) with authorised staff after publishing the service and then the platform web app. Observe a new operator explaining who needs help before acting.
+
 ## Acceptance checklist
 
 For every row, verify role restrictions, keyboard and mobile layouts, empty results, loading, unavailable data and recovery. Respect company and branch scope on every read, action and export. Use disposable data for actions with side effects.
