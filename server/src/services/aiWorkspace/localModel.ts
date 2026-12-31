@@ -1,66 +1,27 @@
 import reviewed from './reviewedWording.json' with { type: 'json' };
-import { type Attempt, metered, reportedTokens } from './meter.js';
-
-// The provider boundary accepts a fixed task only. No prompt, customer text,
-// record ID, email, amount or business metric can be forwarded by the caller.
-const tasks = {
-  intro: ['ask what time works for a product demo', 'What time would work for a short demo?',
-    /^What time (?:works|would work)(?: for you)? for a (?:(?:short|product) )?demo\?$/],
-  follow: ['ask if the recipient has questions about the demo', 'Do you have any questions after the demo?',
-    /^Do you have any questions (?:about|after|following) the demo\?$/],
-  // The sender is CLOR. Allow a status enquiry only, never a request for
-  // money, proof or the status of the sender's own payment.
-  payment: ['ask the recipient to confirm their payment status using the words "your payment status"',
-    'Could you please confirm the payment status?',
-    /^(?:Can|Could|Would) you (?:please )?(?:confirm|check) (?:(?:your|the) payment status|the status of (?:your|the) payment)\?$/],
-  contacted: ['ask if a short demo would still be helpful', 'Are you still interested in a demo?',
-    /^(?:Would a (?:short )?demo still be (?:useful|helpful)|Are you still interested in a demo)\?$/],
-  products: ['ask which CLOR products should be included in the quote', 'Which CLOR products should the quote cover?',
-    /^Which (?:CLOR )?products (?:should (?:we include in the quote|the quote (?:cover|include)|be (?:listed|included) in the quote)|would you like (?:included )?in the quote)\?$/],
-  seats: ['ask how many users need access to CLOR', 'How many people will need access?',
-    /^How many (?:people|users|team members) (?:will |would )?need access(?: to CLOR)?\?$/],
-  cycle: ['ask if the recipient prefers monthly or annual billing', 'Would you prefer monthly or annual billing?',
-    /^(?:Do|Would) you prefer monthly or (?:annual|yearly) billing\?$/],
-  quoteNeeds: ['ask whether there are any other requirements for the quote', 'Are there any other requirements for the quote?',
-    /^(?:Are there any (?:other|additional|specific) requirements for (?:the|this) quote|Do you have any (?:other|additional|specific) requirements for (?:the|this) quote)\?$/],
-  origin: ['ask which software the recipient is moving from', 'Which software are you moving from?',
-    /^(?:Which|What) (?:software|system) are you (?:moving|switching|migrating) from\?$/],
-  history: ['ask if the recipient needs opening balances or the full transaction history', 'Do you need opening balances or the full transaction history?',
-    /^(?:Do you (?:need|want)|Would you (?:like|prefer)) (?:just )?opening balances(?: only)? or (?:the |your )?full transaction history\?$/],
-  vouchers: ['ask which voucher types and dates you need to move', 'Which voucher types and dates do you need to move?',
-    /^(?:Which|What) voucher types and (?:dates|date range) do you need (?:for the move|to move|to migrate)\?$/],
-  migrationDate: ['ask when the recipient plans to switch', 'When do you plan to switch?',
-    /^When (?:do you plan|are you planning|would you like) to (?:switch|move|migrate)(?: to CLOR)?\?$/],
-  reminder: ['ask if the recipient has questions about this invoice', 'Do you have any questions about this invoice?',
-    /^Do you have any questions (?:about|regarding) (?:this|the) invoice\?$/],
-  incidents: ['check the oldest unresolved critical alert first', 'Check the oldest unresolved critical alert first.',
-    /^(?:Check|Review) the oldest unresolved critical alert first\.$/],
-  support: ['Start with Check and keep the phrase oldest urgent support ticket.', 'Check which urgent support ticket has waited the longest.',
-    /^(?:Check|Review) (?:the oldest urgent support ticket(?: first)?|which urgent support ticket has waited the longest)\.$/],
-  reviews: ['Start with Check and keep the phrase payments awaiting review.', 'Resolve payment reviews before following up on invoices.',
-    /^(?:(?:Check|Review) payments awaiting review|Resolve payment reviews before following up on invoices)\.$/],
-  leads: ['Check the oldest sales enquiry that needs a follow-up', 'Check the oldest sales follow-ups first.',
-    /^(?:Find|Review|Check) the oldest sales (?:enquiry with (?:a )?pending follow-up|follow-ups first)\.$/],
-  invoices: ['Check whether overdue invoices have already been paid. Start with Check.', 'Check overdue invoices before requesting payment.',
-    /^(?:Check|Verify) (?:whether overdue invoices have already been paid|overdue invoices before requesting payment)\.$/],
-} as const;
-
-export type Task = keyof typeof tasks;
-export const questionTasks = ['intro', 'contacted', 'follow', 'payment', 'products', 'seats', 'cycle', 'quoteNeeds', 'origin', 'history', 'vouchers', 'migrationDate', 'reminder'] as const;
-export type QuestionTask = typeof questionTasks[number];
+import { type Attempt, metered } from './meter.js';
+import { centralCompletion, inferenceAddress } from './inferenceConnection.js';
+import { localCompletion } from './inferenceEngine.js';
+import { report, validResult, type ReportRequest } from './inferenceProtocol.js';
+import { tasks, isQuestion, validWording, type Task, type QuestionTask } from './wordingTasks.js';
+export { questionTasks, validWording, type Task, type QuestionTask } from './wordingTasks.js';
 
 // The device gets only a predefined writing instruction. Never pass through a
 // record or a client prompt. Explicit provider settings override this path.
 export function deviceGuide(task: QuestionTask) {
-  if (process.env.OPS_AI_WORDING?.trim() || process.env.OPS_AI_LOCAL_MODEL?.trim()) return null;
+  if (process.env.OPS_AI_WORDING?.trim() || process.env.OPS_AI_LOCAL_MODEL?.trim() || centralRequested()) return null;
   return { instruction: tasks[task][0], example: tasks[task][1] };
 }
-type Suggestion = { text: string; source: 'local-model' | 'reviewed-model' | 'template' };
+type Suggestion = { text: string; source: 'server-model' | 'local-model' | 'reviewed-model' | 'template' };
 const cache = new Map<Task, { until: number; model: string; value: Promise<Suggestion> }>();
+
+const centralRequested = () => Boolean(process.env.OPS_AI_INFERENCE_IP?.trim());
+export const centralEnabled = () => Boolean(!process.env.OPS_AI_WORDING?.trim() &&
+  inferenceAddress() && process.env.OPS_AI_TLS_DIR?.trim());
 
 // Local models only. Never accept a client-specified model, host or cloud tag.
 export function localModel() {
-  if (process.env.OPS_AI_WORDING?.trim()) return '';
+  if (process.env.OPS_AI_WORDING?.trim() || centralRequested()) return '';
   const model = process.env.OPS_AI_LOCAL_MODEL?.trim() || '';
   return /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(model) && !/cloud/i.test(model) ? model : '';
 }
@@ -69,12 +30,13 @@ export function localModel() {
 export function wordingSource(): Suggestion['source'] {
   const mode = process.env.OPS_AI_WORDING?.trim();
   if (mode) return mode === 'reviewed' ? 'reviewed-model' : 'template';
+  if (centralRequested()) return centralEnabled() ? 'server-model' : 'reviewed-model';
   if (localModel()) return 'local-model';
   return process.env.OPS_AI_LOCAL_MODEL?.trim() ? 'template' : 'reviewed-model';
 }
 
 function offlineWording(task: Task): Suggestion {
-  if (wordingSource() === 'reviewed-model' && validWording(task, reviewed[task])) {
+  if (['reviewed-model', 'server-model'].includes(wordingSource()) && validWording(task, reviewed[task])) {
     return { text: reviewed[task], source: 'reviewed-model' };
   }
   return { text: tasks[task][1], source: 'template' };
@@ -82,13 +44,18 @@ function offlineWording(task: Task): Suggestion {
 
 // Recheck scheduled copy after a release or configuration change.
 export function currentWording(task: Task, saved: Suggestion) {
+  if (saved.source === 'server-model') return centralEnabled() && validWording(task, saved.text);
   if (saved.source === 'local-model') return Boolean(localModel()) && validWording(task, saved.text);
+  // A temporary outage must not keep the next preview on saved copy for 30 minutes.
+  if (centralEnabled()) return false;
   const current = offlineWording(task);
   return saved.source === current.source && saved.text === current.text;
 }
 
+const configuredModel = () => centralEnabled() ? 'central/' + inferenceAddress() : localModel();
+
 export function suggest(task: Task): Promise<Suggestion> {
-  const model = localModel();
+  const model = configuredModel();
   const fallback = offlineWording(task);
   if (!model) return Promise.resolve(fallback);
   const entry = cache.get(task);
@@ -104,44 +71,43 @@ export function suggest(task: Task): Promise<Suggestion> {
 }
 
 async function generate(model: string, task: Task, attempt: Attempt): Promise<Suggestion> {
-  const question = isQuestion(task);
-  const port = process.env.OPS_AI_LOCAL_PORT || '11434';
-  if (!/^\d{1,5}$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw new Error('Invalid local port');
-  const response = await fetch('http://127.0.0.1:' + port + '/v1/chat/completions', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6500),
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model, stream: false, temperature: 0, max_tokens: 48,
-      messages: [
-        { role: 'system', content: 'Write only one short, professional English ' + (question ? 'question ending in ?' : 'instruction ending in a period') +
-          ' in under twenty words. Use plain words. No greeting, names, figures, dates, links, job titles or promises.' },
-        { role: 'user', content: tasks[task][0] },
-      ],
-    }),
-  });
-  if (!response.ok) throw new Error('Local model unavailable');
-  const body = await response.json() as { usage?: unknown; choices?: { message?: { content?: string }; finish_reason?: string }[] };
-  attempt.tokens = reportedTokens(body.usage);
-  const choice = body.choices?.[0];
-  const text = choice?.message?.content?.trim() || '';
-  if (choice?.finish_reason !== 'stop' || !validWording(task, text)) {
+  const central = model.startsWith('central/');
+  const result = central ? await centralCompletion({ task }) :
+    await localCompletion({ task }, model, process.env.OPS_AI_LOCAL_PORT || '11434');
+  attempt.tokens = result.tokens;
+  if (!result.text || !validWording(task, result.text)) {
     attempt.outcome = 'rejected';
     throw new Error('Use the reviewed wording');
   }
-  return { text, source: 'local-model' };
+  return { text: result.text, source: central ? 'server-model' : 'local-model' };
 }
 
-const isQuestion = (task: Task) => questionTasks.some(key => key === task);
+export async function classifyReport(job: ReportRequest) {
+  if (!centralEnabled()) return null;
+  return metered('founder', async attempt => {
+    const result = await centralCompletion(job);
+    attempt.tokens = result.tokens;
+    if (!result.text || !validResult(job, result.text)) {
+      attempt.outcome = 'rejected';
+      throw new Error('Unrecognised report');
+    }
+    const view = job.signals.includes('volume') ? 'largest' : job.signals.includes('compare') ? 'compare' : 'current';
+    return { ...report.parse(JSON.parse(result.text)), view };
+  }).catch(() => null);
+}
 
-// Match the entire sentence. A keyword alone cannot rule out a second action.
-export function validWording(task: Task, text: string) {
-  return typeof text === 'string' && text.length <= 147 && tasks[task][2].test(text);
+// Bypass the wording cache and real usage counters for the fixed diagnostic.
+export async function testCentralModel() {
+  if (!centralEnabled()) return { status: 'off' };
+  const attempt: Attempt = { tokens: null, outcome: 'failed' };
+  const sample = await generate(configuredModel(), 'cycle', attempt).catch(() => null);
+  return sample ? { status: 'accepted', question: sample.text } : { status: attempt.outcome };
 }
 
 // Exercise the same fixed tasks, timeout and validation as production without
 // reading records, filling the cache or recording synthetic usage in Ops.
 export async function checkLocalWording() {
-  const model = localModel();
+  const model = configuredModel();
   if (!model) throw new Error('Set OPS_AI_LOCAL_MODEL to a local model alias.');
   const results = [];
   for (const task of Object.keys(tasks) as Task[]) {

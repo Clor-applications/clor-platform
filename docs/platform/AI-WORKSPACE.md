@@ -88,7 +88,7 @@ The approved answers and follow-up prompts live in `packages/platform/clorKnowle
 
 Open **Ops → AI → My AI team** as an owner with internal assistants enabled. Ask which queues are busiest, then ask “Why that first?” to see the priority rule for the selected queues. Counts come from the Ops report. Agent conversations stay within the agent’s assigned checks.
 
-Direct requests, product answers and refusals use local rules. For unmatched questions, the manager and agent chat can use an installed browser language model. Only the question and previous queue keys go to the on-device session. The model selects queues and a report view. Ops validates both and discards the session. Invalid or slow responses lead to a clarification. On devices without a ready model, a small local example matcher handles common phrases without a download. The report labels these two paths **On-device AI** and **Local match**. Neither path sends a question to a server, saves a transcript or authorises actions.
+Direct requests, product answers and refusals use local rules. When Server AI is off, the manager and agent chat can use an installed browser language model for unmatched questions. Only the question and previous queue keys go to the on-device session. The model selects queues and a report view. Ops validates both and discards the session. Invalid or slow responses lead to a clarification. On devices without a ready model, a small local example matcher handles common phrases without a download. The report labels these two paths **On-device AI** and **Local match**. Neither path sends a question to a server, saves a transcript or authorises actions.
 
 | Request | What to expect |
 | --- | --- |
@@ -97,7 +97,44 @@ Direct requests, product answers and refusals use local rules. For unmatched que
 | “Check trial follow-ups and renewals” | Review the selected categories. **Run selected checks** updates tasks for the listed, enabled agents only. Follow up with “check those again” to reuse the scope. |
 | “Prepare a draft for the next lead and check overdue invoices” | Preview the next eligible Sales or Finance draft using the existing review workflow and daily allowance. A held item has no preview shortcut here. |
 
-Asking a question only builds a report from the loaded workspace. **Run selected checks** requires owner step-up and checks both the internal switch and the permission revisions before writing. It records the selected checks in the operator audit log. A partial check leaves other agents' work and the last full check time unchanged. Use **Delegate work** to change recurring permissions. Previewing or copying a draft never sends it. Deploy the API before the Ops UI. Apply the platform migrations through the recurring responsibilities migration first.
+Asking a question can open a report or a review panel. It does not save a booking or send a message. **Run selected checks** requires owner step-up and checks both the internal switch and the permission revisions before writing. It records the selected checks in the operator audit log. A partial check leaves other agents' work and the last full check time unchanged. Use **Delegate work** to change recurring permissions. Previewing or copying a draft never sends it. Deploy the API before the Ops UI. Apply the platform migrations through the recurring responsibilities migration first.
+
+### Customer queries, demos and marketing
+
+In **AI manager**, use the prompt buttons or type one of these requests. The manager recognises these requests locally and uses the signed-in owner's Ops permissions. These workflows work with Server AI off.
+
+| Request | What happens |
+| --- | --- |
+| “Review customer queries” | Switch between due support and sales enquiries assigned to you or unassigned. Review the ticket or lead before using a suggested reply. Support suggestions require permission on that ticket. |
+| “Show customer history” or “Show sales history” | Choose **Customer history** beside a due enquiry. Review recent activity and open a related company ticket when needed. |
+| “Show WhatsApp messages” | Open the existing WhatsApp inbox. The inbox and reply switches still apply. |
+| “Schedule a demo tomorrow at 3 pm” | Select a due sales enquiry and host. Check the time in IST and duration. **Confirm booking** assigns the enquiry to the host and reserves the slot in CLOR My work. No external calendar or customer invitation is created. |
+| “Show tomorrow’s meetings” | See the first 25 CLOR demos for that day. Switch between today and tomorrow or open the full schedule in Demo requests. |
+| “Plan a LinkedIn campaign for chartered accountants in Bangalore” | Review the product, audience and city. Try “Make it email” or switch to WhatsApp. Each draft includes a tagged demo link. Copying leaves distribution to the operator. |
+| “Show marketing results” | Review enquiries, upcoming demos and linked accounts by first-visit source and CLOR campaign tag. Choose 7, 30 or 90 days including today in IST. Totals cover all groups. The table shows the top ten. Linked accounts can include trials. |
+
+The current task stays in the open panel. **Clear task** dismisses it and leaves saved bookings intact. If a save is unconfirmed, check Demo requests before trying again. An owner can pause internal assistants to block manager bookings while keeping manual scheduling available. Deploy the API before the Ops UI so the booking checks are in place.
+
+#### History and follow-ups
+
+The manager rebuilds history from current Ops records when you open it. Sales shows up to ten actions for the selected request and a suggested next question where contact is allowed. Support shows the times and direction of up to ten public messages. Up to three other tickets can appear for the same account and company if they belong to you or are unassigned. Tickets without a company show no related tickets. Internal notes, message bodies and contact details stay out of the timeline. Refresh enquiries if an item changes.
+
+After **Approve and copy** on a Sales draft, **Open approved draft in email** opens the default mail app. Verify the latest contact preference and enter the recipient from Sales. The link leaves the address blank. Ops does not track delivery through your mail app.
+
+When booking a demo without an existing callback, select **Schedule a host follow-up** to create a task in My work on the calendar day after the demo ends in India. Confirm the date with the booking. The two changes save together. The callback stays on that date after a reschedule or cancellation, so check it in Demo requests after changes. Existing callbacks keep their date. No customer message goes out.
+
+Use **Download .ics** after a confirmed booking or from the schedule to import a private event with a 15-minute reminder. The file includes an event ID and times, with no attendees or customer names. Later changes in Ops do not update the imported copy.
+
+#### Google Calendar for demos
+
+An Ops owner can compare a saved future demo with one linked Google event. Every change needs a separate choice. Scheduling a demo in CLOR leaves Google untouched.
+
+1. Enable the Google Calendar API for a dedicated service account. Create a secondary calendar for CLOR demos and share only that calendar with the service account with **Make changes to events** access. Keep domain-wide delegation off.
+2. Add `OPS_GOOGLE_CALENDAR_ID` (the secondary calendar ID ending in `@group.calendar.google.com`), `OPS_GOOGLE_SERVICE_EMAIL` (the service account email) and `OPS_GOOGLE_KEY_BASE64` to the API secret store. Use the single-line base64 encoding of the PKCS#8 PEM in the decoded `private_key` field. Keep keys out of browser settings, chat and source control. Restart the API with the new secrets.
+3. Enable **Internal Ops assistants**. Ask the manager “Show Google Calendar tomorrow” or open a saved booking in **Demo requests**. Choose **Compare Google Calendar** and complete the owner verification if prompted. Check both times in IST.
+4. Choose **Create Google event** for the first copy. For later changes, choose **Use CLOR time in Google** or **Use Google time in CLOR**. Check the host’s follow-up separately. If a change is unconfirmed, refresh the booking and compare again.
+
+Each request reuses one event with an opaque ID, a private title and a 15-minute reminder. CLOR sends no customer details or guest invitations. Only the start time and duration sync. Google edits must use whole minutes and a duration of 15, 30, 45, 60, 90 or 120 minutes. CLOR rejects overlapping host demos on import. Google events with guests, recurring events and unrelated events are excluded. This view does not check personal availability or import other Google meetings. Changes and cancellations do not propagate in the background. Check the Google event separately after a cancellation. Pausing the assistants blocks further sync.
 
 ### Delegate work
 
@@ -139,11 +176,21 @@ In **Ops → AI → My AI team**, open a follow-up and choose **Draft follow-up*
 
 When no provider is configured and the browser reports a ready language model, a staff preview requests a generic instruction and an example. The browser composes one question locally. This never starts a model download. The server rechecks the source and validates the entire sentence for the current task before including it in the preview. **On-device AI** identifies accepted browser wording. A timeout, missing model or invalid sentence uses **Saved AI wording** or a template. The operator still has to approve the exact draft before copying. Nothing is sent automatically.
 
+When Server AI is off, in **Overview → Draft review → AI diagnostics**, opening the panel checks the browser's model readiness. **Test AI** runs a fixed billing question locally, even with an empty Sales queue or a full daily preview allowance. It never requests a guide, creates a preview, downloads a model, or uses a customer record. A passing sample verifies local generation and the sample wording check only. The source shown on a real preview comes from the server. The panel distinguishes the default provider from the last Sales preview, explains fallback reasons and marks the most recent successful on-device generation as a sample or draft. These results reset when you leave the view.
+
 Scheduled checks do not need an open browser. The saved wording was generated on a Mac with Qwen 3 4B Instruct. Neither browser generation nor saved wording adds server inference attempts in Monitoring. For rollout, publish the API before the frontend. Older clients continue to use the original preview request.
 
 Set `OPS_AI_WORDING=template` and restart to use templates only, or `OPS_AI_WORDING=reviewed` to force saved wording even when a local model alias is present. Unknown modes use templates. Scheduled copy must match the current wording and task before reuse.
 
 To propose replacement lines, run the check below with `--candidate` on a Mac with the model installed and `OPS_AI_WORDING` unset. It prints JSON only if every sentence passes validation. Review all lines before updating `server/src/services/aiWorkspace/reviewedWording.json` in a code review. The command never updates the running service.
+
+### Private Server AI
+
+With [the private inference service](../../deploy/ops-inference/README.md) configured, the API uses the same Qwen 3 4B Instruct worker for scheduled Sales and Finance preparation, on-demand drafts and founder briefing suggestions. The API sends a fixed task key and validates the returned sentence before assembling a draft. Timeouts or invalid wording fall back to saved copy, then templates. The preview shows the actual wording source. Copy approval and the separate send step still apply.
+
+For unmatched read-only questions in **Ask your AI manager** and individual agent chats, the browser can send two to six predefined concepts such as “cash” and “owed”. The full question, previous scope and records stay out of inference. The model selects a queue. CLOR checks the selection, chooses the report view and applies the agent's existing scope. If unavailable, local matching or clarification takes over. Commands, direct matches and refusals stay with the existing rules.
+
+**Draft review → AI diagnostics → Test server AI** exercises a fixed billing question without using a record, creating a preview or adding a usage entry. A passing sample only verifies that question. Monitoring counts live report classifications under Founder. Switching off internal assistants blocks both the sample and report requests.
 
 ### Optional live local generation
 
@@ -171,9 +218,9 @@ Only a predefined writing instruction goes to inference. The model never receive
 An Ops owner (`SUPER_ADMIN`) can open **Ops → AI Workspace → Monitoring** for today, the last seven days or the last 30 days. Each period includes today in India. Select **Refresh report** for current figures.
 
 - Draft reviews group Support, Sales and Finance decisions by the draft's creation day. The chosen percentage divides drafts selected for editing or approved for copying by all reviewed drafts. Expired or undecided drafts are excluded from that percentage. Delivery is unverified.
-- The model report counts local text generation attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Saved wording, cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
+- The model report counts server inference attempts for Founder, Sales and Finance. Concurrent requests sharing a single generation count once. Saved wording, cache hits and template-only requests add no attempts. Rejected wording and failed attempts still count. Measurements start when the updated server runs.
 - Under **Cost settings**, enter an optional rupee rate per 1,000 combined input and output tokens and a daily warning budget. Saving requires operator verification. Both fields start blank. A zero rate explicitly records zero cost for measured tokens. Each attempt keeps its original rate. Missing rates or token counts leave estimates unknown or partial. Estimates exclude audio, hosting and other AI services. These settings have no effect on customer prices or invoices.
-- The `ops.ai.monitor` job checks about every five minutes while the server is awake. A configured budget enables warnings for reaching the threshold or missing estimates today. With internal assistants enabled, it flags a missing morning snapshot after 09:00 IST or 30 minutes after enabling, whichever is later. With a local model configured it also flags three or more failures or rejected responses in the past hour.
+- The `ops.ai.monitor` job checks about every five minutes while the server is awake. A configured budget enables warnings for reaching the threshold or missing estimates today. With internal assistants enabled, it flags a missing morning snapshot after 09:00 IST or 30 minutes after enabling, whichever is later. With server inference configured it also flags three or more failures or rejected responses in the past hour.
 - Warnings appear in the owner's AI Workspace and clear on a successful check once the condition resolves. A check from a previous IST day or older than 15 minutes is marked stale. Check **System health** if updates stop. These checks never contact customers or pause work.
 - The job removes attempt measurements older than 90 days. They contain no prompt, response text, operator or customer identifiers. Existing operator audit retention is unchanged.
 
@@ -242,6 +289,12 @@ all content as sensitive. Never infer a customer identity from the suffix. **Mar
 the stored body and reply destination and retains a duplicate check until expiry. There is no
 customer matching, attachment intake or automatic ticket creation.
 
+Use **Check intake** in the inbox to see when CLOR last accepted a new signed text.
+This check reads only the status. It preserves any draft and sends nothing. The timestamp
+covers the current phone configuration and inbox switch revision, and expires after 30 days.
+Duplicate deliveries do not refresh it. A timestamp confirms past intake only. Verify outbound
+replies separately with a test number.
+
 ### Reviewed WhatsApp replies
 
 1. Keep **WhatsApp replies** off during inbox setup. Store a separate `OPS_WHATSAPP_ACCESS_TOKEN`
@@ -251,7 +304,9 @@ customer matching, attachment intake or automatic ticket creation.
    the original sender number, business phone ID and message ID together in an encrypted field.
    Earlier inbox-only texts cannot be upgraded. The reply window closes 24 hours after the
    incoming message timestamp. The hourly cleanup removes expired routing data.
-3. Support opens the text and selects **Review reply**. Check the full wording and sender suffix
+3. Support opens the text. For a recognised topic, **Use public answer** fills an empty reply
+   with editable CLOR guidance and a source link. Matching runs in the browser. Verify the
+   topic and contact preference, then select **Review reply**. Check the full wording and sender suffix
    before **Send WhatsApp reply**. The server chooses the original destination and consumes the
    reply attempt before calling Meta. There is no arbitrary recipient field or automatic retry.
 4. Acceptance does not establish delivery. For a rejected or uncertain result check the provider

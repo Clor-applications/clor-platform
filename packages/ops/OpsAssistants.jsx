@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useRequest from '@ui/components/ui/useRequest';
 import { Clock3, Settings2 } from 'lucide-react';
+import { AiDiagnostics } from './AiDiagnostics';
 import { AgentIcon } from './AiLayout';
 import { Assignments } from './Assignments';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
@@ -22,6 +23,7 @@ const checks = [
 ];
 const provider = source => source === 'on-device' ? 'On-device AI'
   : source === 'reviewed-model' ? 'Saved AI wording'
+  : source === 'server-model' ? 'Server AI'
   : source === 'local-model' ? 'Local model' : 'Template';
 
 const outcomes = { paid: 'Renewals paid', active: 'Trials converted', setup: 'Companies set up', returned: 'Customers returned' };
@@ -199,7 +201,7 @@ function Assistants({ go, expand, onEnquiries }) {
   }
   return <DraftReview data={data} refreshing={refreshing} reload={reload}>
     {({ preview, disabled, panel }) => <>
-      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled, onEnquiries, openBrief }} />}
+      {expand && <Assignments go={go} expand={expand} inbox={{ data, preview, disabled, onEnquiries, openBrief, reload }} />}
       {data.team && <details ref={briefing}>
         <summary className="cursor-pointer font-semibold">Daily briefing
           {data.brief.work && <span className="ws-item-sub font-normal"> · For approval {data.brief.work.decisions} · Follow-ups due {data.brief.work.due}</span>}
@@ -223,8 +225,12 @@ export function DraftReview({ data, refreshing, reload, children }) {
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
   const [manual, setManual] = useState('');
+  const [email, setEmail] = useState(null);
   const active = useRef(null);
   const reviewArea = useRef(null);
+  const [lastPreview, setLastPreview] = useState(null);
+  const [lastDraftAt, setLastDraftAt] = useState(null);
+  const defaultSource = data.wordingSource ?? (data.modelConfigured ? 'local-model' : 'template');
   useLayoutEffect(() => {
     if (pending || problem || notice) reviewArea.current?.focus();
   }, [pending, problem, notice]);
@@ -240,9 +246,15 @@ export function DraftReview({ data, refreshing, reload, children }) {
     setNotice('');
     setProblem('');
     setManual('');
+    setEmail(null);
     try {
-      const draft = await opsPreviewDraft({ kind, id: row.id, updatedAt: row.updatedAt });
-      setPending({ ...draft, title: row.company || row.number || 'Sales follow-up' });
+      const record = { kind, id: row.id, updatedAt: row.updatedAt };
+      const draft = data.centralEnabled ? await opsPreviewDraft(record, true) : await opsPreviewDraft(record);
+      if (kind === 'sales') {
+        setLastPreview({ source: provider(draft.source), reason: data.centralEnabled && draft.source !== 'server-model' ? 'server' : draft.device?.reason });
+        if (draft.source === 'on-device') setLastDraftAt(Date.now());
+      }
+      setPending({ ...draft, kind, title: row.company || row.number || 'Sales follow-up' });
     } catch (e) {
       setProblem(errorWords(e, 'prepare the draft'));
     } finally {
@@ -258,6 +270,7 @@ export function DraftReview({ data, refreshing, reload, children }) {
       const result = await opsReviewDraft(pending.id, { decision, text: pending.text });
       if (!active.current || result.decision !== decision) return;
       if (decision === 'COPY') {
+        if (pending.kind === 'sales') setEmail({ title: pending.title, text: pending.text });
         try {
           await navigator.clipboard.writeText(pending.text);
           setNotice('Copied for editing. No message was sent.');
@@ -280,10 +293,17 @@ export function DraftReview({ data, refreshing, reload, children }) {
   const panel = data.limit == null && !busy && !pending && !problem && !notice && !manual ? null : (
     <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
       <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
-        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {provider(pending?.source ?? data.wordingSource ?? (data.modelConfigured ? 'local-model' : 'template'))}</p>}
+        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {provider(pending?.source ?? defaultSource)}</p>}
         {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
         {problem && <Err>{problem}</Err>}
         {notice && <p role="status">{notice}</p>}
+        {email && <div className="flex flex-wrap items-center gap-2">
+          <a className="ws-name-link" href={'mailto:?subject=Your%20CLOR%20enquiry&body=' + encodeURIComponent(email.text)}>
+            Open approved draft in email
+          </a>
+          <span className="ws-item-sub">Check the recipient for {email.title} in Sales. The address is blank.</span>
+          <button type="button" className={quiet} onClick={() => setEmail(null)}>Dismiss email draft</button>
+        </div>}
         {manual && <textarea aria-label="Approved draft" className="ui-input" readOnly rows={6} value={manual} onFocus={e => e.target.select()} />}
         {busy && <p role="status">Checking the latest record…</p>}
         {pending && <>
@@ -296,6 +316,8 @@ export function DraftReview({ data, refreshing, reload, children }) {
           </div>
         </>}
       </div>
+      {(data.sales || (data.kind === 'sales' && lastPreview)) && <AiDiagnostics central={data.centralEnabled} defaultSource={provider(defaultSource)}
+        preview={lastPreview} lastDraftAt={lastDraftAt} busy={busy} clock={clock} />}
     </Panel>
   );
   return <div ref={active} className="grid gap-3">{children({ preview, disabled, panel })}</div>;

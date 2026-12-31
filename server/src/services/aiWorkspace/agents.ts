@@ -1,3 +1,4 @@
+import { centralEnabled } from './localModel.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { platformPrisma as db, type PlatformDb } from '../../utils/platformPrisma.js';
@@ -67,7 +68,7 @@ export async function agentDirectory() {
   const tasks = await followUps();
   const active = await switchState('opsCopilots');
   if (!active.open || active.updatedAt?.toISOString() !== team.switchRevision) throw stale();
-  return { ...team, followUps: tasks };
+  return { ...team, centralEnabled: centralEnabled(), followUps: tasks };
 }
 
 export async function saveAgent(actor: string, input: z.infer<typeof saveAgentInput>) {

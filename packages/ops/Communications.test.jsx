@@ -159,3 +159,20 @@ it('requires separate transcription consent and fresh review after edits, and cl
   expect(screen.getByLabelText(/Redacted transcript/)).toHaveValue('');
   expect(screen.getByLabelText(/consent for local transcription/)).not.toBeChecked();
 });
+
+it('checks signed intake without discarding a reply in progress or sending a test', async () => {
+  const channel = { configured: true, whatsapp: true, replies: true, repliesConfigured: true };
+  opsChannelStatus.mockResolvedValueOnce(channel).mockResolvedValueOnce({ ...channel, lastInboundAt: at });
+  opsInbox.mockResolvedValue([{ id: 'm', receivedAt: at, senderHint: '2020' }]);
+  opsMessage.mockResolvedValueOnce({ text: 'Help please', replyUntil: new Date(Date.now() + 60000).toISOString() });
+  render(<Communications owner={false} />);
+  expect(await screen.findByText(/No new signed text/)).toBeVisible();
+  fireEvent.click(await screen.findByText('Read message'));
+  const editor = await screen.findByLabelText(/Reply to sender ending in 2020/);
+  fireEvent.change(editor, { target: { value: 'Unsaved reply' } });
+  click('Check intake');
+  expect(await screen.findByText(/Last signed text received/)).toBeVisible();
+  expect(editor).toHaveValue('Unsaved reply');
+  expect(opsMessage).toHaveBeenCalledExactlyOnceWith('m', 'read');
+  expect(opsInbox).toHaveBeenCalledOnce();
+});

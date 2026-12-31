@@ -1,3 +1,4 @@
+import { GoogleDemo } from './GoogleDemo';
 import ClientSetup from './ClientSetup';
 import { accessApps, appList } from './quoteApps';
 import { SavedQuote, LinkTrial } from './SavedQuote';
@@ -47,7 +48,7 @@ const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asi
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 
 /* What the team did, in a line each. */
-const HISTORY = { DEMO_QUOTE_SAVED: 'Quote saved', SUBSCRIPTION_DEAL_SET: 'Subscription started', DEMO_TRIAL_LINKED: 'Trial linked', DEMO_ACCOUNT_CREATED: 'Account created', EXPLORE_RESENT: 'Explore link sent again', EXPLORE_ENDED: 'Explore access ended', DEMO_REQUEST_ASSIGNED: 'Given to someone', DEMO_REQUEST_FOLLOW_UP: 'Follow-up date set' };
+const HISTORY = { DEMO_GOOGLE_SYNC: 'Synced demo to Google Calendar', DEMO_QUOTE_SAVED: 'Quote saved', SUBSCRIPTION_DEAL_SET: 'Subscription started', DEMO_TRIAL_LINKED: 'Trial linked', DEMO_ACCOUNT_CREATED: 'Account created', EXPLORE_RESENT: 'Explore link sent again', EXPLORE_ENDED: 'Explore access ended', DEMO_REQUEST_ASSIGNED: 'Given to someone', DEMO_REQUEST_FOLLOW_UP: 'Follow-up date set' };
 const VIEWS = [
   ['all', 'Everyone’s'],
   ['mine', 'Mine'],
@@ -378,6 +379,7 @@ function CallResult({ request, close, refresh, unavailable, reloadTeam }) {
 
 /* ------------------------------------------------------------ one request */
 export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests', openAccount, quote }) {
+  const [calendarBusy, setCalendarBusy] = useState(false);
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('NEW');
@@ -479,7 +481,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const mayCreate = may(role, 'SALES', 'BILLING');
 
-  const locked = saving || stale || refreshing || Boolean(error);
+  const locked = calendarBusy || saving || stale || refreshing || Boolean(error);
   const lastCall = d.history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
   const save = async (e) => {
     e.preventDefault();
@@ -610,7 +612,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                 {r.note ? <p className="ws-card-blurb" style={{ whiteSpace: 'pre-line' }}>{r.note}</p> : null}
               </div>
             ) : (
-              <form className="grid gap-4 ops-schedule" onSubmit={save}>
+              <form className="grid gap-4 ops-schedule" onSubmit={save} inert={calendarBusy || refreshing ? true : undefined}>
                 {closed ? <div><DemoPill status={r.status} /></div> : <label className="grid gap-1">
                   <span className="text-sm font-semibold">Status</span>
                   <select className="ui-select" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -689,6 +691,8 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                 </div>
               </form>
             )}
+            {role === 'SUPER_ADMIN' && d.googleCalendar && r.demoAt && r.assignedToUserId && !declined &&
+              <GoogleDemo key={r.id + r.updatedAt} item={r} disabled={locked || changed || editing} onBusy={setCalendarBusy} onPull={load} />}
           </Panel>
           <ExplorePanel id={r.id} pass={d.explore} allowSend={!declined && status !== 'NOT_A_FIT'} mayAct={mayMove && Boolean(r.email)} onChange={load} />
           <Panel title="What the team did" labelledBy="demo-history-title">

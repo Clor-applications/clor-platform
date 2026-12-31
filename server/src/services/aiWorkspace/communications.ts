@@ -111,6 +111,7 @@ export function purgeCommunications(now = new Date()) {
     db.opsCallReplay.deleteMany({ where: { expiresAt: { lte: now } } }),
     db.opsWhatsAppMessage.updateMany({ where: { replyUntil: { lte: now } }, data: { replyRouteEnc: null, replyUntil: null } }),
     db.opsWhatsAppMessage.deleteMany({ where: { expiresAt: { lte: now } } }),
+    db.platformSetting.deleteMany({ where: { key: 'ops.whatsapp.lastInbound', updatedAt: { lte: new Date(+now - retention) } } }),
   ]));
 }
 

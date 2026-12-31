@@ -1,3 +1,9 @@
+import { compareGoogleDemo, hasDemoCalendar, syncInput } from '../services/aiWorkspace/googleCalendar.js';
+import { requireEnabled } from '../services/aiWorkspace/opsDrafts.js';
+import { DraftError } from '../services/aiWorkspace/support.js';
+import { istDate, addDays } from '../utils/istDate.js';
+import { lockAssistants } from '../services/aiWorkspace/agentPolicy.js';
+import { salesContext } from '../services/aiWorkspace/replyContext.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
 import { isDisplayCode } from '../services/displayCodes.js';
@@ -558,6 +564,65 @@ async function lockDemoHost(tx: PlatformDb, host: string) {
   return staff.length > 0;
 }
 
+async function overlapsDemo(tx: PlatformDb, id: string, host: string, demoAt: Date, demoMinutes: number) {
+  const others = await tx.demoRequest.findMany({
+    where: { id: { not: id }, assignedToUserId: host, demoAt: {
+      gt: new Date(+demoAt - 120 * 60000), lt: new Date(+demoAt + demoMinutes * 60000),
+    } },
+    select: { demoAt: true, demoMinutes: true },
+  });
+  return others.some((other) => other.demoAt && +other.demoAt + (other.demoMinutes ?? 0) * 60000 > +demoAt);
+}
+
+// Compare on demand, then re-read both systems before accepting a direction.
+// Never hold a database lock during an external request.
+opsDemoRequestsRouter.post('/ops/demo-requests/:id/google-calendar', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp,
+  (req, res) => outsideTenant('ops: synchronise one reviewed demo time', async () => {
+    res.set('Cache-Control', 'private, no-store');
+    const input = syncInput.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Compare this booking before choosing a time.' });
+    const id = String(req.params.id);
+    const operator = req.auth!.userId;
+    const changed = () => new DraftError(409, 'The booking or calendar changed. Refresh and compare again.');
+    try {
+      const revision = await requireEnabled();
+      const where = { id, updatedAt: new Date(input.data.updatedAt), provisioningAt: null };
+      const row = await platformPrisma.demoRequest.findFirst({ where, select: {
+        updatedAt: true, demoAt: true, demoMinutes: true, assignedToUserId: true, status: true,
+      } });
+      if (!row?.demoAt || !row.demoMinutes || !row.assignedToUserId || row.status === 'NOT_A_FIT' || +row.demoAt <= Date.now())
+        throw changed();
+      const { demoAt, demoMinutes, assignedToUserId: host } = row;
+      const { comparison, push } = await compareGoogleDemo({ id, updatedAt: row.updatedAt, demoAt, demoMinutes }, revision, operator);
+      if (revision !== await requireEnabled() || !await platformPrisma.demoRequest.count({ where })) throw changed();
+      if (input.data.action === 'compare') return res.json(comparison);
+      if (comparison.review !== input.data.review || comparison.matches) throw changed();
+      if (input.data.action === 'push') {
+        await push();
+        await audit(req, 'DEMO_GOOGLE_SYNC', {}, { demoRequestId: id, at: demoAt, minutes: demoMinutes });
+        if (!await platformPrisma.demoRequest.count({ where })) throw changed();
+        return res.json({ synced: 'push' });
+      }
+      const { google } = comparison;
+      if (!google || Date.parse(google.at) <= Date.now()) throw changed();
+      const next = new Date(google.at);
+      await platformPrisma.$transaction(async tx => {
+        if ((await lockAssistants(tx))?.updatedAt.toISOString() !== revision || !await lockDemoHost(tx, host)) throw changed();
+        if (await overlapsDemo(tx, id, host, next, google.minutes))
+          throw new DraftError(409, 'The host already has another demo at the Google time.');
+        const result = await tx.demoRequest.updateMany({ where: { ...where, assignedToUserId: host, demoAt, demoMinutes },
+          data: { demoAt: next, demoMinutes: google.minutes, updatedAt: new Date(Math.max(Date.now(), +row.updatedAt + 1)) } });
+        if (!result.count) throw changed();
+        await audit(req, 'DEMO_APPOINTMENT', {}, { demoRequestId: id, previous: demoAt, at: next,
+          minutes: google.minutes, completed: false, host, source: 'google-calendar' }, { tx });
+      });
+      return res.json({ synced: 'pull' });
+    } catch (error) {
+      if (error instanceof DraftError) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  }));
+
 async function matchingTrial(email: string) {
   const signup = await platformPrisma.trialSignup.findFirst({
     where: { email: email.trim().toLowerCase(), status: 'CONFIRMED', accountId: { not: null } },
@@ -673,7 +738,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
       otherPending: Boolean(waiting && canReviewTrialQuote(res.locals.operatorRole) && waiting.id !== decision?.id) } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
     const [withName] = await withOwners([r]);
-    res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
+    res.json({ ...(res.locals.operatorRole === 'SUPER_ADMIN' && hasDemoCalendar() && { googleCalendar: true }), request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
   }),
 );
 
@@ -721,6 +786,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
 
 const statusBody = z
   .object({
+    assistantRevision: z.string().datetime().optional(),
     status: z.enum(SETTABLE).optional(),
     note: z.string().trim().max(1000).optional().nullable(),
     /** A CLOR staff member's userId, or null for nobody. */
@@ -756,6 +822,23 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     if (b.reviewedAt ? Date.parse(b.reviewedAt) !== r.updatedAt.getTime()
       : b.appointment !== undefined || (handingOff && r.assignedToUserId) || (r.demoAt && b.status !== undefined)) return stale();
     const booking = typeof b.appointment === 'object' ? b.appointment : null;
+    // A manager confirmation reserves a new demo only. Keep the regular
+    // staff editor independent of assistant permissions and pause state.
+    if (b.assistantRevision) {
+      if (res.locals.operatorRole !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Owner access required.' });
+      if (!booking || !host || !b.reviewedAt || b.note !== undefined || b.status !== undefined)
+        return res.status(400).json({ error: 'Review the demo time and host.' });
+      // The checked option on the review screen reserves one callback date
+      // together with the slot. Existing callbacks must be edited separately.
+      if (b.followUpAt !== undefined) {
+        const end = new Date(+booking.at + booking.minutes * 60000);
+        const due = new Date(addDays(istDate(end), 1) + 'T00:00:00+05:30');
+        if (r.followUpAt || !b.followUpAt || +b.followUpAt !== +due)
+          return res.status(400).json({ error: 'Check the next-day follow-up before booking.' });
+      }
+      if (r.demoAt || r.accountId || r.quoteId || !OPEN_STATUSES.includes(r.status) ||
+          (r.assignedToUserId && r.assignedToUserId !== req.auth!.userId) || !salesContext(r)) return stale();
+    }
     if (b.appointment === 'done' && b.status === 'NOT_A_FIT')
       return res.status(400).json({ error: 'Choose one outcome for this appointment.' });
     const completed = b.appointment === 'done' || (b.status === 'DEMO_DONE' && r.status !== 'DEMO_DONE' && Boolean(r.demoAt));
@@ -770,17 +853,12 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     const followUpAt = status === 'NOT_A_FIT' ? null : b.followUpAt === undefined ? r.followUpAt : b.followUpAt;
     const moved = status !== r.status;
     const result = await platformPrisma.$transaction(async (tx) => {
+      if (b.assistantRevision && (await lockAssistants(tx))?.updatedAt.toISOString() !== b.assistantRevision) return 'stale';
       const newCall = followUpAt && followUpAt.getTime() !== r.followUpAt?.getTime();
       if (host && (handingOff || booking || newCall)) {
         if (!await lockDemoHost(tx, host)) return 'staff';
         if ((handingOff || booking) && demoAt && demoMinutes) {
-          const others = await tx.demoRequest.findMany({
-            where: { id: { not: id }, assignedToUserId: host, demoAt: {
-              gt: new Date(+demoAt - 120 * 60000), lt: new Date(+demoAt + demoMinutes * 60000),
-            } },
-            select: { demoAt: true, demoMinutes: true },
-          });
-          if (others.some((other) => other.demoAt && +other.demoAt + (other.demoMinutes ?? 0) * 60000 > +demoAt)) return 'overlap';
+          if (await overlapsDemo(tx, id, host, demoAt, demoMinutes)) return 'overlap';
         }
       }
       const claimed = await tx.demoRequest.updateMany({
@@ -804,8 +882,9 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     if (handingOff) await audit(req, 'DEMO_REQUEST_ASSIGNED', {}, { demoRequestId: id, from: r.assignedToUserId, to: row.assignedToUserId, hostName: withName.assignedToName });
     if (row.followUpAt?.getTime() !== r.followUpAt?.getTime()) await audit(req, 'DEMO_REQUEST_FOLLOW_UP', {}, { demoRequestId: id, at: row.followUpAt });
     if (demoAt?.getTime() !== r.demoAt?.getTime() || demoMinutes !== r.demoMinutes)
-      await audit(req, 'DEMO_APPOINTMENT', {}, { demoRequestId: id, previous: r.demoAt, at: demoAt, minutes: demoMinutes, completed, host });
-    res.json({ request: shape(withName) });
+      await audit(req, 'DEMO_APPOINTMENT', {}, { demoRequestId: id, previous: r.demoAt, at: demoAt, minutes: demoMinutes, completed, host,
+        ...(b.assistantRevision && { source: 'ai-manager' }) });
+    res.json({ ...(b.assistantRevision && hasDemoCalendar() && { googleCalendar: true }), request: shape(withName) });
   }),
 );
 

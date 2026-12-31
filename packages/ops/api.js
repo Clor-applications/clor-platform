@@ -63,6 +63,7 @@ export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(param
 export const opsExportDemos = body => apiFetch('/ops/demo-requests/export', { ...o, method: 'POST', body });
 export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
 export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
+export const opsGoogleCalendar = (id, body) => apiFetch('/ops/demo-requests/' + encodeURIComponent(id) + '/google-calendar', { ...o, method: 'POST', body });
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
 export const opsClientSetup = id => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/setup`, o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
@@ -269,11 +270,20 @@ export const opsAiUsage = days => apiFetch('/ops/assistants/usage' + q({ days })
 export const opsAiHealth = () => apiFetch('/ops/assistants/health', o);
 export const opsAiCosts = body => apiFetch('/ops/assistants/costs', { ...o, method: 'PUT', body });
 export const opsAssistants = () => apiFetch('/ops/assistants', o);
-export async function opsPreviewDraft(body) {
-  const question = await deviceQuestion(() => apiFetch('/ops/assistants/draft-guide', { ...o, method: 'POST', body }));
-  return apiFetch('/ops/assistants/preview', {
+export const opsMarketingReport = days => apiFetch('/ops/assistants/marketing' + q({ days }), o);
+export const opsCustomerHistory = body => apiFetch('/ops/assistants/customer-history', { ...o, method: 'POST', body });
+export const opsDemoAgenda = day => apiFetch('/ops/assistants/demo-agenda' + q({ day }), o);
+export const opsReportPlan = signals => apiFetch('/ops/assistants/report-plan', { ...o, method: 'POST', body: { signals } });
+export const opsTestModel = () => apiFetch('/ops/assistants/test-model', { ...o, method: 'POST', body: {} });
+export async function opsPreviewDraft(body, central = false) {
+  if (central) return apiFetch('/ops/assistants/preview', { ...o, method: 'POST', body });
+  const { question, readiness, reason } = await deviceQuestion(() => apiFetch('/ops/assistants/draft-guide', { ...o, method: 'POST', body }));
+  const draft = await apiFetch('/ops/assistants/preview', {
     ...o, method: 'POST', body: question ? { ...body, deviceQuestion: question } : body,
   });
+  // Keep diagnostics client-side. Only the server can confirm the wording source.
+  if (!draft?.source) return draft;
+  return { ...draft, device: { readiness, reason: draft.source === 'on-device' ? null : reason || 'not-used' } };
 }
 export const opsReviewDraft = (id, body) => apiFetch('/ops/assistants/' + enc(id) + '/review', { ...o, method: 'POST', body });
 export const opsDraftSettings = (accountId, orgId, body) =>
