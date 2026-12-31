@@ -129,15 +129,21 @@ The same 15-minute worker remembers the start of supervision, escalation deadlin
 
 An agreed follow-up that is due goes directly to the owner. Escalations appear at the top of **My AI team** on the next check. There is no outbound notification. Use **Review tasks** to see the full queue. **Agent activity** lists cases under supervision and up to ten recent verified outcomes from the last seven days. Holds, cancellations and lost eligibility alone never count as verified progress. The team closes internal tasks only. It cannot change customer records, record contact or process payments.
 
-### Saved AI wording
+### Sales and Finance drafts
 
-With internal assistants enabled and no model configured, Ops uses nine fixed lines generated on a Mac with Qwen 3 4B Instruct. A server can run without a model, network access to the Mac or a paid service. The dashboard labels this source **Saved AI wording**. This adds no live inference attempts to Monitoring.
+In **Ops → AI → My AI team**, open a follow-up and choose **Draft follow-up** or **Draft reminder**. The current record determines what to ask.
 
-Sales asks for a demo time on a new enquiry, checks interest after contact and asks for questions after a demo. Finance asks for payment status. The owner sees a recommendation for the highest priority open queue. Only the server adds verified product or invoice details. Support ticket replies retain their separate consent and template checks. An operator still reviews each draft before copying. Nothing is sent automatically.
+- Sales uses the enquiry, selected products, user count and visitor turns in the website transcript. For quotes, it checks for product, users and billing frequency before asking for another requirement. For migrations, it checks the source and scope. Earlier Tally vouchers need separate confirmation. A completed demo uses the post-demo question. Explicit requests to stop contact in the enquiry or staff note hold the draft for staff review.
+- Finance checks the invoice, renewal and reminder history. After a previous reminder it asks about questions on the invoice. The existing contact restrictions and payment checks still apply.
+- The server adds verified product and invoice details. It never copies a visitor message or an internal note into the reply. No separate conversation store is created. Support ticket replies keep their own consent controls.
+
+When no provider is configured and the browser reports a ready language model, a staff preview requests a generic instruction and an example. The browser composes one question locally. This never starts a model download. The server rechecks the source and validates the entire sentence for the current task before including it in the preview. **On-device AI** identifies accepted browser wording. A timeout, missing model or invalid sentence uses **Saved AI wording** or a template. The operator still has to approve the exact draft before copying. Nothing is sent automatically.
+
+Scheduled checks do not need an open browser. The saved wording was generated on a Mac with Qwen 3 4B Instruct. Neither browser generation nor saved wording adds server inference attempts in Monitoring. For rollout, publish the API before the frontend. Older clients continue to use the original preview request.
 
 Set `OPS_AI_WORDING=template` and restart to use templates only, or `OPS_AI_WORDING=reviewed` to force saved wording even when a local model alias is present. Unknown modes use templates. Scheduled copy must match the current wording and task before reuse.
 
-To propose replacement lines, run the check below with `--candidate` on a Mac with the model installed and `OPS_AI_WORDING` unset. It prints JSON only if every sentence passes validation. Review all nine lines before updating `server/src/services/aiWorkspace/reviewedWording.json` in a code review. The command never updates the running service.
+To propose replacement lines, run the check below with `--candidate` on a Mac with the model installed and `OPS_AI_WORDING` unset. It prints JSON only if every sentence passes validation. Review all lines before updating `server/src/services/aiWorkspace/reviewedWording.json` in a code review. The command never updates the running service.
 
 ### Optional live local generation
 

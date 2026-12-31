@@ -62,6 +62,17 @@ it('distinguishes saved wording from a live model and still waits for approval',
   expect(copy).not.toHaveBeenCalled();
 });
 
+it('labels device wording only on the preview that the server accepted', async () => {
+  opsAssistants.mockResolvedValue({ ...data, finance: null, brief: null, wordingSource: 'reviewed-model' });
+  opsPreviewDraft.mockResolvedValue({ id: 'device', text: 'How many users need access?', source: 'on-device' });
+  show('SALES');
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft follow-up' }));
+  expect(await screen.findByText('Pilot company · On-device AI')).toBeVisible();
+  expect(screen.queryByText(/Saved AI wording/)).toBeNull();
+  expect(copy).not.toHaveBeenCalled();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+});
+
 it('requires approval before copying a Sales suggestion', async () => {
   opsAssistants.mockResolvedValue({ ...data, finance: null, brief: null });
   opsReviewDraft.mockResolvedValue({ decision: 'COPY' });
