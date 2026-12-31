@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../server"
 unset OPS_AI_WORDING OPS_AI_LOCAL_MODEL
-npm run ops:inference:build
+bash ../deploy/ops-inference/build.sh
 dir=$(mktemp -d)
 function cleanup() {
   if [ -n "${worker:-}" ]; then

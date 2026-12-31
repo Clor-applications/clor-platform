@@ -8,7 +8,6 @@
     "dev": "tsx watch src/index.ts",
     "serve": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json && node scripts/copyPrismaClients.mjs",
-    "ops:inference:build": "esbuild src/scripts/serveOpsInference.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/ops-inference.mjs",
     "agent:build": "esbuild agent/src/index.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist-agent/clor-agent.cjs --log-level=warning",
     "agent:check": "tsc -p agent/tsconfig.json --noEmit",
     "agent:sign": "node scripts/sign-agent.mjs",
