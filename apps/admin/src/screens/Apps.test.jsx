@@ -77,6 +77,9 @@ it('puts apps the invited member can use first and keeps the seat count with its
   await screen.findAllByText('Account seats');
   const cards = within(screen.getByRole('list', { name: 'Available CLOR apps' })).getAllByRole('listitem');
   expect(within(cards[0]).getByRole('button', { name: /Open People/ })).toBeVisible();
+  expect(cards[0]).toHaveAttribute('data-launchable', 'true');
+  expect(within(cards[0]).getAllByRole('button')).toHaveLength(1);
+  for (const card of cards.slice(1)) expect(card).not.toHaveAttribute('data-launchable');
   expect(within(cards[1]).getByText('1 of 5')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Switch on Payroll' })).toBeNull();
 });

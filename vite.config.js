@@ -49,8 +49,24 @@ const pagesPreview = {
 };
 
 // https://vite.dev/config/
+function apiPreconnect() {
+  let origin
+  return {
+    name: 'clor-api-preconnect',
+    apply: 'build',
+    configResolved(config) {
+      const base = config.env.VITE_API_BASE
+      if (base?.startsWith('https://')) origin = new URL(base).origin
+    },
+    transformIndexHtml() {
+      if (!origin) return []
+      return [{ tag: 'link', attrs: { rel: 'preconnect', href: origin, crossorigin: 'use-credentials' }, injectTo: 'head-prepend' }]
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), releaseStamp('platform'), pagesPreview],
+  plugins: [react(), releaseStamp('platform'), pagesPreview, apiPreconnect()],
   build: {
     rollupOptions: {
       output: {

@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { preconnect } from 'react-dom';
+import { hostForApp } from '@platform/appHosts';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
 import { AppLogo } from '@ui/components/brand';
 import { emoji } from '@ui/components/ui/emoji';
@@ -24,6 +26,11 @@ function AppIdentity({ app, level = 'h3' }) {
       </div>
     </div>
   );
+}
+
+function warmApp(id) {
+  const host = hostForApp(id);
+  if (host && window.location.protocol === 'https:') preconnect(`https://${host}`);
 }
 
 function AppAction({ app, state, openApp, openMoreApps, toBilling }) {
@@ -115,8 +122,11 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
                 <ul className="ws-product-cards" aria-label="Available CLOR apps">
                   {rows.map(({ app, state }, index) => {
                     const seat = seats?.[index];
+                    const launchable = state.key === 'open' && Boolean(openApp);
+                    const warm = launchable ? () => warmApp(app.id) : undefined;
                     return (
-                      <li key={app.id} className="ws-product-card">
+                      <li key={app.id} className="ws-product-card" data-launchable={launchable || undefined}
+                        onPointerEnter={warm} onFocus={warm}>
                         <AppIdentity app={app} level="h2" />
                         <span className="ws-state" data-tone={state.key === 'open' ? 'ok' : 'off'}>{state.key === 'open' ? 'Active' : state.label}</span>
                         {seat && <div className="ws-product-seats">

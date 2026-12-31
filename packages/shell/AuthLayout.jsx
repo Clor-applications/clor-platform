@@ -107,11 +107,14 @@ function Quotes() {
  */
 function Scene({ file, band = false }) {
   const { src, srcSet } = sceneSrc(file);
+  // Both layouts stay mounted. Select the same file for the visible picture,
+  // its blurred background and the hidden layout at each viewport width.
+  const sizes = '(min-width: 1024px) 70vw, 100vw';
   const words = sceneTitle(file);
   return (
     <div className={band ? 'ui-auth-scene-band lg:hidden' : 'ui-auth-scene'}>
-      <img className="ui-auth-scene-fill" src={src} alt="" aria-hidden="true" decoding="async" />
-      <img width={960} height={Math.round(960 / sceneRatio(file))} className="ui-auth-scene-pic" src={src} srcSet={srcSet} sizes={band ? '100vw' : '70vw'} alt="" decoding="async" fetchPriority="high" />
+      <img className="ui-auth-scene-fill" src={src} srcSet={srcSet} sizes={sizes} alt="" aria-hidden="true" decoding="async" />
+      <img width={960} height={Math.round(960 / sceneRatio(file))} className="ui-auth-scene-pic" src={src} srcSet={srcSet} sizes={sizes} alt="" decoding="async" fetchPriority="high" />
       {words ? (
         <p className="ui-auth-scene-title">
           <span>{words[0]}</span>
