@@ -71,6 +71,7 @@ import {
 import { Clock as AppClock } from 'lucide-react';
 
 import { lazy } from 'react';
+import { dashboardScreen } from '@ui/utils/dashboardScreen';
 import { lazyScreens } from '@ui/utils/lazyScreens';
 
 /* Load the dashboard separately. Other screens still share one download. */
@@ -79,7 +80,7 @@ const Employees = screen('Employees');
 const Areas = screen('Areas');
 const Departments = screen('Departments');
 const JobPositions = screen('JobPositions');
-const AttendanceToday = lazy(() => import('./src/screens/AttendanceToday'));
+const AttendanceToday = dashboardScreen(() => import('./src/screens/AttendanceToday'));
 const MyAttendance = screen('MyAttendance');
 const AttendanceRecords = screen('AttendanceRecords');
 const AttendanceRequests = screen('AttendanceRequests');

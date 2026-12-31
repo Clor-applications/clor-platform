@@ -83,7 +83,7 @@ function DpdpNotice({ openScreen }) {
   );
 }
 
-export default function AttendanceToday({ openScreen }) {
+export default function AttendanceToday({ openScreen, tenant }) {
   const [date, setDate] = useState(todayIst());
   const [dayResult, setDayResult] = useState(null);
   const [onScreen, setOnScreen] = useState(false);
@@ -336,7 +336,7 @@ export default function AttendanceToday({ openScreen }) {
           </div>
         </>
       )}
-      <MoveToPeople />
+      <MoveToPeople billing={tenant?.billing} />
       </div>
       {onScreen && data ? <TodayScreen data={data} dateLabel={longDate(date)} onClose={() => setOnScreen(false)} onRefresh={refresh} /> : null}
     </div>
