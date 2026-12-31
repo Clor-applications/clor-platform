@@ -1,3 +1,7 @@
+import { historyInput, customerHistory } from '../services/aiWorkspace/customerHistory.js';
+import { agendaPeriod, demoAgenda, marketingPeriod, marketingReport } from '../services/aiWorkspace/business.js';
+import { classifyReport, testCentralModel } from '../services/aiWorkspace/localModel.js';
+import { reportRequest } from '../services/aiWorkspace/inferenceProtocol.js';
 import { publicPricing } from './pricing.js';
 import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
@@ -40,6 +44,44 @@ opsAssistantsRouter.get('/ops/assistants/pricing', requireOperatorRole('SALES', 
   if (!book) return { version: null, plans: [] };
   const { version, plans, gst, apps } = publicPricing(book, tax);
   return { version, plans, gst, apps };
+}));
+
+async function whileEnabled<T>(run: () => Promise<T>) {
+  const revision = await requireEnabled();
+  const result = await run();
+  if (await requireEnabled() !== revision) throw new DraftError(409, 'Assistant settings changed. Refresh and try again.');
+  return result;
+}
+
+opsAssistantsRouter.post('/ops/assistants/customer-history', requireOperatorRole('SUPER_ADMIN'), staffOnly(req => {
+  const input = historyInput.safeParse(req.body);
+  if (!input.success) throw new DraftError(400, 'Select an enquiry to view its history.');
+  return whileEnabled(() => customerHistory(req.auth!.userId, input.data));
+}));
+
+opsAssistantsRouter.get('/ops/assistants/marketing', requireOperatorRole('SUPER_ADMIN'), staffOnly(req => {
+  const request = marketingPeriod.safeParse(req.query);
+  if (!request.success) throw new DraftError(400, 'Choose 7, 30 or 90 days.');
+  return whileEnabled(() => marketingReport(Number(request.data.days)));
+}));
+
+opsAssistantsRouter.get('/ops/assistants/demo-agenda', requireOperatorRole('SUPER_ADMIN'), staffOnly(req => {
+  const request = agendaPeriod.safeParse(req.query);
+  if (!request.success) throw new DraftError(400, 'Choose today or tomorrow.');
+  return whileEnabled(() => demoAgenda(request.data.day));
+}));
+
+// Only generic concepts are accepted. A plan selects a read-only view and
+// cannot execute an agent command, open a record, or approve a draft.
+opsAssistantsRouter.post('/ops/assistants/report-plan', requireOperatorRole('SUPER_ADMIN'), staffOnly(req => {
+  const input = reportRequest.safeParse(req.body);
+  if (!input.success) throw new DraftError(400, 'Choose valid report concepts.');
+  return whileEnabled(async () => ({ plan: await classifyReport(input.data) }));
+}));
+
+opsAssistantsRouter.post('/ops/assistants/test-model', requireOperatorRole('SALES'), staffOnly(req => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length) throw new DraftError(400, 'The sample takes no input.');
+  return whileEnabled(testCentralModel);
 }));
 
 opsAssistantsRouter.get('/ops/assistants/agents', requireOperatorRole('SUPER_ADMIN'), staffOnly(() => agentDirectory()));

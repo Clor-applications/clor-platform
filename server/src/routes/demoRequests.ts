@@ -1,3 +1,6 @@
+import { istDate, addDays } from '../utils/istDate.js';
+import { lockAssistants } from '../services/aiWorkspace/agentPolicy.js';
+import { salesContext } from '../services/aiWorkspace/replyContext.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
 import { appAccess } from '../services/subscriptions.js';
 import { isDisplayCode } from '../services/displayCodes.js';
@@ -721,6 +724,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requi
 
 const statusBody = z
   .object({
+    assistantRevision: z.string().datetime().optional(),
     status: z.enum(SETTABLE).optional(),
     note: z.string().trim().max(1000).optional().nullable(),
     /** A CLOR staff member's userId, or null for nobody. */
@@ -756,6 +760,23 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     if (b.reviewedAt ? Date.parse(b.reviewedAt) !== r.updatedAt.getTime()
       : b.appointment !== undefined || (handingOff && r.assignedToUserId) || (r.demoAt && b.status !== undefined)) return stale();
     const booking = typeof b.appointment === 'object' ? b.appointment : null;
+    // A manager confirmation reserves a new demo only. Keep the regular
+    // staff editor independent of assistant permissions and pause state.
+    if (b.assistantRevision) {
+      if (res.locals.operatorRole !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Owner access required.' });
+      if (!booking || !host || !b.reviewedAt || b.note !== undefined || b.status !== undefined)
+        return res.status(400).json({ error: 'Review the demo time and host.' });
+      // The checked option on the review screen reserves one callback date
+      // together with the slot. Existing callbacks must be edited separately.
+      if (b.followUpAt !== undefined) {
+        const end = new Date(+booking.at + booking.minutes * 60000);
+        const due = new Date(addDays(istDate(end), 1) + 'T00:00:00+05:30');
+        if (r.followUpAt || !b.followUpAt || +b.followUpAt !== +due)
+          return res.status(400).json({ error: 'Check the next-day follow-up before booking.' });
+      }
+      if (r.demoAt || r.accountId || r.quoteId || !OPEN_STATUSES.includes(r.status) ||
+          (r.assignedToUserId && r.assignedToUserId !== req.auth!.userId) || !salesContext(r)) return stale();
+    }
     if (b.appointment === 'done' && b.status === 'NOT_A_FIT')
       return res.status(400).json({ error: 'Choose one outcome for this appointment.' });
     const completed = b.appointment === 'done' || (b.status === 'DEMO_DONE' && r.status !== 'DEMO_DONE' && Boolean(r.demoAt));
@@ -770,6 +791,7 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     const followUpAt = status === 'NOT_A_FIT' ? null : b.followUpAt === undefined ? r.followUpAt : b.followUpAt;
     const moved = status !== r.status;
     const result = await platformPrisma.$transaction(async (tx) => {
+      if (b.assistantRevision && (await lockAssistants(tx))?.updatedAt.toISOString() !== b.assistantRevision) return 'stale';
       const newCall = followUpAt && followUpAt.getTime() !== r.followUpAt?.getTime();
       if (host && (handingOff || booking || newCall)) {
         if (!await lockDemoHost(tx, host)) return 'staff';
@@ -804,7 +826,8 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     if (handingOff) await audit(req, 'DEMO_REQUEST_ASSIGNED', {}, { demoRequestId: id, from: r.assignedToUserId, to: row.assignedToUserId, hostName: withName.assignedToName });
     if (row.followUpAt?.getTime() !== r.followUpAt?.getTime()) await audit(req, 'DEMO_REQUEST_FOLLOW_UP', {}, { demoRequestId: id, at: row.followUpAt });
     if (demoAt?.getTime() !== r.demoAt?.getTime() || demoMinutes !== r.demoMinutes)
-      await audit(req, 'DEMO_APPOINTMENT', {}, { demoRequestId: id, previous: r.demoAt, at: demoAt, minutes: demoMinutes, completed, host });
+      await audit(req, 'DEMO_APPOINTMENT', {}, { demoRequestId: id, previous: r.demoAt, at: demoAt, minutes: demoMinutes, completed, host,
+        ...(b.assistantRevision && { source: 'ai-manager' }) });
     res.json({ request: shape(withName) });
   }),
 );

@@ -1,0 +1,22 @@
+[Unit]
+Description=CLOR Ops private inference
+Wants=network-online.target
+After=network-online.target ollama.service
+
+[Service]
+User=clor-inference
+Group=clor-inference
+EnvironmentFile=/etc/clor-inference/worker.env
+Environment=OPS_AI_TLS_DIR=/etc/clor-inference/tls
+ExecStart=/usr/bin/node /opt/clor-inference/ops-inference.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

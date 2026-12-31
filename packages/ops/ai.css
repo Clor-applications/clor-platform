@@ -185,3 +185,52 @@
   .ai-prompts svg { display: none; }
   .ops-agent-builder .ui-input { font-size: 16px; }
 }
+
+/* Browser-only Sales diagnostics */
+.ai-diagnostics { margin-top: 8px; }
+.ai-diagnostics summary svg { display: inline; margin-right: 8px; vertical-align: text-bottom; color: var(--ai-accent); }
+.ai-diagnostics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 14px;
+  padding: 16px;
+  background: var(--ai-soft);
+  border-radius: 10px;
+}
+.ai-diagnostics-grid dt { color: var(--ai-muted); font-size: 13px; }
+.ai-diagnostics-grid dd { font-weight: 600; margin-top: 3px; }
+.ai-test-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ai-test-row p { flex: 1 1 230px; }
+.ai-diagnostics [role="status"]:not(:empty) { margin-top: 12px; }
+
+.ai-manager-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  border-top: var(--ai-line);
+  padding: 16px 0 4px;
+}
+.ai-manager-work h3 { font-weight: 650; font-size: 16px; }
+.ai-manager-work button[aria-pressed="true"] { color: var(--ai-accent); background: var(--ai-soft); }
+.ai-work-fields, .ai-work-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 12px;
+}
+.ai-work-fields label { display: grid; gap: 5px; font-weight: 500; min-width: 0; }
+.ai-work-fields :is(select, input) { width: 100%; min-width: 0; font-weight: 400; }
+.ai-campaign-copy, .ai-work-totals > div { background: var(--ai-soft); border-radius: 10px; padding: 14px; }
+.ai-campaign-copy { line-height: 1.65; overflow-wrap: anywhere; }
+.ai-work-totals strong { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.ai-source-report { min-width: 0; overflow-x: auto; }
+.ai-source-report table { width: 100%; font-variant-numeric: tabular-nums; }
+.ai-source-report :is(th, td) { padding: 9px 6px; border-bottom: var(--ai-line); text-align: right; }
+.ai-source-report :is(th, td):first-child { min-width: 112px; text-align: left; overflow-wrap: anywhere; }
+.ai-source-report :is(th, td):not(:first-child) { white-space: nowrap; }
+@container ai (max-width: 480px) {
+  .ai-source-report :is(th, td) { padding-inline: 4px; font-size: 12px; }
+}
+
+.ai-customer-history { padding: 12px 14px; border-radius: 10px; background: var(--ai-soft); }
+.ai-customer-history li + li { border-top: var(--ai-line); }

@@ -65,3 +65,21 @@ it('compares actual visible counts and keeps ties', () => {
   expect(largestQueue([{ key: 'support', count: 2 }, { key: 'finance', count: 2 }, { key: 'trial' }])).toBe('Urgent tickets, Finance · 2 open each');
   expect(largestQueue([{ key: 'support', count: 0 }, { key: 'trial', count: null }])).toBe('');
 });
+
+it('keeps prior scope in the browser, handles server outages and rejects unsafe report plans', async () => {
+  const model = browserModel(null);
+  const classify = vi.fn().mockResolvedValueOnce({ plan: { queue: 'all', view: 'largest' } })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ plan: { queue: 'sales', view: 'current', action: 'send' } });
+  expect(await planReport('Where is the heaviest workload?', ['sales', 'support'], classify)).toEqual({
+    queues: ['sales', 'support'], view: 'largest', source: 'Server AI', compare: false,
+  });
+  expect(classify).toHaveBeenCalledWith(['volume', 'workload']);
+  expect(await planReport('Cash yet to collect', [], classify)).toMatchObject({ queues: ['finance'], source: 'Local match' });
+  expect(await planReport('Where is the heaviest workload?', [], classify)).toHaveProperty('error');
+  for (const text of ['send cash owed', 'cash owed to me@example.com', 'password for cash owed', 'What is the weather?']) {
+    expect(await planReport(text, [], classify)).toHaveProperty('error');
+  }
+  expect(classify).toHaveBeenCalledTimes(3);
+  expect(model.availability).not.toHaveBeenCalled();
+});

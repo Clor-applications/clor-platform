@@ -58,9 +58,14 @@ it('checks the exact sales draft before copying and requires a separate follow-u
   expect(api.opsPreviewDraft).toHaveBeenCalledWith({ kind: 'sales', id: lead.id, updatedAt: at });
   expect(screen.getByText('Plan follow-up')).toBeDisabled();
   expect(copy).not.toHaveBeenCalled();
+  expect(screen.queryByText('Open approved draft in email')).toBeNull();
   click('Approve and copy');
   await screen.findByText(/Copied for editing/);
   expect(copy).toHaveBeenCalledWith('What time suits you?');
+  expect(screen.getByRole('link', { name: 'Open approved draft in email' })).toHaveAttribute('href',
+    'mailto:?subject=Your%20CLOR%20enquiry&body=What%20time%20suits%20you%3F');
+  click('Dismiss email draft');
+  expect(screen.queryByText('Open approved draft in email')).toBeNull();
   expect(api.opsSetDemoStatus).not.toHaveBeenCalled();
   click('Plan follow-up');
   fireEvent.change(screen.getByLabelText('Follow-up day (IST)'), { target: { value: '2035-03-02' } });

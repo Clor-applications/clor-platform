@@ -9,7 +9,7 @@ const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const warnings = {
   budget: 'Today’s estimated cost reached the daily budget. Review the model usage below.',
   incomplete: 'Some calls have no estimate. Check the rate and the model’s token reporting.',
-  fallback: 'At least three model attempts failed or returned unusable wording in the last hour. Check the local model service.',
+  fallback: 'At least three model attempts failed or returned unusable wording in the last hour. Check the model service.',
   brief: 'The morning briefing is overdue. Check the morning job in System health.',
 };
 const label = { sales: 'Sales', finance: 'Finance', support: 'Support', founder: 'Founder' };
@@ -74,7 +74,7 @@ function CostSettings({ settings, onSaved }) {
   }
   return <Panel title="Cost settings">
     <form className="grid gap-3" onSubmit={save}>
-      <p className="ws-card-blurb">Use your own local running cost for 1,000 combined input and output tokens. Rates apply to future attempts only. A blank rate leaves cost unknown.</p>
+      <p className="ws-card-blurb">Use your running cost for 1,000 combined input and output tokens. Rates apply to future attempts only. A blank rate leaves cost unknown.</p>
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="grid gap-1">Rate per 1,000 tokens (₹)
           <input className="ui-input" inputMode="decimal" value={rate} disabled={busy} placeholder="Not set" onChange={e => setRate(e.target.value)} />
@@ -136,8 +136,8 @@ function Report({ data, onSaved }) {
         })} />
       <p className="ws-item-sub">Reviews follow the draft’s creation date. Chosen means selected for editing in Support or approved for copying in Sales and Finance. Delivery is unverified. No decision includes expired drafts.</p>
     </Panel>
-    <Panel title="Local model performance">
-      <p className="ws-card-blurb">{data.modelConfigured ? 'Local model configured.' : 'Local model currently off.'} Only live model requests count. Saved wording and templates are excluded.</p>
+    <Panel title="Server model performance">
+      <p className="ws-card-blurb">{data.centralEnabled ? 'Server AI configured.' : data.modelConfigured ? 'Local model configured.' : 'Server inference is off.'} Only live model requests count. Manager queries count under Founder. Samples and saved wording are excluded.</p>
       {model.length ? <ReportTable name="Model results by assistant" columns={['Assistant', 'Attempts', 'Usable', 'Rejected', 'Failed', 'Mean time', 'Tokens', 'Estimate']}
         rows={['founder', 'sales', 'finance'].map(agent => {
           const rows = model.filter(r => r.agent === agent);
@@ -145,7 +145,7 @@ function Report({ data, onSaved }) {
           return [label[agent], n, sum(rows, 'accepted'), sum(rows, 'rejected'), sum(rows, 'failed'),
             n ? count(Math.round(sum(rows, 'durationMs') / n)) + ' ms' : '—', count(sum(rows, 'tokens')), estimate(rows)];
         })} /> : <p className="ws-item-sub">No recorded model attempts for this period.</p>}
-      <p className="ws-item-sub">Rejected wording and failed calls use templates. Estimates cover measured local text generation only, excluding audio and hosting charges.</p>
+      <p className="ws-item-sub">Rejected or failed calls use saved wording, templates or local matching. Estimates exclude audio and hosting charges.</p>
     </Panel>
     <CostSettings key={settings.revision || 'unset'} settings={settings} onSaved={onSaved} />
     {daily.length > 1 && <Panel title="Daily activity · IST">

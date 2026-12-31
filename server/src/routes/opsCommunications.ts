@@ -36,6 +36,13 @@ const message = z.object({
   timestamp: z.string().regex(/^\d{10}$/), text: z.object({ body: z.string().trim().min(1).max(4096) }),
 });
 
+// Evidence of a signed text accepted on this configuration, not a link
+// between a WhatsApp sender and a customer. No text or phone digits stored.
+const receipt = 'ops.whatsapp.lastInbound';
+function binding(options: NonNullable<ReturnType<typeof whatsappConfig>>, revision: Date | null) {
+  return createHmac('sha256', options.secret).update('ops-inbox:' + options.phone + ':' + revision?.toISOString()).digest('hex');
+}
+
 export async function whatsappWebhook(req: Request, res: Response) {
   const options = whatsappConfig();
   const signature = req.get('x-hub-signature-256') || '';
@@ -46,7 +53,8 @@ export async function whatsappWebhook(req: Request, res: Response) {
   try { raw = JSON.parse(req.body.toString('utf8')); } catch { return res.sendStatus(400); }
   const payload = envelope.safeParse(raw);
   if (!payload.success) return res.sendStatus(400);
-  if (!(await switchState('opsWhatsApp')).open) return res.sendStatus(503);
+  const channel = await switchState('opsWhatsApp');
+  if (!channel.open) return res.sendStatus(503);
   const allowReply = await repliesEnabled();
   const rows: Prisma.OpsWhatsAppMessageCreateManyInput[] = [];
   for (const entry of payload.data.entry) for (const change of entry.changes) {
@@ -66,7 +74,12 @@ export async function whatsappWebhook(req: Request, res: Response) {
     }
   }
   if (rows.length) await outsideTenant('ops: receive verified CLOR WhatsApp texts', () =>
-    db.opsWhatsAppMessage.createMany({ data: rows, skipDuplicates: true }));
+    db.$transaction(async tx => {
+      const inserted = await tx.opsWhatsAppMessage.createMany({ data: rows, skipDuplicates: true });
+      if (!inserted.count) return;
+      const value = binding(options, channel.updatedAt);
+      await tx.platformSetting.upsert({ where: { key: receipt }, create: { key: receipt, value }, update: { value } });
+    }));
   res.sendStatus(200);
 }
 
@@ -84,11 +97,18 @@ function handle(load: (req: Request, operator: string) => Promise<unknown>) {
   };
 }
 
-opsCommunicationsRouter.get('/ops/communications/status', handle(async () => ({
-  repliesConfigured: Boolean(replyConfig()), replies: (await switchState('opsWhatsAppReplies')).open,
-  transcription: transcriptionConfigured(),
-  configured: Boolean(whatsappConfig()), calls: (await switchState('opsCalls')).open, whatsapp: (await switchState('opsWhatsApp')).open,
-})));
+opsCommunicationsRouter.get('/ops/communications/status', handle(async () => {
+  const options = whatsappConfig();
+  const [channel, replies, calls] = await Promise.all([
+    switchState('opsWhatsApp'), switchState('opsWhatsAppReplies'), switchState('opsCalls'),
+  ]);
+  const last = channel.open && options ? await outsideTenant('ops: check recent WhatsApp intake', () =>
+    db.platformSetting.findUnique({ where: { key: receipt }, select: { updatedAt: true, value: true } })) : null;
+  const lastInboundAt = last && options && last.value === binding(options, channel.updatedAt) &&
+    +last.updatedAt > Date.now() - retention ? last.updatedAt : null;
+  return { repliesConfigured: Boolean(replyConfig()), replies: replies.open, transcription: transcriptionConfigured(),
+    configured: Boolean(options), calls: calls.open, whatsapp: channel.open, lastInboundAt };
+}));
 
 opsCommunicationsRouter.get('/ops/communications/tickets/:ticketId/calls', handle(async req =>
   onTicket(String(req.params.ticketId), listCalls)));

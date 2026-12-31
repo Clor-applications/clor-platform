@@ -68,11 +68,19 @@ case "${1:-}" in
     ;;
   stage)
     IMAGE=${2:?image}; secrets; docker pull --quiet "$IMAGE"
+    # A normal readiness response can come from fallback wording. Rehearse
+    # the private worker with the candidate image and the live app's Compose
+    # mounts before starting the temporary HTTP server. No customer records.
+    stage_options=(-p 127.0.0.1:8081:8080)
+    if grep -q '^OPS_AI_INFERENCE_IP=.' secrets.env && ! grep -q '^OPS_AI_WORDING=.' secrets.env; then
+      API_IMAGE="$IMAGE" docker compose run --rm --no-deps -T app node dist/scripts/checkOpsWording.js --central
+      stage_options+=(--mount type=bind,src=/etc/clor-inference/client,dst=/run/clor-inference,readonly -e OPS_AI_TLS_DIR=/run/clor-inference)
+    fi
     docker rm -f clor-api-next >/dev/null 2>&1 || true
     # Two connections per database: it is here to prove it starts, not to serve.
     docker run -d --name clor-api-next --env-file api.env --env-file secrets.env \
       -e DB_POOL_MAIN=2 -e DB_POOL_PLATFORM=2 -e DB_POOL_PEOPLE=2 -e DB_POOL_PAYROLL=2 \
-      -p 127.0.0.1:8081:8080 "$IMAGE" >/dev/null
+      "${stage_options[@]}" "$IMAGE" >/dev/null
     if ready 8081 36; then echo "staged image is ready"; docker rm -f clor-api-next >/dev/null
     else docker logs --tail 60 clor-api-next >&2 || true; docker rm -f clor-api-next >/dev/null; echo "staged image did not become ready; the live one was not touched" >&2; exit 1; fi
     ;;

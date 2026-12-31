@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { findArticle, guides } from '../platform/clorKnowledge';
 import useRequest from '@ui/components/ui/useRequest';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
 import { confirmDialog } from '@ui/components/ui/notify';
@@ -14,7 +15,53 @@ const outcomes = {
   CANCELLED: 'Reply cancelled because the channel paused or the reply window closed.',
 };
 
-function Inbox() {
+export function WhatsAppDesk() {
+  const { data, error, reload } = useRequest(opsChannelStatus, []);
+  if (error) return <Err onRetry={reload}>{errorWords(error, 'check WhatsApp')}</Err>;
+  if (!data) return <Loading />;
+  if (!data.whatsapp) return <p>WhatsApp is off. Check the connection under Communications.</p>;
+  return <Inbox channel={data} />;
+}
+
+// Only reviewed public material can populate this editable draft. The
+// incoming message stays in this browser during matching.
+function ReplySuggestion({ text, insert, busy }) {
+  if (/\b(?:stop|unsubscribe|opt out|remove me|do not contact|don['’]?t contact)\b/i.test(text)) return null;
+  const article = findArticle(text);
+  if (!article) return null;
+  const question = guides[article.title]?.[0];
+  const draft = [article.text, 'https://clor.in' + article.path, question].filter(Boolean).join('\n\n');
+  return <div className="grid gap-1">
+    <p className="ws-item-sub">Suggested topic · {article.title}</p>
+    <button type="button" disabled={busy} className={quiet + ' justify-self-start'} onClick={() => insert(draft)}>
+      Use public answer
+    </button>
+  </div>;
+}
+
+function WhatsAppActivity({ channel }) {
+  const [current, setCurrent] = useState(channel);
+  const [checking, setChecking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function check() {
+    setChecking(true);
+    setFailed(false);
+    try { setCurrent(await opsChannelStatus()); }
+    catch { setFailed(true); }
+    finally { setChecking(false); }
+  }
+  return <div className="flex items-center flex-wrap gap-2">
+    <p className="ws-item-sub" role="status">
+      {checking ? 'Checking intake…' : failed ? 'Could not verify intake.' :
+        !current.configured || !current.whatsapp ? 'WhatsApp intake is unavailable. Check Communications.' :
+        current.lastInboundAt ? 'Last signed text received · ' + when(current.lastInboundAt) + ' IST' :
+        'No new signed text recorded for this setup in the last 30 days.'}
+    </p>
+    <button type="button" className={quiet} disabled={checking} onClick={check}>Check intake</button>
+  </div>;
+}
+
+function Inbox({ channel }) {
   const { data, loading, refreshing, reload, error } = useRequest(opsInbox, []);
   const [active, setActive] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -53,6 +100,7 @@ function Inbox() {
   }
   return <Panel title="WhatsApp inbox" action={<button type="button" className={quiet} disabled={busy || refreshing} onClick={() => { setActive(null); reload(); }}>Refresh inbox</button>}>
     <div className="grid gap-3">
+      <WhatsAppActivity channel={channel} />
       <p className="ws-item-sub">Oldest 30 incoming texts shown · Contact details are partially masked. Opening a message is logged.</p>
       {loading && <Loading />}
       <Err>{problem || (error && errorWords(error, 'load the inbox'))}</Err>
@@ -68,6 +116,7 @@ function Inbox() {
           <p className="whitespace-pre-wrap break-words">{active.text}</p>
           {active.replyStatus && <p role="status" className="ws-card-blurb">{outcomes[active.replyStatus]}</p>}
           {active.replyUntil && !active.replyStatus && <div className="grid gap-2">
+            {!draft && <ReplySuggestion text={active.text} insert={setDraft} busy={busy} />}
             <label className="grid gap-1">Reply to sender ending in {row.senderHint}
               <textarea className="ui-input" rows={3} maxLength={1000} disabled={busy} value={draft} onChange={e => setDraft(e.target.value)} />
             </label>
@@ -120,6 +169,6 @@ export function Communications({ owner, onSaved }) {
         <p className="ws-item-sub">Recordings and messages expire after 30 days. Only Ops owners can switch channels on or off.</p>
       </div>
     </Panel>
-    {data.whatsapp && !refreshing && !saving && <Inbox />}
+    {data.whatsapp && !refreshing && !saving && <Inbox channel={data} />}
   </>;
 }

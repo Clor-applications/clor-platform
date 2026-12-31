@@ -6,7 +6,7 @@ import { Reference } from './Knowledge';
 import { AgentFollowUps } from './AgentFollowUps';
 import { AgentIcon, AiHeader } from './AiLayout';
 import { Panel } from '../../apps/admin/src/screens/wsKit';
-import { opsAgents, opsAgentReport, opsSaveAgent } from './api';
+import { opsAgents, opsAgentReport, opsReportPlan, opsSaveAgent } from './api';
 import { Err, Loading, errorWords, when } from './kit';
 import { EnquiryDesk } from './Enquiries';
 import { FinanceDesk } from './OpsAssistants';
@@ -230,7 +230,7 @@ function AgentChat({ team, agent, go, me, reload, refreshing }) {
   const enabled = team.enabled && agent.schedule !== 'paused';
   async function ask(text) {
     if (!enabled || busy) return;
-    const next = planReport(text, reply?.rows?.map(row => row.check));
+    const next = planReport(text, reply?.rows?.map(row => row.check), team.centralEnabled && opsReportPlan);
     setReply(null);
     setProblem('');
     try {

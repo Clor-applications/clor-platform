@@ -2,12 +2,12 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AiWorkspace } from './AiWorkspace';
-import { opsAssistantPricing, opsAgents, opsAgentReport, opsAssignChecks, opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsSwitches } from './api';
+import { opsAssistantPricing, opsAgents, opsAgentReport, opsAssignChecks, opsAssignments, opsAssignmentCommand, opsAssistants, opsPreviewDraft, opsReportPlan, opsSwitches } from './api';
 import { interpretRequest } from './teamRequest';
 
 vi.mock('./api', () => ({
   opsAssistantPricing: vi.fn().mockResolvedValue({ plans: [] }), opsAgents: vi.fn(), opsAgentReport: vi.fn(), opsAssignChecks: vi.fn(),
-  opsAssignments: vi.fn(), opsAssignmentCommand: vi.fn(), opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsSwitches: vi.fn(),
+  opsAssignments: vi.fn(), opsAssignmentCommand: vi.fn(), opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsReportPlan: vi.fn(), opsSwitches: vi.fn(),
   opsAiHealth: vi.fn().mockResolvedValue(null), opsDraftActivity: vi.fn().mockResolvedValue(null),
 }));
 
@@ -367,3 +367,19 @@ it.each(['What is our refund policy for Payroll?', 'What is the retention policy
   'keeps unsupported policy questions out of reports and actions for %s', words => {
     expect(interpretRequest(words)).toEqual({ error: expect.stringMatching(/No verified policy/) });
   });
+
+it('routes only generic concepts through server AI and leaves actions untouched', async () => {
+  opsAssistants.mockResolvedValue({ ...dashboard, centralEnabled: true });
+  opsReportPlan.mockResolvedValue({ plan: { queue: 'finance', view: 'current' } });
+  render(<AiWorkspace me={{ role: 'SUPER_ADMIN' }} go={go} />);
+  await screen.findByLabelText('Ask your AI manager');
+  ask('Is there cash owed by Private Company?');
+  await screen.findByRole('region', { name: 'Manager report' });
+  expect(report().getByText('Server AI')).toBeVisible();
+  expect(opsReportPlan).toHaveBeenCalledWith(['cash', 'owed']);
+  expect(report().getByText(/Start with Finance/)).toBeVisible();
+  ask('Send reminders for cash owed');
+  expect(opsReportPlan).toHaveBeenCalledOnce();
+  expect(opsAssignmentCommand).not.toHaveBeenCalled();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+});

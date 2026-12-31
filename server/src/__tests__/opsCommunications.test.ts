@@ -14,7 +14,7 @@ const hook = '/api/ops-whatsapp/webhook';
 afterAll(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  await db.platformSetting.deleteMany({ where: { key: { in: ['switch.opsCalls', 'switch.opsWhatsApp', 'switch.opsWhatsAppReplies'] } } });
+  await db.platformSetting.deleteMany({ where: { key: { in: ['switch.opsCalls', 'switch.opsWhatsApp', 'switch.opsWhatsAppReplies', 'ops.whatsapp.lastInbound'] } } });
   await new Promise(done => app.close(done));
 });
 
@@ -96,10 +96,21 @@ it('checks raw signatures and business number, deduplicates deliveries and erase
   await post(body, body + ' ').expect(403);
   await post(body).expect(503);
   await request(app).put('/api/ops/switches/opsWhatsApp').set(owner.h).send({ open: true }).expect(200);
+  const status = () => request(app).get(base + '/status').set(support.h).expect(200);
+  await request(app).get(base + '/status').set(billing.h).expect(403);
   await post(event('20000')).expect(200);
+  expect((await status()).body.lastInboundAt).toBeNull();
   expect(await db.opsWhatsAppMessage.count()).toBe(0);
   await post(body).expect(200);
+  const observation = await status();
+  expect(observation.body.lastInboundAt).toBeTruthy();
+  expect(observation.headers['cache-control']).toContain('no-store');
+  expect(observation.text).not.toMatch(/Help|919999999888|example.org|test-signing|wamid/);
   await post(body).expect(200);
+  expect((await status()).body.lastInboundAt).toBe(observation.body.lastInboundAt);
+  vi.stubEnv('OPS_WHATSAPP_PHONE_ID', '20000');
+  expect((await status()).body.lastInboundAt).toBeNull();
+  vi.stubEnv('OPS_WHATSAPP_PHONE_ID', '10000');
   const inbox = base + '/whatsapp';
   await request(app).get(inbox).set(billing.h).expect(403);
   const list = await request(app).get(inbox).set(support.h).expect(200);
@@ -114,7 +125,12 @@ it('checks raw signatures and business number, deduplicates deliveries and erase
   await post(body).expect(200);
   expect((await db.opsWhatsAppMessage.findUniqueOrThrow({ where: { id } })).textEnc).toBe('');
   expect((await request(app).get(inbox).set(support.h)).body).toEqual([]);
+  expect((await status()).body.lastInboundAt).toBe(observation.body.lastInboundAt);
+  await request(app).put('/api/ops/switches/opsWhatsApp').set(owner.h).send({ open: false }).expect(200);
+  await request(app).put('/api/ops/switches/opsWhatsApp').set(owner.h).send({ open: true }).expect(200);
+  expect((await status()).body.lastInboundAt).toBeNull();
   await purgeCommunications(new Date(Date.now() + retention + 1));
+  expect(await db.platformSetting.findUnique({ where: { key: 'ops.whatsapp.lastInbound' } })).toBeNull();
   expect(await db.opsWhatsAppMessage.count()).toBe(0);
 }, 60000);
 
