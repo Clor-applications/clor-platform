@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-bc2ca13 - 2026-12-31
+
+API revision `aws:bc2ca13`. Previous release `rel-a03cd7f` (roll back there).
+
+- #819 Keep Books reminders and recurring invoices visible in Ops job health
+- #820 Draft staff Ops follow-ups from enquiry context and invoice history
+- #818 Release record: rel-a03cd7f
+
 ## rel-a03cd7f - 2026-12-31
 
 API revision `aws:a03cd7f`. Previous release `rel-6fc2dcf` (roll back there).
