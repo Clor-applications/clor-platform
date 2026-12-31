@@ -47,12 +47,12 @@ function usePart(fetch) {
   return { ...state, reload };
 }
 const getOverview = () => opsOverview();
-const getHome = () => opsHome();
 const getHealth = () => opsHealth();
 const getAudit = () => opsAudit({});
 
 export function Home({ go, has, me }) {
   const ov = usePart(getOverview);
+  const getHome = useCallback(() => opsHome(me), [me]);
   const today = usePart(getHome);
   const health = usePart(getHealth);
   const audit = usePart(getAudit);

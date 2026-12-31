@@ -1,4 +1,5 @@
 import { apiFetch } from '@platform/http';
+import { shareWhile } from '@ui/utils/shareWhile';
 import { deviceQuestion } from './draftModel';
 
 /* The operator console's calls (server: routes/ops.ts, routes/billing.ts). No company headers: an operator is outside every account. */
@@ -133,7 +134,10 @@ export const opsSearch = (q) => apiFetch(`/ops/search?q=${encodeURIComponent(q)}
 export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encodeURIComponent(id)}`, o);
 /* Home, the audit log and staff (server: routes/ops.ts). */
 export const opsWork = params => apiFetch(`/ops/my-work${q(params)}`, o);
-export const opsHome = () => apiFetch('/ops/home', o);
+const requestHome = () => apiFetch('/ops/home', o);
+// Home and the navigation mount together. Only share an unfinished request
+// from this exact staff check. A mutation or explicit retry always reads anew.
+export const opsHome = (staff) => staff ? shareWhile(staff, requestHome) : requestHome();
 export const opsMarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'POST', body: { key, kind } });
 export const opsUnmarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'DELETE', body: { key, kind } });
 /* The handover note for the next shift (round 55). */

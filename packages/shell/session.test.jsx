@@ -25,6 +25,12 @@ beforeEach(() => {
   featuresFor.mockReset().mockResolvedValue({ features: { people: true } });
 });
 describe('company selection across reloads', () => {
+  it('restores staff identity without reading the customer plan or features', async () => {
+    render(<SessionProvider companyAddress={false} staffOnly><Probe /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('company').textContent).toBe('first'));
+    expect(me).toHaveBeenCalledTimes(1);
+    expect(featuresFor).not.toHaveBeenCalled();
+  });
   it('loads initial app settings once per company and re-reads them after a change', async () => {
     render(<SessionProvider><Probe /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('company').textContent).toBe('first'));

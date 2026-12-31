@@ -284,7 +284,7 @@ function StaffWorkspace({ me, signOut }) {
   useEffect(() => {
     if (!me) return;
     let live = true;
-    opsHome()
+    opsHome(countsTick ? undefined : me)
       .then((h) => live && setCounts((c) => ({ ...c, tickets: h?.ticketsOpen || 0, demos: h?.newDemos || 0, alerts: h?.alertsOpen || 0, approvals: h?.approvalsWaiting || 0 })))
       .catch(() => {});
     opsMySupportGrants()
