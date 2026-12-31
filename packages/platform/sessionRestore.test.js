@@ -49,3 +49,10 @@ it('stops if membership rejects the newly restored session', async () => {
   expect(request.mock.calls.map(([url]) => url.split('/auth/')[1])).toEqual(['refresh', 'me']);
   expect(localStorage.getItem('token')).toBeNull();
 });
+
+it('restores a cookie before asking for Attendance routing on a company link', async () => {
+  request.mockResolvedValueOnce(reply({ token: 'new' })).mockResolvedValueOnce(reply({ orgs: [] }));
+  await me({ attendanceCode: '4831920657' });
+  expect(request.mock.calls.map(([url]) => url.split('/auth/')[1])).toEqual(['refresh', 'me?attendance=1&company=4831920657']);
+  expect(request.mock.calls[1][1].headers.Authorization).toBe('Bearer new');
+});

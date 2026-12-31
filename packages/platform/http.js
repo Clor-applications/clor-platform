@@ -259,7 +259,7 @@ export async function apiFetch(
   let token = skipAuth ? '' : getToken();
   // A new app host shares the refresh cookie but has no local bearer token.
   // /auth/me requires a bearer, so avoid a guaranteed 401 before restoring.
-  if (path === '/auth/me' && method === 'GET' && !skipAuth && !isRetry && !token && !new Headers(headers).has('authorization')) {
+  if (path.split('?')[0] === '/auth/me' && method === 'GET' && !skipAuth && !isRetry && !token && !new Headers(headers).has('authorization')) {
     token = await refreshSession();
     if (!token) throw endSession();
     isRetry = true;

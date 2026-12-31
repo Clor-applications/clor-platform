@@ -18,6 +18,7 @@ import {
 } from '@platform/auth';
 
 import { appFromHost } from '../platform/appHosts';
+import { attendanceDestination, attendanceEntry } from './attendanceEntry';
 import { isStartPath } from './startLink';
 import { chooseTenant, codeNames, lastUsedKey, orgCodeFromPath, tabChoiceKey, withOrgPath } from './orgUrl';
 import { isExplorePath } from './exploreLink';
@@ -303,8 +304,21 @@ export function SessionProvider({ children, companyAddress = true, staffOnly = f
     let cancelled = false;
     (async () => {
       try {
-        const data = await apiMe();
+        const attendanceCode = staffOnly || fromSso ? null : attendanceEntry(window.location);
+        const data = attendanceCode == null ? await apiMe() : await apiMe({ attendanceCode });
         if (cancelled) return;
+        const destination = attendanceDestination(window.location, attendanceCode, data);
+        if (destination) {
+          // Keep the tab preference that adopt() would normally record. A
+          // blocked navigation must not clear a valid login.
+          try { sessionStorage.setItem(tabChoiceKey(data.user.id), data.attendancePeopleOrgId); } catch { /* optional */ }
+          markExplore(false);
+          try {
+            window.location.replace(destination);
+            cancelled = true;
+            return;
+          } catch { /* use the regular shell routing below */ }
+        }
         const next = adopt(data);
         if (next && !data.twoFactorSetupRequired) initialApps(next);
       } catch {
@@ -319,7 +333,7 @@ export function SessionProvider({ children, companyAddress = true, staffOnly = f
     return () => {
       cancelled = true;
     };
-  }, [adopt, initialApps]);
+  }, [adopt, initialApps, staffOnly]);
 
   useEffect(() => {
     if (!twoFactorSetupRequired && tenant && tenant.subscriptions === null) initialApps(tenant);

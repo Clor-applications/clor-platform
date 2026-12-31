@@ -44,7 +44,8 @@ import { ProvisionError, SIGNUP_APPS, createAccountWithOwner, createCompany, sta
 import { trialOffer } from '../services/trialPlan.js';
 import { ACCOUNT_ADMINS, accountRoleOf } from '../services/accountMembership.js';
 import { QuotaBusyError } from '../services/quotaLock.js';
-import { acrossCompanies, outsideTenant } from '../utils/tenantScope.js';
+import { isFeatureEnabled } from '../services/features.js';
+import { acrossCompanies, outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { grantedCompanies } from '../services/supportGrants.js';
 import { operatorRole } from '../middleware/operator.js';
 import { closedForOutsider } from '../services/outsideAccess.js';
@@ -612,7 +613,25 @@ authRouter.get('/me', requireLiveAuth, async (req: Request, res: Response) => {
    */
   const supportOrgs = (await operatorRole(user.id)) ? await grantedCompanies(user.id) : [];
 
+  // Attendance only needs to know whether to forward this visit to People.
+  // Match an already admitted membership, never a raw account or branch from
+  // the URL. Unknown or ambiguous visits continue through normal app setup.
+  let attendancePeopleOrgId: string | undefined;
+  if (req.query.attendance === '1' && !twoFactorSetupRequired && !auth.explorePassId) {
+    const code = req.query.company;
+    const member = code === undefined
+      ? (orgMemberships.length === 1 && !supportOrgs.length ? orgMemberships[0] : undefined)
+      : orgMemberships.find(m => m.org.code && m.org.code === code);
+    if (member?.org.code && !member.org.archivedAt && branchMemberships.some(b => b.orgId === member.orgId)) {
+      const enabled = await runInTenant(member.orgId, () =>
+        isFeatureEnabled(member.accountId, member.orgId, 'people')
+      ).catch(() => false);
+      if (enabled) attendancePeopleOrgId = member.orgId;
+    }
+  }
+
   return res.json({
+    attendancePeopleOrgId,
     /*
      * GAP-011 (ADR-003): `user.accountId` is the person's HOME account — where
      * they signed up, what their token carries. It is kept for older clients
