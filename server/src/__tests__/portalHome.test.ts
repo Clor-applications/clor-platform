@@ -177,9 +177,11 @@ describe('the app home screen', () => {
     await reader(sn).push([`HH\t${day} 13:30:00\t0\t1`, `HH\t${day} 18:05:00\t1\t1`]).expect(200);
     const rec = await peoplePrisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId: p.id, date: day } } });
     expect(rec).toMatchObject({ status: 'PRESENT', lateMinutes: 0 });
-    const bal = (await me.get('/leave').expect(200)).body.types.find((t: any) => t.id === type.id);
+    /* This company uses calendar years. The last weekday can fall in the previous year. */
+    const leave = (await me.get(`/leave?year=${day.slice(0, 4)}`).expect(200)).body;
+    const bal = leave.types.find((t: any) => t.id === type.id);
     expect(bal.used).toBe(0.5);
-    expect((await me.get('/leave').expect(200)).body.requests[0].halfDay).toBe('FIRST');
+    expect(leave.requests.find((r: any) => r.id === req.id).halfDay).toBe('FIRST');
   });
 
   it('forgot password tells HR without saying whether the person exists; updates list decisions', async () => {
