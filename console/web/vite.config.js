@@ -15,10 +15,27 @@ import react from '@vitejs/plugin-react'
  */
 const root = fileURLToPath(new URL('.', import.meta.url))
 
+function sessionPreload() {
+  let localApi
+  return {
+    name: 'console-session-preload',
+    apply: 'build',
+    configResolved(config) {
+      localApi = !config.env.VITE_CONSOLE_API
+    },
+    // Match the first credentialed GET. The browser can reuse the response
+    // once without storing session data or changing the access checks.
+    transformIndexHtml() {
+      if (!localApi) return []
+      return [{ tag: 'link', attrs: { rel: 'preload', href: '/api/me', as: 'fetch', crossorigin: 'use-credentials' }, injectTo: 'head-prepend' }]
+    },
+  }
+}
+
 export default defineConfig({
   root,
   publicDir: fileURLToPath(new URL('./public', import.meta.url)),
-  plugins: [react(), releaseStamp('console')],
+  plugins: [react(), sessionPreload(), releaseStamp('console')],
   resolve: { alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) } },
   build: { outDir: fileURLToPath(new URL('../../dist-console', import.meta.url)), emptyOutDir: true },
   server: {
