@@ -12,25 +12,22 @@ import { registerJob } from '../jobRegistry.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 import { DraftError, todayIST } from './support.js';
 import { overdue, salesDue } from './brief.js';
-import { salesOpening } from './replyContext.js';
-import { currentWording, suggest } from './localModel.js';
+import { salesContext } from './replyContext.js';
+import { currentWording, questionTasks, suggest } from './localModel.js';
 
 type Input = { id: string; kind: 'sales' | 'finance'; updatedAt: string };
 export const changed = () => new DraftError(409, 'The record or settings changed. Refresh the workspace and check the source.');
-
-function salesTask(status: string) {
-  if (status === 'DEMO_DONE') return 'follow' as const;
-  return status === 'CONTACTED' ? 'contacted' as const : 'intro' as const;
-}
 
 // These are CLOR's internal leads and subscription invoices. Never read a
 // tenant's accounting or payroll records. Recheck the source on final review.
 export async function source(input: Input, now: Date) {
   const where = { id: input.id, updatedAt: new Date(input.updatedAt) };
   if (input.kind === 'sales') {
-    const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true, apps: true } });
+    const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true, apps: true, users: true, message: true, note: true } });
     if (!lead) throw changed();
-    return { opening: salesOpening(lead.status, lead.apps), accountId: null, task: salesTask(lead.status), invoice: null };
+    const context = salesContext(lead);
+    if (!context) throw new DraftError(409, 'Check the contact preference before following up.');
+    return { ...context, accountId: null, invoice: null };
   }
   const inv = await db.billingInvoice.findFirst({
     where: { ...where, ...overdue(now), remindersOff: false },
@@ -48,13 +45,13 @@ export async function source(input: Input, now: Date) {
     const gate = await reminderGate(inv.accountId, 'renewal:' + inv.renewalFor, now);
     if (gate) throw new DraftError(409, typeof gate === 'string' ? gate : 'Try again during the customer’s reminder hours.');
   }
-  return { accountId: inv.accountId, task: 'payment' as const, invoice: inv };
+  return { accountId: inv.accountId, task: inv.lastRemindedAt ? 'reminder' as const : 'payment' as const, invoice: inv };
 }
 
 const interval = 15 * 60_000;
 const key = 'ops.ai.team';
 const question = z.object({
-  task: z.enum(['intro', 'contacted', 'follow', 'payment']),
+  task: z.enum(questionTasks),
   text: z.string().max(150), source: z.enum(['template', 'local-model', 'reviewed-model']),
 });
 const workItem = z.object({

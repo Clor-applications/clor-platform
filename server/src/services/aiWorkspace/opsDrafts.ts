@@ -8,7 +8,7 @@ import { DraftError, todayIST } from './support.js';
 import { founderBrief } from './brief.js';
 import { liveChecks } from './enquiryChecks.js';
 import { orderedSales } from './salesRouting.js';
-import { localModel, suggest, wordingSource } from './localModel.js';
+import { deviceGuide, localModel, suggest, validWording, wordingSource } from './localModel.js';
 
 const MAX_PER_DAY = 30;
 const created = 'OPS_ASSISTANT_PREVIEW';
@@ -16,6 +16,7 @@ const kind = z.enum(['sales', 'finance']);
 export const draftRequest = z.object({
   kind, id: z.string().min(1).max(100), updatedAt: z.string().datetime(),
 }).strict();
+export const previewRequest = draftRequest.extend({ deviceQuestion: z.string().max(147).optional() });
 export const reviewRequest = z.object({
   decision: z.enum(['COPY', 'DISCARD']), text: z.string().min(1).max(1000),
 }).strict();
@@ -69,14 +70,27 @@ async function lockVersion(tx: PlatformDb, input: Input, revision: string) {
   if (!row || +row.updatedAt !== Date.parse(input.updatedAt)) throw changed();
 }
 
-export async function preview(operator: string, input: Input) {
+// Check the same role, step-up, switch, opt-outs and version for both calls.
+// The device only sees a generic writing brief, never the underlying record.
+export async function draftGuide(input: Input) {
+  const revision = await requireEnabled();
+  const { task } = await source(input, new Date());
+  if (await requireEnabled() !== revision) throw changed();
+  return { guide: deviceGuide(task) };
+}
+
+export async function preview(operator: string, input: Input, deviceQuestion?: string) {
   const revision = await requireEnabled();
   const item = await source(input, new Date());
   const { task } = item;
-  const question = await preparedQuestion(input, revision, task) ?? await suggest(task);
+  // Treat browser output as untrusted, even if the device claims to have run a model.
+  const question = deviceQuestion && deviceGuide(task) && validWording(task, deviceQuestion)
+    ? { text: deviceQuestion, source: 'on-device' }
+    : await preparedQuestion(input, revision, task) ?? await suggest(task);
   const inv = item.invoice;
   const amount = inv && (inv.total / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
-  const line = inv ? 'Our records show invoice ' + inv.number + ' for ' + amount + ', due on ' + istDate(inv.dueDate!) + ', as unpaid.'
+  const invoiceLabel = inv?.renewalFor ? 'renewal invoice ' : 'invoice ';
+  const line = inv ? 'Our records show ' + invoiceLabel + inv.number + ' for ' + amount + ', due on ' + istDate(inv.dueDate!) + ', as unpaid.'
     : item.opening;
   const text = ['Hello,', line + ' ' + question.text + (inv ? ' If you have already paid, please disregard this reminder.' : ''), 'CLOR team'].join('\n\n');
   // Keep the exact preview bound to this operator without persisting its text.

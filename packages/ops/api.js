@@ -1,4 +1,5 @@
 import { apiFetch } from '@platform/http';
+import { deviceQuestion } from './draftModel';
 
 /* The operator console's calls (server: routes/ops.ts, routes/billing.ts). No company headers: an operator is outside every account. */
 const o = { skipWarehouseHeader: true, skipTenantHeaders: true };
@@ -264,7 +265,12 @@ export const opsAiUsage = days => apiFetch('/ops/assistants/usage' + q({ days })
 export const opsAiHealth = () => apiFetch('/ops/assistants/health', o);
 export const opsAiCosts = body => apiFetch('/ops/assistants/costs', { ...o, method: 'PUT', body });
 export const opsAssistants = () => apiFetch('/ops/assistants', o);
-export const opsPreviewDraft = body => apiFetch('/ops/assistants/preview', { ...o, method: 'POST', body });
+export async function opsPreviewDraft(body) {
+  const question = await deviceQuestion(() => apiFetch('/ops/assistants/draft-guide', { ...o, method: 'POST', body }));
+  return apiFetch('/ops/assistants/preview', {
+    ...o, method: 'POST', body: question ? { ...body, deviceQuestion: question } : body,
+  });
+}
 export const opsReviewDraft = (id, body) => apiFetch('/ops/assistants/' + enc(id) + '/review', { ...o, method: 'POST', body });
 export const opsDraftSettings = (accountId, orgId, body) =>
   apiFetch('/ops/accounts/' + enc(accountId) + '/companies/' + enc(orgId) + '/support-drafts', body ? { ...o, method: 'PUT', body } : o);

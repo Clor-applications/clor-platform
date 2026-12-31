@@ -13,7 +13,7 @@ import { assignmentCommand, assignmentReport, runAssignmentCommand } from '../se
 import { costsRequest, saveCosts } from '../services/aiWorkspace/meter.js';
 import { lastCheck, period, usageReport } from '../services/aiWorkspace/monitor.js';
 import { DraftError } from '../services/aiWorkspace/support.js';
-import { dashboard, draftRequest, preview, requireEnabled, review, reviewRequest } from '../services/aiWorkspace/opsDrafts.js';
+import { dashboard, draftGuide, preview, previewRequest, requireEnabled, review, reviewRequest } from '../services/aiWorkspace/opsDrafts.js';
 
 export const opsAssistantsRouter = Router();
 opsAssistantsRouter.use('/ops/assistants', requireAuth, requireOperator);
@@ -98,15 +98,20 @@ opsAssistantsRouter.put('/ops/assistants/costs', requireOperatorRole(), requireO
 opsAssistantsRouter.get('/ops/assistants', requireOperatorRole('SALES', 'BILLING'),
   staffOnly((req, role) => dashboard(req.auth!.userId, role)));
 
-opsAssistantsRouter.post('/ops/assistants/preview', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp,
-  staffOnly(async (req, role) => {
-    const input = draftRequest.safeParse(req.body);
-    if (!input.success) throw new DraftError(400, 'Choose a record from the current list.');
-    if (role !== 'SUPER_ADMIN' && role !== (input.data.kind === 'sales' ? 'SALES' : 'BILLING')) {
+function draftHandler(guide: boolean) {
+  return staffOnly(async (req, role) => {
+    const parsed = previewRequest.safeParse(req.body);
+    if (!parsed.success) throw new DraftError(400, 'Choose a record from the current list.');
+    const { kind, id, updatedAt, deviceQuestion } = parsed.data;
+    if (role !== 'SUPER_ADMIN' && role !== (kind === 'sales' ? 'SALES' : 'BILLING')) {
       throw new DraftError(403, 'Your role does not allow this draft.');
     }
-    return preview(req.auth!.userId, input.data);
-  }));
+    const record = { kind, id, updatedAt };
+    return guide ? draftGuide(record) : preview(req.auth!.userId, record, deviceQuestion);
+  });
+}
+opsAssistantsRouter.post('/ops/assistants/draft-guide', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, draftHandler(true));
+opsAssistantsRouter.post('/ops/assistants/preview', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, draftHandler(false));
 
 opsAssistantsRouter.post('/ops/assistants/:id/review', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp,
   staffOnly(async (req, role) => {

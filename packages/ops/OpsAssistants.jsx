@@ -20,7 +20,8 @@ const checks = [
   ['leads', 'Sales follow-ups', 'demos'],
   ['invoices', 'Overdue invoices', 'invoices'],
 ];
-const provider = source => source === 'reviewed-model' ? 'Saved AI wording'
+const provider = source => source === 'on-device' ? 'On-device AI'
+  : source === 'reviewed-model' ? 'Saved AI wording'
   : source === 'local-model' ? 'Local model' : 'Template';
 
 const outcomes = { paid: 'Renewals paid', active: 'Trials converted', setup: 'Companies set up', returned: 'Customers returned' };
@@ -279,7 +280,7 @@ export function DraftReview({ data, refreshing, reload, children }) {
   const panel = data.limit == null && !busy && !pending && !problem && !notice && !manual ? null : (
     <Panel title="Draft review" action={<button type="button" className={quiet} disabled={busy || refreshing || Boolean(pending)} onClick={reload}>Refresh</button>}>
       <div ref={reviewArea} tabIndex={-1} role="group" aria-label="Preview and approval" className="grid gap-2">
-        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {provider(data.wordingSource ?? (data.modelConfigured ? 'local-model' : 'template'))}</p>}
+        {data.limit != null && <p className="ws-item-sub">{data.used} of {data.limit} previews today · {provider(pending?.source ?? data.wordingSource ?? (data.modelConfigured ? 'local-model' : 'template'))}</p>}
         {data.sales && <p className="ws-item-sub">{data.prices ? 'Price book v' + data.prices + ' is published. Review quotes in Sales.' : 'No published price book. Drafts omit prices.'}</p>}
         {problem && <Err>{problem}</Err>}
         {notice && <p role="status">{notice}</p>}
