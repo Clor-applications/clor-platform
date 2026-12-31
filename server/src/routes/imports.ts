@@ -426,6 +426,8 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
     // One bad line must never make an invoice reach the ledger at a lower total.
     const existing = await prisma.invoice.findMany({
       where: { accountId, orgId, number: { in: groups.map(group => group.key) } },
+      // Invoice numbers are unique per organisation, so each group matches at most once.
+      take: groups.length,
       select: { number: true },
     });
     const numbers = new Set(existing.map(invoice => invoice.number));
