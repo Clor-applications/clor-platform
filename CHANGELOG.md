@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-a03cd7f - 2026-12-31
+
+API revision `aws:a03cd7f`. Previous release `rel-6fc2dcf` (roll back there).
+
+- #817 Keep the started-leave test inside one leave year and require approval
+- #816 Keep Books as the destination after shared password recovery
+- #815 Connect Books reminders to company automation settings
+- #814 Use saved AI wording for staff Ops priorities and draft replies
+
 ## rel-db40627 - 2026-12-30
 
 API revision `aws:db40627`. Previous release `rel-8905779` (roll back there).
