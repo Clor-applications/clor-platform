@@ -572,3 +572,21 @@
 @media (max-width: 760px) {
   .ws-integrations-page :is(.ws-actions, .ws-loaderror) .ws-btn { min-height: 44px !important; }
 }
+
+/* Stretch the existing Open button across the card. Keep one focus stop and
+   leave plan and subscription changes on their explicit controls. */
+.ws-apps-page .ws-product-card[data-launchable] { position: relative; }
+.ws-apps-page .ws-product-card[data-launchable] .ws-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 10px;
+}
+.ws-apps-page .ws-product-card[data-launchable] .ws-row-link:hover::after {
+  box-shadow: inset 0 0 0 2px rgb(var(--link) / 0.45);
+}
+.ws-apps-page .ws-product-card[data-launchable] .ws-row-link:focus-visible::after {
+  outline: 2px solid rgb(var(--link));
+  outline-offset: -2px;
+}
