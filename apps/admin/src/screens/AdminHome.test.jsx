@@ -674,3 +674,26 @@ it('groups the last seven dates in India even on a device abroad', async () => {
     expect(within(report).queryByRole('button')).toBeNull();
   } finally { vi.useRealTimers(); }
 });
+
+it('starts the role check once while waiting for apps and rechecks after an app change', async () => {
+  const home = subscriptions => <AdminHome tenant={{ ...tenant, subscriptions }} catalog={CATALOG} navItems={NAV} />;
+  const view = render(home(null));
+  await waitFor(() => expect(api.getAccountMe).toHaveBeenCalledTimes(1));
+  expect(api.listAccountMembers).not.toHaveBeenCalled();
+  view.rerender(home(tenant.subscriptions));
+  await waitFor(() => expect(api.listAccountMembers).toHaveBeenCalledTimes(1));
+  expect(api.getAccountMe).toHaveBeenCalledTimes(1);
+  view.rerender(home(['people']));
+  await waitFor(() => expect(api.getAccountMe).toHaveBeenCalledTimes(2));
+});
+
+it('discards the early role on a branch switch, including an owner response', async () => {
+  api.getAccountMe.mockResolvedValueOnce({ role: 'OWNER', apps: ['payroll'] })
+    .mockResolvedValueOnce({ role: 'MEMBER', apps: [] });
+  const view = render(<AdminHome tenant={{ ...tenant, branchId: 'one', subscriptions: null }} catalog={CATALOG} />);
+  await waitFor(() => expect(api.getAccountMe).toHaveBeenCalledTimes(1));
+  view.rerender(<AdminHome tenant={{ ...tenant, branchId: 'two' }} catalog={CATALOG} />);
+  await waitFor(() => expect(api.listTickets).toHaveBeenCalledTimes(1));
+  expect(api.getAccountMe).toHaveBeenCalledTimes(2);
+  expect(api.listAccountMembers).not.toHaveBeenCalled();
+});

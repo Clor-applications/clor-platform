@@ -36,4 +36,17 @@ describe('the move to People line', () => {
     await waitFor(() => expect(fetches.call).toHaveBeenCalledTimes(2));
     expect(b.container.textContent).toBe('');
   });
+
+  it('uses the current company plan without a second request and respects permission changes', () => {
+    window.localStorage.clear();
+    fetches.call.mockClear();
+    const plan = { ownedApps: ['attendance'], mayChangePlan: true };
+    const view = render(<MoveToPeople billing={plan} />);
+    expect(screen.getByRole('button', { name: 'See moving to People' })).toBeInTheDocument();
+    view.rerender(<MoveToPeople billing={{ ...plan, mayChangePlan: false }} />);
+    expect(screen.queryByText(/Growing\?/)).toBeNull();
+    view.rerender(<MoveToPeople billing={{ ...plan, ownedApps: ['attendance', 'people'] }} />);
+    expect(screen.queryByText(/Growing\?/)).toBeNull();
+    expect(fetches.call).not.toHaveBeenCalled();
+  });
 });

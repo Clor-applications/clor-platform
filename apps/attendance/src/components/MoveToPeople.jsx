@@ -17,29 +17,30 @@ const hidden = () => {
   }
 };
 
-export default function MoveToPeople() {
-  const [show, setShow] = useState(false);
+export default function MoveToPeople({ billing }) {
+  const [dismissed, setDismissed] = useState(hidden);
+  const [fallback, setFallback] = useState(null);
   useEffect(() => {
-    if (hidden()) return undefined;
+    // The shell already checked the plan for this company and branch.
+    if (dismissed || billing) return undefined;
     let cancelled = false;
     apiFetch('/billing/subscription')
-      .then((r) => {
-        const owned = r?.ownedApps || [];
-        if (!cancelled) setShow(Boolean(r?.mayChangePlan) && owned.includes('attendance') && !owned.includes('people'));
-      })
+      .then(r => { if (!cancelled) setFallback(r); })
       .catch(() => null);
     return () => {
       cancelled = true;
     };
-  }, []);
-  if (!show) return null;
+  }, [billing, dismissed]);
+  const plan = billing ?? fallback;
+  const owned = plan?.ownedApps || [];
+  if (dismissed || !plan?.mayChangePlan || !owned.includes('attendance') || owned.includes('people')) return null;
   const hide = () => {
     try {
       window.localStorage.setItem(KEY, '1');
     } catch {
       /* Private window: hidden for this visit only. */
     }
-    setShow(false);
+    setDismissed(true);
   };
   return (
     <p className="ui-muted text-sm" aria-label="People">

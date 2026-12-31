@@ -101,9 +101,20 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
   const sources = useRef(new Map());
   const [attempt, setAttempt] = useState(0);
   /* Which apps are on here, as one string: the effect below reads it and must not re-run on a new array of the same apps. */
-  const subsKey = (tenant?.subscriptions || []).join(',');
+  // The first role read can overlap the company's app lookup. CompanyHome
+  // remounts for each company, branch or user. Consume this read only once.
+  const initialRole = useRef(null);
+  const subsKey = tenant?.subscriptions === null ? null : (tenant?.subscriptions || []).join(',');
 
   useEffect(() => {
+    if (subsKey === null) {
+      const role = initialRole.current ??= Promise.resolve().then(getAccountMe);
+      // The normal error/retry UI takes over when the list arrives.
+      role.catch(() => {});
+      return undefined;
+    }
+    const firstRead = initialRole.current;
+    initialRole.current = null;
     let live = true;
     const reads = new Map();
     sources.current = reads;
@@ -129,7 +140,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
       setToday({});
       setTickets(null);
       setAppResults({});
-      return getAccountMe();
+      return firstRead || getAccountMe();
     }).then((r) => {
         if (!live) return;
         setMeFailed(false);
