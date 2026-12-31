@@ -44,6 +44,20 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('items', () => {
+  it('pages the filtered item list without repeating earlier items', async () => {
+    const prefix = 'Paging ' + rnd();
+    const path = `/api/orgs/${owner.orgId}/items`;
+    for (const suffix of ['C', 'A', 'B']) {
+      await request(app).post(path).set(auth(owner)).send({ name: prefix + suffix, unit: 'Nos', gstRate: 0 }).expect(201);
+    }
+    const page = (offset: number) => request(app).get(path).set(auth(owner))
+      .query({ search: prefix, limit: 2, offset }).expect(200);
+    const names = (res: any) => res.body.items.map((item: { name: string }) => item.name);
+    expect(names(await page(0))).toEqual([prefix + 'A', prefix + 'B']);
+    expect(names(await page(2))).toEqual([prefix + 'C']);
+    expect(names(await page(4))).toEqual([]);
+  });
+
   it('creates, lists and searches', async () => {
     const unique = rnd().toUpperCase();
     await request(app)

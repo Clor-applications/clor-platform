@@ -516,8 +516,13 @@ async function postPayment({ accountId, orgId, branchId, userId, pendingId, body
       await tx.pendingApprovalDoc.update({ where: { id: pendingId, accountId, orgId, branchId, status: 'PENDING' }, data: { status: 'POSTED' } });
     }
     return Object.assign(payment, { settlements });
-    });
+    // Number allocation and posting share a transaction. Allow the same
+    // bounded wait as invoices when several cashiers use a single series.
+    }, { timeout: 20_000 });
   } catch (e: any) {
+    if (e?.code === 'P2028' || e?.code === 'P2024') {
+      throw new ApprovalError('The voucher took too long to save. Check the register before trying again.', 503);
+    }
     if (e instanceof StatementAlreadyAllocated) throw new ApprovalError('This statement entry is already allocated.', 409);
     if (e instanceof OverAllocationError) throw new ApprovalError(e.message, e.status);
     if (String(e?.code || '') === 'P2002') throw new ApprovalError('That receipt or payment number is already used in this company.', 409);
