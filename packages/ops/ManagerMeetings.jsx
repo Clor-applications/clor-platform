@@ -1,3 +1,4 @@
+import { GoogleDemo } from './GoogleDemo';
 import React, { useState } from 'react';
 import { demoCalendar, callbackDate } from './demoCalendar';
 import { plusDaysIso } from '@ui/utils/dates';
@@ -29,7 +30,9 @@ export function DemoAgenda({ plan, change, go, disabled }) {
       <div><strong>{item.company}</strong> {item.products}<p className="ws-item-sub">{when(item.demoAt)} IST · {item.demoMinutes} min</p></div>
       <CalendarLink item={item} />
       <button type="button" className={quiet} disabled={disabled} onClick={() => go('demos', {}, item.id)}>View demo</button>
+      {data.googleCalendar && <GoogleDemo key={item.updatedAt} item={item} disabled={disabled} onPull={reload} />}
     </li>)}</ul>
+    {plan.google && !data.googleCalendar && <p>Google Calendar is not connected. This schedule shows CLOR demos only.</p>}
     {data.items.length > 0 && <p className="ws-item-sub">Calendar files include a 15-minute reminder. Later changes in CLOR won’t sync.</p>}
     {data.more && <p>Showing the first 25 demos. Open Demo requests for the full schedule.</p>}
     <div className="flex flex-wrap gap-2">
@@ -41,6 +44,7 @@ export function DemoAgenda({ plan, change, go, disabled }) {
 
 export function DemoBooking({ row, plan, revision, go, disabled, setRunning, refresh, back }) {
   const { data, error, reload } = useRequest(opsDemoTeam, []);
+  const [calendarEnabled, setCalendarEnabled] = useState(false);
   const [host, setHost] = useState('');
   const [date, setDate] = useState(() => plan.day ? plusDaysIso(plan.day === 'tomorrow' ? 1 : 0) : '');
   const [time, setTime] = useState(plan.clock || '');
@@ -61,13 +65,14 @@ export function DemoBooking({ row, plan, revision, go, disabled, setRunning, ref
     setStatus('saving');
     setRunning(true);
     try {
-      const { request } = await opsSetDemoStatus(row.id, {
+      const { request, googleCalendar } = await opsSetDemoStatus(row.id, {
         reviewedAt: row.updatedAt, assignedToUserId: host, assistantRevision: revision,
         ...(due && { followUpAt: due }),
         appointment: { at: new Date(start).toISOString(), minutes },
       });
       if (request?.id !== row.id || request.assignedToUserId !== host || Date.parse(request.demoAt) !== start ||
           request.demoMinutes !== minutes || (due && Date.parse(request.followUpAt) !== Date.parse(due))) throw new Error();
+      setCalendarEnabled(googleCalendar);
       setStatus('saved');
       countsChanged();
       refresh();
@@ -83,6 +88,7 @@ export function DemoBooking({ row, plan, revision, go, disabled, setRunning, ref
     <strong role="status">{status === 'saved' ? 'Demo saved in My work' : 'Booking unconfirmed. Check Demo requests before trying again.'}</strong>
     {description}<p>No invitation was sent.</p>
     {status === 'saved' && <>
+      {calendarEnabled && <p>Open the demo request to compare times with Google Calendar.</p>}
       {due && <p>Host follow-up saved for {day(due)} IST.</p>}
       <div><CalendarLink item={{ id: row.id, company: row.title, demoAt: new Date(start).toISOString(), demoMinutes: minutes }} />
         <p className="ws-item-sub">Personal calendar copy with a 15-minute reminder. Later changes won’t sync.</p></div>

@@ -225,3 +225,44 @@ it('exports UTC times across midnight and excludes free text and recipients', ()
   expect(file).not.toMatch(/PRIVATE_COMPANY|ATTENDEE|ORGANIZER|example.com/);
   expect(demoCalendar({ ...item, id: item.company })).toBeNull();
 });
+
+it('compares a demo on request and requires an explicit direction after every change', async () => {
+  const local = { at: '2099-01-01T04:00:00.000Z', minutes: 30 };
+  const google = { at: '2099-01-01T05:00:00.000Z', minutes: 45 };
+  const agenda = vi.spyOn(api, 'opsDemoAgenda').mockResolvedValue({ date: '2099-01-01', googleCalendar: true,
+    items: [{ ...lead, company: lead.title, demoAt: local.at, demoMinutes: local.minutes }] });
+  const sync = vi.spyOn(api, 'opsGoogleCalendar')
+    .mockResolvedValueOnce({ local, google: null, review: 'first' })
+    .mockResolvedValueOnce({ synced: 'push' })
+    .mockResolvedValueOnce({ local, google, review: 'second' })
+    .mockRejectedValueOnce({ status: 409 })
+    .mockResolvedValueOnce({ local, google, review: 'third' })
+    .mockResolvedValueOnce({ synced: 'pull' })
+    .mockResolvedValueOnce({ local, google: local, matches: true, review: 'last' });
+  show();
+  ask('Show Google Calendar tomorrow');
+  await screen.findByText('Compare Google Calendar');
+  expect(agenda).toHaveBeenCalledWith('tomorrow');
+  expect(sync).not.toHaveBeenCalled();
+  click('Compare Google Calendar');
+  await screen.findByText('No linked Google event');
+  expect(sync).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Use Google time in CLOR')).toBeNull();
+  click('Create Google event');
+  await screen.findByText(/Google Calendar now matches/);
+  expect(sync).toHaveBeenLastCalledWith('lead', { action: 'push', updatedAt: at, review: 'first' });
+  click('Compare Google Calendar');
+  await screen.findByText('Use CLOR time in Google');
+  click('Use Google time in CLOR');
+  await screen.findByText(/Check both times/);
+  expect(screen.queryByText('Use Google time in CLOR')).toBeNull();
+  click('Compare Google Calendar');
+  await screen.findByText('Use Google time in CLOR');
+  click('Use Google time in CLOR');
+  await waitFor(() => expect(agenda).toHaveBeenCalledTimes(2));
+  expect(sync).toHaveBeenLastCalledWith('lead', { action: 'pull', updatedAt: at, review: 'third' });
+  await screen.findByText('Compare Google Calendar');
+  click('Compare Google Calendar');
+  await screen.findByText('Times match');
+  expect(screen.queryByText('Use CLOR time in Google')).toBeNull();
+});

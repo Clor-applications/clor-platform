@@ -125,6 +125,17 @@ When booking a demo without an existing callback, select **Schedule a host follo
 
 Use **Download .ics** after a confirmed booking or from the schedule to import a private event with a 15-minute reminder. The file includes an event ID and times, with no attendees or customer names. Later changes in Ops do not update the imported copy.
 
+#### Google Calendar for demos
+
+An Ops owner can compare a saved future demo with one linked Google event. Every change needs a separate choice. Scheduling a demo in CLOR leaves Google untouched.
+
+1. Enable the Google Calendar API for a dedicated service account. Create a secondary calendar for CLOR demos and share only that calendar with the service account with **Make changes to events** access. Keep domain-wide delegation off.
+2. Add `OPS_GOOGLE_CALENDAR_ID` (the secondary calendar ID ending in `@group.calendar.google.com`), `OPS_GOOGLE_SERVICE_EMAIL` (the service account email) and `OPS_GOOGLE_KEY_BASE64` to the API secret store. Use the single-line base64 encoding of the PKCS#8 PEM in the decoded `private_key` field. Keep keys out of browser settings, chat and source control. Restart the API with the new secrets.
+3. Enable **Internal Ops assistants**. Ask the manager “Show Google Calendar tomorrow” or open a saved booking in **Demo requests**. Choose **Compare Google Calendar** and complete the owner verification if prompted. Check both times in IST.
+4. Choose **Create Google event** for the first copy. For later changes, choose **Use CLOR time in Google** or **Use Google time in CLOR**. Check the host’s follow-up separately. If a change is unconfirmed, refresh the booking and compare again.
+
+Each request reuses one event with an opaque ID, a private title and a 15-minute reminder. CLOR sends no customer details or guest invitations. Only the start time and duration sync. Google edits must use whole minutes and a duration of 15, 30, 45, 60, 90 or 120 minutes. CLOR rejects overlapping host demos on import. Google events with guests, recurring events and unrelated events are excluded. This view does not check personal availability or import other Google meetings. Changes and cancellations do not propagate in the background. Check the Google event separately after a cancellation. Pausing the assistants blocks further sync.
+
 ### Delegate work
 
 Apply the platform task migration before deploying the API and Ops. In **Ops → AI Workspace → My AI team**, an owner can enable internal assistants and choose **Delegate work**. Each permission starts off. Saving runs the selected checks immediately. The job `ops.ai.assignments` then checks every 15 minutes when the API is active or woken by the scheduler. Use **Run checks now** after downtime.

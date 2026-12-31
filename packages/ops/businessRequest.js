@@ -27,6 +27,9 @@ export function businessRequest(text, previous) {
   if (/^(?:(?:open|show|review|check) (?:me )?(?:the )?)?(?:customer|sales|support|lead|ticket) history$/.test(words)) {
     return { work: 'enquiries', kind: /\b(?:sales|lead)\b/.test(words) ? 'sales' : 'support' };
   }
+  if (/^(?:(?:open|show|compare|check|sync) )?google calendar(?: today| tomorrow)?$/.test(words)) {
+    return { work: 'agenda', day: words.endsWith('tomorrow') ? 'tomorrow' : 'today', google: true };
+  }
   const marketing = /\b(?:campaigns?|marketing|lead sources?|lead conversions?)\b/.test(words);
   const report = !/\b(?:draft|create|plan|write|prepare)\b/.test(words) && /\b(?:results?|report|performance|conversion|conversions|sources?|analytics|stats|how many|which|compare|leads|performed)\b/.test(words);
   if ((marketing && report) || (previous?.work === 'results' && /^(?:(?:what about|show|for) )?(?:the )?(?:last )?\d+ days?$/.test(words))) {

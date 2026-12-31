@@ -1,3 +1,4 @@
+import { hasDemoCalendar } from './googleCalendar.js';
 import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
 import { addDays, istDate } from '../../utils/istDate.js';
@@ -36,8 +37,8 @@ export async function demoAgenda(day: 'today' | 'tomorrow', now = new Date()) {
   const date = addDays(istDate(now), day === 'tomorrow' ? 1 : 0);
   const items = await db.demoRequest.findMany({
     where: { demoAt: { gte: midnight(date), lt: midnight(addDays(date, 1)) } },
-    select: { id: true, company: true, apps: true, demoAt: true, demoMinutes: true },
+    select: { id: true, updatedAt: true, company: true, apps: true, demoAt: true, demoMinutes: true },
     orderBy: [{ demoAt: 'asc' }, { id: 'asc' }], take: 26,
   });
-  return { date, more: items.length > 25, items: items.slice(0, 25).map(({ apps, ...row }) => ({ ...row, products: products(apps) })) };
+  return { date, googleCalendar: hasDemoCalendar(), more: items.length > 25, items: items.slice(0, 25).map(({ apps, ...row }) => ({ ...row, products: products(apps) })) };
 }

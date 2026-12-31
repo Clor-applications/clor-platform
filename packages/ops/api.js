@@ -63,6 +63,7 @@ export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(param
 export const opsExportDemos = body => apiFetch('/ops/demo-requests/export', { ...o, method: 'POST', body });
 export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
 export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
+export const opsGoogleCalendar = (id, body) => apiFetch('/ops/demo-requests/' + encodeURIComponent(id) + '/google-calendar', { ...o, method: 'POST', body });
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
 export const opsClientSetup = id => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/setup`, o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
