@@ -73,13 +73,13 @@ import { Clock as AppClock } from 'lucide-react';
 import { lazy } from 'react';
 import { lazyScreens } from '@ui/utils/lazyScreens';
 
-/* Screens load as one file the first time the app opens (WX-03). */
+/* Load the dashboard separately. Other screens still share one download. */
 const screen = lazyScreens(() => import('./src/screens.js'));
 const Employees = screen('Employees');
 const Areas = screen('Areas');
 const Departments = screen('Departments');
 const JobPositions = screen('JobPositions');
-const AttendanceToday = screen('AttendanceToday');
+const AttendanceToday = lazy(() => import('./src/screens/AttendanceToday'));
 const MyAttendance = screen('MyAttendance');
 const AttendanceRecords = screen('AttendanceRecords');
 const AttendanceRequests = screen('AttendanceRequests');
