@@ -101,6 +101,10 @@ describe('system health', () => {
       worker, startedAt: new Date(now - age * min), finishedAt: null, outcome, error: null,
     })), now)[0];
     try {
+      registerJob('startBooksDigest', () => {}, 1440 * min, 'books.digest');
+      expect(line('books.digest', [500, 504])).toMatchObject({ state: 'ok', usualGapMinutes: 1440 });
+      registerJob('startRecurringScheduler', () => {}, 60 * min, 'recurring.invoices');
+      expect(line('recurring.invoices', [121, 125])).toMatchObject({ state: 'late', usualGapMinutes: 60 });
       registerJob('direct', () => {}, 60 * min);
       expect(line('direct', [50, 54, 110, 114, 170, 174, 230, 234])).toMatchObject({ state: 'ok', usualGapMinutes: 60 });
       expect(line('direct', [121])).toMatchObject({ state: 'late' });
@@ -140,6 +144,44 @@ describe('system health', () => {
     expect(by.once).toMatchObject({ state: 'ok', usualGapMinutes: null });
     expect(lines[0].worker).toBe('readers');
   });
+
+  it('does not infer an outage from clustered deploys or a still-held daily claim', () => {
+    const now = Date.now();
+    const runs = (worker: string, outcome: string) => [8, 9].map(hours => ({
+      worker, startedAt: new Date(now - hours * 3_600_000), finishedAt: null, outcome,
+      leaseUntil: new Date(now + 12 * 3_600_000), error: null,
+    }));
+    expect(workerLines(runs('timer', 'OK'), now)[0].state).toBe('ok');
+    expect(workerLines(runs('timer', 'RUNNING'), now)[0].state).toBe('failing');
+    expect(workerLines(runs('explore-sample-build', 'OK'), now)[0]).toMatchObject({ state: 'ok', unscheduled: true, usualGapMinutes: null });
+    expect(workerLines(runs('permissions.owner-sync', 'OK'), now)[0]).toMatchObject({ state: 'ok', usualGapMinutes: null });
+    expect(workerLines(runs('permissions.owner-sync', 'FAILED'), now)[0].state).toBe('failing');
+  });
+
+  it('keeps daily jobs and the full day of failures visible after 2,000 newer runs', async () => {
+    const ro = await staff('READ_ONLY');
+    const now = Date.now();
+    const prefix = 'test.' + randomUUID();
+    const daily = prefix + '.digest';
+    const busy = prefix + '.events';
+    const run = (worker: string, ageMs: number, outcome = 'OK') => ({
+      worker, holder: 'test', startedAt: new Date(now - ageMs), finishedAt: new Date(now - ageMs + 100), outcome,
+    });
+    try {
+      await db(() => platformPrisma.jobRun.createMany({ data: [
+        run(daily, 36_000_000, 'FAILED'), run(daily, 36_000_000 + 86_400_000),
+        run(busy, 86_400_001, 'FAILED'), run(busy, 40_000_000, 'FAILED'),
+        ...Array.from({ length: 2001 }, (_, i) => run(busy, (i + 1) * 1000)),
+      ] }));
+      const { workers } = (await request(app).get('/api/ops/health').set(ro.h).expect(200)).body;
+      expect(workers.find((w: any) => w.worker === daily)).toMatchObject({ state: 'failing', usualGapMinutes: 1440, failedToday: 1 });
+      expect(workers.find((w: any) => w.worker === busy)).toMatchObject({ state: 'ok', failedToday: 1 });
+      const { collectFindings } = await import('../services/ops/alerts.js');
+      expect((await db(() => collectFindings(now))).some(f => f.key === 'worker:' + daily)).toBe(true);
+    } finally {
+      await db(() => platformPrisma.jobRun.deleteMany({ where: { worker: { in: [daily, busy] } } }));
+    }
+  }, 60_000);
 
   it('shows workers and the last day’s failures, and a customer’s connections', async () => {
     const ro = await staff('READ_ONLY');

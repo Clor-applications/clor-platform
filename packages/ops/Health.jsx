@@ -19,8 +19,14 @@ const OVERALL = {
 const WORKER_STATE = { ok: ['On time', 'ws-pill--ok'], late: ['Late', 'ws-pill--warn'], failing: ['Failing', 'ws-pill--danger'] };
 
 /* Job names are code ("people.document-reminders"); staff read words. */
+const JOB_NAMES = new Map([
+  ['workspace.activity', 'Company activity reports'],
+  ['books.digest', 'Books team reminders'],
+  ['recurring.invoices', 'Books recurring invoice drafts'],
+  ['billing.invoiceReminders', 'Subscription invoice reminders'],
+]);
 export const workerName = (w) =>
-  w === 'workspace.activity' ? 'Company activity reports' : String(w)
+  JOB_NAMES.get(w) ?? String(w)
     .replace(/[._-]+/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase()
@@ -254,8 +260,8 @@ function WorkerList({ workers }) {
                 <td data-label="Job" style={{ whiteSpace: 'normal' }}>
                   <span className="ops-strong">{workerName(w.worker)}</span>
                   <div className="ws-item-sub">
-                    Last ran {ago(w.lastStartedAt)}, {gapWords(w.usualGapMinutes)}
-                    {w.failedToday ? ` · failed ${w.failedToday} ${w.failedToday === 1 ? 'time' : 'times'} today` : ''}
+                    Last ran {ago(w.lastStartedAt)}, {w.unscheduled ? 'no fixed schedule' : gapWords(w.usualGapMinutes)}
+                    {w.failedToday ? ` · failed ${w.failedToday} ${w.failedToday === 1 ? 'time' : 'times'} in the last 24 hours` : ''}
                     {w.state === 'failing' && w.lastError ? ` · ${w.lastError}` : ''}
                   </div>
                 </td>

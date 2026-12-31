@@ -21,7 +21,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 type Tick = () => unknown;
 
-const jobs = new Map<string, { tick: Tick; everyMs: number }>();
+const jobs = new Map<string, { tick: Tick; everyMs: number; worker: string }>();
 /* When this instance last woke each job. The lease keeps two instances from
    running a job in one period, but it lets the instance that ran it take it
    again (the five-second outbox depends on that), so the wake path keeps its
@@ -29,8 +29,8 @@ const jobs = new Map<string, { tick: Tick; everyMs: number }>();
 const lastWoken = new Map<string, number>();
 
 /** Called by each job's start function with the same tick its timer runs and the timer's interval. */
-export function registerJob(name: string, tick: Tick, everyMs = 0) {
-  jobs.set(name, { tick, everyMs });
+export function registerJob(name: string, tick: Tick, everyMs = 0, worker = name) {
+  jobs.set(name, { tick, everyMs, worker });
 }
 
 export const registeredJobs = () => [...jobs.keys()];
@@ -61,11 +61,12 @@ export const knownWorkers = () => [...workers].map(([worker, w]) => ({ worker, .
 /**
  * Extra starts from timers, deploys or a scheduler wake can be close together.
  * A lease may run less often than its parent job. Use the longer interval.
- * Same-name jobs are known even before this instance's first wake.
+ * Timer-only instances can declare a different lease name at registration.
  */
 export function workerIntervalMs(worker: string) {
   const observed = workers.get(worker);
-  return Math.max(observed?.periodMs ?? 0, jobs.get(observed?.job ?? worker)?.everyMs ?? 0);
+  const schedule = jobs.get(observed?.job ?? worker) ?? [...jobs.values()].find(j => j.worker === worker);
+  return Math.max(observed?.periodMs ?? 0, schedule?.everyMs ?? 0);
 }
 
 export type JobRun = { name: string; ok: boolean; ms: number; error?: string; timedOut?: boolean; skipped?: boolean };

@@ -6,7 +6,7 @@ import { exclusive, leaseFor } from '../jobLease.js';
 import { registerJob } from '../jobRegistry.js';
 import { sendTemplate } from '../mailer.js';
 import { checks, runStaffCheck, STAFF_PREFIX } from './staffChecks.js';
-import { offlineReaderWhere, workerLines } from './systemHealth.js';
+import { offlineReaderWhere, recentWorkerRuns, workerLines } from './systemHealth.js';
 import { renewalCandidates } from '../../billing/renewalCandidates.js';
 import { ticketCode } from '../support/tickets.js';
 import { customerTitle } from '../../routes/ops.js';
@@ -97,7 +97,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
 
   const waitingBefore = at(Math.min(rules.urgentTicketMinutes * MIN, rules.ticketWaitHours * HOUR));
   const [runs, emailsFailedHour, emailsStuck, webhooksFailed, offline, closures, overdue, tickets, trials] = await Promise.all([
-    platformPrisma.jobRun.findMany({ where: { startedAt: { gt: at(7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
+    recentWorkerRuns(now),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: at(HOUR) } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: at(HOUR) } } }),
     peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: at(DAY) } } }),
