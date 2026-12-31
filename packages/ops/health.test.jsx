@@ -66,7 +66,7 @@ describe('System health', () => {
     expect(await screen.findByText('Something has stopped')).toBeInTheDocument();
     expect(screen.getByText('Reader checks')).toBeInTheDocument();
     expect(screen.getByText('Show the 1 on time')).toBeInTheDocument();
-    expect(screen.getByText(/failed 3 times today · connection refused/)).toBeInTheDocument();
+    expect(screen.getByText(/failed 3 times in the last 24 hours · connection refused/)).toBeInTheDocument();
     expect(screen.getByText(/about every 1 day/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'See failed emails' }));
     expect(go).toHaveBeenCalledWith('emailLog', { status: 'failed-day' });
@@ -110,9 +110,18 @@ describe('System health', () => {
     open.mockRestore();
   });
 
+  it('keeps manual builds separate from jobs with an expected interval', async () => {
+    api.opsHealth.mockResolvedValue({ ...health, workers: [{ ...health.workers[0], worker: 'explore-sample-build', unscheduled: true }] });
+    render(<Health go={vi.fn()} />);
+    expect(await screen.findByText(/no fixed schedule/)).toBeInTheDocument();
+  });
+
   it('names jobs in words', () => {
     expect(workerName('people.document-reminders')).toBe('People document reminders');
     expect(workerName('attendance.fullDayFix')).toBe('Attendance full day fix');
+    expect(workerName('books.digest')).toBe('Books team reminders');
+    expect(workerName('recurring.invoices')).toBe('Books recurring invoice drafts');
+    expect(workerName('billing.invoiceReminders')).toBe('Subscription invoice reminders');
     expect(workerName('hr.pull')).toBe('HR pull');
   });
 });

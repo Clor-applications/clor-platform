@@ -17,7 +17,41 @@ const DAY = 24 * HOUR;
 /** A reader that has not called in for this long is offline. */
 export const READER_OFFLINE_MS = 30 * 60_000;
 
-type Run = { worker: string; startedAt: Date; finishedAt: Date | null; outcome: string; error: string | null };
+type Run = { worker: string; startedAt: Date; finishedAt: Date | null; outcome: string; error: string | null; failedToday?: number; leaseUntil?: Date | null };
+
+/**
+ * Get the eight starts used for each worker's cadence and count failures over
+ * the whole day. A global limit lets high-frequency jobs hide daily ones.
+ * The lateral lookup uses JobRun(worker, startedAt) and returns bounded history.
+ */
+export function recentWorkerRuns(now: number) {
+  const since = new Date(now - 7 * DAY);
+  return platformPrisma.$queryRaw<Run[]>`
+    SELECT summary.worker, summary."failedToday", recent."startedAt", recent."finishedAt",
+           recent.outcome, recent.error, lease."until" AS "leaseUntil"
+    FROM (
+      SELECT worker, (COUNT(*) FILTER (
+        WHERE outcome = 'FAILED' AND "startedAt" > ${new Date(now - DAY)}
+      ))::int AS "failedToday"
+      FROM "JobRun" WHERE "startedAt" > ${since}
+      GROUP BY worker
+    ) summary
+    CROSS JOIN LATERAL (
+      SELECT token, "startedAt", "finishedAt", outcome, error FROM "JobRun"
+      WHERE worker = summary.worker AND "startedAt" > ${since}
+      ORDER BY "startedAt" DESC, id DESC LIMIT 8
+    ) recent
+    LEFT JOIN "JobLease" lease ON lease.name = summary.worker AND lease.token = recent.token
+  `;
+}
+
+// These run at deployment or on demand. Multiple starts do not imply a schedule.
+// A failed or stuck run still needs attention.
+const unscheduledJobs = new Set([
+  'credentials.backfill', 'permissions.owner-sync',
+  'payroll.statutory-catalogue.backfill', 'people.org-detail.backfill',
+  'explore-sample-build', 'files.move',
+]);
 
 /**
  * Use the schedule as a floor for the median gap between recent starts.
@@ -38,10 +72,14 @@ export function workerLines(runs: Run[], now = Date.now()) {
     for (let i = 0; i + 1 < Math.min(list.length, 8); i += 1) gaps.push(list[i].startedAt.getTime() - list[i + 1].startedAt.getTime());
     gaps.sort((a, b) => a - b);
     const medianMs = gaps[Math.floor(gaps.length / 2)] ?? 0;
-    const usualGapMs = Math.max(workerIntervalMs(worker), medianMs) || null;
+    // Scheduled jobs may be named differently on the timer and in the database.
+    // After restart, the last successful lease still bounds the expected gap.
+    // Never rely on a running job's heartbeat, which can extend indefinitely.
+    const leaseMs = last.outcome === 'OK' && last.leaseUntil ? last.leaseUntil.getTime() - last.startedAt.getTime() : 0;
+    const usualGapMs = unscheduledJobs.has(worker) ? null : Math.max(workerIntervalMs(worker), medianMs, leaseMs, 0) || null;
     const sinceMs = now - last.startedAt.getTime();
     const late = usualGapMs != null && sinceMs > Math.max(2 * usualGapMs, 30 * 60_000);
-    const failedToday = list.filter((r) => r.outcome === 'FAILED' && now - r.startedAt.getTime() < DAY).length;
+    const failedToday = last.failedToday ?? list.filter((r) => r.outcome === 'FAILED' && now - r.startedAt.getTime() < DAY).length;
     const stuck = last.outcome === 'RUNNING' && sinceMs > Math.max(2 * (usualGapMs || HOUR), HOUR);
     const state = last.outcome === 'FAILED' || stuck ? 'failing' : late ? 'late' : 'ok';
     return {
@@ -51,6 +89,7 @@ export function workerLines(runs: Run[], now = Date.now()) {
       lastFinishedAt: last.finishedAt,
       lastOutcome: last.outcome,
       lastError: last.error ? last.error.slice(0, 300) : null,
+      unscheduled: unscheduledJobs.has(worker),
       usualGapMinutes: usualGapMs == null ? null : Math.round(usualGapMs / 60_000),
       failedToday,
     };
@@ -91,7 +130,7 @@ export async function offlineReaders(now = Date.now()) {
 export async function systemHealth(now = Date.now()) {
   const since = new Date(now - DAY);
   const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors, eventsParked, lateReports] = await Promise.all([
-    platformPrisma.jobRun.findMany({ where: { startedAt: { gt: new Date(now - 7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
+    recentWorkerRuns(now),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: new Date(now - HOUR) } } }),
     peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: since } } }),

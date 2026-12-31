@@ -54,7 +54,7 @@ export function startRecurringScheduler({
     }
   };
 
-  registerJob('startRecurringScheduler', tick, intervalMs);
+  registerJob('startRecurringScheduler', tick, intervalMs, 'recurring.invoices');
   // Catch up on boot: a service that was down over a billing date should raise
   // what it missed as soon as it is back, not wait an hour.
   const startupTimer = setTimeout(tick, startupDelayMs);

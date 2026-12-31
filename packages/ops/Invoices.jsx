@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { istDay, todayIso as today } from '@ui/utils/dates';
@@ -603,10 +603,11 @@ export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCu
   const [uncertainEmail, setUncertainEmail] = useState(false);
   const sendRead = useRef(0);
   const emailCheck = useRef(null);
-  useEffect(() => { if (uncertainEmail) emailCheck.current?.focus(); }, [uncertainEmail]);
+  // Focus the recovery action before paint, as the original button is removed.
+  useLayoutEffect(() => { if (uncertainEmail) emailCheck.current?.focus(); }, [uncertainEmail]);
   const [recovery, setRecovery] = useState(null);
   const checkButton = useRef(null);
-  useEffect(() => { if (recovery) checkButton.current?.focus(); }, [recovery]);
+  useLayoutEffect(() => { if (recovery) checkButton.current?.focus(); }, [recovery]);
   const load = useCallback(() => {
     opsInvoice(id)
       .then(r => {
