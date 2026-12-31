@@ -126,6 +126,7 @@ import {
   WifiOff,
 } from '@ui/components/ui/navEmoji';
 import { UserRound as AppUserRound } from 'lucide-react';
+import { dashboardScreen } from '@ui/utils/dashboardScreen';
 import { lazyScreens } from '@ui/utils/lazyScreens';
 import { withSidePanel } from '@ui/components/list/sidePanelLayout';
 import { SETTINGS_GROUPS } from './src/settingsGroups';
@@ -140,7 +141,7 @@ const statusFromTab = (Screen) => {
   Tabbed.displayName = Screen.displayName || Screen.name;
   return Tabbed;
 };
-const PeopleOverview = React.lazy(() => import('./src/screens/PeopleOverview'));
+const PeopleOverview = dashboardScreen(() => import('./src/screens/PeopleOverview'));
 const Employees = screen('Workforce');
 const EmployeeRecord = screen('EmployeeRecord');
 const AddEmployee = screen('AddEmployee');
