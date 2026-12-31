@@ -2,7 +2,6 @@ import { ShieldCheck } from '@ui/components/ui/navEmoji';
 import { ProductIconProvider } from '@ui/components/ui/product-icons/ProductIcons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, KeyRound, LogOut, Menu, X } from '@ui/components/ui/lineIcons';
-import QRCode from 'qrcode';
 import { Menu as ProfileMenu, MenuItem, MenuPanel, MenuTrigger } from '@ui/components/ui/Menu';
 import { PageIconContext } from '../../apps/admin/src/screens/pageIcon';
 
@@ -80,6 +79,7 @@ function EnrolAuthenticator({ onDone }) {
       const r = await opsStartTwoFactor(password);
       setPassword('');
       setSetup(r);
+      const { default: QRCode } = await import('qrcode');
       setQr(await QRCode.toDataURL(r.uri, { margin: 1, width: 192 }));
     });
   };
@@ -427,7 +427,9 @@ function StaffWorkspace({ me, signOut }) {
               <button type="button" className="ui-link" onClick={() => go('home', {}, '', '', true)}>Dismiss notice</button>
             </div>}
             <PageIconContext.Provider value={pageIcon}>
-              <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} views={views} />
+              <React.Suspense fallback={<p role="status">Opening page…</p>}>
+                <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} views={views} />
+              </React.Suspense>
             </PageIconContext.Provider>
           </div>
         </main>

@@ -193,6 +193,15 @@ export function SessionProvider({ children, companyAddress = true }) {
     }
   }, []);
 
+  // The sign-in handler and the tenant effect can both need the initial
+  // settings. Share only this tenant object's first read. Explicit changes
+  // still fetch fresh settings, as does the next sign-in to the same company.
+  const [initialReads] = useState(() => new WeakMap());
+  const initialApps = useCallback((company) => {
+    if (!initialReads.has(company)) initialReads.set(company, loadApps(company.id, company.branchId));
+    return initialReads.get(company);
+  }, [initialReads, loadApps]);
+
   const adopt = useCallback((payload, preferRequested = false) => {
     const list = (payload?.orgs || []).map(toTenant).filter((t) => t.id);
     setTenants(list);
@@ -295,7 +304,7 @@ export function SessionProvider({ children, companyAddress = true }) {
         const data = await apiMe();
         if (cancelled) return;
         const next = adopt(data);
-        if (next && !data.twoFactorSetupRequired) loadApps(next.id, next.branchId);
+        if (next && !data.twoFactorSetupRequired) initialApps(next);
       } catch {
         if (!cancelled) {
           writeToken('');
@@ -308,11 +317,11 @@ export function SessionProvider({ children, companyAddress = true }) {
     return () => {
       cancelled = true;
     };
-  }, [adopt, loadApps]);
+  }, [adopt, initialApps]);
 
   useEffect(() => {
-    if (!twoFactorSetupRequired && tenant && tenant.subscriptions === null) loadApps(tenant.id, tenant.branchId);
-  }, [tenant, twoFactorSetupRequired, loadApps]);
+    if (!twoFactorSetupRequired && tenant && tenant.subscriptions === null) initialApps(tenant);
+  }, [tenant, twoFactorSetupRequired, initialApps]);
 
   // A support tab may stay open while the customer or operator ends access elsewhere.
   const supportOrgId = tenant?.supportGrant ? tenant.id : '';
@@ -399,10 +408,10 @@ export function SessionProvider({ children, companyAddress = true }) {
       writeToken(res.token);
       const data = await apiMe();
       const next = adopt({ ...data, activeOrgId: res.activeOrgId });
-      if (next && !data.twoFactorSetupRequired) loadApps(next.id, next.branchId);
+      if (next && !data.twoFactorSetupRequired) initialApps(next);
       return next;
     },
-    [adopt, loadApps]
+    [adopt, initialApps]
   );
 
   /* With two-step sign-in on, the password alone returns a challenge, not a session: the caller asks for the code (`methods`: APP, SMS or both). */
@@ -484,10 +493,10 @@ export function SessionProvider({ children, companyAddress = true }) {
        */
       if (data?.twoFactorSetupRequired) return next;
 
-      if (next) await loadApps(next.id, next.branchId);
+      if (next) await initialApps(next);
       return next;
     },
-    [adopt, loadApps]
+    [adopt, initialApps]
   );
 
   const signOut = useCallback(async () => {

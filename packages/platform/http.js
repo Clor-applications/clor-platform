@@ -45,7 +45,7 @@ async function refreshSession() {
         fetch(`${API_BASE}/auth/refresh`, {
           method: 'POST',
           credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          // No request body. A JSON content type would cause an extra CORS preflight.
         });
       let res = await ask();
       /*

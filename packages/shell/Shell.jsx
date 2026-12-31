@@ -10,7 +10,7 @@ import { useStrongText } from '@ui/components/ui/useStrongText';
 
 import { useTheme } from '@ui/components/ui/useTheme';
 import { Menu as UiMenu, MenuGroup, MenuGroupLabel, MenuItem, MenuPanel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '@ui/components/ui/Menu';
-import { ProfileScreen } from '@ui/profile/ProfileScreen';
+const ProfileScreen = React.lazy(() => import('@ui/profile/ProfileScreen').then(m => ({ default: m.ProfileScreen })));
 import Toaster from '@ui/components/ui/Toaster';
 import { getMyPermissions } from '@ui/api/permissions';
 import { PermissionProvider } from '@ui/permissions/PermissionContext';
@@ -37,7 +37,7 @@ import { isStartPath } from './startLink';
 /* Asked before any navigation that would drop edits a screen has not saved (spec v1 §5.1, WF-11). */
 /* Round 61 "unsavedleave" A: Stay is the main button, so a stray click never loses a half-edited salary. */
 const askLeave = () => confirmDialog({ title: 'Leave without saving?', message: 'You have unsaved changes on this page.', confirmLabel: 'Leave', cancelLabel: 'Stay', stayFirst: true });
-import HelpCenter from './HelpCenter';
+const HelpCenter = React.lazy(() => import('./HelpCenter'));
 import { createPortal } from 'react-dom';
 import { PageHelpSlot, PeoplePageLayout, usePeoplePageLayout } from '@ui/components/list/PeoplePageLayout';
 import ScreenHelp, { guideForScreen } from './ScreenHelp';
@@ -1104,17 +1104,19 @@ function ShellScreens() {
               <ArrowLeft size={16} aria-hidden="true" /> Back{app ? ` to ${app.name}` : ''}
             </button>
           </div>
-          <HelpCenter key={helpTopic} initialTopic={helpTopic} apps={mine.map((a) => a.id)} payrollNeedsRole={payrollNeedsRole} onOpen={(appId, target, topic) => {
-            if (appId !== activeAppId || !target || app?.Root) { openApp(appId, target || ''); return; }
-            confirmLeave(askLeave).then((ok) => {
-              if (!ok) return;
-              const url = `${window.location.pathname}${screenSearch(window.location.search, { app: appId, open: target, appInHost: Boolean(appFromHost()), params: null })}${window.location.hash}`;
-              window.history.replaceState({ ...window.history.state, clorHelpTopic: topic }, '', window.location.href);
-              window.history.pushState(null, '', url);
-              lastUrlRef.current = window.location.href;
-              goToNow(target);
-            });
-          }} />
+          <Suspense fallback={<AppLoading />}>
+            <HelpCenter key={helpTopic} initialTopic={helpTopic} apps={mine.map((a) => a.id)} payrollNeedsRole={payrollNeedsRole} onOpen={(appId, target, topic) => {
+              if (appId !== activeAppId || !target || app?.Root) { openApp(appId, target || ''); return; }
+              confirmLeave(askLeave).then((ok) => {
+                if (!ok) return;
+                const url = `${window.location.pathname}${screenSearch(window.location.search, { app: appId, open: target, appInHost: Boolean(appFromHost()), params: null })}${window.location.hash}`;
+                window.history.replaceState({ ...window.history.state, clorHelpTopic: topic }, '', window.location.href);
+                window.history.pushState(null, '', url);
+                lastUrlRef.current = window.location.href;
+                goToNow(target);
+              });
+            }} />
+          </Suspense>
         </div>
       </div>
     </ScreenBoundary>
@@ -1735,10 +1737,12 @@ function ShellScreens() {
                         <ArrowLeft size={16} aria-hidden="true" /> Back{app ? ` to ${app.name}` : ''}
                       </button>
                     </div>
-                    <ProfileScreen
-                      key={tenant.id}
-                      links={(app?.profileLinks || []).map((k) => nav.find((i) => i.key === k)).filter(Boolean).map((i) => ({ key: i.key, label: i.label, icon: i.icon, onOpen: () => goTo(i.key) }))}
-                    />
+                    <Suspense fallback={<AppLoading />}>
+                      <ProfileScreen
+                        key={tenant.id}
+                        links={(app?.profileLinks || []).map((k) => nav.find((i) => i.key === k)).filter(Boolean).map((i) => ({ key: i.key, label: i.label, icon: i.icon, onOpen: () => goTo(i.key) }))}
+                      />
+                    </Suspense>
                   </div>
                 </div>
               </ScreenBoundary>

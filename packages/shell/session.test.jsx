@@ -25,6 +25,15 @@ beforeEach(() => {
   featuresFor.mockReset().mockResolvedValue({ features: { people: true } });
 });
 describe('company selection across reloads', () => {
+  it('loads initial app settings once per company and re-reads them after a change', async () => {
+    render(<SessionProvider><Probe /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('company').textContent).toBe('first'));
+    expect(featuresFor.mock.calls.map(([org]) => org)).toEqual(['first']);
+    fireEvent.click(screen.getByRole('button', { name: 'Switch company' }));
+    await waitFor(() => expect(featuresFor).toHaveBeenCalledTimes(2));
+    await act(async () => { window.dispatchEvent(new Event('clor:features-changed')); });
+    expect(featuresFor.mock.calls.map(([org]) => org)).toEqual(['first', 'second', 'second']);
+  });
   it('restores a switched company after remount instead of jumping to the first', async () => {
     const view = render(<SessionProvider><Probe /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('company').textContent).toBe('first'));
