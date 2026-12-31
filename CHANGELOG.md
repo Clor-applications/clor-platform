@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-713592a - 2027-01-01
+
+API revision `aws:713592a`. Previous release `rel-bc2ca13` (roll back there).
+
+- #831 Limit duplicate invoice reads to one match per uploaded group
+- #829 Read the leave year of the previous workday in the portal half-day test
+- #828 Keep invoice imports whole, page inventory and handle busy payment series
+- #825 Connect Ops business chat, reviewed demo calendar sync and private inference
+- #827 Keep inventory test dates stable across the new year
+- #824 Speed up Admin Centre, Payroll, People and Attendance home screens
+- #823 Reduce signed-in dashboard downloads and duplicate Ops requests
+- #822 Reduce platform startup downloads and duplicate company reads
+- #821 Launch active Admin Centre apps from the full card and reduce sign-in requests
+
 ## rel-a03cd7f - 2026-12-31
 
 API revision `aws:a03cd7f`. Previous release `rel-6fc2dcf` (roll back there).
