@@ -48,7 +48,17 @@ it('keeps marketing aggregate-only and demo booking owner-reviewed, scoped and v
     await history(lead, 'sales', sales.h).expect(403);
     await history(lead, 'sales', at(customer)).expect(403);
     await history(other).expect(409);
-    const queue = await get('enquiries?kind=sales').expect(200);
+    // Earlier enquiries can fill the first page, including in a shared test database.
+    await db.demoRequest.createMany({ data: Array.from({ length: 6 }, () => ({
+      name: 'Earlier', company: 'Other enquiry', email: customer.email, apps: ['accounting'],
+      assignedToUserId: owner.userId, followUpAt: new Date(Date.now() - 86400000),
+    })) });
+    let queue = await get('enquiries?kind=sales').expect(200);
+    expect(queue.body.more).toBe(true);
+    for (let page = 1; queue.body.more && !queue.body.items.some((item: { id: string }) => item.id === blocked.id); page++) {
+      queue = await get('enquiries?kind=sales&page=' + page).expect(200);
+      expect(queue.body.page).toBe(page);
+    }
     expect(queue.body.items).toContainEqual(expect.objectContaining({ id: blocked.id, held: true }));
     expect(queue.text).not.toMatch(/Do not contact|PRIVATE/);
     await history({ ...lead, updatedAt: new Date(0) }).expect(409);
