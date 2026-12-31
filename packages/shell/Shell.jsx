@@ -16,7 +16,8 @@ import { getMyPermissions } from '@ui/api/permissions';
 import { PermissionProvider } from '@ui/permissions/PermissionContext';
 import { WriteGuard } from '@ui/permissions/WriteGuard';
 import { paramsForOpen, resolveScreenOpen } from './openParams';
-import { SkeletonCard } from '@ui/components/ui/Primitives';
+import { AppLoading } from '@ui/components/ui/AppLoading';
+import { INCLUDED_IN } from '@platform/includedApps';
 
 import { useAppCatalogue, listingFor } from './appCatalogue';
 import { APPS, appById, availableApps, catalogueFor, landingApp, landingFor, setActivePlugins, subscribedApps } from './registry';
@@ -124,15 +125,6 @@ function ModulePageLinks({ module, overviewLinks, collapsible, isCurrent, panelC
  * with four apps should not face a rail with every submenu of all four — it
  * should see the app it is in, and a way to the others.
  */
-
-/* What shows while an app's file arrives, the first time it opens (WX-03). */
-function AppLoading() {
-  return (
-    <div className="p-4" role="status" aria-label="Loading">
-      <SkeletonCard lines={6} />
-    </div>
-  );
-}
 
 /** The marketing site, which is the product's front page; the app itself opens on sign-in. */
 const MARKETING_URL = import.meta.env.VITE_MARKETING_URL || 'https://clor.in';
@@ -773,8 +765,17 @@ function ShellScreens() {
   useEffect(() => { screenKeyRef.current = screenKey; activeAppIdRef.current = activeAppId; }, [screenKey, activeAppId]);
   const urlReady = useRef(false);
   // Verification, invite and signup links own their addresses even for a signed-in visitor.
-  const canRouteApp = user && tenant && subscriptions && !twoFactorSetupRequired && !startLink &&
+  const workspaceEntry = user && tenant && !twoFactorSetupRequired && !startLink &&
     !inviteToken && !takeOverToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
+  const canRouteApp = Boolean(workspaceEntry && subscriptions);
+  // Attendance can belong inside People. Wait for that answer before mounting
+  // inboxes and announcements on a host that may just be forwarding.
+  const resolvingHost = Boolean(workspaceEntry && !subscriptions && !listAll && INCLUDED_IN[chosenAppId]);
+  useEffect(() => {
+    if (!workspaceEntry || subscriptions || resolvingHost || !chosenAppId || chosenAppId !== appFromHost()) return;
+    const destination = appById(chosenAppId);
+    if (!screenKey || screenKey === destination?.home) destination?.screens?.[destination.home]?.preload?.();
+  }, [workspaceEntry, subscriptions, resolvingHost, chosenAppId, screenKey]);
   const ownsAddress = Boolean(canRouteApp && activeAppId && !appById(activeAppId)?.Root);
   useEffect(() => {
     if (!ownsAddress) return;
@@ -965,7 +966,7 @@ function ShellScreens() {
 
   // A redirect already owns this address. Do not mount and download the
   // destination dashboard on the departing host while location.replace runs.
-  if (restoring || forwarding) {
+  if (restoring || forwarding || resolvingHost) {
     return (
       <div className="min-h-dvh grid place-items-center" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
         <ClorMark size={40} />
