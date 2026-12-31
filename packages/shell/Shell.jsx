@@ -961,7 +961,9 @@ function ShellScreens() {
     );
   }
 
-  if (restoring) {
+  // A redirect already owns this address. Do not mount and download the
+  // destination dashboard on the departing host while location.replace runs.
+  if (restoring || includedTarget || frontDoorTarget) {
     return (
       <div className="min-h-dvh grid place-items-center" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
         <ClorMark size={40} />
