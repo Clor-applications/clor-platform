@@ -5,12 +5,12 @@ import {
 } from '@ui/components/ui/navEmoji';
 import { Wallet as AppWallet } from 'lucide-react';
 
-import { lazy } from 'react';
+import { dashboardScreen } from '@ui/utils/dashboardScreen';
 import { lazyScreens } from '@ui/utils/lazyScreens';
 
 /* Load the dashboard separately. Other screens still share one download. */
 const screen = lazyScreens(() => import('./src/screens.js'));
-const PayrollOverview = lazy(() => import('./src/screens/PayrollOverview'));
+const PayrollOverview = dashboardScreen(() => import('./src/screens/PayrollOverview'));
 const PayRuns = screen('PayRuns');
 const SalarySlips = screen('SalarySlips');
 const PayrollPayments = screen('PayrollPayments');
