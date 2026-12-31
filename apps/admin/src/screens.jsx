@@ -18,7 +18,6 @@ import { orgId as platformOrgId } from '@platform/context';
  * thin wrappers below pass on what the screen used — the name, the server's
  * company id — so the screens themselves did not have to change to move.
  */
-export { default as AdminHome } from './screens/AdminHome';
 export { default as OutsideAccess } from './screens/OutsideAccess';
 export { default as SupportAccess } from './screens/SupportAccess';
 export { default as RolePermissionManager } from './screens/RolePermissionManager';
