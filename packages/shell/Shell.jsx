@@ -361,26 +361,6 @@ function ShellScreens() {
   const activeAppId = mine.some((a) => a.id === wantedAppId)
     ? wantedAppId
     : landingApp(subscriptions || [], { all: listAll })?.id || null;
-  /*
-   * Access no role gives: an app may name keys its own server grants this
-   * person (`access()`, e.g. People's live auditor grant or a seat on a case
-   * committee), which its nav items list like permissions. Null until read.
-   */
-  const accessKey = tenantKey && activeAppId ? `${tenantKey}|${activeAppId}` : '';
-  const [appAccess, setAppAccess] = useState({ key: '', set: null });
-  const extraAccess = appAccess.key === accessKey ? appAccess.set : null;
-  useEffect(() => {
-    const load = accessKey ? appById(activeAppId)?.access : null;
-    if (!load) return undefined;
-    let off = false;
-    Promise.resolve()
-      .then(load)
-      .then((keys) => !off && setAppAccess({ key: accessKey, set: new Set(Array.isArray(keys) ? keys : []) }))
-      .catch(() => !off && setAppAccess({ key: accessKey, set: new Set() }));
-    return () => {
-      off = true;
-    };
-  }, [accessKey, activeAppId]);
   /* Arriving on an app's own host with ?open=<screen> (a notification followed across apps): land there. */
   const [screenKey, setScreenKey] = useState(() => {
     try {
@@ -432,30 +412,6 @@ function ShellScreens() {
   useEffect(() => {
     try { window.localStorage.setItem('clor.splitPanel', panelClosed ? 'closed' : 'open'); } catch { /* storage blocked */ }
   }, [panelClosed]);
-  /* Counts beside rail entries (manifest `railCounts`: { moduleKey: n }), fetched again on each screen change so an
-     answered request leaves the count. A failed load shows none. */
-  const [railLoad, setRailLoad] = useState({ key: '', counts: {} });
-  const railKey = `${activeAppId || ''}|${tenant?.id || ''}`;
-  useEffect(() => {
-    const load = tenant?.id ? appById(activeAppId)?.railCounts : null;
-    if (!load) return undefined;
-    let live = true;
-    load().then((c) => { if (live) setRailLoad({ key: railKey, counts: c || {} }); }).catch(() => { if (live) setRailLoad({ key: railKey, counts: {} }); });
-    return () => { live = false; };
-  }, [activeAppId, tenant?.id, screenKey, railKey]);
-  /* Counts from another app or company are never shown while the new ones load. */
-  const railCounts = railLoad.key === railKey ? railLoad.counts : {};
-  /* Counts beside second-panel items (manifest `panelCounts`: { screenKey: n }), e.g. "Members 14" (R&D shell). Same rules as the rail's. */
-  const [panelLoad, setPanelLoad] = useState({ key: '', counts: {} });
-  useEffect(() => {
-    const load = tenant?.id ? appById(activeAppId)?.panelCounts : null;
-    if (!load) return undefined;
-    let live = true;
-    load({ tenant }).then((c) => { if (live) setPanelLoad({ key: railKey, counts: c || {} }); }).catch(() => { if (live) setPanelLoad({ key: railKey, counts: {} }); });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- tenant is read through railKey
-  }, [activeAppId, tenant?.id, screenKey, railKey]);
-  const panelCounts = panelLoad.key === railKey ? panelLoad.counts : {};
   /* A page the platform owns rather than the app (My profile), shown in an
      app's main area. Only for apps that use the shell's menu: an app that
      draws its own (Accounting) has its own profile entry. */
@@ -909,6 +865,52 @@ function ShellScreens() {
     canRouteApp
       ? includedForward(window.location, subscriptions, { code: tenant.code || '', all: listAll })
       : null;
+  // Let the destination fetch its own navigation counts and access grants.
+  const forwarding = Boolean(includedTarget || frontDoorTarget);
+  /*
+   * Access no role gives: an app may name keys its own server grants this
+   * person (`access()`, e.g. People's live auditor grant or a seat on a case
+   * committee), which its nav items list like permissions. Null until read.
+   */
+  const accessKey = !forwarding && tenantKey && activeAppId ? `${tenantKey}|${activeAppId}` : '';
+  const [appAccess, setAppAccess] = useState({ key: '', set: null });
+  const extraAccess = appAccess.key === accessKey ? appAccess.set : null;
+  useEffect(() => {
+    const load = accessKey ? appById(activeAppId)?.access : null;
+    if (!load) return undefined;
+    let off = false;
+    Promise.resolve()
+      .then(load)
+      .then((keys) => !off && setAppAccess({ key: accessKey, set: new Set(Array.isArray(keys) ? keys : []) }))
+      .catch(() => !off && setAppAccess({ key: accessKey, set: new Set() }));
+    return () => {
+      off = true;
+    };
+  }, [accessKey, activeAppId]);
+  /* Counts beside rail entries (manifest `railCounts`: { moduleKey: n }), fetched again on each screen change so an
+     answered request leaves the count. A failed load shows none. */
+  const [railLoad, setRailLoad] = useState({ key: '', counts: {} });
+  const railKey = `${activeAppId || ''}|${tenant?.id || ''}`;
+  useEffect(() => {
+    const load = !forwarding && tenant?.id ? appById(activeAppId)?.railCounts : null;
+    if (!load) return undefined;
+    let live = true;
+    load().then((c) => { if (live) setRailLoad({ key: railKey, counts: c || {} }); }).catch(() => { if (live) setRailLoad({ key: railKey, counts: {} }); });
+    return () => { live = false; };
+  }, [forwarding, activeAppId, tenant?.id, screenKey, railKey]);
+  /* Counts from another app or company are never shown while the new ones load. */
+  const railCounts = railLoad.key === railKey ? railLoad.counts : {};
+  /* Counts beside second-panel items (manifest `panelCounts`: { screenKey: n }), e.g. "Members 14" (R&D shell). Same rules as the rail's. */
+  const [panelLoad, setPanelLoad] = useState({ key: '', counts: {} });
+  useEffect(() => {
+    const load = !forwarding && tenant?.id ? appById(activeAppId)?.panelCounts : null;
+    if (!load) return undefined;
+    let live = true;
+    load({ tenant }).then((c) => { if (live) setPanelLoad({ key: railKey, counts: c || {} }); }).catch(() => { if (live) setPanelLoad({ key: railKey, counts: {} }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tenant is read through railKey
+  }, [forwarding, activeAppId, tenant?.id, screenKey, railKey]);
+  const panelCounts = panelLoad.key === railKey ? panelLoad.counts : {};
   useEffect(() => {
     if (includedTarget) window.location.replace(includedTarget);
   }, [includedTarget]);
@@ -963,7 +965,7 @@ function ShellScreens() {
 
   // A redirect already owns this address. Do not mount and download the
   // destination dashboard on the departing host while location.replace runs.
-  if (restoring || includedTarget || frontDoorTarget) {
+  if (restoring || forwarding) {
     return (
       <div className="min-h-dvh grid place-items-center" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
         <ClorMark size={40} />
