@@ -23,6 +23,7 @@ it('shares one cookie refresh before checking membership on a new app host', asy
   expect(first.user.id).toBe('staff');
   expect(second).toEqual(first);
   expect(request.mock.calls.map(([url]) => url.split('/auth/')[1])).toEqual(['refresh', 'me', 'me']);
+  expect(new Headers(request.mock.calls[0][1].headers).has('content-type')).toBe(false);
   expect(request.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'include' });
   expect(request.mock.calls[1][1].headers.Authorization).toBe('Bearer new');
 });

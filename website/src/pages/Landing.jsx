@@ -195,7 +195,7 @@ export default function Landing() {
           if (!product) return null;
           return (
             <Link href={"/products/" + slug} key={slug} data-product={slug}>
-              <img src={`/art/scenes/${slug}-scene.webp`} width="560" height="400" alt="" decoding="async" />
+              <img loading="lazy" fetchPriority="low" src={`/art/scenes/${slug}-scene.webp`} width="560" height="400" alt="" decoding="async" />
               <span>
                 <strong>{product.name}</strong>
                 <small>{description}</small>

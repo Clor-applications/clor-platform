@@ -187,7 +187,7 @@ describe('the operator console', () => {
     expect(within(rail).getByRole('button', { name: 'AI' })).toBeInTheDocument();
     expect(within(nav).queryByRole('button', { name: 'Create agent' })).toBeNull();
     fireEvent.click(within(rail).getByRole('button', { name: 'Trust' }));
-    expect(screen.getByRole('heading', { name: 'Audit screen' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Audit screen' })).toBeInTheDocument();
     expect(within(rail).getByRole('button', { name: 'Trust' })).toHaveAttribute('data-current');
     /* Beside the rail the panel shows the open section's groups only (ops.css hides the rest); the phone sheet shows all. */
     expect([...nav.querySelectorAll('.ops-group[data-here] .ops-group-label')].map((n) => n.textContent)).toEqual(['Trust']);
@@ -212,12 +212,12 @@ describe('the operator console', () => {
     expect(document.title).toBe('Accounts · CLOR Ops');
     expect(screen.getByRole('button', { name: 'R · Ravi · Owner' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Staff and roles/ }));
-    expect(screen.getByRole('heading', { name: 'Staff screen' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Staff screen' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/staff');
     expect(document.title).toBe('Staff and roles · CLOR Ops');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Overview$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Failed emails' }));
-    expect(screen.getByRole('heading', { name: 'Log screen FAILED' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Log screen FAILED' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/emailLog?status=FAILED');
     expect(document.title).toBe('Email log · CLOR Ops');
   });
@@ -239,13 +239,13 @@ describe('the operator console', () => {
     window.history.replaceState(null, '', '/ops#/trials');
     render(<OpsConsole />);
     fireEvent.click(await screen.findByRole('button', { name: 'Paid plan stand-in' }));
-    expect(screen.getByRole('heading', { name: 'Customer a9 subscription' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Customer a9 subscription' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/customers/a9/subscription?from=trials');
-    fireEvent.click(screen.getByRole('button', { name: 'Return to Trials' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to Trials' }));
     expect(window.location.hash).toBe('#/trials');
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Payments/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Payer stand-in' }));
-    expect(screen.getByRole('heading', { name: 'Customer a7 overview' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Payer stand-in' }));
+    expect(await screen.findByRole('heading', { name: 'Customer a7 overview' })).toBeInTheDocument();
   });
 
   it.each([
@@ -258,9 +258,9 @@ describe('the operator console', () => {
     render(<OpsConsole />);
     fireEvent.click(await screen.findByRole('button', { name: 'Check price' }));
     expect(window.location.hash).toBe('#/demoPricing?request=d1');
-    fireEvent.click(screen.getByRole('button', { name: 'Return to demo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Return to demo' }));
     expect(window.location.hash).toBe('#/demos/d1?' + filters);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to my list' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to my list' }));
     expect(window.location.hash).toBe(expected);
   });
 

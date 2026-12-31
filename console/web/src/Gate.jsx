@@ -12,11 +12,14 @@ import { ClorLogo } from '@ui/components/brand';
 const SRC = '/auth/signin-ops-1254.webp';
 const SRC_SET = '/auth/signin-ops-960.webp 960w, /auth/signin-ops-1254.webp 1254w';
 
+// Both layouts are mounted. Reuse one responsive source across both.
+const SIZES = '(min-width: 1024px) 580px, (min-width: 500px) 448px, 100vw';
+
 function Scene({ band = false }) {
   return (
     <div className={band ? 'ui-auth-scene-band lg:hidden' : 'ui-auth-scene'}>
-      <img className="ui-auth-scene-fill" src={SRC} alt="" aria-hidden="true" decoding="async" />
-      <img width={960} height={960} className="ui-auth-scene-pic" src={SRC} srcSet={SRC_SET} sizes={band ? '100vw' : '70vw'} alt="" decoding="async" fetchPriority="high" />
+      <img className="ui-auth-scene-fill" src={SRC} srcSet={SRC_SET} sizes={SIZES} alt="" aria-hidden="true" decoding="async" />
+      <img width={960} height={960} className="ui-auth-scene-pic" src={SRC} srcSet={SRC_SET} sizes={SIZES} alt="" decoding="async" fetchPriority="high" />
       <p className="ui-auth-scene-title">
         <span>CLOR Applications Private Limited</span>
         <strong>Engineering Console</strong>
