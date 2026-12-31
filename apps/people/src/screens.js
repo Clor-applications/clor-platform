@@ -9,7 +9,6 @@ import OpenInCompanyAdmin from '@ui/company/OpenInCompanyAdmin';
  */
 export { default as EmployeeWorkspace } from './workforce/EmployeeWorkspace';
 export { default as TimeWorkspace } from './time/TimeWorkspace';
-export { default as PeopleOverview } from './screens/PeopleOverview';
 /* Workforce (People design v1, Module 01). */
 export { default as Workforce } from './workforce/Directory';
 export { default as EmployeeRecord } from './workforce/EmployeeRecord';

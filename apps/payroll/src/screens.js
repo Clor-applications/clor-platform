@@ -7,7 +7,6 @@ import { PageHeader } from '@ui/components/ui/Primitives';
  * them as one file the first time the app opens (WX-03). The manifest names
  * them; nothing else should import from here.
  */
-export { default as PayrollOverview } from './screens/PayrollOverview';
 export { default as PayRuns } from './screens/PayRuns';
 export { default as SalarySlips } from './screens/SalarySlips';
 export { default as PayrollPayments } from './screens/PayrollPayments';

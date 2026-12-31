@@ -122,7 +122,7 @@ const forgetSelections = () => {
   }
 };
 
-export function SessionProvider({ children, companyAddress = true }) {
+export function SessionProvider({ children, companyAddress = true, staffOnly = false }) {
   const [user, setUser] = useState(null);
   const [tenants, setTenants] = useState([]);
   /* W-2.1: the accounts this person reaches (home first), with their account role in each. */
@@ -174,7 +174,9 @@ export function SessionProvider({ children, companyAddress = true }) {
 
   /** Which apps a company has, asked once per company and then remembered. */
   const loadApps = useCallback(async (orgId, branchId) => {
-    if (!orgId) return;
+    // Ops uses its own staff access check. Never ask for a customer's plan
+    // or settings when a staff member also belongs to a customer company.
+    if (staffOnly || !orgId) return;
     try {
       /* Billing is asked alongside, and allowed to fail: an older server, or a
          hiccup, must not cost a company the apps it already uses. */
@@ -191,7 +193,7 @@ export function SessionProvider({ children, companyAddress = true }) {
         list.map((t) => (t.id === orgId && !t.subscriptions ? { ...t, subscriptions: ['accounting'] } : t))
       );
     }
-  }, []);
+  }, [staffOnly]);
 
   // The sign-in handler and the tenant effect can both need the initial
   // settings. Share only this tenant object's first read. Explicit changes

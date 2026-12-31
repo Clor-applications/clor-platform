@@ -130,7 +130,7 @@ import { lazyScreens } from '@ui/utils/lazyScreens';
 import { withSidePanel } from '@ui/components/list/sidePanelLayout';
 import { SETTINGS_GROUPS } from './src/settingsGroups';
 
-/* Screens load as one file the first time the app opens (WX-03). */
+/* Load the dashboard separately. Other screens still share one download. */
 const screen = lazyScreens(() => import('./src/screens.js'));
 /* The lists' side panels (src/panels.jsx), loaded with the first list that draws one. */
 const panel = lazyScreens(() => import('./src/panels.jsx'));
@@ -140,7 +140,7 @@ const statusFromTab = (Screen) => {
   Tabbed.displayName = Screen.displayName || Screen.name;
   return Tabbed;
 };
-const PeopleOverview = screen('PeopleOverview');
+const PeopleOverview = React.lazy(() => import('./src/screens/PeopleOverview'));
 const Employees = screen('Workforce');
 const EmployeeRecord = screen('EmployeeRecord');
 const AddEmployee = screen('AddEmployee');

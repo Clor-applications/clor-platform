@@ -34,11 +34,12 @@ import { ShieldCheck as AppShieldCheck } from 'lucide-react';
 import SetupGuide from './src/screens/SetupGuide.jsx';
 import { tabbedPage } from './src/screens/wsKit';
 
+import { lazy } from 'react';
 import { lazyScreens } from '@ui/utils/lazyScreens';
 
-/* Screens load as one file the first time the workspace opens. */
+/* Load the dashboard separately. Other screens still share one download. */
 const screen = lazyScreens(() => import('./src/screens.jsx'));
-const AdminHome = screen('AdminHome');
+const AdminHome = lazy(() => import('./src/screens/AdminHome'));
 const CompanyProfile = screen('CompanyProfile');
 const SettingsBranches = screen('SettingsBranches');
 const SettingsRoles = screen('SettingsRoles');
