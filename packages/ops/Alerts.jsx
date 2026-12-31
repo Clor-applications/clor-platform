@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { useQueueView } from './useQueue';
@@ -42,7 +42,8 @@ function AlertRules({ rules, fresh, unavailable, reload, onSaved }) {
   const changed = dirty && !sameThresholds(edit.reviewed, rules);
   const review = changed || uncertain;
   useUnsavedChanges(dirty);
-  useEffect(() => {
+  // Restore keyboard focus in the same commit that replaces the retry button.
+  useLayoutEffect(() => {
     if (!focusAfterCheck.current || (!fresh && !unavailable)) return;
     focusAfterCheck.current = false;
     recovery.current?.focus();
