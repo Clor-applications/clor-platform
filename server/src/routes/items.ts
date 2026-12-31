@@ -125,8 +125,10 @@ itemsRouter.get('/orgs/:orgId/items', VIEW, async (req, res) => {
           }
         : {}),
     },
-    orderBy: { name: 'asc' },
-    take: Math.min(500, Number(req.query.limit || 200)),
+    // Stable pages even when two items have the same display name.
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    take: Math.min(500, Math.max(1, Math.trunc(Number(req.query.limit)) || 200)),
+    skip: Math.max(0, Math.trunc(Number(req.query.offset)) || 0),
   });
 
   res.json({ items: rows.map(normalize) });
