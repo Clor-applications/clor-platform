@@ -374,7 +374,13 @@ function validateGroups(docType: string, groups: Grouped[], accounts: LedgerChoi
     if (partyColumn) {
       for (const r of g.rows) {
         if (!String(r.data[partyColumn] || '').trim()) fail(r.id, `${PARTY_LABEL[docType]} is required`);
-        if (docType === 'INVOICE' && !String(r.data.due_date || '').trim()) fail(r.id, 'Due date is required');
+        if (docType === 'INVOICE') {
+          const due = String(r.data.due_date || '').trim();
+          if (!due) fail(r.id, 'Due date is required');
+          else if (!isDate(due) || !Number.isFinite(Date.parse(due)) || new Date(due).toISOString().slice(0, 10) !== due) {
+            fail(r.id, 'Due date must be a valid date in YYYY-MM-DD form');
+          }
+        }
         if (docType === 'INVOICE' && !String(r.data.item || r.data.item_code || '').trim()) fail(r.id, 'Item is required');
         if (!String(r.data.description || '').trim()) fail(r.id, 'Description is required');
         const qty = money(r.data.quantity);
@@ -416,6 +422,25 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
   const pending = batch.rows.filter((r) => r.status !== 'COMMITTED');
   const groups = groupRows(pending, spec.groupBy);
   const errors = validateGroups(batch.docType, groups, accounts, journalSeries);
+  if (batch.docType === 'INVOICE') {
+    // One bad line must never make an invoice reach the ledger at a lower total.
+    const existing = await prisma.invoice.findMany({
+      where: { accountId, orgId, number: { in: groups.map(group => group.key) } },
+      select: { number: true },
+    });
+    const numbers = new Set(existing.map(invoice => invoice.number));
+    for (const group of groups) {
+      const duplicate = numbers.has(group.key);
+      const invalid = group.rows.find(row => errors.has(row.id));
+      if (!duplicate && !invalid) continue;
+      for (const row of group.rows) {
+        if (errors.has(row.id)) continue;
+        errors.set(row.id, [duplicate
+          ? 'This invoice number already exists in this company'
+          : `Correct row ${invalid?.rowNumber} before importing this invoice`]);
+      }
+    }
+  }
   if (batch.docType === 'JOURNAL') {
     const prior = await matchingPostedJournals(accountId, orgId, batch.branchId, batch.id, groups);
     for (const group of groups) {
@@ -482,6 +507,13 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
   const spec = specFor(batch.docType)!;
   await ensureLedgerSetup(accountId, orgId, userId);
 
+  // Older batches may have passed validation with only part of an invoice.
+  if (batch.docType === 'INVOICE') {
+    const validIds = new Set(batch.rows.filter(r => r.status === 'VALID').map(r => r.id));
+    const mixed = groupRows(batch.rows, spec.groupBy).some(({ rows }) =>
+      rows.some(r => validIds.has(r.id)) && rows.some(r => !validIds.has(r.id)));
+    if (mixed) return res.status(409).json({ error: 'Validate this file again before importing incomplete invoices' });
+  }
   const ready = batch.rows.filter((r) => r.status === 'VALID');
   const groups = groupRows(ready, spec.groupBy);
 
@@ -753,7 +785,9 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
         committed += g.rows.length;
       }
     } catch (e: any) {
-      const message = String(e?.message || e);
+      const message = batch.docType === 'INVOICE' && e?.code === 'P2002'
+        ? 'This invoice number already exists in this company'
+        : String(e?.message || e);
       failures.push({ group: g.key, error: message });
       await prisma.$transaction(
         g.rows.map((r) => prisma.importRow.update({ where: { id: r.id }, data: { status: 'ERROR', error: message } }))

@@ -428,6 +428,49 @@ describe('invoice import', () => {
     expect(line.discountPct).toBe(10);
   });
 
+  it('holds the entire invalid invoice, posts its valid neighbour and flags a re-upload', async () => {
+    const num = 'LINE-' + rnd();
+    const csv = [
+      'invoice_no,date,due_date,customer_name,item,description,quantity,rate,gst_rate',
+      `${num},2026-04-01,2026-05-01,Acme,A,First,2,20,0`,
+      `${num}-OK,2026-04-01,2026-05-01,Acme,C,Other,1,5,0`,
+      `${num},2026-04-01,2026-05-01,Acme,B,Second,many,50,0`,
+      `${num}-DATE,2026-04-01,2026-04-31,Acme,D,Last,1,5,0`,
+    ].join('\n');
+    const { body: { batch } } = await stage('INVOICE', csv).expect(201);
+    const checked = await validate(batch.id).expect(200);
+    expect(checked.body.batch).toMatchObject({ validRows: 1, errorRows: 3 });
+    expect(checked.body.issues.map((r: any) => r.error)).toEqual([
+      expect.stringMatching(/correct row/i), expect.stringMatching(/quantity/i), expect.stringMatching(/due date/i),
+    ]);
+    const done = await commit(batch.id).expect(200);
+    expect(done.body.committed).toBe(1);
+    const posted = await prisma.invoice.findMany({
+      where: { orgId: owner.orgId, number: { in: [num, num + '-OK', num + '-DATE'] } }, select: { number: true },
+    });
+    expect(posted).toEqual([{ number: num + '-OK' }]);
+    const repeat = await stage('INVOICE', csv).expect(201);
+    const again = await validate(repeat.body.batch.id).expect(200);
+    expect(again.body.batch.validRows).toBe(0);
+    expect(again.body.issues[1].error).toMatch(/already exists/i);
+  });
+
+  it('requires revalidation of an older batch with a partially valid invoice', async () => {
+    const num = 'OLD-' + rnd();
+    const csv = [
+      'invoice_no,date,due_date,customer_name,item,description,quantity,rate,gst_rate',
+      `${num},2026-04-01,2026-05-01,Acme,A,First,2,20,0`,
+      `${num},2026-04-01,2026-05-01,Acme,B,Second,many,50,0`,
+    ].join('\n');
+    const { body: { batch } } = await stage('INVOICE', csv).expect(201);
+    const checked = await validate(batch.id).expect(200);
+    await prisma.importRow.updateMany({
+      where: { batchId: batch.id, rowNumber: checked.body.issues[0].rowNumber }, data: { status: 'VALID', error: null },
+    });
+    await commit(batch.id).expect(409);
+    expect(await prisma.invoice.count({ where: { orgId: owner.orgId, number: num } })).toBe(0);
+  });
+
   it('rejects a quantity that is not a number', async () => {
     const csv =
       'invoice_no,date,due_date,customer_name,item,description,quantity,rate,gst_rate\nBADQ,2026-04-05,2026-05-05,Acme,SRV-1,Consulting,many,1000,18\n';
