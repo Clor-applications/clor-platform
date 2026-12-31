@@ -2,10 +2,10 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OpsAssistants } from './OpsAssistants';
-import { opsAssistants, opsPreviewDraft, opsReviewDraft, opsSetSwitch } from './api';
+import { opsAssistants, opsPreviewDraft, opsReviewDraft, opsTestModel, opsSetSwitch } from './api';
 
 vi.mock('./api', () => ({
-  opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsReviewDraft: vi.fn(), opsSetSwitch: vi.fn(),
+  opsAssistants: vi.fn(), opsPreviewDraft: vi.fn(), opsReviewDraft: vi.fn(), opsTestModel: vi.fn(), opsSetSwitch: vi.fn(),
 }));
 
 const now = '2026-12-27T03:00:00.000Z';
@@ -68,6 +68,9 @@ it('labels device wording only on the preview that the server accepted', async (
   show('SALES');
   fireEvent.click(await screen.findByRole('button', { name: 'Draft follow-up' }));
   expect(await screen.findByText('Pilot company · On-device AI')).toBeVisible();
+  fireEvent.click(screen.getByText('AI diagnostics'));
+  expect(await screen.findByText(/Draft · .*IST/)).toBeVisible();
+  expect(screen.getByText('On-device AI')).toBeVisible();
   expect(screen.queryByText(/Saved AI wording/)).toBeNull();
   expect(copy).not.toHaveBeenCalled();
   expect(opsReviewDraft).not.toHaveBeenCalled();
@@ -175,4 +178,71 @@ it('keeps private triage reasons beside review links without sending or preparin
   expect(go).toHaveBeenCalledWith('tickets', {}, 't1');
   expect(opsPreviewDraft).not.toHaveBeenCalled();
   expect(opsReviewDraft).not.toHaveBeenCalled();
+});
+
+it('runs a browser-only sample without a lead, approval or preview allowance', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce('Would you prefer monthly or yearly billing?')
+    .mockResolvedValueOnce('Should we promise a refund?');
+  const create = vi.fn().mockResolvedValue({ prompt, destroy: vi.fn() });
+  const availability = vi.fn().mockResolvedValue('available');
+  vi.stubGlobal('LanguageModel', { availability, create });
+  opsAssistants.mockResolvedValue({ ...data, sales: [], finance: null, used: 30, wordingSource: 'reviewed-model' });
+  show('SALES');
+  fireEvent.click(await screen.findByText('AI diagnostics'));
+  expect(await screen.findByText('Ready')).toBeVisible();
+  expect(create).not.toHaveBeenCalled();
+  click('Test AI');
+  expect(await screen.findByText('Sample passed · On-device AI')).toBeVisible();
+  expect(screen.getByText(/Sample · .*IST/)).toBeVisible();
+  expect(screen.getByText('30 of 30 previews today · Saved AI wording')).toBeVisible();
+  expect(screen.getByText('Default draft source')).toBeVisible();
+  click('Test AI');
+  expect(await screen.findByText('Sample unsuccessful.')).toBeVisible();
+  expect(screen.queryByText(/promise a refund/)).toBeNull();
+  expect(screen.getByText(/Sample · .*IST/)).toBeVisible();
+  expect(opsAssistants).toHaveBeenCalledOnce();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+});
+
+it('shows why a real preview fell back and keeps it separate from a browser check', async () => {
+  vi.stubGlobal('LanguageModel', undefined);
+  opsPreviewDraft.mockResolvedValue({ source: 'template', text: 'Question?', device: { reason: 'override' } });
+  show('SALES');
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft follow-up' }));
+  await screen.findByText('Pilot company · Template');
+  fireEvent.click(screen.getByText('AI diagnostics'));
+  expect(await screen.findByText('Unsupported')).toBeVisible();
+  expect(screen.getByText('Last preview source')).toBeVisible();
+  expect(screen.getByText(/server selected a different wording provider/)).toBeVisible();
+  click('Test AI');
+  expect(await screen.findByText(/does not expose the built-in language model/)).toBeVisible();
+  expect(screen.getByText('None in this view')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Approve and copy' })).toBeEnabled();
+  expect(opsPreviewDraft).toHaveBeenCalledOnce();
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+});
+
+it('tests server AI with no browser model and labels the actual fallback before approval', async () => {
+  vi.stubGlobal('LanguageModel', undefined);
+  opsAssistants.mockResolvedValue({ ...data, centralEnabled: true, wordingSource: 'server-model', finance: null, brief: null });
+  opsTestModel.mockResolvedValueOnce({ status: 'accepted', question: 'Do you prefer monthly or annual billing?' })
+    .mockRejectedValueOnce(new Error('offline'));
+  opsPreviewDraft.mockResolvedValueOnce({ id: 'fallback', text: 'What time works for a demo?', source: 'reviewed-model' });
+  show('SALES');
+  fireEvent.click(await screen.findByText('AI diagnostics'));
+  expect(await screen.findByText('Configured')).toBeVisible();
+  click('Test server AI');
+  expect(await screen.findByText(/Sample passed · Server AI/)).toBeVisible();
+  expect(opsTestModel).toHaveBeenCalledWith();
+  click('Test server AI');
+  expect(await screen.findByText(/Server AI unavailable/)).toBeVisible();
+  expect(opsPreviewDraft).not.toHaveBeenCalled();
+  click('Draft follow-up');
+  expect(await screen.findByText('Pilot company · Saved AI wording')).toBeVisible();
+  expect(screen.getByText(/Server AI could not provide verified wording/)).toBeVisible();
+  expect(opsPreviewDraft).toHaveBeenCalledWith({ kind: 'sales', id: 'lead', updatedAt: now }, true);
+  expect(opsReviewDraft).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
 });

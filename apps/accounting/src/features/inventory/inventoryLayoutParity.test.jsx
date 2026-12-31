@@ -165,10 +165,10 @@ describe.each(PAGES)('$name, laid out like every other list', (page) => {
 
 describe('what the inventory screens count', () => {
   it('counts stock from the documents, not a stored figure', ({ onTestFinished }) => {
-    // “This year” must include the August and September 2026 documents.
+    // Keep “This year” on the fixture documents, including across a New Year.
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => { vi.useRealTimers(); });
-    vi.setSystemTime(new Date(2026, 8, 30, 12));
+    vi.setSystemTime(new Date('2026-09-15T10:00:00Z'));
     // 40 bought, 25 sold, 10 transferred out, 2 adjusted away — every one of
     // those is a document, and closing is what they add up to.
     render(<InventoryModule db={db} setDb={noop} currentCompany={COMPANY} warehouses={warehouses} />);

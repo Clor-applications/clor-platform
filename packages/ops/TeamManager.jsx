@@ -1,16 +1,21 @@
 import React, { useState } from 'react';
-import { ArrowUp, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
+import { ArrowUp, CalendarPlus, Megaphone, MessagesSquare, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
+import { businessRequest } from './businessRequest';
+import { ManagerWork } from './ManagerWork';
 import { Reference } from './Knowledge';
 import { day, errorWords, when } from './kit';
 import { agentLabels, names, schedules } from './teamRequest';
 import { agentRequest, planAgent } from './agentRequest';
-import { opsAssignChecks } from './api';
+import { opsAssignChecks, opsReportPlan } from './api';
 import { largestQueue, planReport } from './teamModel';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const primary = 'ws-btn ws-btn--primary ws-btn--small';
 const examples = [
   [ListChecks, 'Priorities', 'What needs my attention?'],
+  [MessagesSquare, 'Customer queries', 'Review customer queries'],
+  [CalendarPlus, 'Book demo', 'Schedule a demo'],
+  [Megaphone, 'Plan campaign', 'Plan a marketing campaign'],
   [CalendarClock, 'Trials & renewals', 'Check trials and renewals'],
   [Mail, 'Sales follow-up', 'Prepare a sales follow-up'],
   [ChartNoAxesCombined, 'Since morning', 'What changed since morning?'],
@@ -95,7 +100,8 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
       return;
     }
     const request = agentRequest(words, plan);
-    const next = request?.error ? request : request ? planAgent(request, assignments) : planReport(words, plan?.queues);
+    const next = request?.error ? request : request ? planAgent(request, assignments) :
+      businessRequest(words, plan) || planReport(words, plan?.queues, inbox.data.centralEnabled && opsReportPlan);
     if (next instanceof Promise) {
       setThinking(true);
       setPlan(null);
@@ -143,7 +149,10 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
       <button className={primary} type="submit" disabled={!query.trim() || busy} aria-label="Ask manager"><ArrowUp size={18} aria-hidden="true" /></button>
     </form>
     {thinking && <p role="status">Checking your question…</p>}
-    {!thinking && !plan?.agent && !rows.length && <div className="ai-prompts">
+    {plan?.work && <ManagerWork key={JSON.stringify([plan.work, plan.kind, plan.row?.id, plan.day, plan.days, plan.product, plan.city, plan.channel, plan.audience])}
+      plan={plan} change={setPlan} inbox={inbox} go={go} disabled={busy || Boolean(query.trim())}
+      running={running} setRunning={setRunning} revision={assignments.switchRevision} />}
+    {!thinking && !plan?.work && !plan?.agent && !rows.length && <div className="ai-prompts">
       {examples.map(([Icon, label, words]) => <button type="button" key={words} title={words} disabled={busy} onClick={() => ask(words)}>
         <Icon size={15} aria-hidden="true" />{label}
       </button>)}

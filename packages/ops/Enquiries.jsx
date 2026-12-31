@@ -113,7 +113,7 @@ function Queue({ data, reload, go, me, page, setPage, preview, disabled, panel }
           <p>{salesReview ? (row.status === 'DEMO_DONE' ? 'Demo completed' : 'Contacted') :
             sales ? leadSteps[row.status] : ticketActions[row.task] || (supportReview ? 'Reply overdue' : 'Review the latest customer message.')}</p>
           <div className="flex flex-wrap items-center gap-2">
-            {sales && !salesReview && (row.reviewed ? <span className="ws-item-sub">Draft reviewed today · Check follow-up</span> :
+            {sales && !salesReview && (row.held ? <span className="ws-item-sub">Check contact preferences</span> : row.reviewed ? <span className="ws-item-sub">Draft reviewed today · Check follow-up</span> :
               <button type="button" className={quiet} disabled={blocked} onClick={() => preview('sales', { ...row, company: row.title })}>Preview sales draft</button>)}
             <button type="button" className={quiet} onClick={open}>{sales ? 'View enquiry' : 'Open ticket'}</button>
             {me.user?.id && !row.delegated && <button type="button" className={quiet} disabled={blocked}

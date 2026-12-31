@@ -7,7 +7,7 @@ import { exclusive, leaseFor } from '../jobLease.js';
 import { switchState } from '../platformSwitches.js';
 import { todayIST } from './support.js';
 import { costs } from './meter.js';
-import { localModel } from './localModel.js';
+import { centralEnabled, localModel } from './localModel.js';
 import { dailyCutoff } from './brief.js';
 
 const day = 86400000;
@@ -75,7 +75,7 @@ export async function lastCheck(now = new Date()) {
 export async function usageReport(days: number, now = new Date()) {
   const start = new Date(+todayIST(+now) - (days - 1) * day);
   const [settings, drafts, model, health] = await Promise.all([costs(), draftTotals(start, now), modelTotals(start, now), lastCheck(now)]);
-  return { asOf: now.toISOString(), settings, modelConfigured: Boolean(localModel()), health,
+  return { asOf: now.toISOString(), settings, centralEnabled: centralEnabled(), modelConfigured: centralEnabled() || Boolean(localModel()), health,
     daily: Array.from({ length: days }, (_, i) => {
       const date = addDays(istDate(start), i);
       return { date, drafts: drafts.filter(row => row.date === date), model: model.filter(row => row.date === date) };
@@ -95,7 +95,7 @@ export async function checkUsage(now = new Date()) {
       if (today.reduce((n, r) => n + r.milliPaise, 0) >= settings.budgetPaise * 1000) flags.push('budget');
       if (today.some(r => r.missingCost)) flags.push('incomplete');
     }
-    if (assistants.open && localModel() && failures >= 3) flags.push('fallback');
+    if (assistants.open && (centralEnabled() || localModel()) && failures >= 3) flags.push('fallback');
     const cutoff = dailyCutoff(now);
     const saved = z.object({ at: z.string().datetime() }).safeParse(morning?.value);
     if (assistants.open && +now >= Math.max(+cutoff, +(assistants.updatedAt || cutoff)) + 30 * 60000 &&

@@ -52,7 +52,7 @@ const interval = 15 * 60_000;
 const key = 'ops.ai.team';
 const question = z.object({
   task: z.enum(questionTasks),
-  text: z.string().max(150), source: z.enum(['template', 'local-model', 'reviewed-model']),
+  text: z.string().max(150), source: z.enum(['template', 'local-model', 'reviewed-model', 'server-model']),
 });
 const workItem = z.object({
   kind: z.enum(['sales', 'finance']), id: z.string(), updatedAt: z.string().datetime(),

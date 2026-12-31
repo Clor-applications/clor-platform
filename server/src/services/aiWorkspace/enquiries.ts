@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { platformPrisma as db } from '../../utils/platformPrisma.js';
 import { switchState } from '../platformSwitches.js';
+import { centralEnabled, wordingSource } from './localModel.js';
 import { salesDue } from './brief.js';
 import { requireEnabled } from './opsDrafts.js';
 import { DraftError, draftAvailable } from './support.js';
 import { Prisma } from '../../generated/platform/index.js';
 import { type Checks, lateTickets, activeChecks, missedLeads, replyDeadline, ticketSource } from './enquiryChecks.js';
 import { decisions, changed, readTeam } from './team.js';
-import { products } from './replyContext.js';
+import { products, salesContext } from './replyContext.js';
 
 export const enquiryQuery = z.strictObject({
   kind: z.enum(['sales', 'support', 'salesReview', 'supportReview']),
@@ -20,6 +21,7 @@ async function sales(operator: string, now: Date, page: number) {
     db.demoRequest.findMany({
       where: { ...salesDue(now), AND: [{ OR: [{ assignedToUserId: null }, { assignedToUserId: operator }] }] },
       select: { id: true, company: true, status: true, apps: true, assignedToUserId: true,
+        message: true, note: true, users: true,
         followUpAt: true, createdAt: true, updatedAt: true },
       orderBy: [{ followUpAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], skip: page * size, take: size + 1,
     }),
@@ -27,7 +29,7 @@ async function sales(operator: string, now: Date, page: number) {
   ]);
   return { more: rows.length > size, items: rows.slice(0, size).map(r => ({
     id: r.id, updatedAt: r.updatedAt, mine: Boolean(r.assignedToUserId), title: r.company,
-    products: products(r.apps), status: r.status, receivedAt: r.createdAt, followUpAt: r.followUpAt,
+    held: !salesContext(r), products: products(r.apps), status: r.status, receivedAt: r.createdAt, followUpAt: r.followUpAt,
     reviewed: reviews.some(v => v.kind === 'sales' && r.id === v.id && v.updatedAt === r.updatedAt.toISOString()),
   })) };
 }
@@ -105,5 +107,6 @@ export async function enquiries(operator: string, role: string, query: z.infer<t
     }
   }
   if (await requireEnabled() !== revision) throw changed();
-  return { ...queue, at: now, page: query.page, kind: query.kind };
+  return { ...queue, at: now, page: query.page, kind: query.kind,
+    ...(kind === 'sales' && centralEnabled() && { centralEnabled: true, wordingSource: wordingSource() }) };
 }

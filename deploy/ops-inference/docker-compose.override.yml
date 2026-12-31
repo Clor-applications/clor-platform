@@ -1,0 +1,14 @@
+# Optional overlay on deploy/aws/docker-compose.yml for a separate model host.
+# Provision the API client identity outside the checkout. Never mount the CA key.
+services:
+  app:
+    environment:
+      # The app inherits OPS_AI_INFERENCE_IP from secrets.env on AWS.
+      OPS_AI_TLS_DIR: /run/clor-inference
+    volumes:
+      - type: bind
+        source: /etc/clor-inference/client
+        target: /run/clor-inference
+        read_only: true
+        bind:
+          create_host_path: false

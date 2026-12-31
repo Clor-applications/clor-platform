@@ -65,6 +65,8 @@ services:
     image: curlimages/curl:8.11.1
     restart: unless-stopped
     env_file: [secrets.env]
+    environment:
+      OPS_GOOGLE_KEY_BASE64: ""
     depends_on: [app]
     # Timers inside the API also run here (the machine never sleeps); each job
     # takes a lease, so the wake call and the timers cannot run one twice.

@@ -31,14 +31,7 @@ export async function saveCosts(operatorUserId: string, input: z.infer<typeof co
   });
 }
 
-export function reportedTokens(usage: unknown) {
-  const count = z.number().int().nonnegative().max(10_000_000);
-  const parsed = z.object({ total_tokens: count.optional(), prompt_tokens: count.optional(), completion_tokens: count.optional() }).safeParse(usage);
-  if (!parsed.success) return null;
-  const { total_tokens, prompt_tokens, completion_tokens } = parsed.data;
-  const total = total_tokens ?? (prompt_tokens != null && completion_tokens != null ? prompt_tokens + completion_tokens : 0);
-  return total > 0 && total <= 10_000_000 ? total : null;
-}
+export { reportedTokens } from './inferenceEngine.js';
 
 export type Attempt = { tokens: number | null; outcome: 'accepted' | 'rejected' | 'failed' };
 
