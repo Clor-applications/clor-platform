@@ -1,5 +1,6 @@
 import { afterAll, expect, it } from 'vitest';
 import request from 'supertest';
+import { weeklyMarketingPlan } from '../services/aiWorkspace/marketingPlan.js';
 
 const { buildApp } = await import('../app.js');
 const { platformPrisma: db } = await import('../utils/platformPrisma.js');
@@ -70,7 +71,9 @@ it('escalates missing sales plans and overdue tickets only to the owner, without
   await prepareTeam();
   const saved = await db.platformSetting.findUniqueOrThrow({ where: { key: 'ops.ai.team' } });
   expect(JSON.stringify(saved.value)).not.toMatch(/PRIVATE|Test enquiry|@/);
-  expect((await home()).attention).toMatchObject({ sales: 2, support: 3 });
+  const scheduled = await home();
+  expect(scheduled.attention).toMatchObject({ sales: 2, support: 3 });
+  expect(scheduled.marketing).toEqual(weeklyMarketingPlan(new Date(scheduled.lastRun)));
   const leads = await items('salesReview');
   expect(leads).toContainEqual(expect.objectContaining({ id: pending.id, status: 'DEMO_DONE', delegated: false }));
   expect(leads).toContainEqual(expect.objectContaining({ id: assigned.id, delegated: true }));
@@ -97,7 +100,18 @@ it('escalates missing sales plans and overdue tickets only to the owner, without
   await request(app).post(path + '/agents').set(owner.h).send({ id, revision: roster.revision, agent: { ...agent, schedule: 'paused' } }).expect(200);
   expect(await items('salesReview')).toEqual([]);
   await prepareTeam();
-  expect((await home()).attention).toEqual({ sales: null, support: 0 });
+  const paused = await home();
+  expect(paused.attention).toEqual({ sales: null, support: 0 });
+  expect(paused.marketing).toBeUndefined();
   await toggle(false);
   await load('supportReview').expect(403);
 }, 120000);
+
+it('rotates marketing on Monday in India and keeps one theme across a year boundary', () => {
+  const monday = weeklyMarketingPlan(new Date('2026-12-27T18:30:00Z'));
+  expect(monday.monday).toBe('2026-12-28');
+  expect(weeklyMarketingPlan(new Date('2027-01-03T18:29:59Z'))).toEqual(monday);
+  const next = weeklyMarketingPlan(new Date('2027-01-03T18:30:00Z'));
+  expect(next.monday).toBe('2027-01-04');
+  expect(next.product).not.toBe(monday.product);
+});

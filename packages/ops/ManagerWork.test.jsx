@@ -266,3 +266,127 @@ it('compares a demo on request and requires an explicit direction after every ch
   await screen.findByText('Times match');
   expect(screen.queryByText('Use CLOR time in Google')).toBeNull();
 });
+
+it('prepares three channel drafts from the fresh Sales check, retaining one weekly tag until review', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const marketing = { monday: '2026-12-28', product: 'Payroll', audience: 'HR teams' };
+  const panel = focus => <TeamManager go={go} assignments={{ switchRevision: at, report: [] }}
+    inbox={{ ...inbox, data: { ...inbox.data, team: { marketing: focus } } }} />;
+  const { rerender } = render(panel(null));
+  expect(screen.queryByText('Review this week’s campaign')).toBeNull();
+  rerender(panel(marketing));
+  click('Review this week’s campaign');
+  const copy = () => task().getByLabelText('Campaign copy');
+  for (const channel of ['LinkedIn', 'Email', 'WhatsApp']) {
+    click(channel);
+    expect(copy()).toHaveTextContent('utm_source=' + channel.toLowerCase());
+    expect(copy()).toHaveTextContent('utm_campaign=clor-payroll-hr-teams-all-locations-2026-12-28');
+  }
+  expect(writeText).not.toHaveBeenCalled();
+  click('Review complete · Copy draft');
+  await screen.findByText(/Draft copied/);
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('utm_source=whatsapp'));
+  rerender(panel(null));
+  expect(screen.queryByLabelText('Campaign copy')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent(/weekly plan has changed/);
+});
+
+it('opens the digital team for a calendar request and separates edits, approvals and manual distribution', async () => {
+  const monday = '2027-01-04';
+  const link = 'https://clor.in/demo?utm_source=linkedin&utm_campaign=clor-team-books-' + monday;
+  const copy = 'First version\n\n' + link;
+  const item = { source: 'linkedin', date: monday, role: 'Social writer', format: 'LinkedIn post', copy, text: copy,
+    state: 'draft', revision: null, version: 'v1', leads: 3, booked: 1, linked: 0 };
+  const week = { monday, product: 'Books', title: 'One receipt, two invoices', items: [item], sourcePage: 'https://clor.in/products/books' };
+  vi.spyOn(api, 'opsMarketingCalendar').mockResolvedValue({ current: monday, weeks: [week] });
+  const review = vi.spyOn(api, 'opsReviewMarketing').mockImplementation(async input => ({ ...input, revision: 'next' }));
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  show();
+  click('Marketing team');
+  await screen.findByText('CLOR Books · One receipt, two invoices');
+  expect(screen.getByText(/brought in 3 of 3/)).toBeInTheDocument();
+  expect(screen.queryByText('Copy approved text')).toBeNull();
+  expect(review).not.toHaveBeenCalled();
+  click('Edit copy');
+  change('Edit copy', 'New version');
+  expect(screen.getByLabelText('Campaign week (IST)')).toBeDisabled();
+  click('Save copy');
+  await screen.findByText(/Saved · Draft/);
+  expect(review).toHaveBeenCalledWith({ state: 'draft', revision: null, switchRevision: at, monday,
+    version: 'v1', source: 'linkedin', copy: 'New version\n\n' + link });
+  click('Approve for manual use');
+  await screen.findByText('Copy approved text');
+  expect(review).toHaveBeenLastCalledWith({ state: 'approved', revision: 'next', switchRevision: at, monday, version: 'v1', source: 'linkedin' });
+  expect(writeText).not.toHaveBeenCalled();
+  click('Copy approved text');
+  expect(writeText).toHaveBeenCalledWith('New version\n\n' + link);
+  click('I shared this manually');
+  await screen.findByText(/Saved · Shared manually/);
+  expect(api.opsReportPlan).not.toHaveBeenCalled();
+  expect(businessRequest('show my content calendar')).toEqual({ work: 'studio' });
+  expect(businessRequest('publish my marketing calendar')).toBeNull();
+});
+
+it('keeps a stale marketing decision out of the approved queue', async () => {
+  const monday = '2027-01-04';
+  const item = { source: 'email', date: monday, role: 'Email marketer', format: 'Opt-in email', copy: 'First', text: 'First',
+    state: 'draft', revision: null, version: 'v1', leads: 0, booked: 0, linked: 0 };
+  vi.spyOn(api, 'opsMarketingCalendar').mockResolvedValue({ current: monday, weeks: [{ monday, items: [item] }] });
+  vi.spyOn(api, 'opsReviewMarketing').mockRejectedValue({ status: 409, message: 'The draft changed.' });
+  show();
+  ask('Open the digital marketing team');
+  await screen.findByText('Approve for manual use');
+  click('Approve for manual use');
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Copy approved text')).toBeNull();
+  expect(screen.getByText(/No tagged enquiries/)).toBeInTheDocument();
+});
+
+it('uses the prior product campaign to prioritise a channel without recommending ad spend', async () => {
+  const monday = '2027-01-04';
+  const items = ['linkedin', 'google', 'youtube'].map(source => ({ source, date: monday, role: source, format: source,
+    copy: 'Draft for ' + source, text: 'Draft for ' + source, state: 'draft', leads: 0, booked: 0, linked: 0 }));
+  const previous = { product: 'Books', monday: '2026-12-07', items: items.map((item, i) =>
+    ({ ...item, leads: [4, 9, 2][i], linked: [0, 5, 1][i] })) };
+  vi.spyOn(api, 'opsMarketingCalendar').mockResolvedValue({ current: monday, weeks: [previous, { product: 'Books', monday, items }] });
+  show();
+  click('Marketing team');
+  await screen.findByText('Draft for youtube');
+  expect(screen.getByText(/Suggested first review · youtube/)).toBeInTheDocument();
+  expect(screen.queryByText('Draft for google')).toBeNull();
+});
+
+it('lets the owner verify Calendar permissions on an empty day without a booking', async () => {
+  vi.spyOn(api, 'opsDemoAgenda').mockResolvedValue({ date: '2027-01-02', googleCalendar: true, items: [] });
+  const check = vi.spyOn(api, 'opsCalendarCheck').mockResolvedValue({ checkedAt: at, canSync: true });
+  show();
+  ask('Google Calendar today');
+  await screen.findByText('Check Google Calendar access');
+  expect(check).not.toHaveBeenCalled();
+  click('Check Google Calendar access');
+  await screen.findByText(/confirmed write access/);
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(api.opsSetDemoStatus).not.toHaveBeenCalled();
+});
+
+it('keeps the private model alternative separate from the saved marketing copy', async () => {
+  const monday = '2027-01-18';
+  const hook = 'How do you check a payment?';
+  const text = hook + '\n\nExample\n\nhttps://clor.in/demo?utm_source=linkedin&utm_medium=social&utm_campaign=clor-team-books-' + monday;
+  const item = { source: 'linkedin', state: 'draft', format: 'LinkedIn post', date: monday, text, copy: text, leads: 0 };
+  const opening = { text: 'What happens when a payment covers two invoices?', source: 'server-model' };
+  const week = { monday, hook, opening, items: [item], topic: 'receipts', search: 'bank reconciliation software' };
+  vi.spyOn(api, 'opsMarketingCalendar').mockResolvedValue({ current: monday, weeks: [week] });
+  const save = vi.spyOn(api, 'opsReviewMarketing');
+  show();
+  click('Marketing team');
+  await screen.findByText(opening.text);
+  expect(screen.getByLabelText('Marketing copy')).toHaveTextContent(hook);
+  click('Try this opening in editor');
+  expect(screen.getByLabelText('Edit copy').value).toContain(opening.text);
+  click('Cancel edit');
+  expect(screen.getByLabelText('Marketing copy')).toHaveTextContent(hook);
+  expect(save).not.toHaveBeenCalled();
+});

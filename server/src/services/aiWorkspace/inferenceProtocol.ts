@@ -1,3 +1,4 @@
+import { editorialRequest, questionPrompt, validOpening } from './marketingQuestions.js';
 // Shared by the API and the isolated model host. The wire format has no field
 // for a prompt, account, record, model name, tools or completion settings.
 import { z } from 'zod';
@@ -10,7 +11,7 @@ export const reportRequest = z.object({
 }).strict();
 export type ReportRequest = z.infer<typeof reportRequest>;
 export const inferenceRequest = z.union([
-  z.object({ task: z.enum(Object.keys(tasks) as Task[]) }).strict(), reportRequest,
+  z.object({ task: z.enum(Object.keys(tasks) as Task[]) }).strict(), reportRequest, editorialRequest,
 ]);
 export type Job = z.infer<typeof inferenceRequest>;
 const queue = z.enum(['sales', 'support', 'finance', 'reviews', 'incidents', 'onboarding', 'trial', 'renewal', 'all']);
@@ -20,6 +21,7 @@ export const completion = z.object({
 }).strict();
 
 export function validResult(job: Job, text: string) {
+  if ('topic' in job) return validOpening(job, text);
   if ('task' in job) return validWording(job.task, text);
   try {
     const result = report.parse(JSON.parse(text));
@@ -33,6 +35,10 @@ export function validResult(job: Job, text: string) {
 
 export function modelRequest(job: Job, model: string) {
   const defaults = { model, stream: false, temperature: 0, max_tokens: 48 };
+  if ('topic' in job) return { ...defaults, messages: [
+    { role: 'system', content: 'Only one plain English question, under twenty words, ending in a question mark. No names, numbers, advice, links or claims.' },
+    { role: 'user', content: questionPrompt(job) },
+  ] };
   if ('task' in job) return { ...defaults, messages: [
     { role: 'system', content: 'Write only one short, professional English ' + (isQuestion(job.task) ? 'question ending in ?' : 'instruction ending in a period') +
       ' in under twenty words. Use plain words. No greeting, names, figures, dates, links, job titles or promises.' },

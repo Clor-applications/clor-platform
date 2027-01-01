@@ -101,6 +101,10 @@ Asking a question can open a report or a review panel. It does not save a bookin
 
 ### Customer queries, demos and marketing
 
+After a fresh scheduled Sales check, an owner can open **Review this week’s campaign**. The dashboard rotates the featured product each Monday in India. LinkedIn, email and WhatsApp drafts use the same weekly tracking tag and separate channel identifiers. The copy comes from reviewed product information. **Customise draft** opens the standard campaign editor with its own daily tag. Pausing Sales or letting the check expire removes the suggestion at the next refresh. No recipients are selected and nothing is sent or scheduled.
+
+Support drafts can ask focused questions about bank reconciliation, GST filing errors, payslips and stock discrepancies. These prompts use fixed wording and never include the original customer text. Company consent, individual ticket review and the existing limits still apply.
+
 In **AI manager**, use the prompt buttons or type one of these requests. The manager recognises these requests locally and uses the signed-in owner's Ops permissions. These workflows work with Server AI off.
 
 | Request | What happens |
@@ -318,3 +322,24 @@ replies separately with a test number.
 Both channels reject access to expired records after 30 days from the call or message timestamp.
 The hourly `ops.communications.expiry` job deletes expired rows, including handled message
 metadata, while the server runs. Operator audit entries follow the existing audit retention policy.
+
+### Digital marketing team
+
+Open **Ops → AI Workspace → My AI team → Marketing team**, or ask “Show the content calendar”. Only the owner can use the calendar while internal assistants are enabled. The calendar works independently of the Sales check and Meta. It covers this week and the next three weeks, plus the last four for review. Monday in India starts a new campaign. Each product has two alternating topics. Copy uses fixed CLOR product information and fictional examples. No external model, customer details or ad budget are required.
+
+1. Choose the campaign week. The first suggested item uses the previous campaign for that product, prioritising linked accounts, upcoming demos and then enquiries. Paid search is excluded from this suggestion. With no results, start on LinkedIn.
+2. Review the search article, landing page, LinkedIn post, checklist graphic, video script, opt-in email, paid search brief and community replies. Dates are editorial suggestions. Edit copy and save it before approval. Use public information only. Edits to a caption leave the artwork unchanged.
+3. **Approve for manual use** releases the copy and any PNG for manual export. A separate operator action is needed outside CLOR to distribute anything. **I shared this manually** records that report only. **Return to draft** allows a fresh edit. The server checks the owner's step-up, assistant switch, template version and previous revision. A changed template requires a new review. Decisions are stored per week and source in platform settings. Audit entries omit the text.
+4. Review enquiries, upcoming demos and linked accounts by opening each item. CLOR attributes the first tagged visit in a tab to the submitted enquiry. These are not clicks, paid conversions or revenue. Review sales enquiries to follow up. A record of manual sharing does not increase the result counts.
+
+The calendar is generated when opened. There is no automatic publishing, recipient selection, live keyword research, ad buying or platform impressions feed.
+
+#### Private content suggestions and handoff
+
+The calendar always has a reviewed baseline. With the private model or a local model configured, each scheduled Sales check can prepare one alternative opening for this week or the next three. The default hook asks about a workflow. With three or more enquiries but no linked account for the previous product campaign, the suggested angle asks about friction instead. This is a planning heuristic. The model sees only fixed topic and angle identifiers. Rebuild the private worker with the API change to support this request. If the worker is absent, the calendar still works.
+
+An owner can try an alternative in the editor without changing saved material. Edited copy must be saved and reviewed separately. The research references were checked on 2 January 2027 and do not imply current rankings, search volumes or feature comparisons. They are separate from the model and export. Recheck references before making a public comparison.
+
+Approved articles and landing pages have local HTML previews with indexing disabled. Email drafts have no recipients and require a verified opt-in list, sender and unsubscribe mechanism before external use. Other channels offer text files and the design item offers a PNG. CLOR never submits the downloaded files or changes the state to shared on download.
+
+**Check Google Calendar access** under the demo schedule uses an owner step-up. The API requests only the access role for the configured calendar, even on an empty day. It never writes an event. The separate compare and review process is still required to sync a demo.

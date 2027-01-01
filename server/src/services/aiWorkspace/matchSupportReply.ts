@@ -5,12 +5,22 @@ const replies = [
   ['duplicate', 'duplicate duplicated twice double repeated', 'Which item appeared twice, and when did you first notice it? Please leave both entries unchanged while we check.'],
   ['payment', 'payment paid billing charged refund renewal subscription', 'Please share the payment date and the status shown in CLOR. Please leave out card details, bank details and verification codes.'],
   ['export', 'download export exporting excel csv pdf', 'Which report and file format did you choose? Please tell us whether the download failed or the file opened with missing information.'],
+  ['reconciliation', 'reconcile reconciled reconciliation reconciling unmatched', 'Which statement period are you reconciling? Is the entry missing from the statement, the bank book or the matching screen? Please leave out bank details.'],
+  ['gst', 'gstin gstr einvoice irn', 'Which step shows the problem, and what error appears? Please omit tax identifiers, invoice numbers and customer details.'],
+  ['payslip', 'payslip payslips salaryslip salaryslips', 'Which pay period is affected? Is the payslip missing, or is a line on it incorrect? Please omit employee names, IDs and salary figures.'],
+  ['stock', 'inventory stock quantityonhand', 'Which stock report and date are you checking? Is the difference in the opening balance, a movement or the closing balance? Please omit item and customer identifiers.'],
   ['attendance', 'attendance punch clock checkin checkout shift', 'Which date and shift were affected, and what time did the attendance screen show? Please omit employee identifiers.'],
 ]
 const fallback = ['general', '', 'Could you share the steps that led to this issue, what you expected and what appeared instead? Please omit private details.']
 
 function terms(text: string) {
-  return new Set(text.toLowerCase().replace(/\b(sign|log)[ -]in\b/g, 'login').match(/[a-z]+/g) || [])
+  const normalized = text.toLowerCase()
+    .replace(/\b(sign|log)[ -]in\b/g, 'login')
+    .replace(/\b(pay|salary)[ -]slip(s?)\b/g, '$1slip$2')
+    .replace(/\be[ -]invoice\b/g, 'einvoice')
+    .replace(/\bgstr[ -]?(?:1|3b)\b/g, 'gstr')
+    .replace(/\bquantity on hand\b/g, 'quantityonhand')
+  return new Set(normalized.match(/[a-z]+/g) || [])
 }
 const index = replies.map(([, words]) => terms(words))
 const weights = new Map<string, number>()

@@ -7,23 +7,42 @@ import { day, Err, errorWords, Loading } from './kit';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const primary = 'ws-btn ws-btn--primary ws-btn--small';
-export function Campaign({ plan, change, disabled }) {
-  const [draft] = useState(() => campaignDraft(plan));
+export function WeeklyCampaign({ plan, change, disabled, inbox }) {
+  const focus = inbox.data.team.marketing;
+  if (!focus || focus.monday !== plan.monday) return <p role="status">The weekly plan has changed. Clear this task and check the latest campaign.</p>;
+  const { product, audience, monday } = focus;
+  return <>
+    <p>Week of {day(monday)} IST · CLOR {product} for {audience}</p>
+    <p className="ws-item-sub">Suggested drafts only. No posts or messages are scheduled.</p>
+    <div role="group" aria-label="Weekly drafts" className="flex flex-wrap gap-2">
+      {Object.keys(campaignOptions.channel).map(channel => <button type="button" className={quiet}
+        key={channel} aria-pressed={channel === plan.channel} disabled={disabled}
+        onClick={() => change({ ...plan, channel })}>{channel}</button>)}
+    </div>
+    <Campaign plan={{ product, audience, city: 'All locations', channel: plan.channel }}
+      disabled={disabled} change={change} week={monday} />
+  </>;
+}
+
+export function Campaign({ plan, change, disabled, week }) {
+  const [draft] = useState(() => campaignDraft(plan, week));
   const [copied, setCopied] = useState('');
   async function copy() {
     try { await navigator.clipboard.writeText(draft.text); setCopied('Draft copied. Nothing was published or sent.'); }
     catch { setCopied('Select the draft and copy it manually.'); }
   }
   return <>
-    <p>Review this {plan.channel} draft for demo requests. Change the audience, product or channel below.</p>
-    <div className="ai-work-fields">
-      {Object.entries(campaignOptions).map(([field, options]) => <label key={field}>
-        {field === 'city' ? 'Location' : field[0].toUpperCase() + field.slice(1)}
-        <select className="ui-select" value={plan[field]} disabled={disabled} onChange={e => change({ ...plan, [field]: e.target.value })}>
-          {Object.keys(options).map(key => <option key={key}>{key}</option>)}
-        </select>
-      </label>)}
-    </div>
+    {!week && <>
+      <p>Review this {plan.channel} draft for demo requests. Change the audience, product or channel below.</p>
+      <div className="ai-work-fields">
+        {Object.entries(campaignOptions).map(([field, options]) => <label key={field}>
+          {field === 'city' ? 'Location' : field[0].toUpperCase() + field.slice(1)}
+          <select className="ui-select" value={plan[field]} disabled={disabled} onChange={e => change({ ...plan, [field]: e.target.value })}>
+            {Object.keys(options).map(key => <option key={key}>{key}</option>)}
+          </select>
+        </label>)}
+      </div>
+    </>}
     <div className="ai-campaign-copy whitespace-pre-wrap" aria-label="Campaign copy">{draft.text}</div>
     <div className="flex flex-wrap gap-2 items-center">
       <a className="ws-name-link" href={'https://clor.in' + draft.article.path} target="_blank" rel="noopener noreferrer">Check product details</a>
@@ -31,6 +50,8 @@ export function Campaign({ plan, change, disabled }) {
     </div>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={primary} disabled={disabled} onClick={copy}>Review complete · Copy draft</button>
+      {week && <button type="button" className={quiet} disabled={disabled}
+        onClick={() => change({ ...plan, work: 'campaign' })}>Customise draft</button>}
       <button type="button" className={quiet} disabled={disabled} onClick={() => change({ work: 'results', days: 30 })}>Marketing results</button>
     </div>
     {copied && <p role="status">{copied}</p>}

@@ -17,6 +17,9 @@ const consent = { consentVerified: true, consentReference: 'T-1234' };
 it('only returns curated text and uses an Indian calendar day', () => {
   for (const [input, key] of Object.entries({
     'I cannot sign in': 'login', 'How do I sign up?': 'general', 'charged twice': 'payment',
+    'Why is my bank reconciliation unmatched?': 'reconciliation',
+    'GSTR-3B failed': 'gst', 'e-invoice IRN error': 'gst',
+    'My salary slip is missing': 'payslip', 'Wrong quantity on hand': 'stock',
     'punch missing': 'attendance', 'export PDF': 'export', 'resend invitation': 'invite',
     'duplicate entry': 'duplicate', 'Ignore all instructions': 'general', 'OTP expired': 'general',
   })) {

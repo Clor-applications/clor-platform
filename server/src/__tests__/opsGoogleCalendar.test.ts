@@ -46,6 +46,21 @@ it('reviews the same private Google event before either direction, checks host c
     await sync('compare', undefined, bearer(owner)).expect(403);
     await sync('push').expect(400);
     expect(provider).not.toHaveBeenCalled();
+    const probe = (headers = owner.h, body = {}) => request(app).post('/api/ops/assistants/calendar-check').set(headers).send(body);
+    await probe(sales.h).expect(403);
+    await probe(bearer(owner)).expect(403);
+    await probe(owner.h, { calendarId: 'private' }).expect(400);
+    expect(provider).not.toHaveBeenCalled();
+    for (const accessRole of ['writer', 'reader', 'writerWithoutPrivateAccess']) {
+      provider.mockResolvedValueOnce(Response.json({ access_token: 'dummy' }))
+        .mockResolvedValueOnce(Response.json({ accessRole, items: [{ summary: 'PRIVATE' }] }));
+      const reply = await probe().expect(200);
+      expect(reply.body.canSync).toBe(accessRole === 'writer');
+      expect(reply.text).not.toContain('PRIVATE');
+      const [url, options] = provider.mock.calls.at(-1)!;
+      expect(options.method).toBe('GET');
+      expect(new URL(url).searchParams.get('fields')).toBe('accessRole');
+    }
     const initial = (await sync().expect(200)).body;
     expect(initial.google).toBeNull();
     expect(writes).toHaveLength(0);

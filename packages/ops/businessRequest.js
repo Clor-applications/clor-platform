@@ -30,6 +30,9 @@ export function businessRequest(text, previous) {
   if (/^(?:(?:open|show|compare|check|sync) )?google calendar(?: today| tomorrow)?$/.test(words)) {
     return { work: 'agenda', day: words.endsWith('tomorrow') ? 'tomorrow' : 'today', google: true };
   }
+  if (/^(?:(?:open|show|review|plan|prepare|create) (?:me )?)?(?:my |the |our |clor )?(?:(?:digital )?marketing team|(?:marketing|campaign|content|editorial) calendar|(?:four|4)[ -]week marketing plan)$/.test(words)) {
+    return { work: 'studio' };
+  }
   const marketing = /\b(?:campaigns?|marketing|lead sources?|lead conversions?)\b/.test(words);
   const report = !/\b(?:draft|create|plan|write|prepare)\b/.test(words) && /\b(?:results?|report|performance|conversion|conversions|sources?|analytics|stats|how many|which|compare|leads|performed)\b/.test(words);
   if ((marketing && report) || (previous?.work === 'results' && /^(?:(?:what about|show|for) )?(?:the )?(?:last )?\d+ days?$/.test(words))) {
