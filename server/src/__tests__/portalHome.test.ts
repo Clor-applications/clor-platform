@@ -125,12 +125,22 @@ describe('the app home screen', () => {
   it('field punching: anywhere, with the address, waiting for the manager, and a selfie when required', async () => {
     const c = await makeOwner();
     const boss = await person(c, { name: 'Field Boss', code: 'F0' });
-    const p = await person(c, { name: 'Field Ravi', code: 'F1', reportingManagerId: boss.id });
+    const p = await person(c, { name: 'Field Ravi', code: 'F1', dateOfBirth: '1992-10-01', reportingManagerId: boss.id });
     await api(c).put('/portal-access', { employeeIds: [p.id], mobilePunch: true }).expect(200);
     const me = await portalFor(c, p.id, 'F1');
+    const consentToPhone = async () => {
+      const { notice, permissions } = (await me.get('/privacy-notice').expect(200)).body;
+      expect(permissions.PHONE).toMatchObject({ available: true, granted: false });
+      await me.post('/privacy-notice/read', { version: notice.version }).expect(200);
+      expect((await me.post('/punch', { latitude: 12.97, longitude: 77.59, accuracy: 10 }).expect(403)).body.code).toBe('CONSENT_REQUIRED');
+      await me.post('/consent/grant', { what: 'PHONE', version: notice.version }).expect(200);
+    };
+    await consentToPhone();
     /* Site mode, no site set up: refused. */
     expect((await me.post('/punch', { latitude: 12.97, longitude: 77.59, accuracy: 10 }).expect(409)).body.code).toBe('NO_SITE');
     await api(c).put('/portal-access', { employeeIds: [p.id], phonePunchMode: 'FIELD', selfieRequired: true }).expect(200);
+    // Field location and selfies require a fresh decision.
+    await consentToPhone();
     expect((await me.get('/home').expect(200)).body.phone).toMatchObject({ allowed: true, mode: 'FIELD', selfieRequired: true });
     expect((await me.post('/punch', { latitude: 12.97, longitude: 77.59, accuracy: 10 }).expect(400)).body.code).toBe('SELFIE_REQUIRED');
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]).toString('base64');

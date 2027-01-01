@@ -21,11 +21,8 @@ const metres = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round
  * Three things have to be true before the button does anything, and the card
  * says which one is missing rather than failing with "not punched": the phone
  * gave up a position, HR has set up a work site, and the person is inside
- * one. The position is asked for only after the card has said what it is for
- * (notice before collection) — unless the browser already allows it, in which
- * case it starts at once. A coarse fix comes first (under a second, tens of
- * metres — enough for a 100 m site) and a GPS watch refines it, so nobody
- * stands at the gate watching a spinner while satellites are found.
+ * one. Each deliberate share asks for a single fresh fix, including when
+ * the browser already has permission.
  *
  * The selfie opens the front camera in the page. A file input with capture
  * hands off to the camera app on a phone, but on a desktop it is a file
@@ -58,7 +55,7 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
   const [refusedOutside, setRefusedOutside] = useState('');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
-  const watchRef = useRef(null);
+  const locationRequest = useRef(0);
   const file = useRef(null);
 
   const closeCamera = useCallback(() => {
@@ -74,42 +71,31 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
       setLocationError('This browser cannot give your location, so punching is not possible here.');
       return;
     }
+    const request = ++locationRequest.current;
+    setPosition(null);
     setLocating(true);
-    const use = (p) => {
-      setPosition({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) });
-      setLocating(false);
-      setLocationError('');
-    };
-    navigator.geolocation.getCurrentPosition(use, () => {}, { enableHighAccuracy: false, maximumAge: 60_000, timeout: 8_000 });
-    if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current);
-    watchRef.current = navigator.geolocation.watchPosition(
-      use,
-      (err) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        if (request !== locationRequest.current) return;
+        setPosition({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) });
         setLocating(false);
-        /* Only fatal with nothing at all: losing a refined fix is no reason to drop a usable one. */
-        setPosition((current) => {
-          if (!current) {
-            setLocationError(
-              err.code === 1
-                ? 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.'
-                : 'Your location could not be found yet. Turn on location (GPS), or move somewhere with a clearer view of the sky.'
-            );
-          }
-          return current;
-        });
       },
-      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 20_000 }
+      (err) => {
+        if (request !== locationRequest.current) return;
+        setLocating(false);
+        setAsked(false);
+        setLocationError(err.code === 1
+          ? 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.'
+          : 'Your location could not be found yet. Turn on location (GPS), then try again.');
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }
     );
   }, []);
 
-  useEffect(() => {
-    /* Already allowed: no reason to make them tap again. */
-    navigator.permissions?.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted') startLocation(); }).catch(() => {});
-    return () => {
-      if (watchRef.current != null) navigator.geolocation?.clearWatch(watchRef.current);
-      closeCamera();
-    };
-  }, [startLocation, closeCamera]);
+  useEffect(() => () => {
+    locationRequest.current += 1;
+    closeCamera();
+  }, [closeCamera]);
 
   /* Where they stand, against the sites, before the button is pressed. */
   const nearest = useMemo(() => {
@@ -175,6 +161,8 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
     setBusy(true);
     try {
       const res = await onPunch({ ...position, ...(photo ? { photo } : {}) });
+      setPosition(null);
+      setAsked(false);
       buzzForPunch(res.kind);
       setMessage({ ok: true, text: `${res.kind === 'IN' ? 'In' : 'Out'} at ${res.time} · ${res.site || res.address || 'Outside the work sites'}${photo && !res.photo ? ' · the selfie was not saved' : ''}` });
       setRefusedOutside('');
@@ -193,6 +181,7 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
   };
 
   const days = phone?.photoRetentionDays;
+  const unavailable = !phone?.allowed || (!sites.length && phone?.mode !== 'FIELD');
   /* Outside every site where the company punches only at a site: say how far, and give two ways on. */
   const outsideBox = phone?.mode !== 'FIELD' && ((position && nearest && !nearest.inside) || refusedOutside);
   const tryAgain = () => { setRefusedOutside(''); setMessage(null); startLocation(); };
@@ -209,19 +198,19 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
       {/* The notice, before anything is collected. */}
       <p className="ui-caption">
         To punch here, your location is used to check you are at a work site and is saved with the punch.
-        Only the place at the moment you punch is kept; CLOR does not follow you between punches.
+        Share your location for one reading. A failed attempt may also be logged. CLOR does not follow you between punches.
         A selfie is optional{days ? ` and is deleted after ${days} days` : ''}.{' '}
         <a className="ui-link" href={privacyHref}>Privacy notice</a>
       </p>
 
-      {!sites.length ? (
+      {!sites.length && phone?.mode !== 'FIELD' ? (
         <p className="text-sm rounded-xl p-3" style={{ backgroundColor: 'rgb(var(--warn) / 0.08)', color: 'rgb(var(--warn))' }}>
           No work site is set up for phone punches yet. Ask HR — until then punching from a phone is not possible.
         </p>
       ) : null}
 
       {!asked && !position ? (
-        <button type="button" className="ui-btn ui-btn-secondary w-full" onClick={startLocation} disabled={!sites.length}>
+        <button type="button" className="ui-btn ui-btn-secondary w-full" onClick={startLocation} disabled={unavailable}>
           <MapPin size={16} aria-hidden="true" /> Share my location to punch
         </button>
       ) : null}
@@ -289,7 +278,7 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
       )}
       {note ? <p className="ui-caption" style={{ color: 'rgb(var(--warn))' }}>{note}</p> : null}
 
-      <button type="button" className="ui-btn ui-btn-primary ui-punch-btn w-full" disabled={!position || busy || !sites.length} aria-busy={busy || undefined} onClick={doPunch}>
+      <button type="button" className="ui-btn ui-btn-primary ui-punch-btn w-full" disabled={!position || busy || unavailable} aria-busy={busy || undefined} onClick={doPunch}>
         {phone?.next === 'IN' ? <LogIn size={20} aria-hidden="true" /> : <LogOut size={20} aria-hidden="true" />}
         {busy ? 'Saving…' : `${next} now`}
       </button>

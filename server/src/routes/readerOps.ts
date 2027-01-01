@@ -133,7 +133,7 @@ export async function syncMatrix(accountId: string, orgId: string) {
       orderBy: { name: 'asc' },
     }),
     peoplePrisma.deviceUser.findMany({ where: { orgId }, select: { deviceId: true, pin: true, fingers: true, face: true } }),
-    peoplePrisma.biometricTemplate.findMany({ where: { orgId }, select: { pin: true, type: true, no: true, employeeId: true } }),
+    peoplePrisma.biometricTemplate.findMany({ where: { orgId, retiredAt: null }, select: { pin: true, type: true, no: true, employeeId: true } }),
     peoplePrisma.deviceCommand.findMany({ where: { orgId, status: { in: ['PENDING', 'SENT'] } }, select: { deviceId: true, command: true } }),
   ]);
   const match = await pinMatcher(orgId);
@@ -212,12 +212,13 @@ readerOpsRouter.post(`${base}/reader-sync/fix`, can(PermissionAction.EDIT), asyn
   const { readers, rows } = await syncMatrix(accountId, orgId);
   const only = employeeIds ? new Set(employeeIds) : null;
   const templates = await peoplePrisma.biometricTemplate.findMany({ where: { orgId, ...sendableWhere(await biometricPolicy(orgId)) }, orderBy: [{ type: 'asc' }, { no: 'asc' }] });
-  /* Per person (one set even if stored under a company and a site ID), else per unknown ID. */
-  const byPin = new Map<string, typeof templates>();
+  /* Per person (one set even if stored under a company and a site ID). */
+  const byEmployee = new Map<string, typeof templates>();
   for (const t of templates) {
-    const k = t.employeeId ? `e:${t.employeeId}` : pinKey(t.pin);
-    if (!byPin.has(k)) byPin.set(k, []);
-    if (!byPin.get(k)!.some((x) => x.type === t.type && x.no === t.no)) byPin.get(k)!.push(t);
+    if (!t.employeeId) continue;
+    const k = t.employeeId;
+    if (!byEmployee.has(k)) byEmployee.set(k, []);
+    if (!byEmployee.get(k)!.some((x) => x.type === t.type && x.no === t.no)) byEmployee.get(k)!.push(t);
   }
   let people = 0;
   let commands = 0;
@@ -230,7 +231,7 @@ readerOpsRouter.post(`${base}/reader-sync/fix`, can(PermissionAction.EDIT), asyn
       const pin = (cell as { pin?: string }).pin || row.pin;
       const held = await peoplePrisma.deviceUser.findUnique({ where: { deviceId_pin: { deviceId: r.id, pin } }, select: { fingers: true, face: true } });
       const have = new Set(String(held?.fingers || '').split(',').filter(Boolean).map(Number));
-      const lacking = (byPin.get(`e:${row.employeeId}`) || byPin.get(pinKey(row.pin)) || []).filter((t) => !(t.type === FINGER && have.has(t.no)) && !(t.type === FACE && held?.face));
+      const lacking = (byEmployee.get(row.employeeId) || []).filter((t) => !(t.type === FINGER && have.has(t.no)) && !(t.type === FACE && held?.face));
       commands += await sendPersonTo(r, row._emp, pin, lacking, req.auth!.userId);
       people += 1;
     }

@@ -136,7 +136,7 @@ beforeAll(async () => {
   await inTenant(async () => {
     for (const [k, c] of Object.entries({ kavya, meena, ravi, priya, tara, om, lone })) await peoplePrisma.employee.update({ where: { id: E[k].id }, data: { userId: c.userId } });
     /* Phone punches from anywhere, recorded as outside a site: a field punch that waits for review. */
-    await peoplePrisma.employee.updateMany({ where: { orgId: hr.orgId, id: { in: [E.tara.id, E.om.id, E.lone.id, E.ravi.id] } }, data: { mobilePunch: true, phonePunchMode: 'FIELD' } });
+    await peoplePrisma.employee.updateMany({ where: { orgId: hr.orgId, id: { in: [E.tara.id, E.om.id, E.lone.id, E.ravi.id] } }, data: { mobilePunch: true, dateOfBirth: '1990-03-02', phoneConsentAt: new Date(), phonePunchMode: 'FIELD' } });
   });
   /* The employee app: Priya (a stand-in with no rights), Nadia (a manager with no CLOR sign-in), Ravi, and the people who ask. */
   const company = (await att(hr).get('/portal-access').expect(200)).body.company.code;
@@ -600,7 +600,7 @@ describe('attendance on the approval engine: a one-person company', () => {
     const inC = <X>(fn: () => Promise<X>) => runInTenant(c.orgId, fn);
     const me = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ name: 'Asha Owner', code: 'O-1', dateOfJoining: '2024-01-01' }).expect(201)).body.employee;
     await inC(async () => {
-      await peoplePrisma.employee.update({ where: { id: me.id }, data: { userId: c.userId, mobilePunch: true, phonePunchMode: 'FIELD' } });
+      await peoplePrisma.employee.update({ where: { id: me.id }, data: { userId: c.userId, mobilePunch: true, dateOfBirth: '1990-03-02', phoneConsentAt: new Date(), phonePunchMode: 'FIELD' } });
       await peoplePrisma.attendanceSettings.upsert({ where: { orgId: c.orgId }, create: { accountId: c.accountId, orgId: c.orgId, requestRules: { WFH: { on: true, quotaPerMonth: null, backDays: 366 } } as any, updatedByUserId: c.userId }, update: { requestRules: { WFH: { on: true, quotaPerMonth: null, backDays: 366 } } as any } });
     });
     const askOwn = () => request(app).post(`/api/orgs/${c.orgId}/attendance/me/requests`).set(at(c)).send({ kind: 'WFH', date: nextDay(), reason: 'Working from home' });

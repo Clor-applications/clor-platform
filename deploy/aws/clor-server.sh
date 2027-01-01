@@ -2,6 +2,7 @@
 # Runs ON the AWS server (as root, in /opt/clor), sent there by
 # scripts/release-aws.sh through AWS Systems Manager. One job per call:
 #
+#   clor-server.sh privacy-cutover <image> <previous>    drain legacy handlers before migration
 #   clor-server.sh secrets            read /clor/prod/* from Parameter Store into secrets.env
 #   clor-server.sh migrate <image>    apply the migrations with that image, then stop
 #   clor-server.sh stage <image>      start that image beside the live one, check /ready, remove it
@@ -54,11 +55,45 @@ record() { # record <file> <json>
 }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
+privacy_capable() {
+  docker run --rm --network none --entrypoint /bin/sh "$1" -c 'test -f /app/prisma/people/migrations/20270106160000_optional_permissions/migration.sql'
+}
+
+prepare_image() {
+  # The cutover already loaded both before the pause. Keep network calls
+  # to Parameter Store and the registry out of the maintenance window.
+  if [ "${CUTOVER_PREPARED:-}" != "$IMAGE" ]; then
+    secrets
+    docker pull --quiet "$IMAGE"
+  fi
+}
+
 case "${1:-}" in
+  privacy-cutover)
+    IMAGE=${2:?image}
+    [ "$(serving)" = "${3:?expected previous image}" ] || { echo "Serving image changed before cutover" >&2; exit 1; }
+    secrets
+    docker pull --quiet "$IMAGE"
+    privacy_capable "$IMAGE" || { echo "Missing privacy migration in candidate" >&2; exit 1; }
+    docker compose config --quiet
+    # Compose sends SIGTERM to the API, which closes HTTP and releases job
+    # leases. Never bring back a pre-consent worker after attempting migration.
+    docker rm -f clor-api-next >/dev/null 2>&1 || true
+    docker compose stop ticker app
+    running=$(docker compose ps --status running -q ticker app)
+    preview=$(docker ps --filter 'name=^/clor-api-next$' -q)
+    [ -z "$preview" ] || { echo "Previous preview still running" >&2; exit 1; }
+    [ -z "$running" ] || { echo "Could not drain all legacy handlers" >&2; exit 1; }
+    record privacy-cutover.json '{"required":true}'
+    export CUTOVER_PREPARED="$IMAGE"
+    ./clor-server.sh migrate "$IMAGE"
+    ./clor-server.sh stage "$IMAGE"
+    ./clor-server.sh switch "$IMAGE"
+    ;;
   secrets) secrets ;;
   serving) serving ;;
   migrate)
-    IMAGE=${2:?image}; secrets; docker pull --quiet "$IMAGE"
+    IMAGE=${2:?image}; prepare_image
     if docker run --rm --env-file api.env --env-file secrets.env -e MIGRATE_ONLY=1 "$IMAGE"; then
       record migration.json "{\"ok\":true,\"endedAt\":\"$(now)\",\"image\":\"${IMAGE##*:}\"}"
     else
@@ -67,7 +102,7 @@ case "${1:-}" in
     fi
     ;;
   stage)
-    IMAGE=${2:?image}; secrets; docker pull --quiet "$IMAGE"
+    IMAGE=${2:?image}; prepare_image
     # A normal readiness response can come from fallback wording. Rehearse
     # the private worker with the candidate image and the live app's Compose
     # mounts before starting the temporary HTTP server. No customer records.
@@ -82,11 +117,15 @@ case "${1:-}" in
       -e DB_POOL_MAIN=2 -e DB_POOL_PLATFORM=2 -e DB_POOL_PEOPLE=2 -e DB_POOL_PAYROLL=2 \
       "${stage_options[@]}" "$IMAGE" >/dev/null
     if ready 8081 36; then echo "staged image is ready"; docker rm -f clor-api-next >/dev/null
-    else docker logs --tail 60 clor-api-next >&2 || true; docker rm -f clor-api-next >/dev/null; echo "staged image did not become ready; the live one was not touched" >&2; exit 1; fi
+    else docker logs --tail 60 clor-api-next >&2 || true; docker rm -f clor-api-next >/dev/null; echo "staged image did not become ready; check serving state" >&2; exit 1; fi
     ;;
   switch)
-    IMAGE=${2:?image}; secrets; docker pull --quiet "$IMAGE"
+    IMAGE=${2:?image}; prepare_image
     WAS=$(serving)
+    if [ -f state/privacy-cutover.json ]; then
+      privacy_capable "$IMAGE" || { echo "Refusing a pre-consent API image" >&2; exit 1; }
+      if [ -n "$WAS" ] && ! privacy_capable "$WAS"; then WAS=; fi
+    fi
     write_env "$IMAGE"
     docker compose up -d --remove-orphans
     if ready 8080 36; then

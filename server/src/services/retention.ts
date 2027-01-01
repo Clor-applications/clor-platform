@@ -1,7 +1,8 @@
 import { platformPrisma } from '../utils/platformPrisma.js';
-import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { hasLegalHold, lockPreservation } from './people/preservation.js';
+import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { exclusive, leaseFor, pruneJobRuns } from './jobLease.js';
-import { BIOMETRIC_GRACE_UNTIL, isMinor } from './attendance/biometrics.js';
+import { BIOMETRIC_GRACE_UNTIL, verifiedAdult } from './attendance/biometrics.js';
 import { registerJob } from './jobRegistry.js';
 import { purgeClosedSnapshots } from './payroll/switchUndo.js';
 
@@ -75,10 +76,24 @@ export async function purgeExpiredRecords() {
   /* Reader serials no company added, not heard from in 30 days (audit 7 Nov 2026, #10): nobody signs in to send one. */
   const unclaimed = await peoplePrisma.unclaimedReader.deleteMany({ where: { lastSeenAt: { lt: ago(UNCLAIMED_READER_KEEP_DAYS) } } });
 
-  /* The position of old phone punches: the punch and its site stay, the coordinates go. */
+  // Include addresses even when a previous run already cleared the coordinates.
+  const cutoff = ago(punchLocationRetentionDays());
+  const protectedOrgs = (await peoplePrisma.retentionRule.findMany({
+    where: { legalHold: true }, distinct: ['orgId'], select: { orgId: true },
+  })).map((r) => r.orgId);
+  const scope = { orgId: { notIn: protectedOrgs } };
+  const position = [{ latitude: { not: null } }, { longitude: { not: null } }, { accuracyM: { not: null } }];
+  const cleared = { latitude: null, longitude: null, accuracyM: null };
   const located = await peoplePrisma.devicePunch.updateMany({
-    where: { at: { lt: ago(punchLocationRetentionDays()) }, OR: [{ latitude: { not: null } }, { longitude: { not: null } }] },
-    data: { latitude: null, longitude: null, accuracyM: null },
+    where: { ...scope, at: { lt: cutoff }, OR: [...position, { address: { not: null } }] },
+    data: { ...cleared, address: null },
+  });
+  const attempts = await peoplePrisma.phonePunchAttempt.updateMany({
+    where: { ...scope, AND: [
+      { OR: position },
+      { OR: [{ at: { lt: cutoff } }, { code: { in: ['MINOR', 'PHONE_OFF'] } }] },
+    ] },
+    data: cleared,
   });
 
   /*
@@ -102,20 +117,39 @@ export async function purgeExpiredRecords() {
       const unknown = holding.filter((o) => !decided.has(o));
       if (unknown.length) console.error(`[retention] biometric copies kept for ${unknown.length} compan${unknown.length === 1 ? 'y' : 'ies'} with no attendance settings on record:`, unknown.join(', ')); // eslint-disable-line no-console
       for (const orgId of holding) {
-        if (decided.get(orgId) !== false) continue;
-        templates += (await peoplePrisma.biometricTemplate.deleteMany({ where: { orgId } })).count;
+        const enabled = decided.get(orgId);
+        if (enabled === undefined || protectedOrgs.includes(orgId)) continue;
+        // A legacy unlinked template can never establish consent via a later PIN match.
+        templates += await peopleWrite(orgId, async () => {
+          await lockPreservation(peoplePrisma, orgId);
+          if (await hasLegalHold(orgId)) return 0;
+          const current = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { biometricCopy: true } });
+          if (!current) return 0;
+          const people = current.biometricCopy ? await peoplePrisma.employee.findMany({
+            where: { orgId, status: { not: 'LEFT' }, biometricOptOutAt: null, biometricConsentAt: { not: null } },
+            select: { id: true, dateOfBirth: true },
+          }) : [];
+          const permitted = people.filter((e) => verifiedAdult(e.dateOfBirth)).map((e) => e.id);
+          return (await peoplePrisma.biometricTemplate.deleteMany({
+            where: { orgId, OR: [{ retiredAt: { not: null } }, { employeeId: null }, { employeeId: { notIn: permitted } }] },
+          })).count;
+        });
       }
     }
   }
-  const excluded = (await peoplePrisma.employee.findMany({ where: { OR: [{ biometricOptOutAt: { not: null } }, { dateOfBirth: { not: null } }] }, select: { id: true, biometricOptOutAt: true, dateOfBirth: true } }))
-    .filter((x) => x.biometricOptOutAt || isMinor(x.dateOfBirth))
-    .map((x) => x.id);
-  if (excluded.length) templates += (await peoplePrisma.biometricTemplate.deleteMany({ where: { employeeId: { in: excluded } } })).count;
+  // Retire any remaining historical payload once its hold has been released.
+  await peoplePrisma.deviceCommand.updateMany({
+    where: { ...scope, status: { in: ['CANCELLED', 'DONE', 'FAILED'] }, OR: ['FINGERTMP', 'BIODATA', 'USERPIC', 'FACE'].map((kind) => ({
+      command: { startsWith: 'DATA UPDATE ' + kind + ' ', not: { contains: '\tTemplateRef=' } },
+    })) },
+    data: { command: '[retired biometric transfer]' },
+  });
 
   return {
     readerEvents: readerEvents.count,
     unclaimedReaders: unclaimed.count,
     punchLocations: located.count,
+    attemptLocations: attempts.count,
     biometricTemplates: templates,
     passwordResetTokens: resets.count,
     emailVerificationTokens: verifications.count,

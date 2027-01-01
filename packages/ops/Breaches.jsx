@@ -31,11 +31,12 @@ export function Breaches({ me, openCustomer }) {
   const mayChange = may(me.role, 'SUPPORT');
   const tell = async (b) => {
     const n = b.accounts.length;
-    if (!(await confirmDialog({ title: 'Email their administrators?', message: `Every owner and administrator of ${n === 1 ? b.accounts[0].name || 'this customer' : `these ${n} customers`} gets an email saying what happened and what to do. This is done once and cannot be undone.`, confirmLabel: 'Send the emails', tone: 'primary' }))) return;
+    if (!(await confirmDialog({ title: 'Email their administrators?', message: `Every owner and administrator of ${n === 1 ? b.accounts[0].name || 'this customer' : `these ${n} customers`} gets an email saying what happened and what to do. Existing sends are checked again. Only new recipients are emailed.`, confirmLabel: 'Send the emails', tone: 'primary' }))) return;
     setBusy(b.id);
     try {
       const r = await opsNotifyBreach(b.id);
-      notify.success(`${r.notifiedCount} ${r.notifiedCount === 1 ? 'administrator was' : 'administrators were'} emailed.`);
+      if (!r.notifiedAt) notify.error(`${r.notifiedCount} sent. ${r.pending} still pending. Check administrator contacts and the mail queue, then retry.`);
+      else notify.success(`${r.notifiedCount} ${r.notifiedCount === 1 ? 'administrator was' : 'administrators were'} emailed.`);
       setAgain((x) => x + 1);
     } catch (e) {
       notify.error(msg(e, 'send the emails'));
@@ -78,7 +79,7 @@ export function Breaches({ me, openCustomer }) {
                   <span className="ws-pill ws-pill--ok">Told {b.notifiedCount} on {day(b.notifiedAt)}</span>
                 ) : mayChange ? (
                   <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={busy === b.id} onClick={() => tell(b)}>
-                    Email their administrators
+                    {b.notifiedCount ? `${b.notifiedCount} sent · Check and retry` : 'Email their administrators'}
                   </button>
                 ) : (
                   <span className="ws-pill ws-pill--warn">Not told yet</span>

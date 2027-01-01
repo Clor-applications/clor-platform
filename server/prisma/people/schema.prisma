@@ -85,6 +85,9 @@ model Employee {
   selfieRequired           Boolean   @default(false)
   /// Withdrew agreement to CLOR keeping copies of their fingerprints / face (DPDP).
   biometricOptOutAt        DateTime?
+  /// Current optional permissions. Company settings alone never grant consent.
+  biometricConsentAt       DateTime?
+  phoneConsentAt           DateTime?
   /// The employee privacy notice version they last read in the portal, and when.
   privacyNoticeVersion     String?
   privacyNoticeAckAt       DateTime?
@@ -1310,6 +1313,7 @@ model BiometricTemplate {
   format         Int      @default(0)
   indexNo        Int      @default(0)
   sourceDeviceId String
+  retiredAt      DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -2483,9 +2487,10 @@ model DataRequest {
   accountId        String
   orgId            String
   employeeId       String
-  /// ACCESS | CORRECTION | ERASURE | WITHDRAW (consent) | NOMINATE | GRIEVANCE
+  /// ACCESS | CORRECTION | ERASURE | CONSENT | WITHDRAW (consent) | NOMINATE | GRIEVANCE
   type             String
   details          String
+  consentEvidence  Json?
   /// PENDING | RESOLVED | REJECTED
   status           String    @default("PENDING")
   resolution       String?
@@ -2525,6 +2530,8 @@ model DataBreach {
   boardReportAt    DateTime?
   boardReference   String?
   peopleNotifiedAt DateTime?
+  /// Manual notification evidence, with the employee, actor, method and time.
+  contactEvidence  Json      @default("[]")
   notifiedCount    Int       @default(0)
   createdByUserId  String
   createdAt        DateTime  @default(now())

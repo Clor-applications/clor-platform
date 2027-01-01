@@ -13,7 +13,8 @@ import { readerEventRetentionDays, punchLocationRetentionDays } from '../retenti
  * copying is on). Its version changes whenever its text does; the portal asks
  * people to read a new version.
  */
-export const NOTICE_BASE_VERSION = '2026-10-19';
+export const NOTICE_BASE_VERSION = '2027-01-01';
+export const PRIVACY_RESPONSE_DAYS = 30;
 
 export type NoticeSection = { id: string; title: string; items: string[] };
 export type PrivacyNotice = { version: string; company: string; contact: { name: string | null; email: string | null; phone: string | null }; sections: NoticeSection[] };
@@ -49,13 +50,13 @@ export async function privacyNoticeFor(orgId: string): Promise<PrivacyNotice> {
       items: [
         'Your name, employee code, department, site and reader ID, to know whose punch is whose.',
         'Each punch: the time, which reader, in or out, and how you were recognised (finger, face, card), to work out your attendance, leave and pay.',
-        'Phone punches, only if HR switched them on for you: where you were at the moment you punched, how accurate that was, and a selfie if asked, to check you were at a work site. Your location is read only when you press Punch, never in between.',
+        'Phone punches, only if HR enabled them and you agreed under My data: where you were at the moment you punched, how accurate that was, and a selfie if asked, to check you were at a work site. The web portal requests a location when you choose to share it for a punch. If location is prohibited, a refusal is logged without coordinates.',
         ...(fieldPeople
-          ? ['Field punching, only for people HR set to it (for work away from the sites): a punch is accepted wherever you are, and the place and its address are recorded and shown to your manager and HR, who may need to approve it before it counts.']
+          ? ['Field punching, only for people HR set to it (for work away from the sites): a punch is accepted wherever you are, and your coordinates are recorded without an external address lookup. Your coordinates are retained and shown to your manager and HR, who may need to approve it before it counts.']
           : []),
         copies
-          ? 'Fingerprints and face: the readers hold them to recognise you. CLOR also keeps an encrypted copy so that being enrolled at one reader puts you on the company’s other readers. You can withdraw this at any time (below); your copies are then deleted.'
-          : 'Fingerprints and face: only the readers hold them, to recognise you. CLOR keeps no copy.',
+          ? 'Fingerprints and face: the readers hold them to recognise you. With your separate permission under My data, CLOR keeps an encrypted copy so that being enrolled at one reader puts you on the company’s other readers. You can withdraw this at any time (below); your copies are then blocked and deleted unless a hold requires preservation.'
+          : 'Fingerprints and face: only the readers hold them, to recognise you. CLOR keeps no copy for use. Held copies are blocked until deletion.',
         'Requests you make (corrections, leave) and the decisions on them.',
       ],
     },
@@ -72,9 +73,9 @@ export async function privacyNoticeFor(orgId: string): Promise<PrivacyNotice> {
       title: 'How long it is kept',
       items: [
         'Punches and attendance days: while you work here, and afterwards for as long as labour, wage and tax laws require of the company.',
-        `Selfies from phone punches: ${settings?.photoRetentionDays ?? 90} days. The location of a phone punch: ${months(punchLocationRetentionDays())}; the punch itself stays.`,
+        `Selfies from phone punches: ${settings?.photoRetentionDays ?? 90} days. Locations and addresses of punches and permitted attempts: ${punchLocationRetentionDays()} days unless on hold. The punch itself stays.`,
         `The original of what each reader sent: ${months(readerEventRetentionDays())}, as evidence if a punch is ever disputed.`,
-        copies ? 'CLOR’s copies of your fingerprints and face: deleted when you leave, or when you withdraw.' : 'There are no CLOR copies of fingerprints or faces to keep.',
+        copies ? 'CLOR’s copies of your fingerprints and face: blocked when you leave or withdraw and deleted unless under hold.' : 'Biometric copying is off. Held copies are unavailable for use.',
       ],
     },
     {
@@ -94,7 +95,7 @@ export async function privacyNoticeFor(orgId: string): Promise<PrivacyNotice> {
         'Have something wrong corrected, or what is no longer needed erased: ask under My data. Records the law makes the company keep are kept until then.',
         'Withdraw consent (phone punches, fingerprint copies): under My data, or ask HR.',
         'Name someone to use these rights for you if you die or cannot act yourself: under My data.',
-        `Complain: under My data or to ${reach}. You will have an answer within 30 days. If you are not satisfied, you can complain to the Data Protection Board of India.`,
+        `Complain: under My data or to ${reach}. You will have an answer within ${PRIVACY_RESPONSE_DAYS} days. If you are not satisfied, you can complain to the Data Protection Board of India.`,
         'Ask for this notice in English or in any language of the Eighth Schedule to the Constitution.',
       ],
     },

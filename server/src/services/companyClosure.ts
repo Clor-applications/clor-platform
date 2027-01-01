@@ -9,6 +9,7 @@ import { Prisma as PeoplePrisma } from '../generated/people/index.js';
 import { Prisma as PayrollPrisma } from '../generated/payroll/index.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { currentLease, exclusive, leaseFor, LeaseLost, shuttingDown } from './jobLease.js';
+import { hasLegalHold, withClosurePermission } from './people/preservation.js';
 import { userIsAdmin } from './roleGuards.js';
 import { gatewayNamed } from '../billing/providers.js';
 import { fileStore } from './fileStore.js';
@@ -80,6 +81,7 @@ export async function scheduleClosure(args: { accountId: string; orgId: string; 
   if (String(args.confirmName || '').trim().toLowerCase() !== org.name.trim().toLowerCase()) {
     throw new ClosureError(`Type ${org.name} exactly to confirm.`, 400, 'CONFIRM_NAME');
   }
+  if (await runInTenant(orgId, () => hasLegalHold(orgId))) throw new ClosureError('Review the active legal hold before scheduling closure.', 409, 'LEGAL_HOLD');
   const exported = await lastFullExport(orgId);
   if (!exported || now.getTime() - exported.createdAt.getTime() > EXPORT_FRESH_MS) {
     throw new ClosureError('Download a full export of the company first (within the last 24 hours). After the closure nothing can be recovered.', 409, 'EXPORT_FIRST');
@@ -228,16 +230,18 @@ export async function deleteCompanyData(
     for (const step of PURGE_STEPS) {
       if (progress.done.includes(step)) continue;
       await opts.beforeStep?.(step);
-      if (step === 'files') {
-        const store = fileStore();
-        if (store) progress.counts['files.objects'] = (progress.counts['files.objects'] || 0) + (await store.deleteAll(orgId));
-      } else if (step === 'org') {
-        const org = await platformPrisma.org.deleteMany({ where: { id: orgId } });
-        progress.counts['platform.Org'] = (progress.counts['platform.Org'] || 0) + org.count;
-      } else {
-        const [client, dmmf] = STORES[step];
-        for (const [k, n] of Object.entries(await purgeDatabase(client, dmmf, step, orgId))) progress.counts[k] = (progress.counts[k] || 0) + n;
-      }
+      await withClosurePermission(orgId, async () => {
+        if (step === 'files') {
+          const store = fileStore();
+          if (store) progress.counts['files.objects'] = (progress.counts['files.objects'] || 0) + (await store.deleteAll(orgId));
+        } else if (step === 'org') {
+          const org = await platformPrisma.org.deleteMany({ where: { id: orgId } });
+          progress.counts['platform.Org'] = (progress.counts['platform.Org'] || 0) + org.count;
+        } else {
+          const [client, dmmf] = STORES[step];
+          for (const [k, n] of Object.entries(await purgeDatabase(client, dmmf, step, orgId))) progress.counts[k] = (progress.counts[k] || 0) + n;
+        }
+      });
       progress.done.push(step);
       await opts.checkpoint?.(progress);
     }

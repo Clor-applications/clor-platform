@@ -265,7 +265,7 @@ describe('phone punches', () => {
     expect(out.status).toBe(403);
     const attempts = await peoplePrisma.phonePunchAttempt.findMany({ where: { orgId: c.orgId, employeeId: p.id } });
     expect(attempts).toHaveLength(1);
-    expect(attempts[0]).toMatchObject({ code: 'PHONE_OFF', latitude: 12.97, accuracyM: 20 });
+    expect(attempts[0]).toMatchObject({ code: 'PHONE_OFF', latitude: null, longitude: null, accuracyM: null });
     const t = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
     const list = await att(c).get(`/phone-punches?from=${t}&to=${t}`).expect(200);
     expect(list.body.summary.refused).toBe(1);
