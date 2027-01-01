@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-5848436 - 2027-01-01
+
+API revision `aws:5848436`. Previous release `rel-713592a` (roll back there).
+
+- #834 Anchor leave policy fixtures before the activity they cover
+- #833 Apply assigned branch scope consistently across Books financial reports
+- #832 Release record: rel-713592a
+
 ## rel-713592a - 2027-01-01
 
 API revision `aws:713592a`. Previous release `rel-bc2ca13` (roll back there).
