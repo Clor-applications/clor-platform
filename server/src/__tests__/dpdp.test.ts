@@ -420,15 +420,21 @@ describe('privacy safeguards across the whole workflow', () => {
     const attempt = await peoplePrisma.phonePunchAttempt.create({
       data: { ...coords, orgId: c.orgId, accountId: punch.accountId, employeeId: p.id, at: punch.at, code: 'OUTSIDE', message: 'Test' },
     });
+    const legacy = await peoplePrisma.deviceCommand.create({
+      data: { orgId: c.orgId, accountId: punch.accountId, deviceId: punch.deviceId, serialNumber: a, status: 'DONE', command: 'DATA UPDATE FACE synthetic' },
+    });
+    const readCommand = async () => (await peoplePrisma.deviceCommand.findUniqueOrThrow({ where: { id: legacy.id } })).command;
     const hold = await peoplePrisma.retentionRule.create({
       data: { accountId: punch.accountId, orgId: c.orgId, dataType: 'ATTENDANCE', legalHold: true, keepYears: 1, basis: 'Test hold' },
     });
     await purgeExpiredRecords();
+    expect(await readCommand()).toBe(legacy.command);
     expect((await peoplePrisma.devicePunch.findUniqueOrThrow({ where: { id: punch.id } })).address).toBe('Synthetic address');
     expect((await peoplePrisma.phonePunchAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).accuracyM).toBe(12);
     await peoplePrisma.retentionRule.update({ where: { id: hold.id }, data: { legalHold: false } });
     await purgeExpiredRecords();
     await purgeExpiredRecords();
+    expect(await readCommand()).toBe('[retired biometric transfer]');
     const saved = await peoplePrisma.devicePunch.findUniqueOrThrow({ where: { id: punch.id } });
     expect(saved.latitude).toBeNull();
     const failed = await peoplePrisma.phonePunchAttempt.findUnique({ where: { id: attempt.id } });
