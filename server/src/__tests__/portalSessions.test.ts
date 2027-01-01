@@ -201,6 +201,20 @@ describe('browser employee sessions', () => {
   const header = 'X-Portal-Session';
   const cookieLine = (r: request.Response) => (r.headers['set-cookie'] as unknown as string[]).find(v => v.startsWith('clor_portal='))!;
 
+  it('accepts only matching local portal preview origins without broadening CORS', async () => {
+    const host = 'employee-preview.trycloudflare.com';
+    const attempt = (from: string, to: string) => request(app).post('/api/portal/signout')
+      .set('Host', to).set('Origin', from).set(header, 'start');
+    await attempt('https://other.trycloudflare.com', host).expect(403);
+    await attempt('https://untrusted.invalid', 'untrusted.invalid').expect(403);
+    await attempt('http://' + host, host).expect(403);
+    for (const [from, to] of [['https://' + host, host], ['http://localhost:4173', 'localhost:4173']]) {
+      const response = await attempt(from, to);
+      expect(response.status).not.toBe(403);
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+    }
+  });
+
   it('keeps the bearer out of browser JSON and binds the cookie to the active device', async () => {
     const e = await employee(c);
     const signed = await e.login().set('Origin', origin).set(header, 'start').expect(200);
