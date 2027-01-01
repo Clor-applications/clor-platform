@@ -1,3 +1,4 @@
+import { PORTAL_COOKIE } from '../utils/portalCookie.js';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { createHash } from 'node:crypto';
 
@@ -117,7 +118,8 @@ export const codeLimiter = [guard(15 * 60 * 1000, 10, 'code attempts', (req) => 
  * nothing in it that could be used.
  */
 const bearerOf = (req: any) => {
-  const token = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  const portal = req.originalUrl?.startsWith('/api/portal/') && req.cookies?.[PORTAL_COOKIE];
+  const token = String(req.headers?.authorization || portal || '').replace(/^Bearer\s+/i, '').trim();
   return token ? digest(token) : '';
 };
 export const scimLimiter = [bucket(60 * 1000, 600, 'SCIM requests', (req) => `scim:${bearerOf(req) || ipOf(req)}`), bucket(60 * 1000, 1200, 'SCIM requests', (req) => `scim-ip:${ipOf(req)}`)];

@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { API_BASE, apiFetch } from '@platform/http';
 import { orgId } from '@platform/context';
 
@@ -97,7 +98,7 @@ export const certificateFile = (seatId) => fileOf(`/seats/${id(seatId)}/certific
  */
 async function fileOf(path) {
   let token = '';
-  try { token = String(localStorage.getItem('token') || '').trim(); } catch { /* private window */ }
+  try { token = String(getAccessToken() || '').trim(); } catch { /* private window */ }
   const res = await fetch(`${API_BASE}${base()}${path}`, { credentials: 'include', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'x-org-id': orgId() } });
   if (!res.ok) {
     let message = 'Could not download the file.';

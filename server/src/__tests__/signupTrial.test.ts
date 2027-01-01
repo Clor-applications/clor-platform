@@ -51,7 +51,7 @@ describe('POST /api/auth/signup', () => {
     const initial = await list().set(signedIn).expect(200);
     const owner = initial.body.members.find((member: { userId: string }) => member.userId === signup.body.user.id);
     expect(owner).toMatchObject({ accountRole: 'OWNER', lastSignInAt: expect.any(String) });
-    const cookie = (signup.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('neev_rt='))!.split(';')[0];
+    const cookie = (signup.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('clor_rt='))!.split(';')[0];
     const refresh = await browser.post('/api/auth/refresh').set('Cookie', cookie).expect(200);
     const later = await list().set('Authorization', `Bearer ${refresh.body.token}`).expect(200);
     expect(later.body.members).toEqual(expect.arrayContaining([expect.objectContaining({ userId: owner.userId, lastSignInAt: owner.lastSignInAt })]));

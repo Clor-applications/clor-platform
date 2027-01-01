@@ -13,7 +13,7 @@ import react from '@vitejs/plugin-react';
  */
 export default defineConfig({
   // Match the shared image directories used by the Books development server.
-  server: { fs: { allow: ['.', '../../docs/brand', '../../public/auth'] } },
+  server: { fs: { allow: ['.', '../../docs/brand', '../../public/auth', '../../packages/platform/accessToken.js'] } },
   plugins: [react()],
   resolve: {
     alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) },

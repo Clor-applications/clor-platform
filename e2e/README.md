@@ -58,8 +58,10 @@ world through the API (setup only, never to check a result; TEAM.md):
 
 Casual leave (12 days, half days allowed), Earned leave (15), and a holiday
 three weeks out. Priya, Imran, Lakshmi, Deepak, Arjun and Meena have the
-employee app. Each persona then signs in through the real sign-in screen once;
-the browser state is saved under `e2e/.state/<width>/` and reused.
+employee app. Setup saves employee app sessions under `e2e/.state/<width>/`.
+Each staff browser signs in through the real web form, including on retries.
+Loading a new document rotates the refresh cookie, so a staff session cannot
+be copied between independent browsers.
 
 ## Writing a scenario
 

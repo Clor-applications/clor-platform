@@ -1,3 +1,4 @@
+import { clearPortalCookie, portalCredential, portalReply, PORTAL_HEADER } from '../utils/portalCookie.js';
 import { appStanding, isAppEntitled } from '../services/subscriptions.js';
 import { checkPortalSession, endPortalSession, endPortalSessions, legacyCutoff, listPortalSessions, startPortalSession } from '../services/portalSessions.js';
 import { trackFirst } from '../services/productEvents.js';
@@ -229,7 +230,7 @@ portalRouter.post('/login', ...portalLimiter, check({ body: SIGN_IN }), async (r
   /* A-33: said only once the password is right, so it tells a stranger nothing. */
   if (e.status === 'SUSPENDED') return res.status(403).json({ error: PAUSED, code: 'PORTAL_PAUSED' });
   const session = await startPortalSession(e, deviceOf(req));
-  res.json({ token: sign(e, session.id), employee: { name: e.name, code: e.code }, company: { name: found.org.name } });
+  res.json({ ...portalReply(req, res, sign(e, session.id), session.id), employee: { name: e.name, code: e.code }, company: { name: found.org.name } });
 });
 
 /** First sign-in: the activation code from HR, and the person's own password. */
@@ -254,7 +255,7 @@ portalRouter.post('/activate', ...portalLimiter, check({ body: SIGN_IN }), async
   await endPortalSessions(updated, 'password set with an activation code', { type: 'EMPLOYEE', id: updated.id });
   void trackFirst(found.org.id, `portal:${updated.id}`, 'portal_activated', { again: Boolean(e.portalPasswordSetAt), app: 'attendance' });
   const session = await startPortalSession(updated, deviceOf(req));
-  res.json({ token: sign(updated, session.id), employee: { name: updated.name, code: updated.code }, company: { name: found.org.name } });
+  res.json({ ...portalReply(req, res, sign(updated, session.id), session.id), employee: { name: updated.name, code: updated.code }, company: { name: found.org.name } });
 });
 
 /** Exported so People's own employee-facing routes (routes/peoplePortal.ts) sit behind the same sign-in. */
@@ -282,14 +283,20 @@ export const requirePortalApp = (...apps: string[]) => async (req: Request, res:
 };
 
 export async function authenticate(req: Request, res: Response, next: NextFunction) {
-  const h = String(req.get('authorization') || '');
-  const token = /^bearer /i.test(h) ? h.slice(7).trim() : '';
+  const token = portalCredential(req);
   if (!token) return res.status(401).json({ error: 'Sign in first.', code: 'PORTAL_SIGNIN' });
   let claims: any;
   try {
     claims = jwt.verify(token, secret(), { issuer: ISSUER(), audience: AUDIENCE, algorithms: ['HS256'] });
   } catch {
     return res.status(401).json({ error: 'Please sign in again.', code: 'PORTAL_SIGNIN' });
+  }
+  const binding = req.get(PORTAL_HEADER);
+  // Only the migration route accepts a bearer and a browser header together.
+  if (binding && !(req.method === 'POST' && req.originalUrl.split('?')[0] === '/api/portal/session-cookie' && binding === 'migrate' && req.get('authorization'))) {
+    if (req.get('authorization') || !claims?.sid || binding !== claims.sid) {
+      return res.status(401).json({ error: 'Please sign in again.', code: 'PORTAL_SIGNIN' });
+    }
   }
   if (claims?.typ !== 'portal') return res.status(401).json({ error: 'Please sign in again.', code: 'PORTAL_SIGNIN' });
   /* The signed token names the company; the employee is looked for inside it (A-35). */
@@ -326,6 +333,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
 }
 
 portalRouter.use(authenticate);
+
+portalRouter.post('/session-cookie', async (req, res) => {
+  if (!req.portal?.sid || req.get(PORTAL_HEADER) !== 'migrate' || !req.get('authorization')) {
+    return res.status(401).json({ error: 'Please sign in again.', code: 'PORTAL_SIGNIN' });
+  }
+  res.json(portalReply(req, res, portalCredential(req), req.portal.sid));
+});
 
 const who = (req: Request) => ({ accountId: req.portal!.accountId, orgId: req.portal!.orgId, userId: `portal:${req.portal!.employeeId}` });
 const monthParam = (v: unknown) => (/^\d{4}-\d{2}$/.test(String(v || '')) ? String(v) : today().slice(0, 7));
@@ -1548,7 +1562,7 @@ portalRouter.post('/password', check({ body: z.object({ current: rawText(1024).n
   const me = { type: 'EMPLOYEE' as const, id: e.id };
   const current = req.portal!.sid || (await startPortalSession(updated, deviceOf(req))).id;
   await endPortalSessions(updated, 'password changed', me, { except: current });
-  res.json({ token: sign(updated, current) });
+  res.json(portalReply(req, res, sign(updated, current), current));
 });
 
 /* ------------------------------------------------- signed-in devices (A-33) */
@@ -1557,6 +1571,7 @@ portalRouter.post('/password', check({ body: z.object({ current: rawText(1024).n
 portalRouter.post('/signout', check({ body: noBody }), async (req, res) => {
   const p = req.portal!;
   if (p.sid) await endPortalSession({ id: p.employeeId, orgId: p.orgId }, p.sid, 'signed out', { type: 'EMPLOYEE', id: p.employeeId });
+  clearPortalCookie(req, res);
   res.json({ ok: true });
 });
 

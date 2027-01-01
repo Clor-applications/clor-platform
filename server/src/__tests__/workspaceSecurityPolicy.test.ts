@@ -78,7 +78,7 @@ const POLICY = {
 };
 const setPolicy = (o: Ctx, patch: Partial<typeof POLICY>) => request(app).put(`/api/orgs/${o.orgId}/security/policy`).set(at(o)).send({ ...POLICY, ...patch });
 
-const cookieOf = (res: request.Response) => ((res.headers['set-cookie'] as unknown as string[] | undefined) || []).find((c) => c.startsWith('neev_rt=')) || '';
+const cookieOf = (res: request.Response) => ((res.headers['set-cookie'] as unknown as string[] | undefined) || []).find((c) => c.startsWith('clor_rt=')) || '';
 const maxAgeOf = (res: request.Response) => Number(/Max-Age=(\d+)/.exec(cookieOf(res))?.[1] || 0);
 const ttlOf = (token: string) => {
   const c = jwt.decode(token) as any;
@@ -99,7 +99,7 @@ describe('#4 how long a sign-in lasts', () => {
 
     /* A refresh keeps the end the sign-in was given, and the new access token the company's lifetime. */
     const raw = decodeURIComponent(cookieOf(r).split(';')[0].split('=').slice(1).join('='));
-    const refreshed = await request(app).post('/api/auth/refresh').set('Cookie', `neev_rt=${encodeURIComponent(raw)}`).expect(200);
+    const refreshed = await request(app).post('/api/auth/refresh').set('Cookie', `clor_rt=${encodeURIComponent(raw)}`).expect(200);
     expect(ttlOf(refreshed.body.token)).toBe(300);
     const next = await outsideTenant('test', () => platformPrisma.session.findFirst({ where: { userId: o.userId, revokedAt: null }, orderBy: { createdAt: 'desc' } }));
     expect(next!.expiresAt.getTime()).toBeLessThanOrEqual(session!.expiresAt.getTime());
@@ -112,7 +112,7 @@ describe('#4 how long a sign-in lasts', () => {
     expect(maxAgeOf(r)).toBeGreaterThan(29 * 86_400);
     await setPolicy(o, { sessionDays: 2 }).expect(200);
     const raw = decodeURIComponent(cookieOf(r).split(';')[0].split('=').slice(1).join('='));
-    const refreshed = await request(app).post('/api/auth/refresh').set('Cookie', `neev_rt=${encodeURIComponent(raw)}`).expect(200);
+    const refreshed = await request(app).post('/api/auth/refresh').set('Cookie', `clor_rt=${encodeURIComponent(raw)}`).expect(200);
     expect(maxAgeOf(refreshed)).toBeLessThanOrEqual(2 * 86_400);
   }, 60_000);
 

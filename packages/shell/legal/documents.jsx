@@ -318,8 +318,8 @@ export function TermsOfService({ privacyHref = '#/legal/privacy' }) {
 
 const STORAGE_HEADERS = ['Type', 'Name', 'Purpose', 'Kept for'];
 const STORAGE = [
-  ['Cookie', 'neev_rt', 'Keeps you signed in. Readable only by the server (HttpOnly), sent only to the sign-in service, deleted when you sign out.', '30 days'],
-  ['Browser storage', 'token', 'Your short-lived sign-in token, sent with each request.', 'Until you sign out'],
+  ['Cookie', 'clor_rt', 'Keeps you signed in. Only the sign-in service can read it. It replaces the older neev_rt cookie when you sign in or renew your session.', 'Until sign-out or session expiry under your company policy'],
+  ['Browser storage', 'clor.session', 'Tells the app to check for a session on reload. Your short-lived access token stays in page memory.', 'Until sign-out or a failed session check'],
   ['Browser storage', 'clor.tenant.*, clor.tab.tenant.* (this tab), clor.sel.<company>.branch / .warehouse, clor.<company>.dashboardBranchIds, lastSelection:v1', 'Which company, branch and warehouse you were working in, per company and per tab.', 'Until you clear it (the per-tab entries end with the tab)'],
   ['Browser storage', 'uiTheme, uiDensity, navCollapsed, notifSeenKey, ledger_expanded_*, neev:tip:*', 'Display preferences, which menus are open and which tips you have dismissed.', 'Until you clear it'],
   ['Browser storage', 'app-table-widths:*, *:hiddenCols, report-layout:*, report-saved-layouts:*, report-column-widths:*', 'Column widths, hidden columns and report layouts you chose.', 'Until you clear it'],

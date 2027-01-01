@@ -50,6 +50,19 @@ describe('web app response headers', () => {
     expect(headers).not.toMatch(/script-src [^;]*'unsafe-(inline|eval)'/);
   });
 
+  it('also enforces CSP on Caddy without blocking the host picker or previews', () => {
+    const caddy = readFileSync(join(root, 'deploy/Caddyfile.production'), 'utf8');
+    const policy = caddy.match(/^\s*Content-Security-Policy "([^"]+)"/m)?.[1];
+    expect(policy).toBeTruthy();
+    expect(policy).not.toMatch(/script-src [^;]*'unsafe-(inline|eval)'/);
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).toContain("frame-src 'self' blob:");
+    expect(policy).toContain("connect-src 'self' https://api.clor.in");
+    for (const [, body] of index.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
+      expect(policy.split('script-src ')[1].split(';')[0]).toContain(`'sha256-${createHash('sha256').update(body).digest('base64')}'`);
+    }
+  });
+
   it('cache hashed build files for a year', () => {
     expect(headers).toMatch(/\/assets\/\*\s+Cache-Control: public, max-age=31536000, immutable/);
   });

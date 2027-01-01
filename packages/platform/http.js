@@ -16,81 +16,10 @@ export const API_BASE = import.meta.env?.VITE_API_BASE || '/api';
 import { publishPeopleChange } from './peopleChanges';
 import { orgId as contextOrgId, branchId as contextBranchId, warehouseId as contextWarehouseId } from './context';
 
-function getToken() {
-  return String(localStorage.getItem('token') || '').trim();
-}
-
-
-/**
- * Exchanges the refresh token for a new pair.
- *
- * Concurrent 401s must not each start their own refresh: the first rotation
- * would invalidate the token the others are holding, which the server treats as
- * theft and responds to by ending every session. One in-flight promise is
- * shared by all callers.
- */
-let refreshInFlight = null;
-
-async function refreshSession() {
-  if (refreshInFlight) return refreshInFlight;
-
-  refreshInFlight = (async () => {
-    try {
-      /*
-       * No token in the body: the refresh token is an HttpOnly cookie and
-       * `credentials: 'include'` is what makes the browser send it. There is
-       * nothing here for a script on the page to read or to steal.
-       */
-      const ask = () =>
-        fetch(`${API_BASE}/auth/refresh`, {
-          method: 'POST',
-          credentials: 'include',
-          // No request body. A JSON content type would cause an extra CORS preflight.
-        });
-      let res = await ask();
-      /*
-       * Another tab refreshed with the same cookie a moment earlier and won.
-       * Its response has already given this browser the new cookie, so trying
-       * again succeeds; giving up here would sign this tab out for nothing.
-       * With People, Payroll and Attendance open together the retry can lose
-       * to a third tab too, so it backs off and tries a few times (3 Nov 2026).
-       */
-      for (const wait of [150, 400, 1000]) {
-        if (res.status !== 409) break;
-        await new Promise((resolve) => setTimeout(resolve, wait));
-        res = await ask();
-      }
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (!data?.token) return null;
-      localStorage.setItem('token', data.token);
-      /*
-       * The refresh token is not in this response and must not be stored. The
-       * server sets it as an HttpOnly cookie; storing a copy anywhere a script
-       * can read it would give back exactly what the cookie was for.
-       */
-      return data.token;
-    } catch {
-      return null;
-    } finally {
-      // Cleared on the next tick so callers awaiting this promise all see it.
-      setTimeout(() => {
-        refreshInFlight = null;
-      }, 0);
-    }
-  })();
-
-  return refreshInFlight;
-}
+import { getAccessToken as getToken, setAccessToken, refreshSession } from './accessToken';
 
 function endSession(message) {
-  try {
-    localStorage.removeItem('token');
-    // Left over from before the cookie: remove it so no tab keeps sending one.
-    localStorage.removeItem('refreshToken');
-  } catch {
-    // ignore
-  }
+  setAccessToken('');
   const err = new Error(message || 'You have been signed out. Sign in again.');
   err.status = 401;
   err.sessionExpired = true;
@@ -260,7 +189,7 @@ export async function apiFetch(
   // A new app host shares the refresh cookie but has no local bearer token.
   // /auth/me requires a bearer, so avoid a guaranteed 401 before restoring.
   if (path === '/auth/me' && method === 'GET' && !skipAuth && !isRetry && !token && !new Headers(headers).has('authorization')) {
-    token = await refreshSession();
+    token = await refreshSession(API_BASE);
     if (!token) throw endSession();
     isRetry = true;
   }
@@ -323,17 +252,17 @@ export async function apiFetch(
   } catch {
     data = null;
   }
-  if (res.status === 401 && !isRetry) {
+  if (res.status === 401 && !skipAuth && !isRetry) {
     // The access token is short-lived by design. Try one silent refresh before
     // treating this as a sign-out.
-    const refreshed = await refreshSession();
+    const refreshed = await refreshSession(API_BASE);
     if (refreshed) {
       return apiFetch(path, { method, body, headers, skipBranchHeader, skipWarehouseHeader, skipAuth, isRetry: true, transientRetryCount, asText });
     }
     throw endSession(data?.error);
   }
 
-  if (res.status === 401) {
+  if (res.status === 401 && !skipAuth) {
     throw endSession(data?.error);
   }
 

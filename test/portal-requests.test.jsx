@@ -8,8 +8,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
  * rejection needs a note the person will read.
  */
 const api = vi.hoisted(() => ({
-  portalToken: vi.fn(() => 'tok'),
-  setPortalToken: vi.fn(),
+  hasPortalSession: vi.fn(() => true),
+  watchPortalSession: vi.fn(),
   rememberedIds: vi.fn(() => ({})),
   SignedOut: class SignedOut extends Error {},
   getMe: vi.fn(),

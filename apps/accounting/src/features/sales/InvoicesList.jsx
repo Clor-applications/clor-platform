@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import ColumnViews from '@ui/components/list/ColumnViews';
 import DocumentActivityAction from '../../components/DocumentActivityAction';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -784,7 +785,7 @@ export const InvoicesList = ({
     if (!ok) return;
 
     const hasApiSession = Boolean(
-      String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim()
+      String(getAccessToken() || '').trim() && String(platformOrgId() || '').trim()
     );
     const backendInvoiceId = String(invoice?.backendInvoiceId || '').trim();
     if (hasApiSession && backendInvoiceId) {
@@ -813,7 +814,7 @@ export const InvoicesList = ({
 
   const deleteInvoiceCore = async (invoice) => {
     const run = async () => {
-      const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
+      const hasApiSession = Boolean(String(getAccessToken() || '').trim() && String(platformOrgId() || '').trim());
       const backendInvoiceId = String(invoice?.backendInvoiceId || '').trim();
       if (hasApiSession && backendInvoiceId) {
         try {

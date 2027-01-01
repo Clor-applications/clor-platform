@@ -74,7 +74,8 @@ import {
   getSchedule,
   getTax,
   hm,
-  portalToken,
+  hasPortalSession,
+  watchPortalSession,
   punch,
   rememberedIds,
   saveTax,
@@ -119,8 +120,8 @@ function savedPortalTab() {
 }
 
 export default function EmployeePortal() {
-  const [signedIn, setSignedIn] = useState(() => Boolean(portalToken()));
-  const [tab, setTab] = useState(() => portalToken() ? savedPortalTab() : 'today');
+  const [signedIn, setSignedIn] = useState(() => Boolean(hasPortalSession()));
+  const [tab, setTab] = useState(() => hasPortalSession() ? savedPortalTab() : 'today');
   const [me, setMe] = useState(null);
   const [error, setError] = useState('');
   /* Me: whether Ask HR is on (the Pay card hands over to it), a question it should open filled, and a nudge after resigning so My job reloads. */
@@ -149,6 +150,12 @@ export default function EmployeePortal() {
       document.documentElement.removeAttribute('data-app');
     };
   }, []);
+
+  useEffect(() => watchPortalSession(() => {
+    setSignedIn(false);
+    setMe(null);
+    setTab('today');
+  }), []);
 
   /** Any call that finds the session over sends the person back to sign in. */
   const guard = useCallback((p) => p.catch((e) => {

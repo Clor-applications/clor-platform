@@ -97,7 +97,13 @@ describe('SAML sign-in', () => {
     const relay = url.searchParams.get('RelayState')!;
     const acs = await request(app).post(`/api/auth/sso/saml/${p.id}/acs`).type('form').send({ SAMLResponse: signedResponse({ acs: p.saml.acsUrl, audience: p.saml.spEntityId, issuer: 'https://idp.example.com/adfs/services/trust', email, name: 'Asha Rao' }), RelayState: relay }).expect(302);
     expect(acs.headers.location).toMatch(/\/attendance\?sso=ok$/);
-    expect(String(acs.headers['set-cookie'] || '')).toMatch(/neev_rt=|refresh/i);
+    const cookies = acs.headers['set-cookie'] as unknown as string[];
+    const session = cookies.find(line => line.startsWith('clor_rt='))!;
+    expect(session).toMatch(/Path=\/api\/auth;.*HttpOnly/);
+    expect(cookies.some(line => line.startsWith('neev_rt=;'))).toBe(true);
+    const restored = await request(app).post('/api/auth/refresh').set('Cookie', session.split(';')[0]).expect(200);
+    const profile = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${restored.body.token}`).expect(200);
+    expect(profile.body.user.email).toBe(email);
     const user = await platformPrisma.user.findFirst({ where: { email } });
     expect(user).toMatchObject({ fullName: 'Asha Rao', isActive: true });
     expect(await platformPrisma.userOrgMembership.count({ where: { orgId: c.orgId, userId: user!.id } })).toBe(1);
@@ -114,7 +120,7 @@ describe('SAML sign-in', () => {
     await platformPrisma.user.update({ where: { email: other.email }, data: { email: stranger } });
     const takeover = await request(app).post(`/api/auth/sso/saml/${p.id}/acs`).type('form').send({ SAMLResponse: signedResponse({ acs: p.saml.acsUrl, audience: p.saml.spEntityId, issuer: 'https://idp.example.com/adfs/services/trust', email: stranger }) }).expect(302);
     expect(decodeURIComponent(takeover.headers.location)).toMatch(/not a member of the company/);
-    expect(String(takeover.headers['set-cookie'] || '')).not.toMatch(/neev_rt=[^;]+;/);
+    expect(String(takeover.headers['set-cookie'] || '')).not.toMatch(/clor_rt=[^;]+;/);
 
     /* The owner, already a user, signs in the same way; no RelayState lands on the home page. */
     const again = await request(app).post(`/api/auth/sso/saml/${p.id}/acs`).type('form').send({ SAMLResponse: signedResponse({ acs: p.saml.acsUrl, audience: p.saml.spEntityId, issuer: 'https://idp.example.com/adfs/services/trust', email: c.email }) }).expect(302);

@@ -195,3 +195,60 @@ describe('device names', () => {
     expect(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1')).toBe('Safari on iPhone');
   });
 });
+
+describe('browser employee sessions', () => {
+  const origin = 'http://localhost:5173';
+  const header = 'X-Portal-Session';
+  const cookieLine = (r: request.Response) => (r.headers['set-cookie'] as unknown as string[]).find(v => v.startsWith('clor_portal='))!;
+
+  it('keeps the bearer out of browser JSON and binds the cookie to the active device', async () => {
+    const e = await employee(c);
+    const signed = await e.login().set('Origin', origin).set(header, 'start').expect(200);
+    const { sessionId } = signed.body;
+    expect(sessionId).toBeTruthy();
+    expect(signed.body.token).toBeUndefined();
+    expect(signed.headers['cache-control']).toBe('no-store');
+    const line = cookieLine(signed);
+    expect(line).toContain('Path=/api/portal;');
+    expect(line).toMatch(/HttpOnly; SameSite=Strict/);
+    const cookie = line.split(';')[0];
+    const browser = { Cookie: cookie, [header]: sessionId, Origin: origin };
+    await request(app).get('/api/portal/me').set(browser).expect(200);
+    await request(app).get('/api/portal/me').set('Cookie', cookie).expect(401);
+    await request(app).get('/api/portal/me').set(browser).set(header, 'another-device').expect(401);
+    await request(app).get('/api/portal/me').set(browser).set('Authorization', `Bearer ${e.first}`).expect(401);
+    await request(app).post('/api/portal/signout').set(browser).set('Origin', 'https://untrusted.invalid').expect(403);
+    await request(app).get('/api/auth/me').set(browser).expect(401);
+    const changed = await request(app).post('/api/portal/password').set(browser).send({ current: 'mine pass 1', next: 'Better Next 345!' }).expect(200);
+    expect(changed.body).toEqual({ sessionId });
+    const next = { ...browser, Cookie: cookieLine(changed).split(';')[0] };
+    await request(app).get('/api/portal/me').set(browser).expect(401);
+    await request(app).get('/api/portal/me').set(next).expect(200);
+    const out = await request(app).post('/api/portal/signout').set(next).expect(200);
+    expect(cookieLine(out)).toContain('Expires=Thu, 01 Jan 1970');
+    await request(app).get('/api/portal/me').set(next).expect(401);
+  });
+
+  it('rejects an expired cookie even when the browser retains its device marker', async () => {
+    const e = await employee(c);
+    const signed = await e.login().set(header, 'start').expect(200);
+    const cookie = cookieLine(signed).split(';')[0];
+    const headers = { Cookie: cookie, [header]: signed.body.sessionId };
+    await request(app).get('/api/portal/me').set(headers).expect(200);
+    const exp = (jwt.decode(cookie.slice(cookie.indexOf('=') + 1)) as jwt.JwtPayload).exp!;
+    vi.spyOn(Date, 'now').mockReturnValue((exp + 1) * 1000);
+    const expired = await request(app).get('/api/portal/me').set(headers).expect(401);
+    expect(expired.body.code).toBe('PORTAL_SIGNIN');
+  });
+
+  it('migrates the existing signed session without extending its lifetime and honours revocation', async () => {
+    const e = await employee(c);
+    const r = await request(app).post('/api/portal/session-cookie').set(header, 'migrate').set('Authorization', `Bearer ${e.first}`).expect(200);
+    expect(r.body).toEqual({ sessionId: sid(e.first) });
+    expect(cookieLine(r)).toContain(`Expires=${new Date((jwt.decode(e.first) as any).exp * 1000).toUTCString()}`);
+    const headers = { Cookie: cookieLine(r).split(';')[0], [header]: r.body.sessionId };
+    await request(app).get('/api/portal/sessions').set(headers).expect(200);
+    await request(app).post('/api/portal/signout').set('Authorization', `Bearer ${e.first}`).expect(200);
+    await request(app).get('/api/portal/sessions').set(headers).expect(401);
+  });
+});

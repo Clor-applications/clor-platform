@@ -30,8 +30,8 @@ describe('legal pages', () => {
   it('lists the sign-in cookie and the access token in the storage notice', () => {
     render(<LegalPage doc="cookies" />);
     const cells = screen.getAllByRole('cell').map((c) => c.textContent);
-    expect(cells).toContain('neev_rt');
-    expect(cells).toContain('token');
+    expect(cells).toContain('clor_rt');
+    expect(cells).toContain('clor.session');
   });
 });
 

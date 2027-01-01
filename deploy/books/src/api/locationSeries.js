@@ -1,3 +1,4 @@
+import { getAccessToken } from './accessToken';
 import { useEffect, useState } from 'react';
 import { apiFetch } from './http';
 import { notify } from '../components/ui/notify';
@@ -11,7 +12,7 @@ export const types = {
 };
 
 const org = () => localStorage.getItem('activeOrgId');
-export const connected = () => org() && localStorage.getItem('token');
+export const connected = () => org() && getAccessToken();
 const path = () => '/orgs/' + encodeURIComponent(org()) + '/location-series';
 export const locationOptions = branchId => branchId ? {
   headers: { 'x-branch-id': String(branchId) }, skipWarehouseHeader: true,

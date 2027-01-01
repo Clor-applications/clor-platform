@@ -1,14 +1,9 @@
-import { API_BASE } from '@platform/http';
+import { hasPortalSession, portalFetch, rememberPortalSession } from './portalSession';
+export { hasPortalSession, watchPortalSession } from './portalSession';
 import { todayIst } from '@ui/utils/dates';
 import { errorWords } from '@ui/i18n';
 export { todayIst };
 
-/**
- * The employee portal's own transport (server: routes/portal.ts). Its token is
- * kept apart from a CLOR user's ("token"): someone may be signed in to CLOR as
- * HR in one tab and test the portal in another, and neither may become the other.
- */
-const KEY = 'clor.portal.token';
 const REMEMBER = 'clor.portal.ids';
 
 const store = {
@@ -29,9 +24,6 @@ const store = {
   },
 };
 
-export const portalToken = () => store.get(KEY);
-export const setPortalToken = (t) => store.set(KEY, t);
-
 /** Company and employee code from the last sign-in, so a phone does not ask every time. */
 export const rememberedIds = () => {
   try {
@@ -45,12 +37,11 @@ const remember = (company, employeeCode) => store.set(REMEMBER, JSON.stringify({
 export class SignedOut extends Error {}
 
 async function call(path, { method = 'GET', body } = {}) {
-  const token = portalToken();
   let res;
   try {
-    res = await fetch(`${API_BASE}/portal${path}`, {
+    res = await portalFetch(path, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -63,7 +54,7 @@ async function call(path, { method = 'GET', body } = {}) {
     data = null;
   }
   if (res.status === 401 && data?.code === 'PORTAL_SIGNIN') {
-    setPortalToken('');
+    rememberPortalSession(null);
     throw new SignedOut(errorWords(data.error, data.code));
   }
   if (!res.ok) throw Object.assign(new Error(errorWords(data?.error || `Request failed (${res.status})`, data?.code)), { code: data?.code, status: res.status });
@@ -71,7 +62,7 @@ async function call(path, { method = 'GET', body } = {}) {
 }
 
 const signedIn = (company, employeeCode) => (r) => {
-  setPortalToken(r.token);
+  rememberPortalSession(r);
   remember(String(company).trim().toUpperCase(), String(employeeCode).trim());
   return r;
 };
@@ -86,13 +77,11 @@ export const activate = ({ company, employeeCode, activationCode, password }) =>
  * offline still signs out.
  */
 export const signOut = async () => {
-  try {
-    if (portalToken()) await call('/signout', { method: 'POST' });
-  } catch {
-    /* offline, or already signed out: forgetting the token is enough here */
-  } finally {
-    setPortalToken('');
-  }
+  if (!hasPortalSession()) return;
+  const pending = portalFetch('/signout', { method: 'POST' });
+  rememberPortalSession(null);
+  // The server may be offline. Never clear a later login when this settles.
+  await pending.catch(() => {});
 };
 
 /** The devices this person is signed in on (A-33). */
@@ -101,7 +90,7 @@ export const endSession = (id) => call(`/sessions/${encodeURIComponent(id)}`, { 
 export const endOtherSessions = async () => {
   const r = await call('/sessions/end-others', { method: 'POST' });
   /* A device on an older sign-in gets a session of its own back. */
-  if (r?.token) setPortalToken(r.token);
+  if (r?.token || r?.sessionId) rememberPortalSession(r);
   return r;
 };
 
@@ -153,7 +142,7 @@ export const getTax = () => call('/tax');
 export const saveTax = (body) => call('/tax', { method: 'PUT', body });
 export const changePassword = (current, next) =>
   call('/password', { method: 'POST', body: { current, next } }).then((r) => {
-    setPortalToken(r.token);
+    rememberPortalSession(r);
     return r;
   });
 

@@ -9,8 +9,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
  * not load, a confirm before cancelling leave, and the year's holidays.
  */
 const api = vi.hoisted(() => ({
-  portalToken: vi.fn(() => 'tok'),
-  setPortalToken: vi.fn(),
+  hasPortalSession: vi.fn(() => true),
+  watchPortalSession: vi.fn(),
   rememberedIds: vi.fn(() => ({})),
   SignedOut: class SignedOut extends Error {},
   todayIst: () => '2026-10-27',

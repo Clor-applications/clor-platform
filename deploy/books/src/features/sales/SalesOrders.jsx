@@ -1,3 +1,4 @@
+import { getAccessToken } from '../../api/accessToken';
 import SourceDocumentPicker from '../../components/SourceDocumentPicker';
 import { matchesPartyDocument } from '../../utils/partyStanding';
 import { PermissionButton } from '../../permissions/ActionGuard';
@@ -106,7 +107,7 @@ function SalesOrderRow({ order, progress, onEdit, onInvoice, onPrint, onDelete, 
 export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvoice }) {
   const [centreData, setCentreData] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setCentreData(Object.fromEntries(rows)); })

@@ -1,3 +1,4 @@
+import { getAccessToken } from './accessToken';
 import { API_BASE, apiFetch } from './http';
 
 const base = () => {
@@ -15,7 +16,7 @@ export async function downloadAttachment(attachment) {
   const request = () => fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     headers: {
-      Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+      Authorization: `Bearer ${getAccessToken() || ''}`,
       'x-org-id': localStorage.getItem('activeOrgId') || '',
       'x-branch-id': localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '',
     },

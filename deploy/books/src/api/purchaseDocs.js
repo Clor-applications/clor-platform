@@ -1,3 +1,4 @@
+import { getAccessToken } from './accessToken';
 import { locationOptions } from './locationSeries';
 import { apiFetch } from './http';
 import { notify } from '../components/ui/notify';
@@ -17,7 +18,7 @@ const requireOrgId = () => {
 
 /** True when this session can reach the API at all — mirrors the invoice guard. */
 export const hasApiSession = () =>
-  Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
+  Boolean(String(getAccessToken() || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
 
 const PATHS = {
   bill: 'bills',
