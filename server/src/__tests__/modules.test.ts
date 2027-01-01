@@ -90,6 +90,10 @@ describe('apps follow the subscription', () => {
     await subscribe(c, [{ appCode: 'people', tier: 'FULL' }]);
     const denied = await request(app).get(`/api/orgs/${c.orgId}/invoices`).set(at(c)).expect(402);
     expect(denied.body).toMatchObject({ code: 'APP_NOT_SUBSCRIBED', app: 'accounting' });
+    for (const report of ['trial-balance', 'profit-loss', 'balance-sheet']) {
+      const r = await request(app).get('/api/orgs/' + c.orgId + '/ledger/' + report).set(at(c)).expect(402);
+      expect(r.body.code).toBe('APP_NOT_SUBSCRIBED');
+    }
   }, 60_000);
 
   it('switches bought apps on, keeps unbought ones shut, and the People tier limits its modules', async () => {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
-import { requirePermission } from '../middleware/rbac.js';
+import { requireAnyPermission, requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import {
   balanceSheet,
@@ -30,6 +30,12 @@ ledgerRouter.use(requireAuth, requireTenantContext);
 
 const MODULE = 'ACCOUNTING';
 const SUB = 'Ledger';
+
+// A statement grant permits the summary only. Account lines and journals still require Ledger.
+const statementView = (name: string) => requireAnyPermission(
+  [MODULE, PermissionAction.VIEW, SUB],
+  ['REPORTS', PermissionAction.VIEW, name],
+);
 
 const manualEntrySchema = z.object({
   seriesId: z.string().optional(),
@@ -239,7 +245,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, Permi
   res.json({ accounts });
 });
 
-ledgerRouter.get('/orgs/:orgId/ledger/trial-balance', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
+ledgerRouter.get('/orgs/:orgId/ledger/trial-balance', statementView('Trial Balance'), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
   const allBranches = String(req.query.allBranches || '') === 'true';
   const result = await trialBalance({
@@ -261,7 +267,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/trial-balance', requirePermission(MODULE, 
  * balance, which is computed here, showed it. Both are now the trial balance
  * rearranged (services/ledger.ts), with the same branch scope and dates.
  */
-ledgerRouter.get('/orgs/:orgId/ledger/profit-loss', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
+ledgerRouter.get('/orgs/:orgId/ledger/profit-loss', statementView('Profit & Loss'), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
   const allBranches = String(req.query.allBranches || '') === 'true';
   res.json(
@@ -275,7 +281,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/profit-loss', requirePermission(MODULE, Pe
   );
 });
 
-ledgerRouter.get('/orgs/:orgId/ledger/balance-sheet', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
+ledgerRouter.get('/orgs/:orgId/ledger/balance-sheet', statementView('Balance Sheet'), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
   const allBranches = String(req.query.allBranches || '') === 'true';
   res.json(
