@@ -32,3 +32,9 @@ This rollout covers the seven original findings and six follow-up items. The com
 ## Remaining operational evidence
 
 Keep separate evidence for device removal, map and mail providers, backup expiry and restore, translated notices, policy approvals and the deployed retention settings. Passing local tests alone does not establish compliance or prove that historical copies have been removed.
+
+## First AWS release
+
+Use Go with web publishing enabled during the agreed maintenance window. Stage alone and API-only mode cannot complete this transition. Confirm the verified RDS snapshot in the release log. The release checks the current revision and candidate image, then stops the ticker, preview and API before applying migrations. Requests can fail during this pause across all apps. The same host command checks readiness and starts the new version. Later compatible releases use the usual rolling procedure.
+
+If the command stops after the pause, check the release log, running containers and migration state immediately. Keep pre-consent handlers stopped. A failed migration may need database recovery before a retry. A failed readiness check needs a corrected build. Verify the actual serving version and the web deployment separately. Do not restore an old application image against upgraded data.
