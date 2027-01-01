@@ -78,7 +78,7 @@ async function asked(over: Record<string, unknown> = {}) {
 /** The token traded for a session: the access token and the refresh cookie. */
 async function opened(token: string) {
   const r = await request(app).post('/api/explore/exchange').send({ token }).expect(200);
-  const cookie = String((r.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('neev_rt=')) || '').split(';')[0];
+  const cookie = String((r.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('clor_rt=')) || '').split(';')[0];
   return { access: r.body.token as string, orgId: r.body.activeOrgId as string, cookie, body: r.body };
 }
 
@@ -115,7 +115,7 @@ describe('the pass', () => {
     const claims = jwt.decode(visit.access) as any;
     expect(claims.xp).toBeTruthy();
     expect(claims.userId).toBe(sample.viewerUserId);
-    expect(visit.cookie).toMatch(/^neev_rt=.{20,}/);
+    expect(visit.cookie).toMatch(/^clor_rt=.{20,}/);
     expect(visit.orgId).toBe(sample.orgId);
     const me = (await request(app).get('/api/auth/me').set(as()).expect(200)).body;
     expect(me.explore).toMatchObject({ daysLeft: 14, app: 'payroll', state: 'active' });
@@ -216,7 +216,7 @@ describe('read-only, on the server', () => {
     const r = await request(app).post('/api/auth/refresh').set('Cookie', v.cookie).expect(200);
     expect((jwt.decode(r.body.token) as any).xp).toBe((jwt.decode(v.access) as any).xp);
     expect((await request(app).post(`/api/orgs/${sample.orgId}/items`).set(as(r.body.token)).send({ name: 'x' }).expect(403)).body.code).toBe('EXPLORE_READ_ONLY');
-    const next = String((r.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('neev_rt=')) || '').split(';')[0];
+    const next = String((r.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('clor_rt=')) || '').split(';')[0];
     await request(app).post('/api/auth/logout').set(as(r.body.token)).set('Cookie', next).expect(200);
     await request(app).post('/api/auth/refresh').set('Cookie', next).expect(401);
   });

@@ -45,7 +45,7 @@ async function makeUser() {
 /** The refresh token out of the Set-Cookie header. */
 function refreshCookieValue(res: request.Response): string {
   const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
-  const cookie = (raw || []).find((c) => c.startsWith('neev_rt='));
+  const cookie = (raw || []).find((c) => c.startsWith('clor_rt='));
   if (!cookie) return '';
   return decodeURIComponent(cookie.split(';')[0].split('=').slice(1).join('='));
 }
@@ -53,7 +53,7 @@ function refreshCookieValue(res: request.Response): string {
 /** The attributes it was set with, which are the security property. */
 function refreshCookieAttrs(res: request.Response): string {
   const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
-  return (raw || []).find((c) => c.startsWith('neev_rt=')) || '';
+  return (raw || []).find((c) => c.startsWith('clor_rt=')) || '';
 }
 
 describe('sessions', () => {
@@ -160,18 +160,29 @@ describe('sessions', () => {
    * session. Left in place, the cookie is re-sent on every later attempt — and
    * on a shared machine it is the next person who sends it.
    */
+  it('migrates a legacy cookie on rotation and prefers the current one over stale inputs', async () => {
+    const u = await makeUser();
+    const legacy = `neev_rt=${encodeURIComponent(u.refreshToken)}`;
+    const migrated = await request(app).post('/api/auth/refresh').set('Cookie', legacy).expect(200);
+    expect(refreshCookieValue(migrated)).toBeTruthy();
+    expect(String(migrated.headers['set-cookie'])).toMatch(/neev_rt=; Path=\/api\/auth; Expires=Thu, 01 Jan 1970/);
+    const current = `clor_rt=${encodeURIComponent(refreshCookieValue(migrated))}`;
+    await request(app).post('/api/auth/refresh').set('Cookie', `${legacy}; ${current}`).send({ refreshToken: u.refreshToken }).expect(200);
+  });
+
   it('clears the cookie when signing out', async () => {
     const u = await makeUser();
     const out = await request(app)
       .post('/api/auth/logout')
-      .set('Cookie', `neev_rt=${encodeURIComponent(u.refreshToken)}`)
+      .set('Cookie', `clor_rt=${encodeURIComponent(u.refreshToken)}`)
       .expect(200);
 
     const cleared = (out.headers['set-cookie'] as unknown as string[] | undefined) || [];
-    const cookie = cleared.find((c) => c.startsWith('neev_rt='));
+    const cookie = cleared.find((c) => c.startsWith('clor_rt='));
+    expect(cleared.some((line) => line.startsWith('neev_rt=;'))).toBe(true);
     expect(cookie).toBeTruthy();
     // Emptied and expired, not merely re-set.
-    expect(cookie).toMatch(/neev_rt=;/);
+    expect(cookie).toMatch(/clor_rt=;/);
     expect(cookie).toMatch(/Expires=Thu, 01 Jan 1970/i);
   });
 
@@ -192,15 +203,15 @@ describe('sessions', () => {
     const u = await makeUser();
     const other = await request(app).post('/api/auth/login').send({ emailOrUsername: u.email, password: u.password }).expect(200);
 
-    await request(app).post('/api/auth/logout').set('Cookie', `neev_rt=${encodeURIComponent(u.refreshToken)}`).expect(200);
-    await request(app).post('/api/auth/refresh').set('Cookie', `neev_rt=${encodeURIComponent(u.refreshToken)}`).expect(401);
+    await request(app).post('/api/auth/logout').set('Cookie', `clor_rt=${encodeURIComponent(u.refreshToken)}`).expect(200);
+    await request(app).post('/api/auth/refresh').set('Cookie', `clor_rt=${encodeURIComponent(u.refreshToken)}`).expect(401);
 
     expect(await platformPrisma.session.count({ where: { userId: u.id, revokedReason: 'REUSE_DETECTED' } })).toBe(0);
     await request(app).get('/api/auth/me').set('Authorization', `Bearer ${other.body.token}`).expect(200);
-    await request(app).post('/api/auth/refresh').set('Cookie', `neev_rt=${encodeURIComponent(refreshCookieValue(other))}`).expect(200);
+    await request(app).post('/api/auth/refresh').set('Cookie', `clor_rt=${encodeURIComponent(refreshCookieValue(other))}`).expect(200);
   });
 
-  const cookie = (rt: string) => `neev_rt=${encodeURIComponent(rt)}`;
+  const cookie = (rt: string) => `clor_rt=${encodeURIComponent(rt)}`;
   const reuse = (userId: string) => platformPrisma.session.count({ where: { userId, revokedReason: 'REUSE_DETECTED' } });
 
   /* A session ended on purpose is refused, logged with why, and the session kept on purpose stays. */

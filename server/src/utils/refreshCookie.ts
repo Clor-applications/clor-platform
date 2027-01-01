@@ -13,7 +13,8 @@ import type { Request, Response } from 'express';
  * read it, which is the property that matters. Rotation and reuse detection on
  * the server were already good; this is the half that was missing.
  */
-export const REFRESH_COOKIE = 'neev_rt';
+export const REFRESH_COOKIE = 'clor_rt';
+const LEGACY_COOKIE = 'neev_rt';
 
 /**
  * Scoped to the auth routes.
@@ -46,10 +47,18 @@ export const setRefreshCookie = (res: Response, token: string, expiresAt?: Date)
     // revoked session is refused however long the cookie lasts.
     maxAge,
   });
+  // Some sign-ins originate outside /api/auth, where the old cookie is invisible.
+  // Always expire it on successful issuance. A racing refresh issues neither header.
+  expire(res, LEGACY_COOKIE);
+};
+
+const expire = (res: Response, name: string) => {
+  res.clearCookie(name, { httpOnly: true, secure: isProduction(), sameSite: isProduction() ? 'strict' : 'lax', path: COOKIE_PATH });
 };
 
 export const clearRefreshCookie = (res: Response) => {
-  res.clearCookie(REFRESH_COOKIE, { httpOnly: true, secure: isProduction(), sameSite: isProduction() ? 'strict' : 'lax', path: COOKIE_PATH });
+  expire(res, REFRESH_COOKIE);
+  expire(res, LEGACY_COOKIE);
 };
 
 /**
@@ -62,7 +71,7 @@ export const clearRefreshCookie = (res: Response) => {
  * its own as sessions turn over.
  */
 export const refreshTokenFrom = (req: Request): string => {
-  const fromCookie = String((req as any).cookies?.[REFRESH_COOKIE] || '').trim();
+  const fromCookie = String(req.cookies?.[REFRESH_COOKIE] || req.cookies?.[LEGACY_COOKIE] || '').trim();
   if (fromCookie) return fromCookie;
   const body = req.body as { refreshToken?: unknown } | undefined;
   return String(body?.refreshToken || '').trim();
