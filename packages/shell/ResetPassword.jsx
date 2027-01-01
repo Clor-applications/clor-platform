@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
 
+import { appIntent } from './appIntent';
 import AuthLayout from './AuthLayout';
 import { resetPassword } from '../platform/auth';
 import PasswordInput from '@ui/components/ui/PasswordInput';
@@ -20,6 +21,10 @@ export default function ResetPassword({ token, onDone }) {
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
 
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const app = appIntent();
+  const destination = app ? '?app=' + encodeURIComponent(app) : '';
+
   const rules = {
     password: () => (password.length >= 8 ? '' : 'Use at least 8 characters.'),
     confirm: () => (password === confirm ? '' : 'The two passwords do not match.'),
@@ -27,6 +32,7 @@ export default function ResetPassword({ token, onDone }) {
   const v = useFieldErrors('reset', rules);
   const submit = async (e) => {
     e.preventDefault();
+    if (busy) return;
     v.reset();
     v.check('password', !rules.password(), rules.password());
     v.check('confirm', !rules.confirm(), rules.confirm());
@@ -35,12 +41,22 @@ export default function ResetPassword({ token, onDone }) {
       return;
     }
     setBusy(true);
+    setUnconfirmed(false);
     setError('');
     try {
-      await resetPassword({ token, password });
+      const result = await resetPassword({ token, password });
+      // A proxy may return a sign-in page with HTTP 200 instead of the API reply.
+      if (!result?.message) {
+        setUnconfirmed(true);
+        return;
+      }
+      setPassword('');
+      setConfirm('');
       setDone(true);
     } catch (err) {
-      setError(String(err?.message || 'This link no longer works. Ask for a new one.'));
+      // A dropped reply can follow a successful change. Never replay this write automatically.
+      if (err?.network || err instanceof TypeError || err?.status >= 500) setUnconfirmed(true);
+      else setError(String(err?.message || 'This link no longer works. Ask for a new one.'));
     } finally {
       setBusy(false);
     }
@@ -69,6 +85,7 @@ export default function ResetPassword({ token, onDone }) {
                 setPassword(e.target.value);
                 setError('');
               }}
+              readOnly={busy}
               autoComplete="new-password"
               autoFocus
               {...v.props('password')}
@@ -85,16 +102,31 @@ export default function ResetPassword({ token, onDone }) {
                 setConfirm(e.target.value);
                 setError('');
               }}
+              readOnly={busy}
               autoComplete="new-password"
               {...v.props('confirm')}
             />
             <FieldError error={v.error('confirm')} id={v.errorId('confirm')} />
           </div>
           <FieldErrorAnnounce errors={v.errors} />
+          {unconfirmed && (
+            <div role="alert" className="space-y-2 text-sm">
+              <p className="font-semibold">We couldn’t confirm the password change.</p>
+              <p>Check your connection, then try signing in with the new password. If it doesn’t work, return here and save again.</p>
+              <a className="ui-link font-medium" href={'/signin' + destination} target="_blank" rel="noopener noreferrer">
+                Sign in (new tab)
+              </a>
+            </div>
+          )}
           {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
           <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
             {busy ? 'Saving…' : 'Save new password'} <ArrowRight size={16} aria-hidden="true" />
           </button>
+          {(error || unconfirmed) && (
+            <a className="ui-link block text-center text-sm" href={'/forgot-password' + destination} referrerPolicy="no-referrer">
+              Request a new reset link
+            </a>
+          )}
         </form>
       )}
     </AuthLayout>
