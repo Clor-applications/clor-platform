@@ -1,5 +1,6 @@
 import { Prisma } from '../generated/people/index.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { hasLegalHold, lockPreservation } from './people/preservation.js';
 import { dateWords } from '../utils/istDate.js';
 
 /**
@@ -67,6 +68,8 @@ export async function anonymiseEmployee(args: { accountId: string; orgId: string
   const at = new Date();
   const where = { accountId, orgId, employeeId };
   const erased = await peoplePrisma.$transaction(async (tx) => {
+    await lockPreservation(tx, orgId);
+    if (await hasLegalHold(orgId, tx)) throw new AnonymiseError('A legal hold is active. Review it before erasing this employee’s data.', 409, 'LEGAL_HOLD');
     const [templates, photos, notes, tags, documents, attempts] = await Promise.all([
       tx.biometricTemplate.deleteMany({ where }),
       tx.punchPhoto.deleteMany({ where }),

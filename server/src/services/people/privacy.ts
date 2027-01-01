@@ -1,4 +1,5 @@
-import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { lockPreservation } from './preservation.js';
+import { peoplePrisma, peopleWrite } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { anonymiseEmployee } from '../anonymiseEmployee.js';
 import { todayIst } from '../../utils/istDate.js';
@@ -52,7 +53,16 @@ export async function retentionSchedule(orgId: string) {
   });
 }
 
-export async function saveRetention(args: { accountId: string; orgId: string; userId: string; dataType: string; keepYears?: unknown; legalHold?: unknown; holdReason?: unknown }) {
+type RetentionChange = { accountId: string; orgId: string; userId: string; dataType: string; keepYears?: unknown; legalHold?: unknown; holdReason?: unknown };
+
+export function saveRetention(args: RetentionChange) {
+  return peopleWrite(args.orgId, async () => {
+    await lockPreservation(peoplePrisma, args.orgId);
+    return updateRetention(args);
+  });
+}
+
+async function updateRetention(args: RetentionChange) {
   const t = String(args.dataType || '').toUpperCase() as RetentionType;
   const d = RETENTION_DEFAULTS[t];
   if (!d) throw new PrivacyError('No such kind of data.', 404, 'NOT_FOUND');
