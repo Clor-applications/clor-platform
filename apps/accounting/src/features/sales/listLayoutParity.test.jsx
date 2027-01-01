@@ -319,6 +319,9 @@ describe('document shortcuts select their source', () => {
     const { rerender } = render(make([{ ...source, status: 'Draft' }]));
     fireEvent.click(screen.getByRole('button', { name: /Start from a quotation/ }));
     expect(screen.getByText('No accepted quotations with line items are available.')).toBeInTheDocument();
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    rerender(make([{ ...source, status: 'Accepted', dueDate: yesterday }]));
+    expect(screen.getByText('No accepted quotations with line items are available.')).toBeInTheDocument();
     rerender(make([{ ...source, status: 'Accepted' }]));
     fireEvent.change(screen.getByRole('combobox', { name: 'Accepted quotation' }), { target: { value: String(source.id) } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to sales order' }));
