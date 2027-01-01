@@ -9,8 +9,8 @@ if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.pathname 
   console.error("Set PGADMIN_URL to a local test PostgreSQL /postgres database."); process.exit(1)
 }'
 unset TEST_DATABASE_URL TEST_PLATFORM_DATABASE_URL TEST_PAYROLL_DATABASE_URL TEST_PEOPLE_DATABASE_URL
-git diff --quiet "$base" HEAD -- server/prisma server/package*.json package*.json packages || {
-  echo "Schema, dependencies or shared code changed. Recheck compatibility first." >&2
+git diff --quiet "$base" HEAD -- server/prisma server/package*.json package*.json 'packages/**/package*.json' || {
+  echo "Schema or dependencies changed. Recheck compatibility first." >&2
   exit 1
 }
 scratch=$(mktemp -d)
@@ -19,8 +19,9 @@ for dir in baseline candidate; do
   ref=$base
   if [[ $dir == candidate ]]; then ref=HEAD; fi
   mkdir "$scratch/$dir"
-  git archive "$ref" server/src server/package.json server/tsconfig.json server/vitest.config.ts server/prisma | tar -xf - -C "$scratch/$dir"
-  for path in node_modules packages server/node_modules server/src/generated; do
+  # Use each revision's shared code, including the baseline during rollback.
+  git archive "$ref" packages server/src server/package.json server/tsconfig.json server/vitest.config.ts server/prisma | tar -xf - -C "$scratch/$dir"
+  for path in node_modules server/node_modules server/src/generated; do
     ln -s "$root/$path" "$scratch/$dir/$path"
   done
 done
