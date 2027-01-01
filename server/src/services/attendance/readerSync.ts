@@ -1,4 +1,4 @@
-import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { peoplePrisma, peopleWrite } from '../../utils/peoplePrisma.js';
 import { trackFirst } from '../productEvents.js';
 import { FACE, admsField, FINGER, SEQ, addFinger, removalCommandsFor, templateCommands, userCommandFor, type Template } from './adms.js';
 import { biometricPolicy, openTemplate, sealTemplate, sendableWhere } from './biometrics.js';
@@ -16,6 +16,18 @@ import { pinMatcher, recomputeDeviceDay, shiftDayFor } from './punches.js';
 // ---------------------------------------------------------------------------
 // Users and fingerprints / faces
 // ---------------------------------------------------------------------------
+
+type StoredTemplate = Template & { id: string; employeeId: string | null };
+
+// Keep the routing fields used by reader health and acknowledgements, never
+// the biometric bytes. The wire command is built only after a fresh claim.
+function transferReferences(t: StoredTemplate, target: Device) {
+  if (!t.employeeId) return [];
+  return templateCommands({ ...t, data: '' }, target).map(({ seq, command }) => ({
+    seq,
+    command: command.replace(/\t(?:Size|Tmp)=.*/i, '') + '\tTemplateRef=' + t.id + '\tOwner=' + t.employeeId,
+  }));
+}
 
 type Device = { id: string; accountId: string; orgId: string; serialNumber: string; vendor?: string | null; areaId?: string | null; faceSupported?: boolean | null; fingerSupported?: boolean | null; faceMajorVer?: number | null; faceMinorVer?: number | null };
 
@@ -93,7 +105,6 @@ async function adoptReaderUser(device: Device, pin: string, u: { name: string | 
   }
   void trackFirst(device.orgId, 'system', 'employee_added', { source: 'reader', app: 'attendance' });
   await attachPunchesTo(device.accountId, device.orgId, employee, pin);
-  await peoplePrisma.biometricTemplate.updateMany({ where: { orgId: device.orgId, scope: '', pin, employeeId: null }, data: { employeeId: employee.id } });
   /* …and on to the company's other readers. */
   const others = (await peoplePrisma.attendanceDevice.findMany({ where: { orgId: device.orgId, isActive: true, vendor: { in: vendorsWith('templates') }, id: { not: device.id } }, select: { id: true } })).length;
   if (others) await pushEmployeeToReaders(device.orgId, employee, null, undefined, device.id);
@@ -176,12 +187,12 @@ const supports = (target: Device, type: number) =>
  * Queue one person's templates onto one reader: their user record first
  * (unless one is already on its way), then each template in order.
  */
-async function queueOnto(target: Device, pin: string, templates: Template[], user: Awaited<ReturnType<typeof userFor>>, createdByUserId: string | null) {
+async function queueOnto(target: Device, pin: string, templates: StoredTemplate[], user: Awaited<ReturnType<typeof userFor>>, createdByUserId: string | null) {
   const usable = templates.filter((t) => supports(target, t.type));
   if (!usable.length) return 0;
   const userCmd = userCommandFor(target.vendor, pin, user.name, user);
   await supersedeUserInfo(target.id, pin);
-  const rows = [{ seq: SEQ.USER, command: userCmd }, ...usable.flatMap((t) => templateCommands(t, target))];
+  const rows = [{ seq: SEQ.USER, command: userCmd }, ...usable.flatMap((t) => transferReferences(t, target))];
   await peoplePrisma.deviceCommand.createMany({
     data: rows.map((r) => ({ accountId: target.accountId, orgId: target.orgId, deviceId: target.id, serialNumber: target.serialNumber, command: r.command, sequence: r.seq, createdByUserId })),
   });
@@ -210,30 +221,26 @@ export async function storeTemplate(device: Device, t: Template, match: Awaited<
   if (t.type === FINGER) await markOnReader(device, pin, { finger: t.no });
   else if (t.type === FACE) await markOnReader(device, pin, { face: true });
   /* DPDP: a copy only when the company switched copying on, and never for someone who withdrew or is under 18. */
-  const policy = await biometricPolicy(device.orgId);
-  if (!policy.allows(emp?.id)) return;
-  const key = { orgId_scope_pin_type_no: { orgId: device.orgId, scope, pin, type: t.type, no: t.no } };
-  const existing = await peoplePrisma.biometricTemplate.findUnique({ where: key, select: { data: true } });
-  const changed = !existing || openTemplate(existing.data) !== t.data;
-  const values = { data: sealTemplate(t.data), valid: t.valid, duress: t.duress, majorVer: t.majorVer, minorVer: t.minorVer, format: t.format, indexNo: t.indexNo, sourceDeviceId: device.id, employeeId: emp?.id ?? null };
-  await peoplePrisma.biometricTemplate.upsert({
-    where: key,
-    create: { accountId: device.accountId, orgId: device.orgId, scope, pin, type: t.type, no: t.no, ...values },
-    update: values,
-  });
-  if (!changed) return;
-  for (const target of await otherReaders(device)) {
-    if (emp) {
-      /* A known person goes to the readers that serve them, under the ID they have on each. */
+  if (!emp) return;
+  await peopleWrite(device.orgId, async () => {
+    const policy = await biometricPolicy(device.orgId, emp.id);
+    if (!policy.allows(emp.id)) return;
+    const key = { orgId_scope_pin_type_no: { orgId: device.orgId, scope, pin, type: t.type, no: t.no } };
+    const existing = await peoplePrisma.biometricTemplate.findUnique({ where: key, select: { data: true, employeeId: true } });
+    if (existing?.employeeId === emp.id && openTemplate(existing.data) === t.data) return;
+    const values = { data: sealTemplate(t.data), valid: t.valid, duress: t.duress, majorVer: t.majorVer, minorVer: t.minorVer, format: t.format, indexNo: t.indexNo, sourceDeviceId: device.id, employeeId: emp.id };
+    const stored = await peoplePrisma.biometricTemplate.upsert({
+      where: key,
+      create: { accountId: device.accountId, orgId: device.orgId, scope, pin, type: t.type, no: t.no, ...values },
+      update: values,
+    });
+    for (const target of await otherReaders(device)) {
       if (!servesArea(target, emp.areaId)) continue;
       const there = match.pinFor(emp, target.areaId);
       if (!there) continue;
-      await queueOnto(target, there, [{ ...t, pin: there }], await userFor(device.orgId, there, there === pin ? device.id : undefined, match, target.areaId), null);
-    } else if (!scope && !match(pin, target.areaId)) {
-      /* An ID nobody has yet travels as it is, but never onto a reader where that number is someone else. */
-      await queueOnto(target, pin, [{ ...t, pin }], await userFor(device.orgId, pin, device.id, match, target.areaId), null);
+      await queueOnto(target, there, [{ ...stored, pin: there }], await userFor(device.orgId, there, there === pin ? device.id : undefined, match, target.areaId), null);
     }
-  }
+  });
 }
 
 /**
@@ -242,7 +249,7 @@ export async function storeTemplate(device: Device, t: Template, match: Awaited<
  * employee file only — see userFor) and whichever of their fingerprints and
  * face this reader lacks.
  */
-export async function sendPersonTo(target: Device, employee: { name: string; cardNumber?: string | null; devicePassword?: string | null; devicePrivilege?: number | null }, pin: string, templates: Template[], createdByUserId: string | null) {
+export async function sendPersonTo(target: Device, employee: { name: string; cardNumber?: string | null; devicePassword?: string | null; devicePrivilege?: number | null }, pin: string, templates: StoredTemplate[], createdByUserId: string | null) {
   const held = await peoplePrisma.deviceUser.findFirst({ where: { orgId: target.orgId, pin }, orderBy: { updatedAt: 'desc' } });
   const rows = [
     {
@@ -253,7 +260,7 @@ export async function sendPersonTo(target: Device, employee: { name: string; car
         card: employee.cardNumber ?? held?.card ?? '',
       }),
     },
-    ...templates.filter((t) => supports(target, t.type)).flatMap((t) => templateCommands({ ...t, pin }, target)),
+    ...templates.filter((t) => supports(target, t.type)).flatMap((t) => transferReferences({ ...t, pin }, target)),
   ];
   await supersedeUserInfo(target.id, pin);
   await peoplePrisma.deviceCommand.createMany({
@@ -264,7 +271,7 @@ export async function sendPersonTo(target: Device, employee: { name: string; car
 
 export { supports as readerSupports };
 
-/** Copy every stored template of people still employed (and of reader IDs not yet matched) onto one reader. */
+/** Copy every stored template of eligible employees onto one reader. */
 export async function copyAllTemplatesTo(target: Device, createdByUserId: string | null) {
   const policy = await biometricPolicy(target.orgId);
   const templates = await peoplePrisma.biometricTemplate.findMany({ where: { orgId: target.orgId, scope: { in: ['', target.areaId || ''] }, ...sendableWhere(policy) }, orderBy: [{ pin: 'asc' }, { type: 'asc' }, { no: 'asc' }] });
@@ -273,14 +280,15 @@ export async function copyAllTemplatesTo(target: Device, createdByUserId: string
   const left = new Set(people.filter((e) => e.status === 'LEFT').map((e) => e.id));
   const elsewhere = new Set(people.filter((e) => !servesArea(target, e.areaId)).map((e) => e.id));
   const match = await pinMatcher(target.orgId);
-  /* One set per person (a person may have prints stored under a company and a site ID), else per unknown ID. */
-  const groups = new Map<string, { pin: string; list: Map<string, Template> }>();
+  /* One set per person (a person may have prints stored under a company and a site ID). */
+  const groups = new Map<string, { pin: string; list: Map<string, StoredTemplate> }>();
   for (const t of templates) {
     if (t.employeeId && (left.has(t.employeeId) || elsewhere.has(t.employeeId))) continue;
     const emp = t.employeeId ? byId.get(t.employeeId) : null;
-    const pin = emp ? match.pinFor(emp, target.areaId) : t.pin;
-    if (!pin || (!emp && match(t.pin, target.areaId))) continue;
-    const k = emp ? `e:${emp.id}` : `p:${t.pin}`;
+    if (!emp) continue;
+    const pin = match.pinFor(emp, target.areaId);
+    if (!pin) continue;
+    const k = emp.id;
     if (!groups.has(k)) groups.set(k, { pin, list: new Map() });
     const g = groups.get(k)!;
     const slot = `${t.type}|${t.no}`;
@@ -421,7 +429,7 @@ export async function pushEmployeeToReaders(orgId: string, employee: any, create
       data: rows.map((x) => ({ accountId: r.accountId, orgId, deviceId: r.id, serialNumber: r.serialNumber, command: x.command, sequence: x.sequence, createdByUserId })),
     });
     if (pin && templates.length && !servesArea(r, before.areaId)) {
-      const extra = templates.filter((t) => supports(r, t.type)).flatMap((t) => templateCommands({ ...t, pin }, r));
+      const extra = templates.filter((t) => supports(r, t.type)).flatMap((t) => transferReferences({ ...t, pin }, r));
       if (extra.length) {
         await peoplePrisma.deviceCommand.createMany({
           data: extra.map((x) => ({ accountId: r.accountId, orgId, deviceId: r.id, serialNumber: r.serialNumber, command: x.command, sequence: x.seq, createdByUserId })),

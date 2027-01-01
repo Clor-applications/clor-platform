@@ -94,7 +94,8 @@ export type PunchOutcome = { status: number; body: Record<string, unknown> };
 export async function recordPhonePunch(e: PunchingEmployee, input: any): Promise<PunchOutcome> {
   const out = await recordPhonePunchChecked(e, input);
   if (out.status >= 400 && out.body?.code) {
-    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    // A refusal must not become a second path to collect a prohibited location.
+    const num = (v: unknown) => (phoneAllowed(e) && typeof v === 'number' && Number.isFinite(v) ? v : null);
     await peoplePrisma.phonePunchAttempt
       .create({
         data: {

@@ -236,7 +236,7 @@ describe('fingerprints and faces between readers', () => {
     const b = serial();
     await addReader(c, a);
     await addReader(c, b);
-    await person(c, { name: 'Ravi Kumar', code: '104' });
+    await person(c, { name: 'Ravi Kumar', code: '104', dateOfBirth: '1990-05-01' });
     const finger = tmpl('finger-104');
     await reader(a)
       .push([`USER PIN=104\tName=Ravi Kumar\tPri=0\tPasswd=1234\tCard=998877`, `FP PIN=104\tFID=6\tSize=1200\tValid=1\tTMP=${finger}`], 'OPERLOG')
@@ -288,6 +288,7 @@ describe('fingerprints and faces between readers', () => {
     await reader(b).heartbeat('SpeedFace-V5L-Ver6.6.1,1,1,0,10.0.0.9,10,58,12').expect(200);
     await peoplePrisma.deviceCommand.deleteMany({ where: { serialNumber: b } });
 
+    await person(c, { name: 'Face Test', code: '201', dateOfBirth: '1990-05-01' });
     const face = tmpl('face-201');
     await reader(a)
       .push([`BIODATA Pin=201\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=40\tMinorVer=1\tFormat=0\tTmp=${face}`], 'BIODATA')
@@ -307,6 +308,7 @@ describe('fingerprints and faces between readers', () => {
     await addReader(c, b);
     await addReader(c, fingerOnly);
     await reader(fingerOnly).heartbeat('Ver 8.0.4.3-20240116,6,6,980,10.0.0.7,10,-1,0').expect(200); // eSSL fingerprint-only: face algorithm -1
+    await person(c, { name: 'Face Test', code: '301', dateOfBirth: '1990-05-01' });
     const face = `BIODATA Pin=301\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=40\tMinorVer=1\tFormat=0\tTmp=${tmpl('face-301')}`;
     await reader(a).push([face], 'BIODATA').expect(200);
     const before = await peoplePrisma.deviceCommand.count({ where: { orgId: c.orgId, command: { contains: 'PIN=301' } } });
@@ -320,7 +322,7 @@ describe('fingerprints and faces between readers', () => {
     const c = await makeOwner();
     const a = serial();
     await addReader(c, a);
-    await person(c, { name: 'Copied', code: '401' });
+    await person(c, { name: 'Copied', code: '401', dateOfBirth: '1990-05-01' });
     await reader(a).push([`FP PIN=401\tFID=1\tSize=1\tValid=1\tTMP=${tmpl('f401a')}`, `FP PIN=401\tFID=2\tSize=1\tValid=1\tTMP=${tmpl('f401b')}`], 'FINGERTMP').expect(200);
 
     const fresh = serial();
@@ -339,7 +341,7 @@ describe('fingerprints and faces between readers', () => {
     const b = serial();
     await addReader(c, a);
     await addReader(c, b);
-    const p = await person(c, { name: 'Leaver', code: '501' });
+    const p = await person(c, { name: 'Leaver', code: '501', dateOfBirth: '1990-05-01' });
     await reader(a).push([`FP PIN=501\tFID=1\tSize=1\tValid=1\tTMP=${tmpl('f501')}`], 'FINGERTMP').expect(200);
     await peoplePrisma.deviceCommand.deleteMany({ where: { orgId: c.orgId } });
 
@@ -480,7 +482,7 @@ describe('readers after someone leaves or is deleted', () => {
     const b = serial();
     await addReader(c, a);
     await addReader(c, b);
-    const p = await person(c, { name: 'Leaver', code: '601' });
+    const p = await person(c, { name: 'Leaver', code: '601', dateOfBirth: '1990-05-01' });
     await reader(a).push([`FP PIN=601\tFID=1\tSize=1200\tValid=1\tTMP=${tmpl('finger-601')}`], 'FINGERTMP').expect(200);
     // The copy to B is still waiting when they leave.
     expect(await peoplePrisma.deviceCommand.count({ where: { serialNumber: b, status: 'PENDING', command: { startsWith: 'DATA UPDATE FINGERTMP PIN=601\t' } } })).toBe(1);

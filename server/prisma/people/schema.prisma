@@ -2525,6 +2525,8 @@ model DataBreach {
   boardReportAt    DateTime?
   boardReference   String?
   peopleNotifiedAt DateTime?
+  /// Manual notification evidence, with the employee, actor, method and time.
+  contactEvidence  Json      @default("[]")
   notifiedCount    Int       @default(0)
   createdByUserId  String
   createdAt        DateTime  @default(now())

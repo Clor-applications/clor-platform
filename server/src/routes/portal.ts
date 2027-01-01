@@ -12,8 +12,8 @@ import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { portalUpdates as referralUpdates } from '../services/people/talent/referrals.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { notifyPermission } from '../services/notifications.js';
-import { privacyNoticeFor } from '../services/attendance/privacyNotice.js';
-import { clearBiometricPolicy } from '../services/attendance/biometrics.js';
+import { privacyNoticeFor, PRIVACY_RESPONSE_DAYS } from '../services/attendance/privacyNotice.js';
+import { cancelBiometricTransfers } from '../services/attendance/biometrics.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { pfSaved, schemeComponents, sinceApril, slipParts } from '../services/payroll/payslipYear.js';
 import { DeclarationError, financialYearOf, regimeInForce, saveDeclaration, shapeDeclaration } from '../services/payroll/taxDeclaration.js';
@@ -1376,8 +1376,7 @@ portalRouter.get('/documents/:id', check({ params: idParams }), async (req, res)
 
 const DATA_REQUEST_TYPES = new Set(['ACCESS', 'CORRECTION', 'ERASURE', 'NOMINATE', 'GRIEVANCE']);
 const DATA_REQUEST_VERB: Record<string, string> = { ACCESS: 'see their personal data', CORRECTION: 'correct their personal data', ERASURE: 'erase their personal data', NOMINATE: 'name a nominee for their data rights', GRIEVANCE: 'raise a data-protection grievance', WITHDRAW: 'withdraw consent' };
-/** Requests are answered within 30 days; a grievance within the 90 the DPDP Rules allow (PRV-02). */
-const answerBy = (type?: string) => new Date(Date.now() + (type === 'GRIEVANCE' ? 90 : 30) * 86_400_000);
+const answerBy = () => new Date(Date.now() + PRIVACY_RESPONSE_DAYS * 86_400_000);
 
 // ---------------------------------------------------------------------------
 // Privacy notice and my data (DPDP)
@@ -1455,18 +1454,21 @@ portalRouter.post('/consent/withdraw', check({ body: z.object({ what: text(40).n
   const e = req.portal!.employee;
   const what = String(req.body?.what || '').toUpperCase();
   if (what !== 'BIOMETRIC' && what !== 'PHONE') return res.status(400).json({ error: 'Say what you are withdrawing.' });
-  let done = '';
-  if (what === 'BIOMETRIC') {
-    const gone = await peoplePrisma.biometricTemplate.deleteMany({ where: { orgId: e.orgId, employeeId: e.id } });
-    await peoplePrisma.employee.update({ where: { id: e.id }, data: { biometricOptOutAt: new Date() } });
-    clearBiometricPolicy(e.orgId);
-    done = `Withdrawn. CLOR deleted ${gone.count} stored cop${gone.count === 1 ? 'y' : 'ies'} of your fingerprints/face and will keep none. The readers still recognise you; ask HR if you want to be removed from them too.`;
-  } else {
-    await peoplePrisma.employee.update({ where: { id: e.id }, data: { mobilePunch: false } });
-    done = 'Withdrawn. Your phone will no longer punch or read your location; punch at a reader.';
-  }
-  await peoplePrisma.dataRequest.create({
-    data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type: 'WITHDRAW', details: what === 'BIOMETRIC' ? 'Withdrew consent to CLOR keeping copies of my fingerprints and face.' : 'Withdrew consent to phone punches reading my location.', status: 'RESOLVED', resolution: done, reviewedAt: new Date(), dueAt: new Date() },
+  const done = await peopleWrite(e.orgId, async () => {
+    let done = '';
+    if (what === 'BIOMETRIC') {
+      const gone = await peoplePrisma.biometricTemplate.deleteMany({ where: { orgId: e.orgId, employeeId: e.id } });
+      await peoplePrisma.employee.update({ where: { id: e.id }, data: { biometricOptOutAt: new Date() } });
+      await cancelBiometricTransfers(e.orgId, e.id);
+      done = `Withdrawn. CLOR deleted ${gone.count} stored cop${gone.count === 1 ? 'y' : 'ies'} of your fingerprints/face and will keep none. The readers still recognise you; ask HR if you want to be removed from them too.`;
+    } else {
+      await peoplePrisma.employee.update({ where: { id: e.id }, data: { mobilePunch: false } });
+      done = 'Withdrawn. Your phone will no longer punch or read your location; punch at a reader.';
+    }
+    await peoplePrisma.dataRequest.create({
+      data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type: 'WITHDRAW', details: what === 'BIOMETRIC' ? 'Withdrew consent to CLOR keeping copies of my fingerprints and face.' : 'Withdrew consent to phone punches reading my location.', status: 'RESOLVED', resolution: done, reviewedAt: new Date(), dueAt: new Date() },
+    });
+    return done;
   });
   await notifyPermission(e.accountId, e.orgId, 'PEOPLE::Employees::EDIT', { kind: 'people.data_request', title: `${e.name} withdrew consent (${what === 'BIOMETRIC' ? 'fingerprint copies' : 'phone punches'})`, body: done, link: { app: 'attendance', screen: 'dataRequests' } });
   res.json({ ok: true, message: done });
@@ -1487,7 +1489,7 @@ portalRouter.post('/data-requests', check({ body: z.object({ type: text(40).null
   if (!details) return res.status(400).json({ error: 'Say what you are asking for.' });
   const open = await peoplePrisma.dataRequest.count({ where: { orgId: e.orgId, employeeId: e.id, status: 'PENDING' } });
   if (open >= 3) return res.status(409).json({ error: 'You already have three requests waiting. HR will answer those first.' });
-  const r = await peoplePrisma.dataRequest.create({ data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type, details, dueAt: answerBy(type) } });
+  const r = await peoplePrisma.dataRequest.create({ data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type, details, dueAt: answerBy() } });
   await notifyPermission(e.accountId, e.orgId, 'PEOPLE::Employees::EDIT', { kind: 'people.data_request', title: `${e.name} asked to ${DATA_REQUEST_VERB[type]}`, body: details || null, link: { app: 'attendance', screen: 'dataRequests' } });
   res.status(201).json({ request: r });
 });

@@ -248,7 +248,7 @@ describe('who is on which reader', () => {
     const b = await addReader(c, 'Gate B');
     await drain(a.r);
     await drain(b.r);
-    const p = await person(c, { name: 'Ravi Kumar', code: '501' });
+    const p = await person(c, { name: 'Ravi Kumar', code: '501', dateOfBirth: '1990-05-01' });
     // Queued to both readers at creation.
     let grid = (await api(c).get('/reader-sync').expect(200)).body;
     let row = grid.rows.find((x: any) => x.employeeId === p.id);
@@ -294,7 +294,7 @@ describe('who is on which reader', () => {
     await api(c).put(`/devices/${s.device.id}`, { name: 'South gate', direction: 'both', areaId: south.id }).expect(200);
     for (const x of [hq, n, s]) await drain(x.r);
 
-    const p = await person(c, { name: 'Meera', code: '601', areaId: north.id });
+    const p = await person(c, { name: 'Meera', code: '601', dateOfBirth: '1990-05-01', areaId: north.id });
     expect((await drain(hq.r)).length).toBe(1);
     expect((await drain(n.r)).length).toBe(1);
     expect(await drain(s.r)).toEqual([]);

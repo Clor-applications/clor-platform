@@ -794,8 +794,6 @@ devicesRouter.post('/orgs/:orgId/attendance/punches/match', can(PermissionAction
       const clash = await siteIdClash(orgId, areaId, pin, employee.id);
       if (clash) return res.status(409).json({ error: clash });
       if (!own) await peoplePrisma.readerIdAtSite.create({ data: { accountId, orgId, employeeId: employee.id, areaId, pin, createdByUserId: req.auth!.userId } });
-      const siteReaders = (await peoplePrisma.attendanceDevice.findMany({ where: { orgId, areaId }, select: { id: true } })).map((d) => d.id);
-      await peoplePrisma.biometricTemplate.updateMany({ where: { orgId, pin, employeeId: null, scope: '', sourceDeviceId: { in: siteReaders } }, data: { employeeId: employee.id, scope: areaId } });
       return res.json(await attachPunchesTo(accountId, orgId, employee, pin, areaId));
     }
     const holder = await peoplePrisma.employee.findFirst({ where: { orgId, devicePin: pin, id: { not: employee.id } }, select: { name: true } });
@@ -804,7 +802,6 @@ devicesRouter.post('/orgs/:orgId/attendance/punches/match', can(PermissionAction
       return res.status(409).json({ error: `${employee.name} already has Reader ID ${employee.devicePin}. Change it on their employee file first.` });
     }
     await peoplePrisma.employee.update({ where: { id: employee.id }, data: { devicePin: pin } });
-    await peoplePrisma.biometricTemplate.updateMany({ where: { orgId, pin, employeeId: null }, data: { employeeId: employee.id } });
     res.json(await attachPunchesTo(accountId, orgId, employee, pin));
   } catch (e) {
     return sendError(res, e);
