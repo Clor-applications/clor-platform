@@ -6,6 +6,7 @@
 import { PeopleWeb } from '../pages/people';
 import { signUpForPeople } from '../pages/signUp';
 import { dmy, shortDate, weekday } from '../support/dates';
+import { auditScreen } from '../support/checks';
 import { allowNoise, expect, test } from '../support/fixtures';
 import { showLeavePeriod } from '../support/leave';
 import { choose } from '../support/ui';
@@ -92,6 +93,28 @@ test.describe('Suresh owns the account', () => {
     await suresh.page.goBack();
     expect((await suresh.companyInUse())?.trim()).toBe(w.vels.name);
     await expect(vels.main).not.toContainText('Priya Sharma');
+  });
+
+  test('Text size in the profile menu supports keyboard selection without closing the menu', async ({ asOwner: owner }, testInfo) => {
+    await owner.goto();
+    await owner.open('Employees');
+    const menu = await owner.openYourMenu();
+    const sizes = menu.getByRole('group', { name: 'Text size' });
+    await expect(sizes).toBeVisible();
+    await auditScreen(owner.page, testInfo, { title: false });
+    const medium = sizes.getByRole('menuitemradio', { name: 'Medium' });
+    const large = sizes.getByRole('menuitemradio', { name: 'Large' });
+    await expect(medium).toBeChecked();
+    await medium.press('ArrowDown');
+    await expect(large).toBeFocused();
+    await owner.page.keyboard.press('Enter');
+    await expect(large).toBeChecked();
+    await expect(medium).not.toBeChecked();
+    await expect(owner.page.locator('html')).toHaveAttribute('data-text-size', 'large');
+    await medium.click();
+    await expect(medium).toBeChecked();
+    await owner.page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
   });
 
   test('A4b: on a phone the bar fits with two companies; the company is chosen in the app menu', { tag: ['@A4b'] }, async ({ asOwner: suresh, w }) => {

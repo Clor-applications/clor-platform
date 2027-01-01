@@ -1586,12 +1586,13 @@ function ShellScreens() {
                   </MenuItem>
                 )}
                 {document.documentElement.dataset.palette === 'indigo' ? null : (
-                  <div className="ui-textsize" role="group" aria-label="Text size">
-                    <span className="ui-textsize-k">Text size</span>
+                  <MenuRadioGroup className="ui-textsize" aria-label="Text size" value={textSize} onValueChange={setTextSize}>
+                    <span className="ui-textsize-k" aria-hidden="true">Text size</span>
                     {TEXT_SIZES.map((t) => (
-                      <button key={t.key} type="button" className="ui-textsize-btn" data-size={t.key} aria-pressed={textSize === t.key} aria-label={t.label} title={t.label} onClick={() => setTextSize(t.key)}>A</button>
+                      <MenuRadioItem key={t.key} value={t.key} closeOnClick={false} className="ui-textsize-btn" data-size={t.key}
+                        textValue={t.label} aria-label={t.label} title={t.label}>A</MenuRadioItem>
                     ))}
-                  </div>
+                  </MenuRadioGroup>
                 )}
                 <MenuItem className="min-h-11 gap-2 px-2" onClick={signOutAsking}>
                   <LogOut size={16} aria-hidden="true" /> Sign out

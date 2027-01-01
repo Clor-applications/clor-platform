@@ -726,12 +726,14 @@
 :root:not(#pk):not(#pk2):not([data-palette='indigo'])[data-text-size='large'] { font-size: 112.5%; }
 .ui-textsize { display: flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; padding: 0 0.5rem; }
 .ui-textsize-k { flex: 1; font-size: 0.875rem; }
-.ui-textsize-btn { display: inline-grid; place-content: center; width: 2rem; height: 2rem; border-radius: 8px; border: 1px solid transparent; background: transparent; color: rgb(var(--fg)); font-weight: 600; cursor: pointer; }
+.ui-textsize .ui-textsize-btn { display: inline-grid; place-content: center; width: 2rem; height: 2rem; min-height: 2rem; padding: 0; border-radius: 8px; border: 1px solid transparent; background: transparent; color: rgb(var(--fg)); font-weight: 600; cursor: pointer; }
 .ui-textsize-btn[data-size='small'] { font-size: 12px; }
 .ui-textsize-btn[data-size='medium'] { font-size: 15px; }
 .ui-textsize-btn[data-size='large'] { font-size: 19px; }
-.ui-textsize-btn:hover { background: rgb(var(--fg) / 0.04); }
-.ui-textsize-btn[aria-pressed='true'] { border-color: rgb(var(--act, var(--fg))); color: rgb(var(--act-ink, var(--act, var(--fg)))); }
+@media (max-width: 640px) { .ui-textsize .ui-textsize-btn { width: 44px; min-height: 44px; } }
+.ui-textsize .ui-textsize-btn[data-highlighted] { background: rgb(var(--fg) / 0.06); }
+.ui-textsize .ui-textsize-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.ui-textsize-btn[aria-checked='true'] { border-color: rgb(var(--act, var(--fg))); color: rgb(var(--act-ink, var(--act, var(--fg)))); }
 
 /* ---- Round 21 ---- */
 /* My hours this week: a bar per day, so a short day stands out */
