@@ -57,3 +57,26 @@ describe('POST /api/auth/signup', () => {
     expect(later.body.members).toEqual(expect.arrayContaining([expect.objectContaining({ userId: owner.userId, lastSignInAt: owner.lastSignInAt })]));
   });
 });
+
+describe('Attendance routing on session restore', () => {
+  it('only hints at People for the requested membership with the feature enabled', async () => {
+    async function start(name: string, apps: string[]) {
+      const email = name + '.' + Date.now() + '@example.com';
+      const signup = await request(app).post('/api/auth/signup').send({ email, password: 'Passw0rd!23', name }).expect(200);
+      const headers = { Authorization: 'Bearer ' + signup.body.token };
+      const setup = await request(app).post('/api/auth/setup-company').set(headers)
+        .send({ companyName: name + ' trial', state: 'Karnataka', apps }).expect(200);
+      const me = (query = '') => request(app).get('/api/auth/me' + query).set(headers).expect(200);
+      const plain = (await me()).body;
+      expect(plain).not.toHaveProperty('attendancePeopleOrgId');
+      return { me, id: setup.body.company.orgId, code: plain.orgs[0].org.code };
+    }
+    const both = await start('Combined', ['attendance', 'people']);
+    const solo = await start('Attendance', ['attendance']);
+    expect((await both.me('?attendance=1')).body.attendancePeopleOrgId).toBe(both.id);
+    expect((await both.me('?attendance=1&company=' + both.code)).body.attendancePeopleOrgId).toBe(both.id);
+    expect((await both.me('?attendance=1&company=' + solo.code)).body).not.toHaveProperty('attendancePeopleOrgId');
+    expect((await solo.me('?attendance=1&company=' + both.code)).body).not.toHaveProperty('attendancePeopleOrgId');
+    expect((await solo.me('?attendance=1')).body).not.toHaveProperty('attendancePeopleOrgId');
+  });
+});

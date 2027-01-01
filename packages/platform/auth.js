@@ -61,7 +61,10 @@ export const resetPassword = ({ token, password }) =>
 export const verifyEmail = (token) =>
   apiFetch('/auth/verify-email', { method: 'POST', body: { token }, skipAuth: true });
 
-export const me = () => apiFetch('/auth/me', { skipBranchHeader: true, skipWarehouseHeader: true });
+export const me = ({ attendanceCode } = {}) => {
+  const query = attendanceCode == null ? '' : '?attendance=1' + (attendanceCode ? '&company=' + encodeURIComponent(attendanceCode) : '');
+  return apiFetch('/auth/me' + query, { skipBranchHeader: true, skipWarehouseHeader: true });
+};
 
 export const logout = () => apiFetch('/auth/logout', { method: 'POST', skipAuth: true });
 
