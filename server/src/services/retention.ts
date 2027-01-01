@@ -78,23 +78,42 @@ export async function purgeExpiredRecords() {
 
   // Include addresses even when a previous run already cleared the coordinates.
   const cutoff = ago(punchLocationRetentionDays());
-  const protectedOrgs = (await peoplePrisma.retentionRule.findMany({
-    where: { legalHold: true }, distinct: ['orgId'], select: { orgId: true },
-  })).map((r) => r.orgId);
-  const scope = { orgId: { notIn: protectedOrgs } };
   const position = [{ latitude: { not: null } }, { longitude: { not: null } }, { accuracyM: { not: null } }];
   const cleared = { latitude: null, longitude: null, accuracyM: null };
-  const located = await peoplePrisma.devicePunch.updateMany({
-    where: { ...scope, at: { lt: cutoff }, OR: [...position, { address: { not: null } }] },
-    data: { ...cleared, address: null },
-  });
-  const attempts = await peoplePrisma.phonePunchAttempt.updateMany({
-    where: { ...scope, AND: [
-      { OR: position },
-      { OR: [{ at: { lt: cutoff } }, { code: { in: ['MINOR', 'PHONE_OFF'] } }] },
-    ] },
-    data: cleared,
-  });
+  const locations = { at: { lt: cutoff }, OR: [...position, { address: { not: null } }] };
+  const attempts = { AND: [
+    { OR: position },
+    { OR: [{ at: { lt: cutoff } }, { code: { in: ['MINOR', 'PHONE_OFF'] } }] },
+  ] };
+  const historical = {
+    status: { in: ['CANCELLED', 'DONE', 'FAILED'] },
+    OR: ['FINGERTMP', 'BIODATA', 'USERPIC', 'FACE'].map((kind) => ({
+      command: { startsWith: 'DATA UPDATE ' + kind + ' ', not: { contains: '\tTemplateRef=' } },
+    })),
+  };
+  // Discovery never authorizes erasure. A hold may change before the write.
+  const candidates = [
+    ...await peoplePrisma.devicePunch.groupBy({ by: ['orgId'], where: locations }),
+    ...await peoplePrisma.phonePunchAttempt.groupBy({ by: ['orgId'], where: attempts }),
+    ...await peoplePrisma.deviceCommand.groupBy({ by: ['orgId'], where: historical }),
+  ];
+  let punchLocations = 0;
+  let attemptLocations = 0;
+  for (const orgId of new Set(candidates.map(row => row.orgId))) {
+    await peopleWrite(orgId, async () => {
+      await lockPreservation(peoplePrisma, orgId);
+      if (await hasLegalHold(orgId)) return;
+      punchLocations += (await peoplePrisma.devicePunch.updateMany({
+        where: { orgId, ...locations }, data: { ...cleared, address: null },
+      })).count;
+      attemptLocations += (await peoplePrisma.phonePunchAttempt.updateMany({
+        where: { orgId, ...attempts }, data: cleared,
+      })).count;
+      await peoplePrisma.deviceCommand.updateMany({
+        where: { orgId, ...historical }, data: { command: '[retired biometric transfer]' },
+      });
+    });
+  }
 
   /*
    * Copies of fingerprints and faces a company has decided not to keep
@@ -118,7 +137,7 @@ export async function purgeExpiredRecords() {
       if (unknown.length) console.error(`[retention] biometric copies kept for ${unknown.length} compan${unknown.length === 1 ? 'y' : 'ies'} with no attendance settings on record:`, unknown.join(', ')); // eslint-disable-line no-console
       for (const orgId of holding) {
         const enabled = decided.get(orgId);
-        if (enabled === undefined || protectedOrgs.includes(orgId)) continue;
+        if (enabled === undefined) continue;
         // A legacy unlinked template can never establish consent via a later PIN match.
         templates += await peopleWrite(orgId, async () => {
           await lockPreservation(peoplePrisma, orgId);
@@ -137,19 +156,11 @@ export async function purgeExpiredRecords() {
       }
     }
   }
-  // Retire any remaining historical payload once its hold has been released.
-  await peoplePrisma.deviceCommand.updateMany({
-    where: { ...scope, status: { in: ['CANCELLED', 'DONE', 'FAILED'] }, OR: ['FINGERTMP', 'BIODATA', 'USERPIC', 'FACE'].map((kind) => ({
-      command: { startsWith: 'DATA UPDATE ' + kind + ' ', not: { contains: '\tTemplateRef=' } },
-    })) },
-    data: { command: '[retired biometric transfer]' },
-  });
-
   return {
     readerEvents: readerEvents.count,
     unclaimedReaders: unclaimed.count,
-    punchLocations: located.count,
-    attemptLocations: attempts.count,
+    punchLocations,
+    attemptLocations,
     biometricTemplates: templates,
     passwordResetTokens: resets.count,
     emailVerificationTokens: verifications.count,

@@ -1,5 +1,6 @@
 import 'express-async-errors';
 import cookieParser from 'cookie-parser';
+import { networkInterfaces } from 'node:os';
 import express from 'express';
 import cors from 'cors';
 import compression from 'compression';
@@ -485,9 +486,21 @@ export function buildApp() {
      that require both. */
   // Cookie-mode requests always send a custom header. Reject disallowed
   // origins server-side too, before any portal router can read or mutate data.
+  // Vite proxies the browser's own portal on LAN and quick-tunnel previews.
+  // Only trust the original Host on a local hop, never forwarded host headers.
+  const previewHosts = new Set(['localhost', '127.0.0.1', ...Object.values(networkInterfaces())
+    .flat().filter(n => n?.family === 'IPv4' && !n.internal).map(n => n!.address)]);
+  function localPortalPreview(req: express.Request, origin: string) {
+    if (process.env.NODE_ENV === 'production' || allowList.length || !req.get('host')) return false;
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '')) return false;
+    const host = req.get('host')!;
+    if (origin !== 'https://' + host && origin !== 'http://' + host) return false;
+    const name = host.split(':')[0];
+    return previewHosts.has(name) || (origin.startsWith('https://') && /^[a-z0-9-]+\.trycloudflare\.com$/.test(name));
+  }
   app.use('/api/portal', (req, res, next) => {
     const origin = req.get('origin');
-    if (req.get('x-portal-session') && origin && res.getHeader('Access-Control-Allow-Origin') !== origin) {
+    if (req.get('x-portal-session') && origin && res.getHeader('Access-Control-Allow-Origin') !== origin && !localPortalPreview(req, origin)) {
       return res.status(403).json({ error: 'This site cannot access the employee portal.', code: 'PORTAL_ORIGIN' });
     }
     next();

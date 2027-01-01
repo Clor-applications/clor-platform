@@ -40,6 +40,8 @@ datasource db {
 // Core tenancy
 // ----------------------------
 model Account {
+  /// A workspace preference chosen at signup. Never a grant to a client company.
+  isCaFirm Boolean @default(false)
   id                   String    @id @default(cuid())
   name                 String
   /// Client ID shown to people: the code of the account's first company (4831920657). Never changed (services/displayCodes.ts).

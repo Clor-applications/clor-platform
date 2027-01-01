@@ -132,7 +132,7 @@ export default function CompanySetup({ onLanding } = {}) {
     setBusy(true);
     setError('');
     /* Said first: the shell swaps this screen for the company as soon as it exists. */
-    const landing = landingAfterSetup(chosen);
+    const landing = landingAfterSetup(chosen, appIntent());
     if (landing && onLanding) onLanding(landing);
     try {
       await createCompany({

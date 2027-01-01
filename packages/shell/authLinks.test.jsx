@@ -81,6 +81,36 @@ describe('reset password', () => {
     expect(api.resetPassword).toHaveBeenCalledWith({ token: 't0k3n-abcdef', password: 'NewPassw0rd!' });
   });
 
+  it.each([
+    ['lost connection', () => Promise.reject(Object.assign(new Error('Not saved'), { network: true }))],
+    ['lost response body', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['gateway error', () => Promise.reject(Object.assign(new Error('Bad gateway'), { status: 502 }))],
+    ['unexpected HTML', () => Promise.resolve(null)],
+  ])('offers safe recovery after %s without repeating the reset', async (_, result) => {
+    api.resetPassword.mockImplementationOnce(result).mockResolvedValueOnce({ message: 'Changed' });
+    sessionStorage.setItem('clor.appIntent', 'accounting');
+    try {
+      render(<ResetPassword token="example-reset" onDone={() => {}} />);
+      for (const field of ['New password', 'Type it again']) {
+        fireEvent.change(screen.getByLabelText(field), { target: { value: 'NewPassw0rd!' } });
+      }
+      const submit = screen.getByRole('button', { name: /save new password/i });
+      fireEvent.click(submit);
+      expect(await screen.findByText(/couldn’t confirm/i)).toBeVisible();
+      expect(api.resetPassword).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('New password')).toHaveValue('NewPassw0rd!');
+      const link = screen.getByRole('link', { name: /new tab/i });
+      expect(link).toHaveAttribute('href', '/signin?app=accounting');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(screen.getByRole('link', { name: /new reset link/i })).toHaveAttribute('href', '/forgot-password?app=accounting');
+      fireEvent.click(submit);
+      expect(await screen.findByRole('button', { name: /go to sign in/i })).toBeVisible();
+      expect(api.resetPassword).toHaveBeenCalledTimes(2);
+    } finally {
+      sessionStorage.removeItem('clor.appIntent');
+    }
+  });
+
   it('shows the server reason when the link is spent or expired', async () => {
     api.resetPassword.mockRejectedValue(new Error('Invalid or expired token'));
     render(<ResetPassword token="old-token-123" onDone={() => {}} />);

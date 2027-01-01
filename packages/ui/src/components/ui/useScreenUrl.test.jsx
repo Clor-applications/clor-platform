@@ -99,3 +99,25 @@ describe('moving about', () => {
     expect(window.location.hash).toBe('#/settingsTax');
   });
 });
+
+it('shows a safe fallback for unavailable Books routes and follows valid history and anchors', () => {
+  function Books() {
+    const [active, setActive] = useState('dashboard');
+    useScreenUrl({ active, setActive, isKnown: (key) => KNOWN.has(key), unavailable: 'unavailable' });
+    return <button onClick={() => setActive('dashboard')}>{active}</button>;
+  }
+  window.history.replaceState(null, '', '#/private-route');
+  render(<Books />);
+  expect(window.location.hash).toBe('#/private-route');
+  act(() => screen.getByText('unavailable').click());
+  expect(window.location.hash).toBe('#/dashboard');
+  const visit = (hash) => act(() => {
+    window.history.replaceState(null, '', hash);
+    window.dispatchEvent(new Event('popstate'));
+  });
+  visit('#/invoices');
+  visit('#main-content');
+  expect(screen.getByText('invoices')).toBeInTheDocument();
+  visit('#/unknown');
+  expect(screen.getByText('unavailable')).toBeInTheDocument();
+});

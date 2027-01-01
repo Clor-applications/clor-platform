@@ -52,12 +52,12 @@ export const SIGNUP_APPS: AccountApps = { apps: APP_CATALOG.filter((a) => a.avai
  * `passwordHash` null makes a login nobody can sign in with until the owner
  * sets a password from the emailed link.
  */
-export async function createAccountWithOwner(input: { email: string; name: string; accountName?: string; passwordHash: string | null; noticeVersion?: string; plan: AccountApps }) {
+export async function createAccountWithOwner(input: { email: string; name: string; accountName?: string; isCaFirm?: boolean; passwordHash: string | null; noticeVersion?: string; plan: AccountApps }) {
   const email = input.email.trim().toLowerCase();
   const passwordHash = input.passwordHash ?? (await bcrypt.hash(randomBytes(32).toString('base64url'), Number(process.env.BCRYPT_ROUNDS || 12)));
   const apps = APP_CATALOG.filter((a) => a.available && input.plan.apps.includes(a.code) && isSellableApp(a.code));
   return platformPrisma.$transaction(async (tx) => {
-    const account = await tx.account.create({ data: { name: (input.accountName || input.name).trim() || email }, select: { id: true, name: true } });
+    const account = await tx.account.create({ data: { isCaFirm: input.isCaFirm === true, name: (input.accountName || input.name).trim() || email }, select: { id: true, name: true } });
     await tx.subscription.create({
       data: {
         accountId: account.id,
@@ -256,12 +256,12 @@ export const SET_PASSWORD_DAYS = 7;
  * `profile` lands in the company's profileJson; `requestedApp` there is the
  * app the owner asked for, for the shell to open first (roadmap item 5).
  */
-export async function provisionAccount(input: { ownerName: string; ownerEmail: string; companyName: string; state: string; gstin?: string | null; plan: AccountApps; profile?: Record<string, unknown>; ip?: string; actor?: string; password?: string }) {
+export async function provisionAccount(input: { isCaFirm?: boolean; ownerName: string; ownerEmail: string; companyName: string; state: string; gstin?: string | null; plan: AccountApps; profile?: Record<string, unknown>; ip?: string; actor?: string; password?: string }) {
   const email = input.ownerEmail.trim().toLowerCase();
   const taken = await platformPrisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
   if (taken) throw new ProvisionError(409, 'Somebody already signs in to CLOR with this email. Ask them to sign in, or use another address.', 'EMAIL_TAKEN');
 
-  const { account, user } = await createAccountWithOwner({ email, name: input.ownerName, accountName: input.companyName, passwordHash: input.password ? await bcrypt.hash(input.password, Number(process.env.BCRYPT_ROUNDS || 12)) : null, plan: input.plan });
+  const { account, user } = await createAccountWithOwner({ email, name: input.ownerName, accountName: input.companyName, isCaFirm: input.isCaFirm, passwordHash: input.password ? await bcrypt.hash(input.password, Number(process.env.BCRYPT_ROUNDS || 12)) : null, plan: input.plan });
   const { org, branch } = await createCompany({ accountId: account.id, userId: user.id, companyName: input.companyName, state: input.state, gstin: input.gstin, profile: input.profile });
 
   const token = input.password ? null : await issuePasswordResetToken({ id: user.id, accountId: account.id }, input.ip, SET_PASSWORD_DAYS * 86_400_000);

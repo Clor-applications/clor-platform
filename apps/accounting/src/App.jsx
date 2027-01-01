@@ -232,6 +232,8 @@ import { setSearchSeed } from '@ui/utils/searchSeed';
 import { useGlobalShortcuts } from '@ui/components/ui/useGlobalShortcuts';
 import { useFitToViewport } from '@ui/components/ui/useFitToViewport';
 import { useListKeys } from '@ui/components/ui/useListKeys';
+import PageRecovery from '@ui/components/ui/PageRecovery';
+import { usePageTransition } from '@ui/components/ui/usePageTransition';
 import { useScreenUrl } from '@ui/components/ui/useScreenUrl';
 import ShortcutSheet, { useShortcutSheet } from '@ui/components/ui/ShortcutSheet';
 import { useCommandPalette } from '@ui/components/ui/useCommandPalette';
@@ -1688,9 +1690,7 @@ const AppShell = () => {
    * The screen, in the address bar.
    *
    * A key counts as a screen if the rail names it or the settings hub does. An
-   * unknown one is ignored rather than rendered: the switch's default is the
-   * sales overview, so a typo in a link would have shown somebody a page they
-   * did not ask for and no error.
+   * unavailable link gets one neutral recovery page, without revealing gated screens.
    */
   const isKnownScreen = useCallback(
     (key) => {
@@ -1728,7 +1728,8 @@ const AppShell = () => {
     [navModel, can, isEnabled, currentCompany]
   );
 
-  useScreenUrl({ active, setActive, isKnown: isKnownScreen, ready: !permsLoading && !featuresLoading && !permsError });
+  const pageRef = usePageTransition(active);
+  useScreenUrl({ active, setActive, unavailable: 'unavailable', isKnown: isKnownScreen, ready: !permsLoading && !featuresLoading && !permsError });
   useEffect(() => { if (active !== 'reports') clearBooksReportLocation(); }, [active]);
 
   /*
@@ -1956,7 +1957,7 @@ const AppShell = () => {
     // known) leaves no permissions, which would make every screen "unknown"
     // and throw a deep link back to Dashboard. Wait for a real answer.
     if (permsError) return;
-    if (active === 'ledger' || active === 'partyDetail') return;
+    if (active === 'ledger' || active === 'partyDetail' || active === 'unavailable') return;
     if (!isKnownScreen(active)) setActive('dashboard');
   }, [active, featuresLoading, permsLoading, permsError, isKnownScreen]);
 
@@ -4025,7 +4026,9 @@ const AppShell = () => {
       case 'generalLedger':
         return <LedgerTrialBalance currentCompany={currentCompany} />;
       default:
-        return <SalesOverview db={dbForUser} currentCompany={currentCompany} branches={branchesForUser} warehouses={warehousesForUser} onNavigate={setActive} />;
+        return <PageRecovery error={{ status: 404 }} title="This page isn’t available"
+          text="Check the link or ask your company administrator about access."
+          action={{ label: 'Return home', run: () => setActive('dashboard') }} />;
     }
     /* Every piece of state this switch reads has to be listed, or the screen
        it decides is cached against a value that has already changed. That is
@@ -4572,6 +4575,7 @@ const AppShell = () => {
           id="main-content"
           key={active}
           inert={featuresOpen || undefined}
+          ref={pageRef}
           className={`min-w-0 flex-1 ui-content overflow-y-auto overflow-x-hidden min-h-0 ${
             active === 'invoices' && invoiceEditor.open ? 'px-1 py-0' : 'p-0'
           }`}

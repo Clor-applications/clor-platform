@@ -115,6 +115,8 @@ function cutover(mode) {
         *--entrypoint*) [[ "$CASE" != incompatible && "$*" != *repo:1234567* ]] ;;
         "ps --filter"*) if [ "$CASE" = preview ]; then echo preview; fi ;;
         "compose ps"*) if [ "$CASE" = busy ]; then echo running; fi ;;
+        *PRIVACY_CHECK=before*) [[ "$CASE" != capacity ]] ;;
+        *PRIVACY_CHECK=after*) [[ "$CASE" != residual ]] ;;
         *MIGRATE_ONLY=1*) [[ "$CASE" != failed ]] ;;
         *) exit 0 ;;
       esac
@@ -164,14 +166,14 @@ describe('first employee privacy rollout', () => {
   it('drains before migration, verifies before switch and refuses legacy rollback', () => {
     const { code, error, calls, env } = cutover('ok');
     expect(code, error).toBe(0);
-    expect(calls).toMatch(/compose stop ticker app[\s\S]*MIGRATE_ONLY=1[\s\S]*--name clor-api-next[\s\S]*compose up -d/);
+    expect(calls).toMatch(/PRIVACY_CHECK=before[\s\S]*compose stop ticker app[\s\S]*MIGRATE_ONLY=1[\s\S]*PRIVACY_CHECK=after[\s\S]*--name clor-api-next[\s\S]*compose up -d/);
     expect(env).toContain('API_IMAGE=repo:abc1234');
   });
-  it.each(['incompatible', 'moved', 'busy', 'preview', 'failed'])('halts without starting workers on %s', (mode) => {
+  it.each(['incompatible', 'moved', 'busy', 'preview', 'failed', 'capacity', 'residual'])('halts without starting workers on %s', (mode) => {
     const { code, calls } = cutover(mode);
     expect(code).toBe(1);
-    if (mode !== 'failed') expect(calls).not.toContain('MIGRATE_ONLY=1');
-    if (mode === 'incompatible') expect(calls).not.toContain('compose stop');
+    if (mode !== 'failed' && mode !== 'residual') expect(calls).not.toContain('MIGRATE_ONLY=1');
+    if (mode === 'incompatible' || mode === 'capacity') expect(calls).not.toContain('compose stop');
     expect(calls).not.toContain('compose up');
   });
   it('does not restart the old API when readiness fails', () => {

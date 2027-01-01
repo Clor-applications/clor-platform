@@ -5,6 +5,7 @@ import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
 import { isValidGstin } from '@ui/utils/gstin';
 
 import { signupConfirm, signupOptions, signupPending, signupStart } from '@platform/auth';
+import AccountTypeField from './AccountTypeField';
 import AuthLayout from './AuthLayout';
 import GatePage from './GatePage';
 import { Clock } from '@ui/components/ui/lineIcons';
@@ -313,7 +314,7 @@ function ResendLine({ email, app, plan, setHours }) {
 }
 
 function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, signedIn, signOut, onHome, onEnded }) {
-  const [form, setForm] = useState({ ownerName: '', companyName: '', gstin: '', password: '', state: '' });
+  const [form, setForm] = useState({ accountType: 'COMPANY', ownerName: '', companyName: '', gstin: '', password: '', state: '' });
   /* The app the pricing button named (kept with the link) is ticked first. */
   const [chosen, setChosen] = useState(() => new Set([pending.app || link.app].filter(Boolean)));
   const [busy, setBusy] = useState(false);
@@ -347,7 +348,8 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
   const askState = withBooks || Boolean(gstin);
   const picked = apps.map((a) => a.code).filter((code) => chosen.has(code));
   const days = picked.length ? pending.daysBySelection?.[[...picked].sort().join(',')] ?? initialDays : null;
-  const landing = landingAfterSetup(picked);
+  // The verified link remembers the entry product even in a new browser.
+  const landing = landingAfterSetup(picked, pending.app || link.app);
 
   /* Each rule's words go under its own field; the line above the button is for the server's answer. */
   const rules = {
@@ -378,7 +380,7 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
     try {
       /* Signed out of the other company first, so the sign-out cannot end the new session. */
       if (signedIn && signOut) await signOut();
-      const r = await signupConfirm({ token: link.token, ownerName: form.ownerName.trim(), companyName: form.companyName.trim(), apps: picked, state: askState ? form.state : undefined, gstin: gstin || undefined, password: form.password });
+      const r = await signupConfirm({ token: link.token, accountType: form.accountType, ownerName: form.ownerName.trim(), companyName: form.companyName.trim(), apps: picked, state: askState ? form.state : undefined, gstin: gstin || undefined, password: form.password });
       try {
         setAccessToken(r.token);
         for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith('clor.sel.')) store.removeItem(key);
@@ -388,8 +390,13 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
       clearAppIntent();
       // Finish on this origin first so the platform can enforce any required authenticator setup.
       // The product host then restores the new session through the API's HttpOnly cookie.
-      const target = hostForApp(landing);
-      const search = new URLSearchParams({ app: landing });
+      const destination = Array.isArray(r.apps)
+        ? landingAfterSetup(r.apps, landing) || 'admin' : landing;
+      const target = hostForApp(destination);
+      const search = new URLSearchParams({ app: destination });
+      if (destination === 'people' && (pending.app || link.app) === 'attendance' && chosen.has('attendance')) {
+        search.set('open', 'attendance');
+      }
       if (target && target !== window.location.hostname) search.set('signup', 'complete');
       window.location.replace(`/?${search}`);
     } catch (err) {
@@ -409,6 +416,7 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
     >
       <form onSubmit={submit} className="space-y-5">
         {signedIn ? <p className="ui-caption">You’re signed in as {signedIn.name}. Opening the trial signs you out of that company here.</p> : null}
+        <AccountTypeField value={form.accountType} disabled={busy} onChange={accountType => set({ accountType })} />
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <label className="ui-label" htmlFor="start-name">Your name</label>

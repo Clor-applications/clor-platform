@@ -5,7 +5,7 @@
  * switches that app on and opens into it.
  */
 import { ADMIN_APP_ID, appFromHost } from '../platform/appHosts';
-import { shownApps } from '../platform/includedApps';
+import { includedIn, shownApps } from '../platform/includedApps';
 import { appOf } from './startLink';
 
 const KEY = 'clor.appIntent';
@@ -53,9 +53,12 @@ export function clearAppIntent() {
   }
 }
 
-/** People includes Attendance. Multiple independent products open in the Admin Centre. */
-export function landingAfterSetup(picked) {
-  const products = shownApps([...new Set(picked || [])].filter((app) => KNOWN.has(app)));
+/** Keep the selected entry product. Generic bundles still open the Admin Centre. */
+export function landingAfterSetup(picked, entry) {
+  const selected = [...new Set(picked || [])].filter((app) => KNOWN.has(app));
+  const products = shownApps(selected);
+  const preferred = appOf(entry);
+  if (selected.includes(preferred)) return includedIn(preferred, selected) || preferred;
   if (!products.length) return null;
   return products.length === 1 ? products[0] : ADMIN_APP_ID;
 }

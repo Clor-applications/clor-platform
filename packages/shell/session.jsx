@@ -426,8 +426,8 @@ export function SessionProvider({ children, companyAddress = true, staffOnly = f
    * knows how to draw.
    */
   const signUp = useCallback(
-    async ({ fullName, email, password, noticeVersion }) => {
-      const res = await apiSignup({ email, password, fullName, noticeVersion });
+    async ({ fullName, email, password, noticeVersion, accountType }) => {
+      const res = await apiSignup({ email, password, fullName, noticeVersion, accountType });
       /* No session in the reply: the server sent an email instead, and the screen says so. */
       if (!res?.token) return { checkEmail: true };
       writeToken(res.token);

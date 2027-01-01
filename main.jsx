@@ -2,6 +2,7 @@ import { prepareSignupArrival } from './packages/platform/signupArrival';
 import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import ConnectionNotice from './packages/ui/src/components/ui/ConnectionNotice';
 import ErrorBoundary from './packages/ui/src/components/ui/ErrorBoundary';
 import './packages/ui/src/index.css';
 import './packages/ui/src/people.css';
@@ -53,6 +54,8 @@ try {
  * minute at most, so a file that is truly missing cannot loop the page.
  */
 window.addEventListener('vite:preloadError', (event) => {
+  // An offline import failure cannot be fixed by discarding the open editor.
+  if (navigator.onLine === false) return;
   try {
     const last = Number(sessionStorage.getItem('clor:staleReloadAt')) || 0;
     if (Date.now() - last < 60_000) return;
@@ -131,6 +134,7 @@ if (booksLink) window.location.replace(booksLink);
 else appRoot.render(
   <React.StrictMode>
     <ErrorBoundary>
+      <ConnectionNotice />
       {tooOld ? (
         <OldBrowserPage />
       ) : shareToken ? (

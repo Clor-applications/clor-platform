@@ -56,11 +56,23 @@ export function watchPortalSession(onEnd) {
   return () => window.removeEventListener('storage', changed);
 }
 
+// A browser applies Set-Cookie before JS can discard a stale response. Order
+// sign-out and sign-in across tabs, or at least on this page on older browsers.
+let pendingCookieChange;
+function changeCookie(send) {
+  if (navigator.locks?.request) return navigator.locks.request('clor.portal.cookie', send);
+  const request = pendingCookieChange ? pendingCookieChange.then(send, send) : send();
+  pendingCookieChange = request;
+  return request.finally(() => {
+    if (pendingCookieChange === request) pendingCookieChange = undefined;
+  });
+}
+
 async function migrate(old) {
-  const res = await fetch(`${API_BASE}/portal/session-cookie`, {
+  const res = await changeCookie(() => fetch(`${API_BASE}/portal/session-cookie`, {
     method: 'POST', credentials: 'include',
     headers: { Authorization: `Bearer ${old}`, 'X-Portal-Session': 'migrate' },
-  });
+  }));
   if (bearer !== old) throw new DOMException('Session changed', 'AbortError');
   // A rejected credential cannot be used for a second, possibly mutating request.
   // Keep compatibility with older API releases that do not have this endpoint.
@@ -90,7 +102,9 @@ export async function portalFetch(path, options = {}) {
   else if (!login && sessionId) headers['X-Portal-Session'] = sessionId;
   else if (!login && bearer) headers.Authorization = `Bearer ${bearer}`;
   const started = revision;
-  const response = await fetch(`${API_BASE}/portal${path}`, { ...options, headers, credentials: 'include' });
+  const send = () => fetch(`${API_BASE}/portal${path}`, { ...options, headers, credentials: 'include' });
+  const changesCookie = !native() && (login || path === '/signout' || path === '/password');
+  const response = await (changesCookie ? changeCookie(send) : send());
   // A request from the previous employee must not clear or update a new login.
   if (!login && path !== '/signout' && revision !== started) throw new DOMException('Session changed', 'AbortError');
   return response;

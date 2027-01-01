@@ -26,6 +26,14 @@ let localApiPort = '4001'
 try { localApiPort = readFileSync(new URL('./server/.env', import.meta.url), 'utf8').match(/^PORT\s*=\s*["']?(\d+)/m)?.[1] || localApiPort } catch { /* The API's own default applies before local setup. */ }
 const apiTarget = process.env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${process.env.PORT || localApiPort}`
 
+// Keep the browser-facing authority for portal origin checks on a local API.
+// Other proxy targets still need their upstream Host for routing.
+const portalProxy = {
+  target: apiTarget,
+  changeOrigin: !['127.0.0.1', 'localhost'].includes(new URL(apiTarget).hostname),
+  secure: false,
+}
+
 const pagesPreview = {
   name: 'clor-pages-previews',
   apply: 'build',
@@ -101,6 +109,7 @@ export default defineConfig({
     // default (CVE-2025-31486), which shows up as a bare 403 from the tunnel.
     allowedHosts: knownHosts,
     proxy: {
+      '/api/portal': { ...portalProxy },
       '/api': {
         target: apiTarget,
         changeOrigin: true,
@@ -126,6 +135,7 @@ export default defineConfig({
     host: true,
     allowedHosts: knownHosts,
     proxy: {
+      '/api/portal': { ...portalProxy },
       '/api': {
         target: apiTarget,
         changeOrigin: true,

@@ -58,6 +58,10 @@ if [ -z "$DATABASE_URL" ]; then
   export PLATFORM_DATABASE_URL="${base}/clor_platform${s}?${q}=${DB_POOL_PLATFORM:-4}"
 fi
 
+if [ -n "$PRIVACY_CHECK" ]; then
+  exec node dist/scripts/checkPrivacyRelease.js
+fi
+
 if [ -n "$MIGRATE_ONLY" ]; then
   npm run prisma:deploy
   echo "migrations applied"

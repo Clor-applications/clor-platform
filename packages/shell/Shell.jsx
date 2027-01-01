@@ -11,6 +11,8 @@ import { useStrongText } from '@ui/components/ui/useStrongText';
 import { useTheme } from '@ui/components/ui/useTheme';
 import { Menu as UiMenu, MenuGroup, MenuGroupLabel, MenuItem, MenuPanel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '@ui/components/ui/Menu';
 const ProfileScreen = React.lazy(() => import('@ui/profile/ProfileScreen').then(m => ({ default: m.ProfileScreen })));
+import PageRecovery from '@ui/components/ui/PageRecovery';
+import { usePageTransition } from '@ui/components/ui/usePageTransition';
 import Toaster from '@ui/components/ui/Toaster';
 import { getMyPermissions } from '@ui/api/permissions';
 import { PermissionProvider } from '@ui/permissions/PermissionContext';
@@ -393,6 +395,8 @@ function ShellScreens() {
     if (paramsTenant && tenant?.id) {
       setScreenParamsState(null);
       setLiveParams(null);
+      // A client cannot inherit a firm-only page from its accountant.
+      if (appById(activeAppId)?.nav?.some(item => item.key === screenKey && item.firmOnly)) setScreenKey(null);
     }
     setParamsTenant(tenant?.id || null);
   }
@@ -459,6 +463,7 @@ function ShellScreens() {
   /* Closes on a click anywhere else, and on Escape. It did neither: the only
      way out of the app switcher was to click the app switcher again. */
   const [showMoreApps, setShowMoreApps] = useState(false);
+  const pageRef = usePageTransition(JSON.stringify([activeAppId, platformScreen, showMoreApps, screenKey]));
   /* A phone with no app menu in the bar (the Workspace, a screen outside any app) chooses its company here. */
   const [meOpen, setMeOpen] = useState(false);
 
@@ -595,7 +600,7 @@ function ShellScreens() {
     if (!user) return;
     try {
       const { pathname, search, hash } = window.location;
-      const trimmed = pathname.replace(/\/(signin|signup|get-started|forgot-password)\/?$/, '/');
+      const trimmed = pathname.replace(/\/(signin|signup|get-started)\/?$/, '/');
       if (trimmed !== pathname) window.history.replaceState(null, '', trimmed + search + hash);
     } catch {
       /* best effort */
@@ -766,7 +771,7 @@ function ShellScreens() {
   const urlReady = useRef(false);
   // Verification, invite and signup links own their addresses even for a signed-in visitor.
   const workspaceEntry = user && tenant && !twoFactorSetupRequired && !startLink &&
-    !inviteToken && !takeOverToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
+    publicPage !== 'forgot' && !inviteToken && !takeOverToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
   const canRouteApp = Boolean(workspaceEntry && subscriptions);
   // Attendance can belong inside People. Wait for that answer before mounting
   // inboxes and announcements on a host that may just be forwarding.
@@ -1036,6 +1041,12 @@ function ShellScreens() {
     );
   }
 
+  // A spent reset link can leave the old session valid. Let that visitor request a fresh link too.
+  if (publicPage === 'forgot') {
+    return <ForgotPassword app={appFromHost() || appIntent()} onHome={() => window.location.assign(MARKETING_URL)}
+      onSignIn={() => user ? window.location.replace('/') : setPublicPage('signin')} />;
+  }
+
   if (!user && exploreEnded) return <ExploreEnded demoUrl={DEMO_URL} />;
   if (!user) {
     /* The product's front page is clor.in now; the app opens on its doors. */
@@ -1044,9 +1055,6 @@ function ShellScreens() {
       return <SignUp onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
     }
     const signInApp = appFromHost() || appIntent();
-    if (publicPage === 'forgot') {
-      return <ForgotPassword app={signInApp} onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
-    }
     const product = new URLSearchParams(window.location.search).get('from') === 'trial' && signInApp ? appById(signInApp)?.name : null;
     return <SignIn onHome={toSite} product={product} onSignUp={() => {
       window.location.assign(signInApp ? `/start?app=${encodeURIComponent(signInApp)}` : '/start');
@@ -1088,8 +1096,11 @@ function ShellScreens() {
   /* `wholeCompany`: a screen of company-wide figures, which a team-only role (a Team Manager) is refused by the server; not offered to it. */
   const teamOnly = grants.key === tenantKey && Boolean(grants.teamOnly);
   /* `accountAdmin`: a page above any one company (Company setups), for owners and administrators of the person's own account. */
-  const homeAccountAdmin = ['OWNER', 'ADMIN'].includes((accounts || []).find((a) => a.home)?.role);
-  const allowed = withoutEmptyHubs((app?.nav || []).filter((item) => item.section || (holds(item.permission) && switchedOn(item) && !(item.wholeCompany && teamOnly) && !(item.accountAdmin && !homeAccountAdmin))), app?.modules);
+  const homeAccount = (accounts || []).find(a => a.home);
+  const homeAccountAdmin = ['OWNER', 'ADMIN'].includes(homeAccount?.role);
+  const firmAdmin = homeAccountAdmin && homeAccount.isCaFirm === true && homeAccount.id === tenant.accountId && !tenant.supportGrant;
+  const accountPageAllowed = item => (!item.accountAdmin || homeAccountAdmin) && (!item.firmOnly || firmAdmin);
+  const allowed = withoutEmptyHubs((app?.nav || []).filter((item) => item.section || (holds(item.permission) && switchedOn(item) && !(item.wholeCompany && teamOnly) && accountPageAllowed(item))), app?.modules);
   const nav = allowed.filter((item, i) => !item.section || (allowed[i + 1] && !allowed[i + 1].section));
   /* A screen the open app does not have is not a screen: the same company
      switch that changes the app leaves last app's screen key behind, and
@@ -1145,7 +1156,7 @@ function ShellScreens() {
   const screenDenied = Boolean(screenItem?.overviewOf && !nav.includes(screenItem)) || Boolean(screenItem?.permission && !holds(screenItem.permission) && (extraAccess || !app?.access));
   /* An app may draw its own navigation instead of handing the shell a list. */
   const Root = app?.Root || null;
-  const screenMissing = Boolean(!Root && app && openedWith && screenKey === openedWith && !app.screens?.[addressedScreen] && !chosenLanding?.moved);
+  const screenMissing = Boolean(screenItem?.firmOnly && !firmAdmin) || Boolean(!Root && app && openedWith && screenKey === openedWith && !app.screens?.[addressedScreen] && !chosenLanding?.moved);
   /* Or ask for the split sidebar: modules on a rail, the open module's screens beside it (splitNav.js). */
   const modules = resolveModules(app, nav);
   /* What the rail counts as waiting, in all, and the screen the first counted module opens: the bell says the same number. */
@@ -1715,7 +1726,7 @@ function ShellScreens() {
           ) : null}
 
           {/* `flush`: the app's pages sit edge to edge on the white content column, as Accounting's do. */}
-          <main id="main-content" data-people-time={timePage && !platformScreen && !showMoreApps ? screen : undefined} tabIndex={-1} className={`flex-1 min-w-0 outline-none ${app?.flush ? `ui-content ${phone ? 'pb-24' : ''}` : phone ? 'p-4 pb-24' : 'p-6'}`}>
+          <main id="main-content" ref={pageRef} data-people-time={timePage && !platformScreen && !showMoreApps ? screen : undefined} tabIndex={-1} className={`flex-1 min-w-0 outline-none ${app?.flush ? `ui-content ${phone ? 'pb-24' : ''}` : phone ? 'p-4 pb-24' : 'p-6'}`}>
             <PrintFooter name={user?.fullName || user?.email || ''} />
             {/* Round 61 "tabtitle" A: the browser tab says the page first, then the app. "externallink" A: ↗ on links leaving CLOR. */}
             <TitleSync page={showMoreApps ? 'More apps' : platformScreen === 'help' ? 'Help centre' : platformScreen === 'profile' ? 'My profile' : screenItem?.label || ''} app={app?.name || ''} />
@@ -1752,8 +1763,8 @@ function ShellScreens() {
                 </div>
               </ScreenBoundary>
             ) : screenMissing ? (
-              <ScreenState
-                title="This page isn’t here"
+              <PageRecovery
+                error={{ status: 404 }}
                 text={`${app?.name || 'This app'} has no page at this address. It may have moved, or the link may be mistyped.`}
                 action={landing ? { label: `Go to ${app.name}`, run: () => goTo(landing) } : null}
               />
@@ -1766,13 +1777,14 @@ function ShellScreens() {
                 action={payrollNeedsRole ? null : { label: 'Open Payroll', run: () => goTo(landing) }}
               />
             ) : screenDenied ? (
-              <ScreenState
+              <PageRecovery error={{ status: 403 }}
                 title={`You can’t open ${screenItem?.label || 'this page'}`}
                 text={`It needs the “${permissionWords([].concat(screenItem.permission)[0])}” permission in ${tenant.name}, and none of your roles here gives it. An administrator of the company can give you a role that does.`}
                 action={landing && landing !== screen ? { label: app.id === 'payroll' && payrollNeedsRole ? 'About Payroll access' : `Go to ${app.name}`, run: () => goTo(landing) } : null}
               />
             ) : Screen ? (
-              <ScreenBoundary appName={app?.name} resetKey={`${app?.id}:${screen}:${tenant.id}`}>
+              <ScreenBoundary resetKey={`${app?.id}:${screen}:${tenant.id}`}
+                action={landing && landing !== screen ? { label: 'Return home', run: () => goTo(landing) } : null}>
                 {/* Same rule as an app that draws itself: a company change is a
                     remount, not a re-render with stale figures on screen. */}
                 {/* `openScreen(key)` lets a screen link to another of its app's screens (a "3 waiting" note opening the list). */}
