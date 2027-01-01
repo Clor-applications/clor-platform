@@ -45,3 +45,23 @@ export async function posCheckoutApi(payload) {
 
 /** The code on a refusal, when the server named one. */
 export const checkoutErrorCode = (err) => String(err?.data?.code || '');
+
+// A tab stores only the attempt reference and its expiry, never the cart or tender.
+export const attemptKey = (org, branch) => 'clor.pos.' + JSON.stringify([org, branch]);
+export function pendingAttempt(key) {
+  const raw = sessionStorage.getItem(key);
+  if (!raw) return null;
+  const record = JSON.parse(raw);
+  if (record.expires > Date.now() && typeof record.id === 'string') return record.id;
+  sessionStorage.removeItem(key);
+  return null;
+}
+export function rememberAttempt(key, id) {
+  sessionStorage.setItem(key, JSON.stringify({ id, expires: Date.now() + 86400000 }));
+}
+export function forgetAttempt(key, id) {
+  if (pendingAttempt(key) === id) sessionStorage.removeItem(key);
+}
+export function checkoutOutcome(id) {
+  return apiFetch('/orgs/' + encodeURIComponent(requireOrgId()) + '/pos/checkout/outcome?checkoutId=' + encodeURIComponent(id));
+}

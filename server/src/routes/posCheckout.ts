@@ -7,7 +7,7 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { OverAllocationError } from '../services/settlement.js';
 import { POS_TENDERS } from '../services/receiptAccounts.js';
-import { PosCheckoutError, checkoutPosSale } from '../services/posCheckout.js';
+import { PosCheckoutError, checkoutPosSale, readPosOutcome } from '../services/posCheckout.js';
 
 /**
  * One endpoint for one counter sale.
@@ -114,5 +114,17 @@ posCheckoutRouter.post(
       }
       throw e;
     }
+  }
+);
+
+posCheckoutRouter.get(
+  '/orgs/:orgId/pos/checkout/outcome',
+  requirePermission(MODULE, PermissionAction.CREATE, RESOURCE),
+  async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const { accountId, orgId, branchId } = req.tenant!;
+    if (req.params.orgId !== orgId) return res.status(403).json({ outcome: 'refused' });
+    const checkoutId = checkoutSchema.shape.checkoutId.parse(req.query.checkoutId);
+    return res.json(await readPosOutcome({ accountId, orgId, branchId, userId: req.auth!.userId }, checkoutId));
   }
 );

@@ -187,6 +187,9 @@ async function findCommittedCheckout(
     where: { orgId: ctx.orgId, sourceSystem: POS_SOURCE_SYSTEM, sourceKey: checkoutId },
   });
   if (!invoice) return null;
+  if (invoice.accountId !== ctx.accountId || invoice.branchId !== ctx.branchId || invoice.createdByUserId !== ctx.userId) {
+    throw new PosCheckoutError('POS_CHECKOUT_CONFLICT', 'This attempt belongs to a different counter or operator.', 403);
+  }
 
   const payment = await db.payment.findFirst({
     where: { orgId: ctx.orgId, sourceSystem: POS_SOURCE_SYSTEM, sourceKey: checkoutId },
@@ -208,7 +211,7 @@ async function findCommittedCheckout(
   const sale = entries.find((e) => e.sourceDocType === 'INVOICE');
   const receipt = entries.find((e) => e.sourceDocType === 'RECEIPT');
 
-  if (!payment || !allocation || !sale || !receipt) {
+  if (!payment || payment.branchId !== ctx.branchId || !allocation || !sale || !receipt) {
     throw new PosCheckoutError(
       'POS_CHECKOUT_CONFLICT',
       `Checkout ${checkoutId} is recorded in a state this till cannot complete: ` +
@@ -622,4 +625,16 @@ export async function assertPosSaleCancellable(
       `(receipt ${live.map((l) => l.payment!.number).join(', ')}). Cancelling it here would reverse the sale and ` +
       'leave the money recorded as taken. It needs a POS refund, which reverses both halves together.'
   );
+}
+
+/** Never turn a missing result into permission to collect a second tender. */
+export async function readPosOutcome(ctx: PosCheckoutContext, checkoutId: string) {
+  try {
+    const sale = await findCommittedCheckout(prisma, ctx, checkoutId);
+    if (!sale) return { outcome: 'unknown' };
+    return { outcome: 'resolved', invoiceNumber: sale.invoice.number, receiptNumber: sale.payment.number };
+  } catch (error) {
+    if (error instanceof PosCheckoutError) return { outcome: 'refused' };
+    throw error;
+  }
 }

@@ -348,6 +348,15 @@ describe('an unconfigured tender', () => {
     const otherBranch = String(second.body?.branch?.id || second.body?.id);
     expect(otherBranch).toBeTruthy();
 
+    const key = uuid();
+    const outcome = (branch?: string) => request(app).get(`/api/orgs/${owner.orgId}/pos/checkout/outcome`).query({ checkoutId: key }).set(at(owner, branch));
+    expect((await outcome().expect(200)).body).toEqual({ outcome: 'unknown' });
+    const sale = await checkout(owner, { checkoutId: key, tender: 'CASH', customerName: 'Walk-in', ...CART }).expect(201);
+    const recorded = await counts(owner.orgId);
+    expect((await outcome().expect(200)).body).toEqual({ outcome: 'resolved', invoiceNumber: sale.body.invoice.number, receiptNumber: sale.body.payment.number });
+    expect((await outcome(otherBranch).expect(200)).body).toEqual({ outcome: 'refused' });
+    expect(await counts(owner.orgId)).toEqual(recorded);
+
     const before = await counts(owner.orgId);
     const res = await checkout(
       owner,

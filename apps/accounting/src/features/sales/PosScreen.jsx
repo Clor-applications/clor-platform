@@ -7,7 +7,7 @@ import { notify } from '@ui/components/ui/notify';
 import { computeGstForLines } from '@ui/utils/gst';
 import { formatMoney } from '@ui/utils/money';
 import { formatDateIn } from '@ui/utils/dates';
-import { checkoutErrorCode, newCheckoutId, posCheckoutApi } from '../../api/posCheckout';
+import { checkoutErrorCode, newCheckoutId, posCheckoutApi, attemptKey, pendingAttempt, rememberAttempt, forgetAttempt, checkoutOutcome } from '../../api/posCheckout';
 import { createPosDayClose } from '@ui/api/posDayClose';
 import { hasApiSession } from '@ui/api/purchaseDocs';
 import { bumpCompanyNextNumber, getDocSettings, nextFreeVoucherNumber } from '@ui/utils/docSettings';
@@ -85,6 +85,28 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
    * one, and an id that outlived its cart could claim another customer's sale.
    */
   const checkoutIdRef = useRef('');
+  const storageKey = attemptKey(localStorage.getItem('activeOrgId'), posBranchId);
+  const [recovery, setRecovery] = useState(null);
+  const [check, recheck] = useState(0);
+  useEffect(() => {
+    let active = true;
+    async function recover() {
+      try {
+        const id = pendingAttempt(storageKey);
+        if (!id) { setRecovery(null); return; }
+        setRecovery({ state: 'checking', id });
+        const result = await checkoutOutcome(id);
+        if (!active) return;
+        if (result?.outcome === 'resolved' && result.invoiceNumber && result.receiptNumber) {
+          setRecovery({ state: 'resolved', id, invoice: result.invoiceNumber, receipt: result.receiptNumber });
+        } else setRecovery({ state: result?.outcome === 'refused' ? 'refused' : 'unknown', id });
+      } catch {
+        if (active) setRecovery(previous => ({ ...previous, state: 'unknown' }));
+      }
+    }
+    recover();
+    return () => { active = false; };
+  }, [storageKey, check]);
   const [dayCloseOpen, setDayCloseOpen] = useState(false);
   const [openingCash, setOpeningCash] = useState(0);
   const [differenceReason, setDifferenceReason] = useState('');
@@ -277,6 +299,10 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
   });
 
   const checkout = async () => {
+    if (busy || recovery) return;
+    try {
+      if (pendingAttempt(storageKey)) { recheck(n => n + 1); return; }
+    } catch { notify.error('Enable session storage to safely record this checkout.'); return; }
     if (!cart.length) {
       notify.error('Cart is empty');
       return;
@@ -296,6 +322,8 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
       if (!checkoutIdRef.current) checkoutIdRef.current = newCheckoutId();
       const checkoutId = checkoutIdRef.current;
 
+      try { rememberAttempt(storageKey, checkoutId); }
+      catch { notify.error('Unable to save the checkout reference. Nothing was sent.'); return; }
       let sale;
       try {
         sale = await posCheckoutApi({
@@ -317,10 +345,12 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
           dimensions: Object.entries(selectedCentres).filter(([, id]) => id).map(([kind, id]) => ({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' })),
         });
       } catch (err) {
-        /* The cart and its checkout id both stay: pressing Charge again sends
-           the same id, and a sale the server had already committed comes back
-           as itself rather than as a second one. */
         const code = checkoutErrorCode(err);
+        if (!(err?.status >= 400 && err.status < 500) || [408, 409, 429].includes(err.status) || code === 'POS_CHECKOUT_CONFLICT') {
+          recheck(n => n + 1);
+          return;
+        }
+        forgetAttempt(storageKey, checkoutId);
         if (code === 'POS_TENDER_UNCONFIGURED') {
           notify.error(
             `${tenderLabel(tender)} cannot be taken at this counter yet. An administrator needs to set its account under ` +
@@ -334,6 +364,8 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
         return;
       }
 
+      if (!sale?.invoice?.number || !sale?.payment?.number) { recheck(n => n + 1); return; }
+      forgetAttempt(storageKey, checkoutId);
       // Confirmed by the server: this attempt is finished with its id.
       checkoutIdRef.current = '';
 
@@ -439,6 +471,31 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
       setBusy(false);
     }
   };
+
+  if (recovery) return (
+    <section className="ui-surface rounded-xl p-5 space-y-3" aria-live="polite">
+      <h2 className="ui-t-sec">Check the previous sale</h2>
+      {recovery.state === 'checking' ? <p>Checking the ledger…</p> : recovery.state === 'resolved' ? (
+        <>
+          <p>Invoice {recovery.invoice} and receipt {recovery.receipt} were recorded. Do not charge again.</p>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={() => {
+            forgetAttempt(storageKey, recovery.id);
+            window.location.reload();
+          }}>Refresh sales</button>
+        </>
+      ) : (
+        <>
+          <p>{recovery.state === 'refused' ? 'This operator cannot confirm this sale.' : 'The sale is unconfirmed.'} Check the invoice, receipt and payment terminal before taking more money.</p>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={() => recheck(n => n + 1)}>Check again</button>
+          {recovery.id && <button type="button" className="ui-btn ui-btn-secondary" onClick={() => {
+            if (!window.confirm('Have you reconciled the ledger and payment separately? This clears the saved reference and starts an empty cart.')) return;
+            forgetAttempt(storageKey, recovery.id);
+            window.location.reload();
+          }}>I reconciled this sale</button>}
+        </>
+      )}
+    </section>
+  );
 
   return (
     <div className="space-y-6">

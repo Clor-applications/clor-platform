@@ -4,11 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../api/invoices', () => ({ createInvoiceApi: vi.fn() }));
 vi.mock('../../api/posDayClose', () => ({ createPosDayClose: vi.fn() }));
 vi.mock('../../api/purchaseDocs', () => ({ hasApiSession: vi.fn(() => false) }));
-vi.mock('../../api/posCheckout', () => ({ newCheckoutId: () => 'discount-test', checkoutErrorCode: () => '', posCheckoutApi: vi.fn() }));
+vi.mock('../../api/posCheckout', async (load) => ({ ...await load(), checkoutOutcome: vi.fn(), newCheckoutId: () => 'discount-test', checkoutErrorCode: () => '', posCheckoutApi: vi.fn() }));
 vi.mock('../../api/dimensions', () => ({ listDimensions: async () => ({}) }));
 
 import { hasApiSession } from '../../api/purchaseDocs';
-import { posCheckoutApi } from '../../api/posCheckout';
+import { posCheckoutApi, checkoutOutcome, rememberAttempt, attemptKey } from '../../api/posCheckout';
 
 import PosScreen from './PosScreen';
 import { formatDateIn } from '../../utils/dates';
@@ -122,6 +122,25 @@ it('charges a recalled taxable item against the saved stock ID in this company',
     });
   } finally {
     vi.mocked(hasApiSession).mockReturnValue(false);
+    if (oldBranch === null) localStorage.removeItem('activeBranchId');
+    else localStorage.setItem('activeBranchId', oldBranch);
+  }
+});
+
+it('recovers a recorded sale after reload without another checkout', async () => {
+  const key = attemptKey(localStorage.getItem('activeOrgId'), 'recovery-branch');
+  const oldBranch = localStorage.getItem('activeBranchId');
+  localStorage.setItem('activeBranchId', 'recovery-branch');
+  const before = vi.mocked(posCheckoutApi).mock.calls.length;
+  try {
+    rememberAttempt(key, 'recovery-test');
+    vi.mocked(checkoutOutcome).mockResolvedValueOnce({ outcome: 'resolved', invoiceNumber: 'INV1', receiptNumber: 'RC1' });
+    render(<PosScreen db={dbWith([])} setDb={() => {}} currentCompany={COMPANY} />);
+    expect(await screen.findByText(/INV1 and receipt RC1/)).toBeInTheDocument();
+    expect(checkoutOutcome).toHaveBeenCalledWith('recovery-test');
+    expect(posCheckoutApi).toHaveBeenCalledTimes(before);
+  } finally {
+    sessionStorage.removeItem(key);
     if (oldBranch === null) localStorage.removeItem('activeBranchId');
     else localStorage.setItem('activeBranchId', oldBranch);
   }
