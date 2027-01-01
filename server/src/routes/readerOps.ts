@@ -133,7 +133,7 @@ export async function syncMatrix(accountId: string, orgId: string) {
       orderBy: { name: 'asc' },
     }),
     peoplePrisma.deviceUser.findMany({ where: { orgId }, select: { deviceId: true, pin: true, fingers: true, face: true } }),
-    peoplePrisma.biometricTemplate.findMany({ where: { orgId }, select: { pin: true, type: true, no: true, employeeId: true } }),
+    peoplePrisma.biometricTemplate.findMany({ where: { orgId, retiredAt: null }, select: { pin: true, type: true, no: true, employeeId: true } }),
     peoplePrisma.deviceCommand.findMany({ where: { orgId, status: { in: ['PENDING', 'SENT'] } }, select: { deviceId: true, command: true } }),
   ]);
   const match = await pinMatcher(orgId);

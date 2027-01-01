@@ -258,7 +258,7 @@ describe('#6 clock-in from a browser follows the punch policy', () => {
     await att(c).put('/clock/settings', { allowed: true, addresses: ['10.20.0.0/16'] }).expect(200);
     expect((await clock().expect(403)).body.code).toBe('WEB_CLOCK_ADDRESS');
 
-    await runInTenant(c.orgId, () => peoplePrisma.employee.update({ where: { id: me.id }, data: { mobilePunch: true } }));
+    await runInTenant(c.orgId, () => peoplePrisma.employee.update({ where: { id: me.id }, data: { mobilePunch: true, dateOfBirth: '1990-03-02', phoneConsentAt: new Date() } }));
     expect((await clock().expect(403)).body.code).toBe('USE_PHONE_PUNCH');
     await runInTenant(c.orgId, () => peoplePrisma.employee.update({ where: { id: me.id }, data: { mobilePunch: false } }));
 

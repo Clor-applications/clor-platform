@@ -10,7 +10,7 @@ import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { ATTENDANCE_MODULE, ATTENDANCE_RESOURCE } from '../services/attendance/guards.js';
 import { hrOrAttendanceRouteOk } from '../services/people/guards.js';
-import { BIOMETRIC_GRACE_UNTIL, biometricPolicy, cancelBiometricTransfers, isMinor } from '../services/attendance/biometrics.js';
+import { BIOMETRIC_GRACE_UNTIL, biometricPolicy, retireCopies, isMinor } from '../services/attendance/biometrics.js';
 import { privacyNoticeFor } from '../services/attendance/privacyNotice.js';
 import { punchLocationRetentionDays, punchPhotoRetentionDays, readerEventRetentionDays } from '../services/retention.js';
 import { deliveryStatuses, sendTemplate } from '../services/mailer.js';
@@ -105,12 +105,10 @@ dataProtectionRouter.put(base, can(PermissionAction.EDIT), async (req, res) => {
       Object.assign(data, { biometricCopy: false, biometricCopyAt: new Date(), biometricCopyBy: req.auth!.userId });
     }
     if (b.biometricCopy === false) {
-      /* Off means CLOR holds none: every copy goes now. The readers keep their own. */
-      deleted = (await peoplePrisma.biometricTemplate.deleteMany({ where: { orgId } })).count;
+      deleted = (await retireCopies(orgId)).count;
     }
     if (b.publishNotice) data.privacyNoticeAt = new Date();
     await peoplePrisma.attendanceSettings.update({ where: { id: s.id }, data });
-    if (b.biometricCopy === false) await cancelBiometricTransfers(orgId);
     return { s, deleted };
   });
   if (!saved) return res.status(400).json({ error: 'Confirm that employees were told CLOR keeps a copy of their fingerprints and face, and agreed, before switching copying on.' });

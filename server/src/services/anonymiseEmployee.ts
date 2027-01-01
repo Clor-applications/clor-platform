@@ -174,6 +174,8 @@ export async function anonymiseEmployee(args: { accountId: string; orgId: string
         portalSetupHash: null,
         portalSetupExpires: null,
         mobilePunch: false,
+        phoneConsentAt: null,
+        biometricConsentAt: null,
         leavingReason: null,
         anonymisedAt: at,
       },

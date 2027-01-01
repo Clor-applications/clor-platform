@@ -1,7 +1,7 @@
 import { peoplePrisma, peopleWrite } from '../../utils/peoplePrisma.js';
 import { trackFirst } from '../productEvents.js';
 import { FACE, admsField, FINGER, SEQ, addFinger, removalCommandsFor, templateCommands, userCommandFor, type Template } from './adms.js';
-import { biometricPolicy, openTemplate, sealTemplate, sendableWhere } from './biometrics.js';
+import { biometricPolicy, openTemplate, retireCopies, sealTemplate, sendableWhere } from './biometrics.js';
 import { vendorsWith } from './drivers.js';
 import { pinMatcher, recomputeDeviceDay, shiftDayFor } from './punches.js';
 
@@ -226,7 +226,9 @@ export async function storeTemplate(device: Device, t: Template, match: Awaited<
     const policy = await biometricPolicy(device.orgId, emp.id);
     if (!policy.allows(emp.id)) return;
     const key = { orgId_scope_pin_type_no: { orgId: device.orgId, scope, pin, type: t.type, no: t.no } };
-    const existing = await peoplePrisma.biometricTemplate.findUnique({ where: key, select: { data: true, employeeId: true } });
+    const existing = await peoplePrisma.biometricTemplate.findUnique({ where: key, select: { data: true, employeeId: true, retiredAt: true } });
+    // A held or pre-migration slot remains unavailable until cleanup removes it.
+    if (existing?.retiredAt) return;
     if (existing?.employeeId === emp.id && openTemplate(existing.data) === t.data) return;
     const values = { data: sealTemplate(t.data), valid: t.valid, duress: t.duress, majorVer: t.majorVer, minorVer: t.minorVer, format: t.format, indexNo: t.indexNo, sourceDeviceId: device.id, employeeId: emp.id };
     const stored = await peoplePrisma.biometricTemplate.upsert({
@@ -318,6 +320,8 @@ export async function revokeFromReaders(orgId: string, employee: { id: string; c
     pinsAt.set(r.id, set);
   }
   const all = new Set([...pinsAt.values()].flatMap((x) => [...x]));
+  await retireCopies(orgId, employee.id, String(employee.devicePin || employee.code || '').trim());
+  await peoplePrisma.employee.updateMany({ where: { orgId, id: employee.id }, data: { phoneConsentAt: null } });
   if (!all.size) return { readers: 0, pins: 0, commandIds: [] as number[] };
   /*
    * Anything still waiting to go to a reader for them goes first: the removals
@@ -342,8 +346,6 @@ export async function revokeFromReaders(orgId: string, employee: { id: string; c
     if (made.length) reached += 1;
     await peoplePrisma.deviceUser.deleteMany({ where: { orgId, deviceId: r.id, pin: { in: pins } } });
   }
-  const company = String(employee.devicePin || employee.code || '').trim();
-  await peoplePrisma.biometricTemplate.deleteMany({ where: { orgId, OR: [{ employeeId: employee.id }, ...(company ? [{ employeeId: null, scope: '', pin: company }] : [])] } });
   return { readers: reached, pins: all.size, commandIds };
 }
 
@@ -358,7 +360,7 @@ export async function moveIdAtSite(orgId: string, employeeId: string, areaId: st
   if (!emp) return { readers: 0 };
   const pin = match.pinFor(emp, areaId);
   const readers = await peoplePrisma.attendanceDevice.findMany({ where: { orgId, areaId, isActive: true, vendor: { in: vendorsWith('users') } } });
-  const stored = (await biometricPolicy(orgId)).allows(employeeId) ? await peoplePrisma.biometricTemplate.findMany({ where: { orgId, employeeId }, orderBy: [{ type: 'asc' }, { no: 'asc' }] }) : [];
+  const stored = (await biometricPolicy(orgId)).allows(employeeId) ? await peoplePrisma.biometricTemplate.findMany({ where: { orgId, employeeId, retiredAt: null }, orderBy: [{ type: 'asc' }, { no: 'asc' }] }) : [];
   const templates = [...new Map(stored.map((t) => [`${t.type}|${t.no}`, t])).values()];
   for (const r of readers) {
     if (oldPin && oldPin !== pin) {
@@ -405,7 +407,7 @@ export async function pushEmployeeToReaders(orgId: string, employee: any, create
   /* Readers that did not serve them before (a new site) get their fingerprints and face too. */
   const movedSite = before && (before.areaId ?? null) !== (employee.areaId ?? null);
   const policy = movedSite ? await biometricPolicy(orgId) : null;
-  const stored = movedSite && employee.id && policy?.allows(employee.id) ? await peoplePrisma.biometricTemplate.findMany({ where: { orgId, employeeId: employee.id }, orderBy: [{ type: 'asc' }, { no: 'asc' }] }) : [];
+  const stored = movedSite && employee.id && policy?.allows(employee.id) ? await peoplePrisma.biometricTemplate.findMany({ where: { orgId, employeeId: employee.id, retiredAt: null }, orderBy: [{ type: 'asc' }, { no: 'asc' }] }) : [];
   const templates = [...new Map(stored.map((t) => [`${t.type}|${t.no}`, t])).values()];
   for (const r of readers) {
     const pin = pinAt(r);

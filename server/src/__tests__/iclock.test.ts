@@ -39,8 +39,11 @@ const api = (c: Ctx) => ({
   post: (p: string, b: unknown = {}) => request(app).post(`/api/orgs/${c.orgId}/attendance${p}`).set(at(c)).send(b as any),
   put: (p: string, b: unknown) => request(app).put(`/api/orgs/${c.orgId}/attendance${p}`).set(at(c)).send(b as any),
 });
-const person = async (c: Ctx, body: Record<string, unknown>) =>
-  (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ dateOfJoining: '2026-01-01', ...body }).expect(201)).body.employee;
+const person = async (c: Ctx, body: Record<string, unknown>) => {
+  const employee = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ dateOfJoining: '2026-01-01', ...body }).expect(201)).body.employee;
+  if (body.dateOfBirth) await peoplePrisma.employee.update({ where: { id: employee.id }, data: { biometricConsentAt: new Date() } });
+  return employee;
+};
 
 /** What a reader sends. */
 const reader = (sn: string) => ({

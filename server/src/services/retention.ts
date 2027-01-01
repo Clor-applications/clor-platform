@@ -1,5 +1,6 @@
 import { platformPrisma } from '../utils/platformPrisma.js';
-import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { hasLegalHold, lockPreservation } from './people/preservation.js';
+import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { exclusive, leaseFor, pruneJobRuns } from './jobLease.js';
 import { BIOMETRIC_GRACE_UNTIL, verifiedAdult } from './attendance/biometrics.js';
 import { registerJob } from './jobRegistry.js';
@@ -119,17 +120,22 @@ export async function purgeExpiredRecords() {
         const enabled = decided.get(orgId);
         if (enabled === undefined || protectedOrgs.includes(orgId)) continue;
         // A legacy unlinked template can never establish consent via a later PIN match.
-        templates += (await peoplePrisma.biometricTemplate.deleteMany({
-          where: { orgId, ...(enabled ? { employeeId: null } : {}) },
-        })).count;
+        templates += await peopleWrite(orgId, async () => {
+          await lockPreservation(peoplePrisma, orgId);
+          if (await hasLegalHold(orgId)) return 0;
+          const current = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { biometricCopy: true } });
+          if (!current) return 0;
+          const people = current.biometricCopy ? await peoplePrisma.employee.findMany({
+            where: { orgId, status: { not: 'LEFT' }, biometricOptOutAt: null, biometricConsentAt: { not: null } },
+            select: { id: true, dateOfBirth: true },
+          }) : [];
+          const permitted = people.filter((e) => verifiedAdult(e.dateOfBirth)).map((e) => e.id);
+          return (await peoplePrisma.biometricTemplate.deleteMany({
+            where: { orgId, OR: [{ retiredAt: { not: null } }, { employeeId: null }, { employeeId: { notIn: permitted } }] },
+          })).count;
+        });
       }
     }
-  }
-  const excluded = (await peoplePrisma.employee.findMany({ where: scope, select: { id: true, biometricOptOutAt: true, dateOfBirth: true, status: true } }))
-    .filter((x) => x.biometricOptOutAt || x.status === 'LEFT' || !verifiedAdult(x.dateOfBirth))
-    .map((x) => x.id);
-  for (let i = 0; i < excluded.length; i += 5000) {
-    templates += (await peoplePrisma.biometricTemplate.deleteMany({ where: { employeeId: { in: excluded.slice(i, i + 5000) } } })).count;
   }
   // Retire any remaining historical payload once its hold has been released.
   await peoplePrisma.deviceCommand.updateMany({

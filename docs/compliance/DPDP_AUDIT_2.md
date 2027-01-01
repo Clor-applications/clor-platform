@@ -1,15 +1,23 @@
 # Audit 2 rollout for People and Attendance
 
-This change covers the seven reproducible findings from the 1 January 2027 review. It requires one People database migration. Use an isolated environment and synthetic employees for the first run.
+This rollout covers the seven original findings and six follow-up items. The combined change requires two People database migrations. Use an isolated environment and synthetic employees for the first run.
 
 ## Before switching versions
 
 1. Review outstanding grievances, open breaches, active holds and reader queues with their owners. Record counts and case IDs in the approved system. Keep biometric payloads and employee details out of logs and tickets.
 2. Confirm the backup and restore procedure, then drain old API instances, reader handlers and jobs. Old readers of the queue cannot interpret the new references. Avoid mixed versions during the transition.
-3. Generate the People client from the updated schema during the build. Apply `20270106150000_privacy_controls` through the existing People migration process with access to every affected tenant. Check the changed row counts against the inventory before starting the new workers.
+3. Generate the People client from the updated schema during the build. Apply `20270106150000_privacy_controls` and then `20270106160000_optional_permissions` through the existing People migration process with access to every affected tenant. Check the changed row counts against the inventory before starting the new workers.
 4. Start the matching API, worker and web builds. Verify that the retention job and mail retry worker run. If the cutover fails, pause processing and roll forward. Reverting the application cannot recover stripped biometric payloads or restore the old deadlines.
 
-## Checks after the migration
+## What employees and operators need to know
+
+- Tell employees before cutover that they must opt in separately to optional phone location and biometric copying. Confirm that they can access the employee portal and have another attendance option. Under My data, open the notice, acknowledge it, then choose each permission. HR must enable the option first. Both require a verified adult date of birth. Consent records identify the person, purpose, decision, notice version, English notice language, source and time.
+- The second migration retires every existing server template. This prevents an earlier copy from becoming active again. Check holds and record counts before running cleanup. Cleanup removes eligible retired records outside holds. A retired slot cannot accept a new template until it is cleared. Verify fresh enrolment or a new reader upload after opt-in. Physical readers retain their own enrolments.
+- Employee field coordinates now appear inside Attendance. Automatic address lookup and outbound map links for punch locations are removed. Site configuration still uses maps. Employee downloads include retained attendance days, field addresses, attempts, corrections, leave and privacy requests. Other records remain available through HR.
+- Staff Ops shows completion only when every affected customer has an administrator and all targeted sends succeeded. Check and retry reconciles existing outbox jobs. Review earlier Ops incidents against delivery evidence separately. Historical completion flags are unchanged.
+- The shared privacy notice describes the current sign-in history default of no automatic deletion and a minimum of 366 days if configured. Confirm the actual setting with the operator. No retention schedule is changed by that wording.
+
+## Checks after the migrations
 
 | Area | Expected result |
 | --- | --- |

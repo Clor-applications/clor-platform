@@ -53,7 +53,7 @@ beforeAll(async () => {
   E.other = await emp({ name: 'Out Of Team', code: 'T-3' });
   await inTenant(async () => {
     await peoplePrisma.employee.update({ where: { id: E.lead.id }, data: { userId: lead.userId } });
-    await peoplePrisma.employee.updateMany({ where: { orgId: hr.orgId, id: { in: [E.mine.id, E.other.id] } }, data: { mobilePunch: true, phonePunchMode: 'FIELD' } });
+    await peoplePrisma.employee.updateMany({ where: { orgId: hr.orgId, id: { in: [E.mine.id, E.other.id] } }, data: { mobilePunch: true, dateOfBirth: '1990-03-02', phoneConsentAt: new Date(), phonePunchMode: 'FIELD' } });
   });
   const company = (await att(hr).get('/portal-access').expect(200)).body.company.code;
   for (const k of ['mine', 'other']) {

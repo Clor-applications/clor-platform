@@ -12,7 +12,7 @@ async function resolveTransfer(next: { orgId: string; deviceId: string; command:
   const [, id, employeeId] = ref;
   const { orgId } = next;
   if (!(await biometricPolicy(orgId, employeeId)).allows(employeeId)) return null;
-  const stored = await peoplePrisma.biometricTemplate.findFirst({ where: { orgId, id, employeeId } });
+  const stored = await peoplePrisma.biometricTemplate.findFirst({ where: { orgId, id, employeeId, retiredAt: null } });
   const reader = await peoplePrisma.attendanceDevice.findFirst({ where: { orgId, id: next.deviceId, isActive: true } });
   if (!stored || !reader) return null;
   const pin = / (?:PIN|Pin)=([^\t]+)/.exec(next.command)?.[1];

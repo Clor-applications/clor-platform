@@ -1,5 +1,6 @@
 import { todayIst } from '../../utils/istDate.js';
-import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { hasLegalHold, lockPreservation } from '../people/preservation.js';
+import { peoplePrisma, peopleWrite } from '../../utils/peoplePrisma.js';
 import { decryptSecret, encryptSecret } from '../mailer.js';
 
 /**
@@ -10,11 +11,11 @@ import { decryptSecret, encryptSecret } from '../mailer.js';
  * gate — is a separate processing of biometric data, so it is:
  *  - off unless the company switches it on, and the admin who does records
  *    that employees were told and agreed (AttendanceSettings.biometricCopy);
- *  - never for someone who withdrew (Employee.biometricOptOutAt);
+ *  - only after an individual grant, until withdrawal or retirement;
  *  - never for anyone under 18 (DPDP s.9: no processing that could harm a
  *    child without verifiable parental consent, which CLOR does not collect);
- *  - encrypted at rest (AES-256-GCM), and deleted when the person leaves,
- *    withdraws, or the company switches copying off.
+ *  - retired on departure, withdrawal or company disablement. A hold
+ *    delays deletion without permitting further use.
  * Companies that had copies before this rule: they are not used, and are
  * deleted after BIOMETRIC_GRACE_UNTIL unless the company switches copying on.
  */
@@ -43,7 +44,7 @@ export async function biometricPolicy(orgId: string, employeeId?: string) {
   const settings = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId }, select: { biometricCopy: true } });
   const copy = Boolean(settings?.biometricCopy);
   const people = copy ? await peoplePrisma.employee.findMany({
-    where: { orgId, id: employeeId, status: { not: 'LEFT' }, biometricOptOutAt: null, dateOfBirth: { not: null } },
+    where: { orgId, id: employeeId, status: { not: 'LEFT' }, biometricOptOutAt: null, biometricConsentAt: { not: null }, dateOfBirth: { not: null } },
     select: { id: true, dateOfBirth: true },
   }) : [];
   const today = todayIst();
@@ -52,7 +53,23 @@ export async function biometricPolicy(orgId: string, employeeId?: string) {
 }
 
 export type BiometricPolicy = Awaited<ReturnType<typeof biometricPolicy>>;
-export const sendableWhere = (p: BiometricPolicy) => ({ employeeId: { in: [...p.eligible] } });
+export const sendableWhere = (p: BiometricPolicy) => ({ retiredAt: null, employeeId: { in: [...p.eligible] } });
+
+// A hold preserves evidence, never permission to read, replace or transmit it.
+export async function retireCopies(orgId: string, employeeId?: string, companyPin?: string) {
+  return peopleWrite(orgId, async () => {
+    await lockPreservation(peoplePrisma, orgId);
+    const where = employeeId ? { orgId, OR: [{ employeeId }, ...(companyPin ? [{ employeeId: null, scope: '', pin: companyPin }] : [])] } : { orgId };
+    await cancelBiometricTransfers(orgId, employeeId);
+    await peoplePrisma.employee.updateMany({ where: { orgId, id: employeeId, biometricConsentAt: { not: null } }, data: { biometricConsentAt: null } });
+    if (await hasLegalHold(orgId)) {
+      const held = await peoplePrisma.biometricTemplate.updateMany({ where: { ...where, retiredAt: null }, data: { retiredAt: new Date() } });
+      return { count: 0, held: held.count, onHold: true };
+    }
+    const gone = await peoplePrisma.biometricTemplate.deleteMany({ where });
+    return { count: gone.count, held: 0, onHold: false };
+  });
+}
 
 export async function cancelBiometricTransfers(orgId: string, employeeId?: string) {
   await peoplePrisma.deviceCommand.updateMany({

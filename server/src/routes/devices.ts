@@ -10,7 +10,7 @@ import { ATTENDANCE_MODULE, ATTENDANCE_RESOURCE, attendanceRouteOk } from '../se
 import { COMMANDS, FACE, FETCH_TEMPLATE_COMMANDS, ONLINE_WINDOW_MS, SEQ, USERPIC, VERIFY_MODES, commandEffect, messageCommand, normaliseFirmware, pinKey, userCommandFor } from '../services/attendance/adms.js';
 import { ISO_DATE, sendError, today } from '../services/attendance/days.js';
 import { siteIdClash } from '../services/attendance/readerIds.js';
-import { biometricPolicy } from '../services/attendance/biometrics.js';
+import { biometricPolicy, sendableWhere } from '../services/attendance/biometrics.js';
 import { CATALOGUE, SUPPORT_LABEL, TESTS, supportOf } from '../services/attendance/certification.js';
 import { syncVendorConnection } from '../services/attendance/vendorSync.js';
 import { moveIdAtSite, attachPunchesTo, copyAllTemplatesTo, servesArea } from '../services/attendance/readerSync.js';
@@ -815,7 +815,7 @@ devicesRouter.post('/orgs/:orgId/attendance/punches/match', can(PermissionAction
 devicesRouter.get('/orgs/:orgId/attendance/biometrics', can(PermissionAction.VIEW), async (req, res) => {
   if (!(await attendanceRouteOk(req, res))) return;
   const { accountId, orgId } = req.tenant!;
-  const rows = await peoplePrisma.biometricTemplate.groupBy({ by: ['pin', 'employeeId', 'type'], where: { accountId, orgId }, _count: { _all: true }, _max: { updatedAt: true } });
+  const rows = await peoplePrisma.biometricTemplate.groupBy({ by: ['pin', 'employeeId', 'type'], where: { accountId, orgId, retiredAt: null }, _count: { _all: true }, _max: { updatedAt: true } });
   const names = new Map(
     (await peoplePrisma.employee.findMany({ where: { orgId }, select: { id: true, name: true, code: true } })).map((e) => [e.id, e])
   );
@@ -839,7 +839,7 @@ devicesRouter.get('/orgs/:orgId/attendance/biometrics/photo', can(PermissionActi
   const { accountId, orgId } = req.tenant!;
   const pin = String(req.query.pin || '').trim();
   if (!pin) return res.status(400).json({ error: 'Which Reader ID?' });
-  const t = await peoplePrisma.biometricTemplate.findFirst({ where: { accountId, orgId, pin, type: USERPIC }, orderBy: { updatedAt: 'desc' }, select: { data: true, updatedAt: true } });
+  const t = await peoplePrisma.biometricTemplate.findFirst({ where: { accountId, orgId, pin, type: USERPIC, ...sendableWhere(await biometricPolicy(orgId)) }, orderBy: { updatedAt: 'desc' }, select: { data: true, updatedAt: true } });
   if (!t) return res.status(404).json({ error: 'No photo from a reader for this person.' });
   res.json({ pin, photo: `data:image/jpeg;base64,${t.data}`, updatedAt: t.updatedAt });
 });

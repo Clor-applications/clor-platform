@@ -50,13 +50,13 @@ export async function privacyNoticeFor(orgId: string): Promise<PrivacyNotice> {
       items: [
         'Your name, employee code, department, site and reader ID, to know whose punch is whose.',
         'Each punch: the time, which reader, in or out, and how you were recognised (finger, face, card), to work out your attendance, leave and pay.',
-        'Phone punches, only if HR switched them on for you: where you were at the moment you punched, how accurate that was, and a selfie if asked, to check you were at a work site. The web portal requests a location when you choose to share it for a punch. If location is prohibited, a refusal is logged without coordinates.',
+        'Phone punches, only if HR enabled them and you agreed under My data: where you were at the moment you punched, how accurate that was, and a selfie if asked, to check you were at a work site. The web portal requests a location when you choose to share it for a punch. If location is prohibited, a refusal is logged without coordinates.',
         ...(fieldPeople
-          ? ['Field punching, only for people HR set to it (for work away from the sites): a punch is accepted wherever you are, and coordinates may be sent to a map provider to look up the address. The place and its address are recorded and shown to your manager and HR, who may need to approve it before it counts.']
+          ? ['Field punching, only for people HR set to it (for work away from the sites): a punch is accepted wherever you are, and your coordinates are recorded without an external address lookup. Your coordinates are retained and shown to your manager and HR, who may need to approve it before it counts.']
           : []),
         copies
-          ? 'Fingerprints and face: the readers hold them to recognise you. CLOR also keeps an encrypted copy so that being enrolled at one reader puts you on the company’s other readers. You can withdraw this at any time (below); your copies are then deleted.'
-          : 'Fingerprints and face: only the readers hold them, to recognise you. CLOR keeps no copy.',
+          ? 'Fingerprints and face: the readers hold them to recognise you. With your separate permission under My data, CLOR keeps an encrypted copy so that being enrolled at one reader puts you on the company’s other readers. You can withdraw this at any time (below); your copies are then blocked and deleted unless a hold requires preservation.'
+          : 'Fingerprints and face: only the readers hold them, to recognise you. CLOR keeps no copy for use. Held copies are blocked until deletion.',
         'Requests you make (corrections, leave) and the decisions on them.',
       ],
     },
@@ -75,7 +75,7 @@ export async function privacyNoticeFor(orgId: string): Promise<PrivacyNotice> {
         'Punches and attendance days: while you work here, and afterwards for as long as labour, wage and tax laws require of the company.',
         `Selfies from phone punches: ${settings?.photoRetentionDays ?? 90} days. Locations and addresses of punches and permitted attempts: ${punchLocationRetentionDays()} days unless on hold. The punch itself stays.`,
         `The original of what each reader sent: ${months(readerEventRetentionDays())}, as evidence if a punch is ever disputed.`,
-        copies ? 'CLOR’s copies of your fingerprints and face: deleted when you leave, or when you withdraw.' : 'There are no CLOR copies of fingerprints or faces to keep.',
+        copies ? 'CLOR’s copies of your fingerprints and face: blocked when you leave or withdraw and deleted unless under hold.' : 'Biometric copying is off. Held copies are unavailable for use.',
       ],
     },
     {

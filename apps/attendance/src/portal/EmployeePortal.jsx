@@ -61,6 +61,7 @@ import {
   getMyData,
   getPrivacyNotice,
   readPrivacyNotice,
+  grantConsent,
   withdrawConsent,
   getDocument,
   getDocuments,
@@ -1757,7 +1758,7 @@ const DATA_TYPES = [
  * The company's privacy notice (DPDP s.5): shown on Today until read, and
  * under My data any time. "I have read this" records the version read.
  */
-function PrivacyNoticeCard({ guard, onRead, always = false }) {
+export function PrivacyNoticeCard({ guard, onGrant, onRead, always = false }) {
   const [n, setN] = useState(null);
   const [open, setOpen] = useState(!always);
   const [busy, setBusy] = useState(false);
@@ -1777,7 +1778,21 @@ function PrivacyNoticeCard({ guard, onRead, always = false }) {
       setBusy(false);
     }
   };
-  if (always && !open) return <button type="button" className="ui-link text-sm" onClick={() => setOpen(true)}>Read the privacy notice</button>;
+  const [choiceMessage, setChoiceMessage] = useState('');
+  const allow = async (what) => {
+    setBusy(true);
+    try {
+      await guard(grantConsent(what, n.notice.version));
+      setN(await guard(getPrivacyNotice()));
+      setChoiceMessage('Permission recorded. Refresh your attendance screen to see the change.');
+      onGrant?.();
+    } catch (err) {
+      if (!(err instanceof SignedOut)) setChoiceMessage(errorWords(err, 'record your choice'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (always && !open) return <button type="button" className="ui-link text-sm" onClick={() => setOpen(true)}>Read the privacy notice and manage permissions</button>;
   return (
     /* Inside My data it is a part of that section, not a box in a box; on Today it is a section of its own. */
     <section className={always ? 'space-y-3' : 'portal-sec space-y-3'} aria-labelledby="notice-h">
@@ -1791,6 +1806,21 @@ function PrivacyNoticeCard({ guard, onRead, always = false }) {
             </div>
           ))}
           {n.read ? <p className="ui-caption">You have read this version.</p> : <button type="button" className="ui-btn ui-btn-primary w-full" disabled={busy} onClick={read}>I have read this</button>}
+          {always && n.permissions ? (
+            <div className="space-y-2">
+              <h3 className="font-semibold">Optional permissions</h3>
+              <p className="ui-caption">Reading the notice is separate from agreeing. You can use a reader instead and withdraw later under Ask about my data.</p>
+              {['PHONE', 'BIOMETRIC'].map((what) => {
+                const choice = n.permissions[what];
+                if (!choice?.available) return null;
+                const label = what === 'PHONE' ? 'location and any required selfie for phone punches' : 'encrypted fingerprint and face copies for reader sync';
+                return choice.granted ? <p key={what} className="ui-caption">Allowed {label}</p> : (
+                  <button key={what} type="button" className="ui-btn ui-btn-secondary w-full" disabled={!n.read || busy} onClick={() => allow(what)}>Allow {label}</button>
+                );
+              })}
+              {choiceMessage ? <p role="status">{choiceMessage}</p> : null}
+            </div>
+          ) : null}
         </>
       )}
     </section>
@@ -1799,6 +1829,7 @@ function PrivacyNoticeCard({ guard, onRead, always = false }) {
 
 /** The three DPDP rights, as a form; HR answers under Personnel → Data requests and the answer shows here. */
 function MyData({ guard }) {
+  const [revision, setRevision] = useState(0);
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ type: 'ACCESS', details: '' });
@@ -1821,12 +1852,13 @@ function MyData({ guard }) {
   const withdraw = async (what) => {
     const sure = await confirmDialog(
       what === 'BIOMETRIC'
-        ? { title: 'Withdraw consent for fingerprint and face copies?', message: 'CLOR will delete any copy of your fingerprints and face it keeps, and keep none. The readers still recognise you.', confirmLabel: 'Withdraw consent' }
+        ? { title: 'Withdraw consent for fingerprint and face copies?', message: 'CLOR will stop using your copies and delete them unless a hold requires preservation. The readers still recognise you.', confirmLabel: 'Withdraw consent' }
         : { title: 'Withdraw consent for phone punches?', message: 'Your phone will stop punching and reading your location; you will punch at a reader.', confirmLabel: 'Withdraw consent' }
     );
     if (!sure) return;
     try {
       const r = await guard(withdrawConsent(what));
+      setRevision((v) => v + 1);
       setNote({ ok: true, text: r.message });
       setOpen(false);
       load();
@@ -1856,12 +1888,12 @@ function MyData({ guard }) {
         <h2 id="data-h" className="ui-t-sec">My data</h2>
         {!open ? <button type="button" className="ui-link text-sm" onClick={() => setOpen(true)}>Ask about my data</button> : null}
       </div>
-      <p className="ui-caption">The download includes your employee profile, reader IDs, punches and attendance days for the last 400 days, recent correction and leave requests, and your privacy requests.</p>
+      <p className="ui-caption">The download includes your employee profile, reader IDs, all retained punches, field addresses, phone attempts, attendance days, correction and leave requests, and your privacy requests.</p>
       <p className="ui-caption">For other records such as letters, Help desk cases, policy acknowledgments or payslips, choose Ask about my data and select See the data held about me. HR answers within 30 days.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={download}>Download my data</button>
       </div>
-      <PrivacyNoticeCard guard={guard} always />
+      <PrivacyNoticeCard key={revision} guard={guard} always onGrant={load} />
       {open ? (
         <form onSubmit={send} className="space-y-2" aria-busy={sending || undefined}>
           <select className="ui-select w-full" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} aria-label="What you are asking">
@@ -1889,7 +1921,7 @@ function MyData({ guard }) {
           {list.map((r) => (
             <li key={r.id} className="py-2 text-sm space-y-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span>{DATA_TYPES.find(([k]) => k === r.type)?.[1] || r.type}</span>
+                <span>{r.type === 'CONSENT' ? 'Permission granted' : DATA_TYPES.find(([k]) => k === r.type)?.[1] || r.type}</span>
                 {/* Done is the expected end and shows no tag; with HR and declined are tagged. */}
                 <RowState kind={r.status === 'RESOLVED' ? 'normal' : 'exception'} pill={r.status === 'REJECTED' ? 'ui-pill-neg' : 'ui-pill-warn'} label={r.status === 'PENDING' ? `With HR${r.dueAt ? ` · answer by ${dateWords(r.dueAt)}` : ''}` : r.status === 'RESOLVED' ? 'Done' : 'Declined'} />
               </div>
