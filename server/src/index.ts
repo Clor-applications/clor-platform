@@ -43,13 +43,14 @@ import { startBooksDigest } from './services/booksDigest.js';
 import { startWeeklySummary } from './services/people/weeklySummary.js';
 import { build as buildReport } from './routes/attendanceReports.js';
 import { startPhotoPurge, startReaderChecks, startVendorSync, startWebhookRetries } from './services/vendorSyncScheduler.js';
-import { reportProcessErrors } from './utils/log.js';
+import { reportProcessErrors, writeLog } from './utils/log.js';
 import { stopJobs } from './services/jobLease.js';
 import { jobTimersInTurn } from './services/jobRegistry.js';
 import { startCredentialBackfill } from './services/credentialBackfill.js';
 import { startOwnerPermissionSync } from './services/ownerPermissions.js';
 import { startCredentialChecks } from './services/credentialReview.js';
 import { startIntegrityChecks } from './services/integrity/checks.js';
+import { checkPoolBudget, readCapacity } from './services/databaseCapacity.js';
 import { checkDatabaseRole } from './services/databaseRoleCheck.js';
 import { startOrgDetailBackfill } from './services/people/organization.js';
 import { startStatutoryCatalogueBackfill } from './services/payroll/statutory/resolve.js';
@@ -58,6 +59,10 @@ import { assertProductionSecrets } from './utils/productionSecrets.js';
 
 // Fail before installing error handlers, listening or scheduling jobs.
 assertProductionSecrets();
+if (process.env.DB_POOL_PROCESS_BUDGET !== undefined) {
+  const budget = checkPoolBudget(await readCapacity());
+  writeLog('INFO', { event: 'database_pool_budget', ...budget });
+}
 reportProcessErrors();
 
 const app = buildApp();
