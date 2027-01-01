@@ -261,7 +261,10 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
     const userAgent = req.headers['user-agent'] as string | undefined;
     // Attendance is bundled with People and does not add a second product choice.
     const products = apps.filter((app) => app !== 'attendance' || !apps.includes('people'));
-    const landing = products.length === 1 ? products[0] : 'admin';
+    // Use the product saved with the verified email, never an arbitrary return URL.
+    const preferred = row.app === 'attendance' && apps.includes('people') ? 'people' : row.app;
+    const landing = preferred && products.includes(preferred)
+      ? preferred : products.length === 1 ? products[0] : 'admin';
     let made;
     try {
       made = await provisionAccount({

@@ -346,7 +346,8 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
   const askState = withBooks || Boolean(gstin);
   const picked = apps.map((a) => a.code).filter((code) => chosen.has(code));
   const days = picked.length ? pending.daysBySelection?.[[...picked].sort().join(',')] ?? initialDays : null;
-  const landing = landingAfterSetup(picked);
+  // The verified link remembers the entry product even in a new browser.
+  const landing = landingAfterSetup(picked, pending.app || link.app);
 
   /* Each rule's words go under its own field; the line above the button is for the server's answer. */
   const rules = {
@@ -387,8 +388,13 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
       clearAppIntent();
       // Finish on this origin first so the platform can enforce any required authenticator setup.
       // The product host then restores the new session through the API's HttpOnly cookie.
-      const target = hostForApp(landing);
-      const search = new URLSearchParams({ app: landing });
+      const destination = Array.isArray(r.apps)
+        ? landingAfterSetup(r.apps, landing) || 'admin' : landing;
+      const target = hostForApp(destination);
+      const search = new URLSearchParams({ app: destination });
+      if (destination === 'people' && (pending.app || link.app) === 'attendance' && chosen.has('attendance')) {
+        search.set('open', 'attendance');
+      }
       if (target && target !== window.location.hostname) search.set('signup', 'complete');
       window.location.replace(`/?${search}`);
     } catch (err) {

@@ -144,7 +144,7 @@ describe('the link and the setup step', () => {
     const { email, token } = await started();
     const r = await setup(token, { apps: ['books', 'payroll'], state: 'Kerala' }).expect(201);
     expect(r.body.apps.sort()).toEqual(['accounting', 'payroll']);
-    expect(r.body.app).toBe('admin');
+    expect(r.body.app).toBe('accounting');
     expect(r.body.trialDays).toBe(DEFAULT_TRIAL_DAYS);
     expect(r.headers['set-cookie']?.join(';')).toMatch(/HttpOnly/i);
 
@@ -164,7 +164,7 @@ describe('the link and the setup step', () => {
     expect(new Date(r.body.trialEndsAt).getTime()).toBe(sub.trialEndsAt!.getTime());
 
     const org = await platformPrisma.org.findUniqueOrThrow({ where: { id: r.body.activeOrgId } });
-    expect(JSON.parse(org.profileJson!)).toMatchObject({ requestedApp: 'admin', state: 'Kerala', source: 'self-serve', trialDays: DEFAULT_TRIAL_DAYS });
+    expect(JSON.parse(org.profileJson!)).toMatchObject({ requestedApp: 'accounting', state: 'Kerala', source: 'self-serve', trialDays: DEFAULT_TRIAL_DAYS });
     const branch = await platformPrisma.branch.findFirstOrThrow({ where: { orgId: org.id } });
     expect(branch.state).toBe('Kerala');
     const switches = await platformPrisma.featureSetting.findMany({ where: { orgId: org.id, key: { in: ['payroll', 'attendance', 'people'] } } });
@@ -175,7 +175,7 @@ describe('the link and the setup step', () => {
     expect(user.emailVerifiedAt).not.toBeNull();
     const welcome = await platformPrisma.emailOutbox.findMany({ where: { templateKey: 'account.welcome', toEmail: email } });
     expect(welcome).toHaveLength(1);
-    expect(welcome[0].bodyText).toMatch(/\?reset=[^\s&]+&app=admin/);
+    expect(welcome[0].bodyText).toMatch(/\?reset=[^\s&]+&app=accounting/);
     expect(welcome[0].bodyText).toContain('Your trial runs until');
     expect(await platformPrisma.emailOutbox.count({ where: { templateKey: 'auth.verify_email', toEmail: email } })).toBe(0);
 
@@ -215,6 +215,17 @@ describe('the link and the setup step', () => {
     const claims = jwt.decode(r.body.token) as { userId: string };
     expect(await platformPrisma.passwordResetToken.count({ where: { userId: claims.userId } })).toBe(0);
   }, 60_000);
+
+  it.each([
+    ['payroll', ['people', 'payroll'], 'payroll'],
+    ['attendance', ['people', 'payroll', 'attendance'], 'people'],
+    ['books', ['people', 'payroll'], 'admin'],
+    ['books', ['payroll'], 'payroll'],
+  ] as const)('resolves the original %s request against the final selection %j', async (app, apps, expected) => {
+    const { token } = await started({ app });
+    const r = await setup(token, { apps, state: undefined }).expect(201);
+    expect(r.body.app).toBe(expected);
+  }, 60000);
 
   it('People includes Attendance, and a company without Books needs no state', async () => {
     expect(withImplied(['people'])).toEqual(['people', 'attendance']);

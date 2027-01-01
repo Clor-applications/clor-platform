@@ -101,7 +101,7 @@ describe('Start a free trial', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Payroll' }));
     expect(screen.getByText(/trial runs 7 days/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Books' }));
-    expect(screen.getByRole('button', { name: /Open Admin Centre/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Open People/ })).toBeDisabled();
     expect(screen.getByText(/This selection has no free trial/)).toBeInTheDocument();
   });
 
@@ -128,7 +128,7 @@ describe('Start a free trial', () => {
   });
 
   it('opens the mailed link: the token leaves the address, the email is confirmed, Books asks for the state, People includes Attendance, and Open CLOR makes the account and opens the app', async () => {
-    window.history.replaceState(null, '', '/start?t=mail-token-0123456789abcdef&app=books');
+    window.history.replaceState(null, '', '/start?t=mail-token-0123456789abcdef');
     api.pending.mockResolvedValue({ email: 'asha@rao.in', app: 'accounting', apps: OFFER.apps, trialDays: 14, planCode: null, expiresAt: '2026-11-11T00:00:00Z' });
     api.confirm.mockResolvedValue({ token: 'access-token', activeOrgId: 'o1', app: 'accounting', apps: ['accounting', 'people', 'attendance'], trialEndsAt: '2026-11-24T00:00:00Z', trialDays: 14 });
     const replace = vi.fn();
@@ -156,23 +156,23 @@ describe('Start a free trial', () => {
       expect(attendance).toBeChecked();
       expect(attendance).toBeDisabled();
       expect(screen.getByText('People includes Attendance, so both are on.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Open Admin Centre/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Open Books/ })).toBeInTheDocument();
 
       fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Asha Rao' } });
       fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Rao Textiles' } });
       /* A password is chosen here, so the owner can sign in again and set up the authenticator. */
-      fireEvent.click(screen.getByRole('button', { name: /Open Admin Centre/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open Books/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Choose a password of at least 8 characters');
       fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: 'rao-textiles-2026' } });
-      fireEvent.click(screen.getByRole('button', { name: /Open Admin Centre/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open Books/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Choose the state of your head office');
       expect(api.confirm).not.toHaveBeenCalled();
       await pickOption(screen.getByLabelText('State of your head office'), 'Karnataka');
-      fireEvent.click(screen.getByRole('button', { name: /Open Admin Centre/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open Books/ }));
       await waitFor(() =>
         expect(api.confirm).toHaveBeenCalledWith({ token: 'mail-token-0123456789abcdef', ownerName: 'Asha Rao', companyName: 'Rao Textiles', apps: ['accounting', 'people'], state: 'Karnataka', password: 'rao-textiles-2026' }),
       );
-      await waitFor(() => expect(replace).toHaveBeenCalledWith('/?app=admin'));
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/?app=accounting'));
       expect(localStorage.getItem('token')).toBe('access-token');
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
