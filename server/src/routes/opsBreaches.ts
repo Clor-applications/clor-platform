@@ -87,37 +87,54 @@ opsBreachesRouter.post('/ops/breaches', requireOperatorRole(...WRITERS), require
   }),
 );
 
-/** Tell their admins: every owner and administrator of each customer named, once. */
+/** Tell their admins: every owner and administrator of each customer named, once per account and recipient. */
 opsBreachesRouter.post('/ops/breaches/:id/notify', requireOperatorRole(...WRITERS), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: tell customers about a breach', async () => {
     const b = await platformPrisma.opsBreach.findUnique({ where: { id: String(req.params.id) } });
     if (!b) return res.status(404).json({ error: 'No such breach record.' });
     if (b.notifiedAt) return res.status(409).json({ error: 'Their administrators were told already.' });
-    const claimed = await platformPrisma.opsBreach.updateMany({ where: { id: b.id, notifiedAt: null }, data: { notifiedAt: new Date(), notifiedByUserId: req.auth!.userId } });
-    if (!claimed.count) return res.status(409).json({ error: 'Their administrators were told a moment ago.' });
     const names = await namesFor(b.accountIds);
     const members = await platformPrisma.accountMembership.findMany({ where: { accountId: { in: b.accountIds }, role: { in: ACCOUNT_ADMINS } }, select: { accountId: true, userId: true } });
     const users = await platformPrisma.user.findMany({ where: { id: { in: [...new Set(members.map((m) => m.userId))] } }, select: { id: true, email: true, fullName: true } });
     const userOf = new Map(users.map((u) => [u.id, u]));
     const when = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-    let sent = 0;
+    // One outbox row per customer and administrator, even across parallel calls,
+    // a restart halfway through the list, or a later retry by the mail worker.
+    const keyFor = (m: typeof members[number]) => `ops-breach:${b.id}:${m.accountId}:${m.userId}`;
+    const delivery = async () => {
+      const jobs = await platformPrisma.emailOutbox.findMany({
+        where: { relatedType: 'OpsBreach', relatedId: b.id, templateKey: 'platform.breach_notice', reminderKey: { not: null } },
+        select: { reminderKey: true, status: true },
+      });
+      return new Map(jobs.map((job) => [job.reminderKey!, job.status]));
+    };
+    const previous = await delivery();
     for (const m of members) {
       const u = userOf.get(m.userId);
-      if (!u?.email) continue;
-      await sendTemplate({
-        templateKey: 'platform.breach_notice',
-        to: u.email,
-        toName: u.fullName || undefined,
-        accountId: m.accountId,
-        transactional: true,
-        relatedType: 'OpsBreach',
-        relatedId: b.id,
-        data: { name: u.fullName || 'there', accountName: names.get(m.accountId) || 'your account', what: b.what, when: when(b.happenedAt), found: when(b.foundAt), dataKinds: b.dataKinds, stepsTaken: b.stepsTaken, stepsForCustomer: b.stepsForCustomer || 'Nothing is needed from you now. We will write again if that changes.' },
-      });
-      sent += 1;
+      const deliveryKey = keyFor(m);
+      if (!u?.email || previous.has(deliveryKey)) continue;
+      try {
+        await sendTemplate({
+          templateKey: 'platform.breach_notice', deliveryKey,
+          to: u.email, toName: u.fullName || undefined, accountId: m.accountId,
+          transactional: true, relatedType: 'OpsBreach', relatedId: b.id,
+          data: { name: u.fullName || 'there', accountName: names.get(m.accountId) || 'your account', what: b.what, when: when(b.happenedAt), found: when(b.foundAt), dataKinds: b.dataKinds, stepsTaken: b.stepsTaken, stepsForCustomer: b.stepsForCustomer || 'Nothing is needed from you now. We will write again if that changes.' },
+        });
+      } catch (err) {
+        if ((err as { code?: string }).code !== 'P2002') throw err;
+      }
     }
-    const row = await platformPrisma.opsBreach.update({ where: { id: b.id }, data: { notifiedCount: sent } });
-    await audit(req, 'BREACH_NOTIFIED', {}, { id: b.id, sent }, STAFF_ONLY);
-    res.json(view(row, names));
+    const results = await delivery();
+    const sent = members.filter((m) => results.get(keyFor(m)) === 'SENT').length;
+    const missing = b.accountIds.filter((id) => !members.some((m) => m.accountId === id)).length;
+    const pending = members.length - sent + missing;
+    const complete = sent > 0 && pending === 0;
+    const saved = await platformPrisma.opsBreach.updateMany({
+      where: { id: b.id, notifiedAt: null },
+      data: { notifiedCount: sent, ...(complete ? { notifiedAt: new Date(), notifiedByUserId: req.auth!.userId } : {}) },
+    });
+    const row = await platformPrisma.opsBreach.findUniqueOrThrow({ where: { id: b.id } });
+    if (saved.count) await audit(req, complete ? 'BREACH_NOTIFIED' : 'BREACH_NOTIFY_PENDING', {}, { id: b.id, sent, pending }, STAFF_ONLY);
+    res.json({ ...view(row, names), pending: row.notifiedAt ? 0 : pending });
   }),
 );

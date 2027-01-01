@@ -194,6 +194,14 @@ describe('Ops breach record', () => {
     await request(app).post(`/api/ops/breaches/${r.body.id}/notify`).set(h).expect(409);
     const list = await request(app).get('/api/ops/breaches').set(h).expect(200);
     expect(list.body.breaches[0]).toMatchObject({ id: r.body.id, notifiedCount: 2 });
+    // Simulate a process restart with one delivery still awaiting the mail worker.
+    await db(() => platformPrisma.opsBreach.update({ where: { id: r.body.id }, data: { notifiedAt: null, notifiedCount: 0 } }));
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: mails[0].id }, data: { status: 'FAILED' } }));
+    const retry = () => request(app).post(`/api/ops/breaches/${r.body.id}/notify`).set(h).expect(200);
+    expect((await retry()).body).toMatchObject({ notifiedAt: null, notifiedCount: 1, pending: 1 });
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: mails[0].id }, data: { status: 'SENT' } }));
+    expect((await retry()).body).toMatchObject({ notifiedAt: expect.any(String), notifiedCount: 2, pending: 0 });
+    expect(await db(() => platformPrisma.emailOutbox.count({ where: { relatedId: r.body.id } }))).toBe(2);
   });
 });
 
