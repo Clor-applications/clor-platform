@@ -48,6 +48,7 @@ it.each(['register', 'cancel', 'ewaybill'] as const)('handles %s with a taxpayer
   reply({ Status: 1, Data: { Irn: irn, AckNo: 123, AckDt: '2026-12-01', SignedQRCode: 'signed', CancelDate: '2026-12-02', EwbNo: 123456789012 } });
   const response = await quickoInvoice(org, cfg, action, { SellerDtls: { Gstin: gstin }, Irn: irn }, mock);
   expect(response.ok).toBe(true);
+  expect(mock.mock.calls[1][0]).toBe('https://test-api.sandbox.co.in/gst/compliance/e-invoice/tax-payer/authenticate?force=false');
   const [url, call] = mock.mock.calls[2];
   expect(url).toBe('https://test-api.sandbox.co.in/gst/compliance/e-invoice/tax-payer/invoice' +
     (action === 'register' ? '' : '/' + irn + (action === 'cancel' ? '/cancel' : '/e-way-bill')));
@@ -79,7 +80,8 @@ it.each(['GSTR1','GSTR2B','GSTR3B'] as const)('reads %s with GSTIN and month che
   expect(call.method).toBe('GET');
   expect(call.headers.authorization).toBe('return-token');
 });
-it.each([{ gstin, rtnprd: '112026' }, { gstin: 'other', rtnprd: '122026' }, { gstin, rtnprd: '122026', file_count: 2 }])('rejects mismatched or split statements', async data => {
+it.each([{ gstin, rtnprd: '112026' }, { gstin: 'other', rtnprd: '122026' }, { gstin, rtnprd: '122026', file_count: 2 },
+  { gstin, rtnprd: '122026', fc: 2 }, { gstin, rtnprd: '122026', fc: '1' }])('rejects mismatched or split statements', async data => {
   reply({ status_cd: '1', access_token: 'token' });
   reply({ status_cd: '1', data: { data: { ...data, docdata: {} } } });
   await expect(readGstReturn(org, { ...input, kind: 'GSTR2B' })).rejects.toThrow(/complete/);

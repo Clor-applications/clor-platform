@@ -663,7 +663,10 @@ it('tests Quicko sign-in, then registers the stored sale and generates its e-way
       expect(JSON.parse(String(init.body))).toMatchObject({ Irn: irn, VehNo: 'KA01AB1234' });
       data = { Status: 1, Data: { EwbNo: 123456789123, EwbDt: '2026-08-02 12:00:00' } };
     } else {
-      expect(url.endsWith('/authenticate')).toBe(true);
+      expect([
+        'https://test-api.sandbox.co.in/authenticate',
+        'https://test-api.sandbox.co.in/gst/compliance/e-invoice/tax-payer/authenticate?force=false',
+      ]).toContain(url);
       data = { Status: 1, access_token: 'qa-token' };
     }
     return { status: 200, json: async () => ({ code: 200, data }) };

@@ -77,9 +77,14 @@ export async function readGstReturn(orgId: string, input: GstRead) {
   const [year, month] = period.split('-');
   const result = await send(taxpayer + '/gstrs/' + paths[kind] + '/' + year + '/' + Number(month), tokenOf(verified));
   const data = kind === 'GSTR2B' ? result.data?.data : result.data;
+  // A positive fc announces separate document files, even if it names just
+  // one. This client does not request file_number or assemble those files.
+  const paginated = kind === 'GSTR2B' && [result.data, data].some(
+    part => Number(part?.fc) > 0 || Number(part?.file_count) > 1
+  );
   if (String(result.status_cd) !== '1' || data?.gstin !== gstin || (data.rtnprd ?? data.ret_period) !== month + year ||
       (kind === 'GSTR1' && !Array.isArray(data.sec_sum)) || (kind === 'GSTR3B' && !data.sup_details) ||
-      (kind === 'GSTR2B' && (!data.docdata || result.data.file_count > 1 || data.file_count > 1))) {
+      (kind === 'GSTR2B' && (!data.docdata || paginated))) {
     throw new GstError('No complete statement matched this GSTIN and month. Check the download on the GST portal.');
   }
   return { mode, kind, period, gstin, statement: data };
@@ -99,7 +104,7 @@ export async function quickoInvoice(orgId: string, cfg: EInvoiceConfig, action: 
   let submitted = false;
   try {
     const { send, token } = await connect(orgId, transport);
-    const login = await send(irp + '/authenticate', token, { gstin: cfg.gstin, username: cfg.username, password: cfg.password });
+    const login = await send(irp + '/authenticate?force=false', token, { gstin: cfg.gstin, username: cfg.username, password: cfg.password });
     if (String(login.Status) !== '1') throw new GstError('Check the e-invoice API user, password and GSP mapping.');
     const irpToken = tokenOf(login);
     if (action === 'test') return { ok: true };
