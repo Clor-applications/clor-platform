@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { setImmediate } from 'node:timers';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { expect, it, vi } from 'vitest';
