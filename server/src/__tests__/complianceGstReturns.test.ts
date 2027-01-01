@@ -92,6 +92,26 @@ describe('findings', () => {
   });
 });
 
+describe('Books GST snapshot', () => {
+  it('reads the complete registration, checks export permission and rejects broken sources', async () => {
+    const c = await owner();
+    const url = '/gst/export-snapshot';
+    const query = { gstin: GSTIN, kind: 'GSTR3B', period: PERIOD };
+    const empty = await get(c, url).query(query).expect(200);
+    expect(empty.body).toMatchObject({ complete: true, orgId: c.orgId, counts: { invoices: 0, bills: 0, expenses: 0, creditNotes: 0, debitNotes: 0, journalEntries: 0, payments: 0 } });
+    await invoice(c, { date: PERIOD + '-10', number: 'INCLUDED' });
+    await invoice(c, { date: monthsAgo(1) + '-10', number: 'EXCLUDED' });
+    const result = await get(c, url).query({ ...query, kind: 'GSTR1' }).expect(200);
+    expect(result.body.data.invoices.map((r: any) => r.number)).toEqual(['INCLUDED']);
+    await get(c, url).query({ ...query, gstin: '27AAGCB7383J1Z8' }).expect(404);
+    await get(c, url).query({ ...query, period: '2026-13' }).expect(400);
+    const viewer = await colleague(c, ['REPORTS::GSTR-1::VIEW']);
+    await get(viewer, url).query({ ...query, kind: 'GSTR1' }).expect(403);
+    await invoice(c, { date: PERIOD + '-11', itemsJson: 'null' });
+    expect((await get(c, url).query(query).expect(409)).body.code).toBe('GST_INCOMPLETE');
+  });
+});
+
 describe('the register', () => {
   it('starts at the first invoice, records one filing with its receipt, and keeps a withdrawn record', async () => {
     const before = await get(boss, '/compliance/gst/returns').expect(200);

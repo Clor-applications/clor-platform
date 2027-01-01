@@ -1,3 +1,4 @@
+import { booksGstExportRoute } from './complianceGst.js';
 import type { Prisma } from '@prisma/client';
 import { checkDocTotals, totalsRefusal } from '../services/docTotals.js';
 import { actorFrom } from '../services/credentials.js';
@@ -43,6 +44,7 @@ import { toBaseDimensionGroups } from '../services/dimensionCurrency.js';
 
 export const invoicesRouter = Router();
 invoicesRouter.use(requireAuth, requireTenantContext);
+booksGstExportRoute(invoicesRouter);
 
 const INVOICE_MODULE = 'SALES';
 const INVOICE_SUBMODULE = 'Invoices';

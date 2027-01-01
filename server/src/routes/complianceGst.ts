@@ -2,6 +2,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 
 import { PermissionAction } from '../constants/enums.js';
+import { gstSnapshot } from '../services/gstSnapshot.js';
 import { authorize } from '../middleware/rbac.js';
 import { KIND_WORD, RETURN_KINDS, ReturnError, checkPeriod, filingProof, recordFiling, returnRegister, setFrequency, withdrawFiling, type ReturnKind } from '../services/compliance/gstReturns.js';
 
@@ -83,5 +84,18 @@ export function gstReturnRoutes(router: Router) {
     if ((await allowed(req, PermissionAction.EXPORT)).length < RETURN_KINDS.length) return no(res, 'change how often returns are filed');
     await setFrequency(req, parse(z.object({ gstin, frequency: z.enum(['MONTHLY', 'QUARTERLY']), from: month }), req.body));
     res.json({ ok: true });
+  }));
+}
+
+// Books exports require Books report rights, independently of the Compliance add-on.
+export function booksGstExportRoute(router: Router) {
+  router.get('/orgs/:orgId/gst/export-snapshot', wrap(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (req.params.orgId !== req.tenant!.orgId) return no(res, 'export this company');
+    const input = parse(z.object({ gstin, period: month, kind: z.enum(RETURN_KINDS) }), req.query);
+    if (!(await may(req, input.kind, PermissionAction.VIEW)) || !(await may(req, input.kind, PermissionAction.EXPORT))) {
+      return no(res, 'export this GST return');
+    }
+    res.json(await gstSnapshot(req, input));
   }));
 }

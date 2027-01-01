@@ -1,3 +1,5 @@
+import { apiFetch } from '@platform/http';
+import { filingData, gstr3bSheet } from '../../api/gstSnapshot';
 import { createOrgMaster, listOrgMasters, updateOrgMaster } from '@ui/api/masters';
 import { hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
 import SyncProblemsNotice from '@ui/components/SyncProblemsNotice';
@@ -24,6 +26,18 @@ const Gstr2bReco = lazy(() => import('../reports/Gstr2bReco'));
  * Month picker + download for the portal-schema JSON. Lives beside the report
  * heading; the JSON is what the GST offline tool / portal imports.
  */
+async function downloadReturn(company, gstin, period, kind) {
+  try {
+    const data = await filingData(apiFetch, company, gstin, period, kind);
+    const build = kind === 'GSTR1' ? buildGstr1Json : buildGstr3bJson;
+    const json = build({ ...data, invoices: [...data.invoices, ...data.originals], company: { ...company, gstin }, period });
+    downloadJson(`${kind}_${gstin}_${period}.json`, json);
+    notify.success(`${kind} JSON for ${period} downloaded.`);
+  } catch (error) {
+    notify.error(error?.message || 'Unable to verify the GST return. No file was downloaded.');
+  }
+}
+
 const GstrExportControl = ({ label, onExport }) => {
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7)); // yyyy-mm
   return (
@@ -181,9 +195,7 @@ export const LegacyGstr1Report = ({ db, currentCompany }) => {
               notify.error('Set the company GSTIN in Company Profile before exporting a return.');
               return;
             }
-            const json = buildGstr1Json({ invoices, creditNotes, items: db.items || [], customers: db.customers || [], company: currentCompany, period });
-            downloadJson(`GSTR1_${currentCompany.gstin}_${period}.json`, json);
-            notify.success(`GSTR-1 JSON for ${period} downloaded.`);
+            void downloadReturn(currentCompany, currentCompany.gstin.trim().toUpperCase(), period, 'GSTR1');
           }}
         />
       </div>
@@ -637,20 +649,30 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
   ];
 
   const exportCurrent = async () => {
-    if (report === 'gstr1') {
-      if (!selectedGstin) {
-        notify.error('Select a GSTIN before exporting the GSTR-1 workbook.');
-        return;
-      }
-      if (period === 'all') {
-        notify.error('Select a filing month before exporting the GSTR-1 workbook.');
+    if (report === 'gstr1' || report === 'gstr3b') {
+      if (!selectedGstin || period === 'all') {
+        notify.error('Select a GSTIN and filing month before exporting.');
         return;
       }
       const month = Number(period);
       const filingYear = month >= 4 ? fyStart : fyStart + 1;
       const portalPeriod = `${period}${filingYear}`;
       const monthName = new Date(filingYear, month - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
-      await exportGstr1Excel({ db: scopedDb, company: { ...currentCompany, gstin: selectedGstin }, gstin: selectedGstin, periodLabel: monthName, portalPeriod });
+      try {
+        const data = await filingData(apiFetch, currentCompany, selectedGstin, portalPeriod, report === 'gstr1' ? 'GSTR1' : 'GSTR3B');
+        const company = { ...currentCompany, gstin: selectedGstin };
+        if (report === 'gstr1') {
+          await exportGstr1Excel({ db: data, company, gstin: selectedGstin, periodLabel: monthName, portalPeriod });
+        } else {
+          await exportListXlsx({
+            fileName: 'gstr3b-' + selectedGstin + '-' + portalPeriod, sheetName: selectedLabel,
+            subtitle: selectedGstin + ' · ' + monthName,
+            ...gstr3bSheet(buildGstr3bJson({ ...data, invoices: [...data.invoices, ...data.originals], company, period: portalPeriod })),
+          });
+        }
+      } catch (error) {
+        notify.error(error?.message || 'Unable to verify the GST workbook. No file was downloaded.');
+      }
       return;
     }
     await exportListXlsx({
@@ -679,35 +701,7 @@ const GstComplianceInner = ({ db, currentCompany, branches = [], initialReport =
     const month = Number(period);
     const filingYear = month >= 4 ? fyStart : fyStart + 1;
     const portalPeriod = `${period}${filingYear}`;
-    const exportCompany = { ...currentCompany, gstin: selectedGstin };
-    /* A credit note may correct an invoice of an earlier month or year, so the
-       file is given every invoice; it takes only the month's own into the return. */
-    const invoices = (db.invoices || []).filter(inRegistration);
-    const json = report === 'gstr1'
-      ? buildGstr1Json({
-          invoices,
-          creditNotes: scopedDb.creditNotes || [],
-          items: db.items || [],
-          customers: db.customers || [],
-          company: exportCompany,
-          period: portalPeriod,
-        })
-      : buildGstr3bJson({
-          invoices,
-          creditNotes: scopedDb.creditNotes || [],
-          bills: scopedDb.bills || [],
-          expenses: scopedDb.expenses || [],
-          debitNotes: scopedDb.debitNotes || [],
-          journalEntries: scopedDb.journalEntries || [],
-          items: db.items || [],
-          customers: db.customers || [],
-          vendors: db.vendors || [],
-          company: exportCompany,
-          period: portalPeriod,
-        });
-    const returnName = report === 'gstr1' ? 'GSTR1' : 'GSTR3B';
-    downloadJson(`${returnName}_${selectedGstin}_${portalPeriod}.json`, json);
-    notify.success(`${returnName} GST Portal JSON downloaded.`);
+    void downloadReturn(currentCompany, selectedGstin, portalPeriod, report === 'gstr1' ? 'GSTR1' : 'GSTR3B');
   };
 
   if (!isCompanyGstEnabled(currentCompany)) {
