@@ -1,3 +1,4 @@
+import { gstHost, quickoInvoice } from './gstProvider.js';
 import { constants, createCipheriv, createDecipheriv, publicEncrypt, randomBytes } from 'node:crypto';
 import { prisma } from '../utils/prisma.js';
 import { encryptSecret, decryptSecret } from './mailer.js';
@@ -17,7 +18,8 @@ import { encryptSecret, decryptSecret } from './mailer.js';
 
 export type EInvoiceConfig = {
   mode: string;
-  provider: string; // GSP | NIC
+  verifiedAt?: Date | null;
+  provider: string; // GSP | NIC | QUICKO
   baseUrl: string;
   gstin: string;
   username: string;
@@ -51,6 +53,7 @@ export async function getEInvoiceConfig(orgId: string): Promise<EInvoiceConfig |
   }
 
   return {
+    verifiedAt: row.verifiedAt,
     mode: String(row.mode || 'SANDBOX'),
     provider: String(row.provider || 'GSP'),
     baseUrl: String(row.baseUrl || '').replace(/\/+$/, ''),
@@ -87,9 +90,10 @@ export async function saveEInvoiceSetting(
     accountId,
     orgId,
     updatedByUserId: userId,
+    verifiedAt: null, lastError: null,
   };
   if (input.mode !== undefined) data.mode = input.mode === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX';
-  if (input.provider !== undefined) data.provider = input.provider === 'NIC' ? 'NIC' : 'GSP';
+  if (input.provider !== undefined) data.provider = input.provider === 'QUICKO' ? 'QUICKO' : input.provider === 'NIC' ? 'NIC' : 'GSP';
   if (input.publicKeyPem !== undefined) data.publicKeyPem = input.publicKeyPem ? String(input.publicKeyPem) : null;
   if (input.baseUrl !== undefined) data.baseUrl = input.baseUrl ? String(input.baseUrl).trim() : null;
   if (input.gstin !== undefined) data.gstin = input.gstin ? String(input.gstin).trim().toUpperCase() : null;
@@ -97,10 +101,25 @@ export async function saveEInvoiceSetting(
   if (input.clientId !== undefined) data.clientId = input.clientId ? String(input.clientId).trim() : null;
   if (input.headersJson !== undefined) data.headersJson = input.headersJson ? String(input.headersJson) : null;
   if (input.autoRegister !== undefined) data.autoRegister = Boolean(input.autoRegister);
+  const previous = await getEInvoiceSetting(orgId);
+  const provider = data.provider ?? previous?.provider;
+  if (previous?.provider === 'QUICKO' && provider !== 'QUICKO' && !input.baseUrl) data.baseUrl = null;
+  if (provider === 'QUICKO') {
+    data.baseUrl = gstHost(String(data.mode ?? previous?.mode ?? 'SANDBOX'));
+    data.headersJson = data.clientSecretEnc = data.publicKeyPem = data.clientId = null;
+    if ((data.mode ?? previous?.mode) !== 'PRODUCTION') data.autoRegister = false;
+  }
+  // Never forward stored credentials to a replacement gateway.
+  if (previous && ['mode', 'provider', 'baseUrl', 'username', 'gstin', 'clientId'].some(k =>
+    k in data && data[k] !== previous[k as keyof typeof previous])) {
+    data.passwordEnc = data.clientSecretEnc = null;
+    if (input.headersJson === undefined || input.headersJson === previous.headersJson) data.headersJson = null;
+  }
+  nicSessions.delete(orgId);
   // Blank secret = leave stored secret untouched; the settings form never
   // echoes secrets back, so an untouched field arrives empty.
   if (input.password) data.passwordEnc = encryptSecret(String(input.password));
-  if (input.clientSecret) data.clientSecretEnc = encryptSecret(String(input.clientSecret));
+  if (provider !== 'QUICKO' && input.clientSecret) data.clientSecretEnc = encryptSecret(String(input.clientSecret));
 
   const { accountId: _a, orgId: _o, ...update } = data;
   return prisma.eInvoiceSetting.upsert({
@@ -169,7 +188,7 @@ type FetchLike = (url: string, init?: any) => Promise<{ status: number; json: ()
  * request, and the invoice screen with it, until the platform cut it off with no word of what happened.
  */
 export const IRP_TIMEOUT_MS = 30_000;
-const timed = (f: FetchLike): FetchLike => (url, init) => f(url, { ...(init || {}), signal: init?.signal ?? AbortSignal.timeout(IRP_TIMEOUT_MS) });
+const timed = (f: FetchLike): FetchLike => (url, init) => f(url, { ...(init || {}), redirect: 'error', signal: init?.signal ?? AbortSignal.timeout(IRP_TIMEOUT_MS) });
 
 const authHeaders = (cfg: EInvoiceConfig): Record<string, string> => ({
   'Content-Type': 'application/json',
@@ -422,6 +441,7 @@ export async function registerOnIrp(
   const cfg = await getEInvoiceConfig(orgId);
   if (!cfg) return { ok: false, unsent: true, error: SANDBOX_HINT };
 
+  if (cfg.provider === 'QUICKO') return quickoInvoice(orgId, cfg, 'register', payload, doFetch);
   if (cfg.provider === 'NIC') {
     const result = await nicCall(orgId, cfg, '/eicore/v1.03/Invoice', payload, doFetch);
     if (result.ok && !result.irn) return { ok: false, unsure: true, error: 'NIC accepted the call but returned no IRN', raw: result.raw };
@@ -476,6 +496,7 @@ export async function cancelIrnOnIrp(
 
   const payload = { Irn: String(irn), CnlRsn: String(reason || '2'), CnlRem: String(remarks || 'Cancelled').slice(0, 100) };
 
+  if (cfg.provider === 'QUICKO') return quickoInvoice(orgId, cfg, 'cancel', payload, doFetch);
   if (cfg.provider === 'NIC') {
     const result = await nicCall(orgId, cfg, '/eicore/v1.03/Invoice/Cancel', payload, doFetch);
     if (!result.ok) return result;
@@ -521,11 +542,14 @@ export async function generateEwbByIrn(
 ): Promise<IrpResult & { ewbNo?: string; ewbDate?: string; ewbValidTill?: string }> {
   const cfg = await getEInvoiceConfig(orgId);
   if (!cfg) return { ok: false, error: SANDBOX_HINT };
-  if (cfg.provider !== 'NIC') {
+  if (cfg.provider !== 'NIC' && cfg.provider !== 'QUICKO') {
     return { ok: false, error: 'e-Way Bill by IRN is available on the NIC provider. GSP gateways expose their own EWB endpoint.' };
   }
 
-  const result = await nicCall(orgId, cfg, '/eiewb/v1.03/ewaybill', { Irn: irn, Distance: 0, ...details }, doFetch);
+  const payload = { Distance: 0, ...details, Irn: irn };
+  const result = cfg.provider === 'QUICKO'
+    ? await quickoInvoice(orgId, cfg, 'ewaybill', payload, doFetch)
+    : await nicCall(orgId, cfg, '/eiewb/v1.03/ewaybill', payload, doFetch);
   if (!result.ok) return result;
   const decoded: any = result.raw || {};
   return {
@@ -537,7 +561,7 @@ export async function generateEwbByIrn(
 }
 
 /**
- * Test button. GSP: any HTTP answer proves DNS/TLS/network. NIC: run the real
+ * Test button. GSP checks reachability only. NIC and Quicko run the real
  * auth handshake — it proves credentials AND the public key in one shot.
  */
 export async function testIrpConnection(
@@ -547,6 +571,7 @@ export async function testIrpConnection(
   const cfg = await getEInvoiceConfig(orgId);
   if (!cfg) return { ok: false, error: SANDBOX_HINT };
 
+  if (cfg.provider === 'QUICKO') return quickoInvoice(orgId, cfg, 'test', null, doFetch);
   if (cfg.provider === 'NIC') {
     nicSessions.delete(orgId); // force a fresh handshake, not a cached token
     const session = await nicAuthenticate(orgId, cfg, doFetch);
@@ -555,7 +580,11 @@ export async function testIrpConnection(
 
   try {
     const res = await timed(doFetch)(cfg.baseUrl, { method: 'GET', headers: authHeaders(cfg) });
-    return res.status < 500 ? { ok: true } : { ok: false, error: `Gateway answered ${res.status}` };
+    if (res.status < 200 || res.status >= 300) return { ok: false, error: `Gateway answered ${res.status}` };
+    const body = await res.json().catch(() => null);
+    if (body?.error || body?.ok === false || body?.success === false || String(body?.Status ?? body?.status_cd) === '0')
+      return { ok: false, error: 'The gateway rejected the connection check.' };
+    return { ok: true };
   } catch (err: any) {
     return { ok: false, error: `Could not reach the e-Invoice gateway: ${String(err?.message || err)}` };
   }
