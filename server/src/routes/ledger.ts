@@ -1,8 +1,11 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
+import { fromPaise, toPaise } from '../utils/money.js';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
+import { accessForRequest, COMPANY_WIDE } from '../services/access.js';
+import { permKey } from '../constants/permissionCatalog.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import {
@@ -223,9 +226,26 @@ ledgerRouter.post('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, Perm
   res.status(201).json({ account });
 });
 
+// requirePermission has checked the active branch. Other memberships can
+// have different roles and must never inherit the active warehouse's rights.
+async function reportBranchIds(req: Request, all = req.query.allBranches === 'true') {
+  const { branchId, allowedBranchIds } = req.tenant!;
+  if (!all) return [branchId];
+  if (allowedBranchIds.length <= 1) return allowedBranchIds;
+  const view = permKey(MODULE, SUB, PermissionAction.VIEW);
+  const company = await accessForRequest(req, COMPANY_WIDE);
+  if (company.permissions.has(view)) return allowedBranchIds;
+  const visible: string[] = [];
+  for (const id of allowedBranchIds) {
+    if (id === branchId || (await accessForRequest(req, id)).permissions.has(view)) visible.push(id);
+  }
+  return visible;
+}
+
 ledgerRouter.get('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
-  const { accountId, orgId, allowedBranchIds } = req.tenant!;
+  const { accountId, orgId } = req.tenant!;
+  const allowedBranchIds = await reportBranchIds(req, true);
   const accounts = await prisma.ledgerAccount.findMany({
     where: {
       accountId,
@@ -241,11 +261,10 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, Permi
 
 ledgerRouter.get('/orgs/:orgId/ledger/trial-balance', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
-  const allBranches = String(req.query.allBranches || '') === 'true';
   const result = await trialBalance({
     accountId: req.tenant!.accountId,
     orgId: req.tenant!.orgId,
-    ...(allBranches ? { branchIds: req.tenant!.allowedBranchIds } : { branchId: req.tenant!.branchId }),
+    branchIds: await reportBranchIds(req),
     fromDate: req.query.from ? String(req.query.from) : undefined,
     toDate: req.query.to ? String(req.query.to) : undefined,
   });
@@ -263,12 +282,11 @@ ledgerRouter.get('/orgs/:orgId/ledger/trial-balance', requirePermission(MODULE, 
  */
 ledgerRouter.get('/orgs/:orgId/ledger/profit-loss', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
-  const allBranches = String(req.query.allBranches || '') === 'true';
   res.json(
     await profitAndLoss({
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      ...(allBranches ? { branchIds: req.tenant!.allowedBranchIds } : { branchId: req.tenant!.branchId }),
+      branchIds: await reportBranchIds(req),
       fromDate: req.query.from ? String(req.query.from) : undefined,
       toDate: req.query.to ? String(req.query.to) : undefined,
     })
@@ -277,12 +295,11 @@ ledgerRouter.get('/orgs/:orgId/ledger/profit-loss', requirePermission(MODULE, Pe
 
 ledgerRouter.get('/orgs/:orgId/ledger/balance-sheet', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
-  const allBranches = String(req.query.allBranches || '') === 'true';
   res.json(
     await balanceSheet({
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: allBranches ? undefined : req.tenant!.branchId,
+      branchIds: await reportBranchIds(req),
       asOf: req.query.asOf ? String(req.query.asOf) : undefined,
     })
   );
@@ -296,12 +313,11 @@ ledgerRouter.get('/orgs/:orgId/ledger/balance-sheet', requirePermission(MODULE, 
  */
 ledgerRouter.get('/orgs/:orgId/ledger/verify-chain', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
-  const allBranches = String(req.query.allBranches || '') === 'true';
   res.json(
     await verifyHashChain({
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: allBranches ? undefined : req.tenant!.branchId,
+      branchIds: await reportBranchIds(req),
     })
   );
 });
@@ -315,8 +331,12 @@ ledgerRouter.get('/orgs/:orgId/ledger/verify-chain', requirePermission(MODULE, P
 ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
 
+  const branchIds = await reportBranchIds(req);
   const account = await prisma.ledgerAccount.findFirst({
-    where: { id: String(req.params.ledgerAccountId), orgId: req.tenant!.orgId },
+    where: {
+      id: String(req.params.ledgerAccountId), accountId: req.tenant!.accountId, orgId: req.tenant!.orgId,
+      OR: [{ branchId: null }, { branchId: { in: branchIds } }],
+    },
     select: { id: true, code: true, name: true, accountType: true },
   });
   if (!account) {
@@ -326,7 +346,6 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requireP
 
   const from = req.query.from ? String(req.query.from) : undefined;
   const to = req.query.to ? String(req.query.to) : undefined;
-  const allBranches = String(req.query.allBranches || '') === 'true';
 
   const lines = await prisma.journalLine.findMany({
     where: {
@@ -334,7 +353,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requireP
       entry: {
         accountId: req.tenant!.accountId,
         orgId: req.tenant!.orgId,
-        ...(allBranches ? {} : { branchId: req.tenant!.branchId }),
+        branchId: { in: branchIds },
         status: { in: ['POSTED', 'REVERSED'] },
         ...(from || to
           ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
@@ -350,11 +369,11 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requireP
     },
   });
 
-  let running = 0;
+  let runningPaise = 0;
   const rows = lines.map((l) => {
     const debit = Number(l.debit);
     const credit = Number(l.credit);
-    running += debit - credit;
+    runningPaise += toPaise(debit) - toPaise(credit);
     return {
       id: l.id,
       date: l.entry.date,
@@ -365,7 +384,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requireP
       status: l.entry.status,
       debit,
       credit,
-      running,
+      running: fromPaise(runningPaise),
     };
   });
 
@@ -378,11 +397,12 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
   const take = Math.min(500, Math.max(1, Number(req.query.limit || 50)));
   const skip = Math.max(0, Number(req.query.offset) || 0);
   const cursor = String(req.query.cursor || "").trim();
+  const branchIds = await reportBranchIds(req);
   const entries = await prisma.journalEntry.findMany({
     where: {
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: req.query.allBranches === 'true' ? { in: req.tenant!.allowedBranchIds } : req.tenant!.branchId,
+      branchId: { in: branchIds },
       ...(req.query.docType ? { sourceDocType: String(req.query.docType) } : {}),
       ...(req.query.docId ? { sourceDocId: String(req.query.docId) } : {}),
     },
@@ -411,7 +431,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
 
   const page = entries.slice(0, take);
   const sourceIds = (type: string) => page.filter(entry => entry.sourceDocType === type).map(entry => entry.sourceDocId).filter((id): id is string => Boolean(id));
-  const scope = { accountId: req.tenant!.accountId, orgId: req.tenant!.orgId, branchId: { in: req.tenant!.allowedBranchIds } };
+  const scope = { accountId: req.tenant!.accountId, orgId: req.tenant!.orgId, branchId: { in: branchIds } };
   const [invoices, bills, expenses, credits, debits] = await Promise.all([
     prisma.invoice.findMany({ where: { ...scope, id: { in: sourceIds('INVOICE') } }, select: { id: true, number: true, customerName: true, customerId: true } }),
     prisma.bill.findMany({ where: { ...scope, id: { in: sourceIds('BILL') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
@@ -512,9 +532,9 @@ ledgerRouter.patch(
   '/orgs/:orgId/ledger/entries/:entryId/reconcile',
   requirePermission('CASHBANK', PermissionAction.EDIT, 'Bank Transactions'),
   async (req, res) => {
-    const { accountId, orgId } = req.tenant!;
+    const { accountId, orgId, branchId } = req.tenant!;
     if (String(req.params.orgId) !== orgId) return res.status(403).json({ error: 'orgId mismatch' });
-    const entry = await prisma.journalEntry.findFirst({ where: { id: String(req.params.entryId), accountId, orgId } });
+    const entry = await prisma.journalEntry.findFirst({ where: { id: String(req.params.entryId), accountId, orgId, branchId } });
     if (!entry) return res.status(404).json({ error: 'Entry not found' });
     if (entry.status !== 'POSTED') return res.status(409).json({ error: 'Only a posted entry can be reconciled' });
 
@@ -546,8 +566,12 @@ ledgerRouter.patch(
 ledgerRouter.post('/orgs/:orgId/ledger/entries/:entryId/reverse', requirePermission(MODULE, PermissionAction.EDIT, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
   /* GAP-010: Payroll records that it posted this; reversed here, Payroll would go on saying so. */
-  const source = await prisma.journalEntry.findFirst({ where: { id: String(req.params.entryId), accountId: req.tenant!.accountId, orgId: req.tenant!.orgId }, select: { sourceDocType: true } });
-  if (source?.sourceDocType && PAYROLL_SOURCES.has(source.sourceDocType)) {
+  const { accountId, orgId, branchId } = req.tenant!;
+  const source = await prisma.journalEntry.findFirst({
+    where: { id: String(req.params.entryId), accountId, orgId, branchId }, select: { sourceDocType: true },
+  });
+  if (!source) return res.status(404).json({ error: 'Journal entry not found' });
+  if (source.sourceDocType && PAYROLL_SOURCES.has(source.sourceDocType)) {
     return res.status(409).json({ code: 'POSTED_BY_PAYROLL', error: 'Payroll posted this journal. Correct it in Payroll, so Payroll and the books agree.' });
   }
   const reversal = await reverseEntry({

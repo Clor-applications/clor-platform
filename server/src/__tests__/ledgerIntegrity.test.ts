@@ -338,6 +338,55 @@ describe('reopening closed books', () => {
 });
 
 describe('profit & loss and the balance sheet', () => {
+  it('keeps statements, chain counts and account lines within assigned branches', async () => {
+    const owner = await makeTenant('scope');
+    const a = await accounts(owner);
+    const base = `/api/orgs/${owner.orgId}`;
+    const east = (await request(app).post(base + '/branches').set(auth(owner)).send({
+      branchName: 'East', branchCode: 'EAST', addressLine1: 'Main Road', state: 'Karnataka',
+    }).expect(201)).body.branch.id;
+    await journal(owner, a.bank, a.sales, 0.10, 'first');
+    await journal(owner, a.bank, a.sales, 0.20, 'second');
+    const eastEntry = await journal({ ...owner, branchId: east }, a.bank, a.sales, 100, 'East only');
+    const roles = (await request(app).get(base + '/roles').set(auth(owner)).expect(200)).body.roles;
+    const roleId = (name: string) => roles.find((r: { name: string }) => r.name === name).id;
+    const email = `li.scope.${rnd()}@example.com`;
+    const password = 'Passw0rd!23';
+    const user = (await request(app).post('/api/users').set(auth(owner)).send({
+      email, password, fullName: 'Branch accountant', orgIds: [owner.orgId], branchIdsByOrg: { [owner.orgId]: [owner.branchId] },
+    }).expect(201)).body.user;
+    const access = base + '/users/' + user.id + '/access';
+    const accounting = { branchId: owner.branchId, roleId: roleId('Accountant') };
+    await request(app).put(access).set(auth(owner)).send({ branches: [accounting] }).expect(200);
+    const login = await request(app).post('/api/auth/login').send({ emailOrUsername: email, password }).expect(200);
+    const member = { ...owner, token: login.body.token, userId: user.id };
+    async function check(who: Ctx, all: boolean, amount: number, count: number) {
+      const read = async (path: string) => (await get(who, path + '?allBranches=' + all).expect(200)).body;
+      expect.soft((await read('/trial-balance')).totals.debit).toBe(amount);
+      expect.soft((await read('/profit-loss')).totals.netProfit).toBe(amount);
+      expect.soft((await read('/balance-sheet')).totals.assets).toBe(amount);
+      expect.soft((await read('/verify-chain')).checked).toBe(count);
+      const { rows } = await read('/accounts/' + a.bank + '/lines');
+      expect.soft(rows).toHaveLength(count);
+      expect.soft(rows.at(-1).running).toBe(amount);
+      expect.soft((await read('/entries')).entries).toHaveLength(count);
+    }
+    await check(owner, false, 0.30, 2);
+    await check(owner, true, 100.30, 3);
+    await check(member, true, 0.30, 2);
+    // The same person can sell in East without permission to read its ledger.
+    const current = (await request(app).get(access).set(auth(owner)).expect(200)).body;
+    await request(app).put(access).set(auth(owner)).send({
+      expected: current.version, branches: [accounting, { branchId: east, roleId: roleId('Sales User') }],
+    }).expect(200);
+    await get({ ...member, branchId: east }, '/trial-balance').expect(403);
+    await check(member, true, 0.30, 2);
+    await request(app).patch(base + '/ledger/entries/' + eastEntry.id + '/reconcile')
+      .set(auth(member)).send({ reconciled: true, bankDate: '2026-08-17' }).expect(404);
+    await post(member, '/entries/' + eastEntry.id + '/reverse', {}).expect(404);
+    await check(owner, true, 100.30, 3);
+  });
+
   it('come from posted lines and agree with the trial balance to the paisa', async () => {
     const c = await makeTenant('statements');
     const a = await accounts(c);
