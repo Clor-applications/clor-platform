@@ -1,3 +1,4 @@
+import { getAccessToken, setAccessToken } from '@platform/accessToken';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -173,10 +174,11 @@ describe('Start a free trial', () => {
         expect(api.confirm).toHaveBeenCalledWith({ token: 'mail-token-0123456789abcdef', ownerName: 'Asha Rao', companyName: 'Rao Textiles', apps: ['accounting', 'people'], state: 'Karnataka', password: 'rao-textiles-2026' }),
       );
       await waitFor(() => expect(replace).toHaveBeenCalledWith('/?app=admin'));
-      expect(localStorage.getItem('token')).toBe('access-token');
+      expect(localStorage.getItem('token')).toBeNull();
+      expect(getAccessToken()).toBe('access-token');
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
-      localStorage.removeItem('token');
+      setAccessToken('');
     }
   });
 
@@ -213,7 +215,7 @@ describe('Start a free trial', () => {
       );
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
-      localStorage.removeItem('token');
+      setAccessToken('');
     }
   });
 

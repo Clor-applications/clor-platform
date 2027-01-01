@@ -1,3 +1,4 @@
+import { setAccessToken } from '@platform/accessToken';
 import React, { useEffect, useState } from 'react';
 
 import { Building2, Clock } from '@ui/components/ui/lineIcons';
@@ -47,7 +48,7 @@ export function ExploreLanding({ demoUrl, restoring = false, signedIn = null, si
       .then((r) => {
         if (off) return;
         try {
-          localStorage.setItem('token', r.token);
+          setAccessToken(r.token);
           /* Whatever company this browser chose before is not the sample's. */
           for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith('clor.sel.')) store.removeItem(key);
           sessionStorage.setItem('clor.explore', '1');

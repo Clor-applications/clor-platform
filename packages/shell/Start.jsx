@@ -1,3 +1,4 @@
+import { setAccessToken } from '@platform/accessToken';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
@@ -379,7 +380,7 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
       if (signedIn && signOut) await signOut();
       const r = await signupConfirm({ token: link.token, ownerName: form.ownerName.trim(), companyName: form.companyName.trim(), apps: picked, state: askState ? form.state : undefined, gstin: gstin || undefined, password: form.password });
       try {
-        localStorage.setItem('token', r.token);
+        setAccessToken(r.token);
         for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith('clor.sel.')) store.removeItem(key);
       } catch {
         /* storage unavailable: the reload below still has the refresh cookie */

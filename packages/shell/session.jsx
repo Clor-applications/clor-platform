@@ -1,3 +1,4 @@
+import { hasSessionHint, setAccessToken as writeToken } from '@platform/accessToken';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { forgetPeople, forgetSearches } from '@ui/components/ui/recents';
 
@@ -32,10 +33,7 @@ import { isExplorePath } from './exploreLink';
  * database in order to log in. Here an app is handed a company and a user and
  * never asks where they came from.
  *
- * The access token lives in localStorage because the transport reads it from
- * there; the refresh token does not, and cannot — it is an HttpOnly cookie the
- * server sets, which is what stops a script on the page from stealing a
- * long-lived credential.
+ * A reload exchanges the API cookie for a fresh in-memory access token.
  */
 
 const SessionContext = createContext(null);
@@ -58,27 +56,7 @@ const wasExplore = () => {
   }
 };
 
-const TOKEN_KEY = 'token';
-
-const readToken = () => {
-  try {
-    return String(localStorage.getItem(TOKEN_KEY) || '').trim();
-  } catch {
-    return '';
-  }
-};
-
-/* A company link can arrive from another app before this host has stored a token. */
-const shouldRestoreSession = () => Boolean(readToken() || appFromHost() || orgCodeFromPath(globalThis.location?.pathname));
-
-const writeToken = (token) => {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* A browser refusing storage can still hold a session for this tab. */
-  }
-};
+const shouldRestoreSession = () => Boolean(hasSessionHint() || appFromHost() || orgCodeFromPath(globalThis.location?.pathname));
 
 /** The org records the platform API returns, as the shell wants them. */
 const toTenant = (membership) => ({
@@ -307,8 +285,8 @@ export function SessionProvider({ children, companyAddress = true, staffOnly = f
         if (cancelled) return;
         const next = adopt(data);
         if (next && !data.twoFactorSetupRequired) initialApps(next);
-      } catch {
-        if (!cancelled) {
+      } catch (error) {
+        if (!cancelled && error?.name !== 'AbortError') {
           writeToken('');
           if (wasExplore()) setExploreEnded(true);
         }

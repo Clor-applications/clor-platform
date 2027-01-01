@@ -1,3 +1,4 @@
+import { setAccessToken } from '@platform/accessToken';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -20,7 +21,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
-  localStorage.setItem('token', 'qa-token');
+  setAccessToken('qa-token');
   me.mockReset().mockResolvedValue(payload);
   featuresFor.mockReset().mockResolvedValue({ features: { people: true } });
 });
@@ -58,7 +59,7 @@ describe('company selection across reloads', () => {
 
 describe('the company in the address (A-26)', () => {
   it('restores an existing session on a company link from another app', async () => {
-    localStorage.removeItem('token');
+    setAccessToken('');
     window.history.replaceState(null, '', '/o/SCND-C100/?app=accounting');
     render(<SessionProvider><Probe /></SessionProvider>);
     await waitFor(() => expect(screen.getByTestId('company').textContent).toBe('second'));
