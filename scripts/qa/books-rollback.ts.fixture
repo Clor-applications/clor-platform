@@ -134,5 +134,56 @@ it('preserves ledger, receipt, allocations and stock through a switch to 713592a
       expect(await counts(owner.orgId)).toEqual(saved);
       expect(await chainTip(owner.orgId, owner.branchId)).toEqual(tip);
     }
+    if (process.env.BOOKS_CHECKOUT) {
+      const { vi } = await import('vitest');
+      const { outsideTenant } = await import('../utils/tenantScope.js');
+      const gstin = '29AAGCB7383J1Z4';
+      await outsideTenant('rollback test registration', () => platformPrisma.branch.update({
+        where: { id: owner.branchId }, data: { gstin, gstRegistrationType: 'REGULAR' },
+      }));
+      const previousUI = await import('../../../../old-ui.mjs');
+      const currentUI = await import('../../../../new-ui.mjs');
+      const local = new Map([['token', owner.token], ['activeOrgId', owner.orgId], ['activeBranchId', owner.branchId]]);
+      const session = new Map();
+      const transport = globalThis.fetch;
+      let service = old;
+      try {
+        vi.stubGlobal('localStorage', { getItem: (key: string) => local.get(key) ?? null });
+        vi.stubGlobal('sessionStorage', {
+          getItem: (key: string) => session.get(key) ?? null,
+          setItem: (key: string, value: string) => session.set(key, value),
+          removeItem: (key: string) => session.delete(key),
+        });
+        vi.stubGlobal('fetch', (path: string, options: RequestInit) => {
+          if (!path.startsWith(url + '/')) throw new Error('Unexpected test destination');
+          return transport('http://127.0.0.1:' + (service.address() as { port: number }).port + path, options);
+        });
+        const key = currentUI.attemptKey(owner.orgId, owner.branchId);
+        currentUI.rememberAttempt(key, body.checkoutId);
+        expect(await previousUI.posCheckoutApi(body)).toMatchObject({ replayed: true, invoice: { id: first.invoice.id } });
+        service = app;
+        const ref = currentUI.pendingAttempt(key);
+        expect(ref).toBe(body.checkoutId);
+        expect(await currentUI.checkoutOutcome(ref)).toMatchObject({
+          outcome: 'resolved', invoiceNumber: first.invoice.number, receiptNumber: first.payment.number,
+        });
+        currentUI.forgetAttempt(key, ref);
+        expect(session.size).toBe(0);
+        const company = { gstin, profile: { backendCompanyId: owner.orgId } };
+        const period = '062026';
+        const data = await currentUI.filingData(currentUI.apiFetch, company, gstin, period, 'GSTR1');
+        const json = currentUI.buildGstr1Json({ ...data, company, period });
+        const book = currentUI.buildGstr1ExcelModel({ db: data, company, gstin, portalPeriod: period });
+        expect(json.nil.inv[0].nil_amt).toBe(20);
+        expect(book.sections.find((section: any) => section.key === 'nil').rows[0].taxable).toBe(20);
+        const inward = await currentUI.filingData(currentUI.apiFetch, company, gstin, period, 'GSTR3B');
+        expect(inward.bills).toHaveLength(1);
+        const three = currentUI.buildGstr3bJson({ ...inward, company, period });
+        expect(three.sup_details.osup_nil_exmp.txval).toBe(20);
+        expect(currentUI.gstr3bSheet(three).rows).toContainEqual(expect.objectContaining({ section: '3.1', txval: 20 }));
+        expect(await counts(owner.orgId)).toEqual(saved);
+        expect(await chainTip(owner.orgId, owner.branchId)).toEqual(tip);
+      } finally { vi.unstubAllGlobals(); }
+    }
   } finally { old.close(); }
 });

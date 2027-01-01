@@ -4,17 +4,36 @@
 
 | Component | Local candidate | Fallback |
 | --- | --- | --- |
-| Platform API and shared web | fix/launch-20270101, application code at 9c246b57 | API 713592aad, platform main cc6ed992e adds only release notes |
-| Books standalone worker | fix/books-launch at b4e27fd in the standalone checkout | d51a7ea |
+| Platform API and shared web | integration/launch-quicko-20270101, application code at 54a2fcf5 | API 713592aad, platform main cc6ed992e adds only release notes |
+| Books standalone worker | integration/books-quicko-20270101 at 0728600 in the standalone checkout | d51a7ea |
 | Database | No schema or migration change in this patch | Keep the database and intervening writes |
 
-Check the release identifiers again immediately before deploying. The platform's Books copy and standalone Books have separate development histories. For books.clor.in use the standalone worker. Keep its source in its own repository. Resolve parallel changes before release and run CI on the combined revision. A clean Git merge check does not test that combination.
+Check the release identifiers again immediately before deploying. The platform's Books copy and standalone Books have separate development histories. For books.clor.in use the standalone worker. Keep its source in its own repository. The integration branches include the Quicko changes at 27f42c5f0 and 4b7bf6c. Run hosted CI against the final combined revisions before release.
+
+## Combined local verification on 1 January 2027
+
+| Check | Result |
+| --- | --- |
+| Platform web | 5,194 tests passed across 673 files |
+| Standalone Books | 2,056 tests passed across 277 files |
+| Platform Books copy | 152 tests passed across the 17 CI files and three regression suites |
+| API | 202 tests passed across all 14 change-related files plus the route manifest and reconciliation suites |
+| Builds and static checks | Three web builds, server build, TypeScript, console separation and route inventory passed. Platform lint passed with 339 warnings. Books lint excludes the archived ZIP source and backup Vite configuration. |
+| Local download pages with live manifests | Books and Accounting selected Accounting 1.0.4, Payroll selected Payroll 1.0.4 and Attendance selected Attendance 2.6.1. No binary was installed. |
+
+Provider checks used simulated responses. No provider onboarding, live GST verification or filing was performed. GSTR-2B matching uses the selected month and GSTIN. Duplicate supplier invoice keys or split files now stop the comparison. Review the completeness of the Books data separately before relying on a match.
 
 ## Local API rehearsal
 
 With the platform dependencies and generated Prisma clients ready, set PGADMIN_URL to the local test PostgreSQL administrator URL ending in /postgres. Run `scripts/qa/books-rollback.sh` from the repository root. The script exports the committed API revisions into temporary directories. It checks for dependency, shared-code and schema differences and uses the test runner's disposable database. It never switches production services.
 
 On 1 January 2027, the local automated drill against 713592aad and the candidate passed. It stocked ten units, sold two for ₹20 and retried the same checkout through the old API and the candidate. Both returned the original invoice, payment, allocation and journal IDs. Cash was ₹20 and stock was eight. No new postings appeared, entries balanced, the journal chain tip stayed unchanged and an unrelated user received 403. The expanded test run took about 52 seconds including setup. This measures a test run, not service restoration time.
+
+### Optional standalone client check
+
+Set BOOKS_CHECKOUT to the absolute path of a trusted standalone checkout and run the same command. The script extracts the committed client modules into the temporary directory. It uses the previous POS client against the previous API and then checks the saved reference against the current API using the new client. The local run with Books b0648f1 passed. The subsequent 0728600 commit changed only lint configuration.
+
+The original receipt was recovered. The ₹20 zero-rate sale appeared in both the JSON and workbook models for GSTR-1 and GSTR-3B. The GSTR-3B snapshot also returned the purchase bill. This test exercises the client libraries with simulated browser storage over local HTTP. It does not switch deployed assets or exercise a browser cache.
 
 ## Staging and rollback
 
