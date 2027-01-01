@@ -185,6 +185,7 @@ describe('journal import', () => {
     const checked = await validate(staged.body.batch.id).expect(200);
     expect(checked.body.issues).toHaveLength(0);
     const done = await commit(staged.body.batch.id).expect(200);
+    expect(done.body).toMatchObject({ committed: 3, committedGroups: 1 });
     expect(done.body.postedJournals).toHaveLength(1);
     const entry = await prisma.journalEntry.findUnique({ where: { id: done.body.postedJournals[0].entryId }, include: { lines: true } });
     expect(entry?.lines).toHaveLength(3);
@@ -447,6 +448,12 @@ describe('invoice import', () => {
     const done = await commit(batch.id).expect(200);
     expect(done.body.committed).toBe(1);
     expect(done.body.batch).toMatchObject({ status: 'PARTIAL', committedRows: 1, errorRows: 3 });
+    await prisma.importBatch.update({ where: { id: batch.id }, data: { status: 'COMMITTED', errorRows: 1 } });
+    const path = `/api/orgs/${owner.orgId}/imports`;
+    const detail = await request(app).get(path + '/' + batch.id).set(auth(owner)).expect(200);
+    const list = await request(app).get(path).set(auth(owner)).expect(200);
+    expect(detail.body.batch).toMatchObject({ status: 'PARTIAL', committedRows: 1, errorRows: 3 });
+    expect(list.body.imports.find((row: any) => row.id === batch.id)).toEqual(detail.body.batch);
     const retry = await validate(batch.id).expect(200);
     expect(retry.body.batch).toMatchObject({ status: 'PARTIAL', validRows: 0, errorRows: 3 });
     const replay = await commit(batch.id).expect(200);
@@ -460,6 +467,22 @@ describe('invoice import', () => {
     const again = await validate(repeat.body.batch.id).expect(200);
     expect(again.body.batch.validRows).toBe(0);
     expect(again.body.issues[1].error).toMatch(/already exists/i);
+  });
+
+  it('claims the entire invoice once when two operators commit together', async () => {
+    const num = 'RACE-' + rnd();
+    const csv = [
+      'invoice_no,date,due_date,customer_name,item,description,quantity,rate,gst_rate',
+      `${num},2026-04-01,2026-05-01,Acme,A,First,2,20,0`,
+      `${num},2026-04-01,2026-05-01,Acme,B,Second,1,50,0`,
+    ].join('\n');
+    const { body: { batch } } = await stage('INVOICE', csv).expect(201);
+    await validate(batch.id).expect(200);
+    const results = await Promise.all([commit(batch.id).expect(200), commit(batch.id).expect(200)]);
+    expect(results.map(r => r.body.committed).sort()).toEqual([0, 2]);
+    const rows = await prisma.importRow.findMany({ where: { batchId: batch.id } });
+    expect(rows.every(row => row.status === 'COMMITTED' && row.targetId === rows[0].targetId)).toBe(true);
+    expect(await prisma.journalEntry.count({ where: { orgId: owner.orgId, sourceDocId: rows[0].targetId! } })).toBe(1);
   });
 
   it('requires revalidation of an older batch with a partially valid invoice', async () => {

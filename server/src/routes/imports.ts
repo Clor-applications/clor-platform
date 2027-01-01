@@ -461,24 +461,29 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
     }
   }
 
-  await prisma.$transaction(
-    pending.map((r) =>
+  const errorRows = errors.size;
+  const validRows = pending.length - errorRows;
+
+  // If posting finished while the file was checked, roll back the stale
+  // validation instead of overwriting the posted totals.
+  const [saved] = await prisma.$transaction([
+    prisma.importBatch.update({
+      where: { id: batch.id, updatedAt: batch.updatedAt },
+      data: { status: pending.length < batch.rows.length ? 'PARTIAL' : 'VALIDATED', validRows, errorRows },
+    }),
+    ...pending.map((r) =>
       prisma.importRow.updateMany({
         where: { id: r.id, status: { not: 'COMMITTED' } },
         data: errors.has(r.id)
           ? { status: 'ERROR', error: errors.get(r.id)?.join('; ') }
           : { status: 'VALID', error: null },
       })
-    )
-  );
-
-  const errorRows = errors.size;
-  const validRows = pending.length - errorRows;
-
-  const saved = await prisma.importBatch.update({
-    where: { id: batch.id },
-    data: { status: pending.length < batch.rows.length ? 'PARTIAL' : 'VALIDATED', validRows, errorRows },
+    ),
+  ]).catch(error => {
+    if (error?.code === 'P2025') return [];
+    throw error;
   });
+  if (!saved) return res.status(409).json({ error: 'This import changed during validation. Refresh the batch.' });
 
   res.json({
     batch: saved,
@@ -550,6 +555,7 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
   const warehouseByName = new Map(warehouses.map((warehouse) => [String(warehouse.name).trim().toLowerCase(), warehouse.id]));
 
   let committed = 0;
+  let committedGroups = 0;
   const failures: Array<{ group: string; error: string }> = [];
   const postedJournals: Array<{ serial: string; number: string; entryId: string }> = [];
 
@@ -787,6 +793,7 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
       }, { timeout: 20_000 });
       if (journal) postedJournals.push(journal);
       committed += ids.length;
+      committedGroups++;
     } catch (e: any) {
       const message = batch.docType === 'INVOICE' && e?.code === 'P2002'
         ? 'This invoice number already exists in this company'
@@ -812,12 +819,30 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
     });
   });
 
-  res.json({ batch: saved, committed, failures, postedJournals });
+  res.json({ batch: saved, committed, committedGroups, failures, postedJournals });
 });
 
 // ---------------------------------------------------------------------------
 // Read
 // ---------------------------------------------------------------------------
+
+// Older releases marked mixed or wholly rejected batches as complete.
+// Read the actual totals without rewriting historical imports or relying on
+// the detail endpoint's first 1,000 rows.
+async function displayBatches<T extends { id: string; status: string; totalRows: number; committedRows: number; errorRows: number }>(batches: T[]) {
+  const legacy = batches.filter(b => b.status === 'COMMITTED' && (b.committedRows !== b.totalRows || b.errorRows > 0));
+  if (!legacy.length) return batches;
+  const totals = await prisma.importRow.groupBy({
+    by: ['batchId', 'status'], where: { batchId: { in: legacy.map(b => b.id) } }, _count: { _all: true },
+  });
+  return batches.map(batch => {
+    if (!legacy.includes(batch)) return batch;
+    const count = (status: string) => totals.find(row => row.batchId === batch.id && row.status === status)?._count._all ?? 0;
+    const committedRows = count('COMMITTED');
+    const status = committedRows === batch.totalRows ? 'COMMITTED' : committedRows ? 'PARTIAL' : 'FAILED';
+    return { ...batch, status, committedRows, validRows: count('VALID'), errorRows: count('ERROR') };
+  });
+}
 
 importsRouter.get('/orgs/:orgId/imports', VIEW, async (req, res) => {
   if (!orgOk(req, res)) return;
@@ -828,7 +853,7 @@ importsRouter.get('/orgs/:orgId/imports', VIEW, async (req, res) => {
     orderBy: { createdAt: 'desc' },
     take: Math.min(100, Number(req.query.limit || 25)),
   });
-  res.json({ imports: rows });
+  res.json({ imports: await displayBatches(rows) });
 });
 
 importsRouter.get('/orgs/:orgId/imports/:batchId', VIEW, async (req, res) => {
@@ -841,8 +866,9 @@ importsRouter.get('/orgs/:orgId/imports/:batchId', VIEW, async (req, res) => {
   });
   if (!batch) return res.status(404).json({ error: 'Import not found' });
 
+  const [summary] = await displayBatches([batch]);
   res.json({
-    batch: { ...batch, rows: undefined },
+    batch: { ...summary, rows: undefined },
     rows: batch.rows.map((r) => ({
       rowNumber: r.rowNumber,
       status: r.status,
