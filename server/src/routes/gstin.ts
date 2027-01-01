@@ -1,3 +1,6 @@
+import { requireTenantContext } from '../middleware/tenantContext.js';
+import { gstMode, lookupTaxpayer } from '../services/gstProvider.js';
+import rateLimit from 'express-rate-limit';
 import { Router } from 'express';
 
 import { requireAuth } from '../middleware/auth.js';
@@ -109,7 +112,16 @@ const cached = (gstin: string) => {
 
 export const gstinRouter = Router();
 
-gstinRouter.get('/gstin/:gstin', requireAuth, async (req, res) => {
+const lookupLimit = rateLimit({
+  windowMs: 60000, max: 30, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: req => req.auth!.userId,
+  message: { error: 'Please wait before looking up more GSTINs.' },
+});
+gstinRouter.get('/gstin/:gstin', requireAuth, (req, res, next) => {
+  // Signup has no company yet. Only use the paid connector after resolving membership.
+  if (gstMode(String(req.headers['x-org-id'] || ''))) return requireTenantContext(req, res, next);
+  next();
+}, lookupLimit, async (req, res) => {
   const gstin = String(req.params.gstin || '').trim().toUpperCase();
 
   if (!isValidGstinFormat(gstin)) {
@@ -127,11 +139,14 @@ gstinRouter.get('/gstin/:gstin', requireAuth, async (req, res) => {
     stateCode,
   };
 
-  const fromCache = cached(gstin);
+  const orgId = req.tenant?.orgId || '';
+  const mode = gstMode(orgId);
+  const cacheKey = mode ? [orgId, mode, gstin].join(':') : gstin;
+  const fromCache = cached(cacheKey);
   if (fromCache) return res.json(fromCache);
 
   const url = String(process.env.GSTIN_LOOKUP_URL || '').trim();
-  if (!url) {
+  if (!mode && !url) {
     return res.json({
       ...derived,
       source: 'derived',
@@ -145,21 +160,20 @@ gstinRouter.get('/gstin/:gstin', requireAuth, async (req, res) => {
   if (key) headers[String(process.env.GSTIN_LOOKUP_KEY_HEADER || 'Authorization')] = key;
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    const upstream = await fetch(endpoint, { headers, signal: controller.signal });
-    clearTimeout(timer);
-
-    if (!upstream.ok) {
-      return res.status(502).json({
-        ...derived,
-        source: 'derived',
-        error: `The GST lookup service answered ${upstream.status}.`,
-      });
+    let raw;
+    if (mode) {
+      raw = await lookupTaxpayer(orgId, gstin);
+    } else {
+      const upstream = await fetch(endpoint, { headers, signal: AbortSignal.timeout(12000), redirect: 'error' });
+      if (!upstream.ok) return res.status(502).json({ ...derived, source: 'derived', error: `The GST lookup service answered ${upstream.status}.` });
+      raw = await upstream.json();
     }
-
-    const raw = await upstream.json();
+    const row = raw?.data ?? raw?.result ?? raw;
+    if ((row?.gstin && row.gstin !== gstin) || raw?.error || String(raw?.status_cd) === '0') {
+      return res.status(502).json({ ...derived, source: 'derived', error: 'The GST service did not return a matching taxpayer.' });
+    }
     const mapped = mapProviderResponse(raw);
+    if (!mapped.legalName && !mapped.tradeName) return res.status(502).json({ ...derived, source: 'derived', error: 'No taxpayer details were returned.' });
     const body = {
       ...derived,
       ...mapped,
@@ -170,14 +184,14 @@ gstinRouter.get('/gstin/:gstin', requireAuth, async (req, res) => {
        * by them.
        */
       state: derived.state || mapped.state,
-      source: 'portal',
+      source: 'portal', ...(mode ? { mode } : {}),
     };
     /* Bounded like the geocode cache: entries only expire when read, so without a cap it grew with every GSTIN ever looked up. */
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-    cache.set(gstin, { at: Date.now(), body });
+    cache.set(cacheKey, { at: Date.now(), body });
     return res.json(body);
   } catch (err: any) {
-    const aborted = String(err?.name || '') === 'AbortError';
+    const aborted = String(err?.name || '') === 'AbortError' || err?.name === 'TimeoutError';
     return res.status(502).json({
       ...derived,
       source: 'derived',

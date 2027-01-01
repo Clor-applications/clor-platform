@@ -1,9 +1,12 @@
+import rateLimit from 'express-rate-limit';
+import { gstMode, GstError, readGstReturn } from '../services/gstProvider.js';
+import { isValidGstinChecksum } from '../utils/gstin.js';
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 
 import { PermissionAction } from '../constants/enums.js';
 import { authorize } from '../middleware/rbac.js';
-import { KIND_WORD, RETURN_KINDS, ReturnError, checkPeriod, filingProof, recordFiling, returnRegister, setFrequency, withdrawFiling, type ReturnKind } from '../services/compliance/gstReturns.js';
+import { KIND_WORD, RETURN_KINDS, ReturnError, registrationFor, checkPeriod, filingProof, recordFiling, returnRegister, setFrequency, withdrawFiling, type ReturnKind } from '../services/compliance/gstReturns.js';
 
 /**
  * Compliance → GST returns. Each return is guarded by its own report's rights
@@ -47,6 +50,34 @@ const filing = z.object({
 
 export function gstReturnRoutes(router: Router) {
   const base = '/orgs/:orgId/compliance/gst';
+
+  const portal = z.object({
+    kind: z.enum(['GSTR1', 'GSTR2B', 'GSTR3B']), period: month,
+    gstin: gstin.refine(isValidGstinChecksum, 'Check the GSTIN.'),
+    username: z.string().trim().min(1).max(100),
+  }).strict();
+  const limit = rateLimit({
+    windowMs: 60000, max: 5, legacyHeaders: false, standardHeaders: true,
+    keyGenerator: req => req.tenant!.orgId + ':' + req.auth!.userId,
+    message: { error: 'Wait one minute before requesting another GST code.' },
+  });
+  for (const action of ['otp', 'read'] as const) {
+    router.post(`${base}/portal/${action}`, limit, wrap(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      const input = parse(action === 'otp' ? portal : portal.extend({ otp: z.string().regex(/^\d{6}$/) }), req.body);
+      const resource = input.kind === 'GSTR2B' ? 'GST Reports' : KIND_WORD[input.kind];
+      if (await authorize(req, 'REPORTS', PermissionAction.EXPORT, resource)) return no(res, 'download this GST report');
+      await registrationFor(req, input.gstin);
+      const { orgId } = req.tenant!;
+      if (!gstMode(orgId)) return res.status(503).json({ error: 'GST access is not configured for this company.' });
+      try {
+        res.json(await readGstReturn(orgId, input));
+      } catch (err) {
+        if (err instanceof GstError) return res.status(502).json({ error: err.message });
+        throw err;
+      }
+    }));
+  }
 
   router.get(`${base}/returns`, wrap(async (req, res) => {
     const kinds = await allowed(req, PermissionAction.VIEW);

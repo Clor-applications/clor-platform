@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { generateKeyPairSync, privateDecrypt, constants as cryptoConstants } from 'node:crypto';
 import { buildApp } from '../app.js';
@@ -624,4 +624,66 @@ describe('NIC direct provider', () => {
     expect(result.ok).toBe(false);
     expect(String(result.error)).toContain('public key');
   });
+});
+
+it('does not treat a gateway refusal as a successful test or reuse secrets on another host', async () => {
+  const c = await makeOwner();
+  const save = (data: object) => request(app).put(`/api/orgs/${c.orgId}/einvoice/settings`).set(auth(c)).send(data).expect(200);
+  await save({ baseUrl: 'https://example.test', password: 'demo', clientSecret: 'test-only' });
+  const { testIrpConnection } = await import('../services/einvoice.js');
+  for (const status of [301, 401, 403, 404, 429, 500]) {
+    expect((await testIrpConnection(c.orgId, async () => ({ status, json: async () => ({}), text: async () => '' }))).ok).toBe(false);
+  }
+  expect((await testIrpConnection(c.orgId, async () => ({ status: 200, json: async () => ({ Status: 0 }), text: async () => '' }))).ok).toBe(false);
+  const next = await save({ provider: 'QUICKO', baseUrl: 'https://other.test', autoRegister: true });
+  expect(next.body.settings).toMatchObject({ baseUrl: 'https://test-api.sandbox.co.in', autoRegister: false, hasPassword: false, hasClientSecret: false });
+});
+
+it('tests Quicko sign-in, then registers the stored sale and generates its e-way bill only once', async () => {
+  await setFeature('einvoice', true);
+  const c = owner;
+  const root = '/api/orgs/' + c.orgId;
+  const seller = '29ABCDE1234F1ZW';
+  const buyer = await eInvoiceable(c);
+  const created = await request(app).post(root + '/invoices').set(auth(c)).send({
+    date: '2026-08-02', customerId: buyer.customerId, customerName: buyer.customerName, customerGstin: buyer.customerGstin,
+    placeOfSupplyState: buyer.placeOfSupplyState, subtotal: 1000, cgstTotal: 90, sgstTotal: 90,
+    gstTotal: 180, total: 1180, status: 'Unpaid',
+    items: [{ itemId: buyer.lineItemId, description: 'Widget', quantity: 1, rate: 1000, gstRate: 18 }],
+  }).expect(201);
+  const invoice = root + '/invoices/' + created.body.invoice.id;
+  const irn = 'b'.repeat(64);
+  const transport = vi.fn(async (url: string, init: RequestInit) => {
+    expect(url.startsWith('https://test-api.sandbox.co.in/')).toBe(true);
+    let data;
+    if (url.endsWith('/invoice')) {
+      expect(JSON.parse(String(init.body)).SellerDtls.Gstin).toBe(seller);
+      data = { Status: 1, Data: { Irn: irn, AckNo: 1234, AckDt: '2026-08-02 11:00:00', SignedQRCode: 'qa-signed' } };
+    } else if (url.endsWith('/e-way-bill')) {
+      expect(JSON.parse(String(init.body))).toMatchObject({ Irn: irn, VehNo: 'KA01AB1234' });
+      data = { Status: 1, Data: { EwbNo: 123456789123, EwbDt: '2026-08-02 12:00:00' } };
+    } else {
+      expect(url.endsWith('/authenticate')).toBe(true);
+      data = { Status: 1, access_token: 'qa-token' };
+    }
+    return { status: 200, json: async () => ({ code: 200, data }) };
+  });
+  try {
+    vi.stubEnv('BOOKS_GST_ORGS', c.orgId);
+    vi.stubEnv('BOOKS_GST_MODE', 'SANDBOX');
+    vi.stubEnv('BOOKS_GST_KEY', 'key_test_qa');
+    vi.stubEnv('BOOKS_GST_SECRET', 'test-only');
+    vi.stubGlobal('fetch', transport);
+    const settings = await request(app).put(root + '/einvoice/settings').set(auth(c))
+      .send({ provider: 'QUICKO', mode: 'SANDBOX', gstin: seller, username: 'sample', password: 'demo' }).expect(200);
+    expect(settings.body.settings.verifiedAt).toBeNull();
+    await request(app).post(root + '/einvoice/test').set(auth(c)).send({}).expect(200);
+    const registered = await request(app).post(invoice + '/einvoice').set(auth(c)).send({}).expect(200);
+    expect(registered.body.irn).toBe(irn);
+    const bill = await request(app).post(invoice + '/ewaybill').set(auth(c)).send({ vehicleNo: 'KA01AB1234', distance: 25, transMode: '1' }).expect(200);
+    expect(bill.body.ewbNo).toBe('123456789123');
+    await request(app).post(invoice + '/einvoice').set(auth(c)).send({}).expect(409);
+    await request(app).post(invoice + '/ewaybill').set(auth(c)).send({}).expect(409);
+    expect(transport).toHaveBeenCalledTimes(8);
+  } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
 });

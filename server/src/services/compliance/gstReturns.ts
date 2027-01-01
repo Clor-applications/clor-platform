@@ -107,7 +107,7 @@ async function registrationsFor(req: Request) {
   return { mine: all.filter((_, i) => open[i]), hidden: open.filter((x) => !x).length };
 }
 
-async function registrationFor(req: Request, gstin: string) {
+export async function registrationFor(req: Request, gstin: string) {
   const r = (await registrationsFor(req)).mine.find((x) => x.gstin === gstin);
   if (!r) throw new ReturnError(404, 'That GSTIN is not one of this company’s, or you cannot open all its branches.', 'NO_GSTIN');
   return r;

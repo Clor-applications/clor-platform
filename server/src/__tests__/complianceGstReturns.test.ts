@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 /**
@@ -201,5 +201,44 @@ describe('reminders', () => {
     await post(c, '/compliance/gst/filings', body({ period: month, filedOn: `${month}-28` })).expect(201);
     await runGstReturnDues(day(12));
     expect((await mine()).filter((n) => /GSTR-1/.test(n.title))).toHaveLength(2);
+  });
+});
+
+describe('GST portal access', () => {
+  const data = { gstin: GSTIN, username: 'qa', period: PERIOD, kind: 'GSTR2B' };
+  const path = '/compliance/gst/portal/';
+  it('checks permission and company ownership before sending a code', async () => {
+    const c = await owner();
+    const viewer = await colleague(c, ['REPORTS::GST Reports::VIEW']);
+    await post(viewer, path + 'otp', data).expect(403);
+    await post(c, path + 'otp', { ...data, gstin: '29AABCU9603R1ZJ' }).expect(404);
+    await post(c, path + 'read', data).expect(400);
+    await post(c, path + 'otp', data).expect(503);
+  });
+  it('allows an owner to reconcile a matching statement without returning credentials', async () => {
+    const c = await owner();
+    const reply = (value: any) => ({ status: 200, json: async () => ({ code: 200, data: value }) });
+    const appAuth = reply({ access_token: 'app-token' });
+    const statement = { gstin: GSTIN, rtnprd: PERIOD.slice(5) + PERIOD.slice(0,4), docdata: { b2b: [] } };
+    const transport = vi.fn().mockResolvedValueOnce(appAuth).mockResolvedValueOnce(reply({ status_cd: '1' }))
+      .mockResolvedValueOnce(appAuth).mockResolvedValueOnce(reply({ status_cd: '1', access_token: 'taxpayer-token' }))
+      .mockResolvedValueOnce(reply({ status_cd: '1', data: { data: statement } }));
+    try {
+      vi.stubEnv('BOOKS_GST_ORGS', c.orgId);
+      vi.stubEnv('BOOKS_GST_MODE', 'SANDBOX');
+      vi.stubEnv('BOOKS_GST_KEY', 'key_test_example');
+      vi.stubEnv('BOOKS_GST_SECRET', 'test-only');
+      vi.stubGlobal('fetch', transport);
+      await post(c, path + 'otp', data).expect(200);
+      const result = await post(c, path + 'read', { ...data, otp: '123456' }).expect(200);
+      expect(result.body.statement).toEqual(statement);
+      expect(JSON.stringify(result.body)).not.toContain('token');
+      expect(result.headers['cache-control']).toContain('no-store');
+      transport.mockResolvedValueOnce(appAuth).mockResolvedValueOnce(reply({ data: { gstin: GSTIN, lgnm: 'Sample business' } }));
+      const taxpayer = await request(app).get('/api/gstin/' + GSTIN).set(at(c)).expect(200);
+      expect(taxpayer.body).toMatchObject({ source: 'portal', mode: 'SANDBOX', legalName: 'Sample business' });
+      const other = await request(app).get('/api/gstin/' + GSTIN).set(at(boss)).expect(200);
+      expect(other.body.source).toBe('derived');
+    } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
 });

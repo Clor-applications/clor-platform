@@ -64,7 +64,7 @@ einvoiceRouter.get('/orgs/:orgId/einvoice/settings', SETTINGS_VIEW, async (req, 
 
 const settingsSchema = z.object({
   mode: z.enum(['SANDBOX', 'PRODUCTION']).optional(),
-  provider: z.enum(['GSP', 'NIC']).optional(),
+  provider: z.enum(['GSP', 'NIC', 'QUICKO']).optional(),
   publicKeyPem: z.string().max(10000).optional().nullable(),
   baseUrl: z.string().max(500).optional().nullable(),
   gstin: z.string().max(15).optional().nullable(),
@@ -101,11 +101,14 @@ einvoiceRouter.put('/orgs/:orgId/einvoice/settings', SETTINGS_EDIT, async (req, 
 
 einvoiceRouter.post('/orgs/:orgId/einvoice/test', SETTINGS_EDIT, async (req, res) => {
   if (!orgOk(req, res)) return;
+  const before = await getEInvoiceSetting(req.tenant!.orgId);
+  if (!before) return res.status(400).json({ error: 'Save the gateway first.' });
   const result = await testIrpConnection(req.tenant!.orgId);
-  await prisma.eInvoiceSetting.updateMany({
-    where: { orgId: req.tenant!.orgId },
-    data: result.ok ? { verifiedAt: new Date(), lastError: null } : { lastError: result.error || 'Unreachable' },
+  const saved = await prisma.eInvoiceSetting.updateMany({
+    where: { orgId: req.tenant!.orgId, updatedAt: before.updatedAt },
+    data: result.ok ? { verifiedAt: new Date(), lastError: null } : { verifiedAt: null, lastError: result.error || 'Unreachable' },
   });
+  if (!saved.count) return res.status(409).json({ error: 'Gateway settings changed. Test again.' });
   res.status(result.ok ? 200 : 400).json(result);
 });
 
