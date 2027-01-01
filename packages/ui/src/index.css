@@ -8380,6 +8380,8 @@ select[aria-label="Report period"] { width: 8rem; min-width: 8rem; }
 .ui-page-btn.is-current { background: rgb(var(--brand)); color: rgb(var(--on-brand)); }
 .ui-page-btn:focus-visible { outline: 2px solid rgb(var(--ring)); outline-offset: 1px; }
 .ui-menu { display: flex; flex-direction: column; padding: 0.25rem; }
+/* A quick selection can close a Radix menu before its opening animation finishes. */
+.ui-menu[data-state='closed'] { display: none; }
 .ui-menu-item { text-align: left; font-size: 0.875rem; padding: 0.5rem 0.75rem; color: rgb(var(--fg)); background: transparent; border: 0; cursor: pointer; }
 .ui-menu-item:hover:not(:disabled), .ui-menu-item:focus-visible { background: rgb(var(--surface-sunken)); outline: none; }
 .ui-menu-item.is-danger { color: rgb(var(--neg)); }
