@@ -1248,8 +1248,8 @@ export async function profitAndLoss(opts: {
  * assets equal liabilities, equity and that result exactly when debits equal
  * credits.
  */
-export async function balanceSheet(opts: { accountId: string; orgId: string; branchId?: string; asOf?: string }) {
-  const tb = await trialBalance({ accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, toDate: opts.asOf });
+export async function balanceSheet(opts: { accountId: string; orgId: string; branchId?: string; branchIds?: string[]; asOf?: string }) {
+  const tb = await trialBalance({ accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, branchIds: opts.branchIds, toDate: opts.asOf });
   const rows = tb.rows.map(statementRow);
   const assets = rows.filter((r) => r.accountType === 'ASSET');
   const liabilities = rows.filter((r) => r.accountType === 'LIABILITY');
@@ -1304,7 +1304,7 @@ export type ChainProblem = {
 const CHAIN_PAGE = 500;
 const CHAIN_REPORT_LIMIT = 100;
 
-export async function verifyHashChain(opts: { accountId: string; orgId: string; branchId?: string }) {
+export async function verifyHashChain(opts: { accountId: string; orgId: string; branchId?: string; branchIds?: string[] }) {
   type Seen = { entryId: string; entryNo: string; prevHash: string | null };
   const byBranch = new Map<string, Map<string, Seen>>();
   const problems: ChainProblem[] = [];
@@ -1320,7 +1320,7 @@ export async function verifyHashChain(opts: { accountId: string; orgId: string; 
       where: {
         accountId: opts.accountId,
         orgId: opts.orgId,
-        ...(opts.branchId ? { branchId: opts.branchId } : {}),
+        ...(opts.branchIds ? { branchId: { in: opts.branchIds } } : opts.branchId ? { branchId: opts.branchId } : {}),
         status: { in: ['POSTED', 'REVERSED'] },
       },
       orderBy: { id: 'asc' },

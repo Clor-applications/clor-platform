@@ -314,10 +314,13 @@ describe('recurring invoice source and dates', () => {
 
 describe('document shortcuts select their source', () => {
   it('shows no accepted quotation for a draft-only company and prefills an accepted quotation', () => {
-    const source = { ...db.estimates[0], customerId: 5, items: [{ itemId: 11, description: 'Steel', quantity: 3, rate: 250, gstRate: 18 }] };
+    const source = { ...db.estimates[0], dueDate: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10), customerId: 5, items: [{ itemId: 11, description: 'Steel', quantity: 3, rate: 250, gstRate: 18 }] };
     const make = (estimates) => <SalesOrders db={{ ...db, salesOrders: [], estimates }} setDb={noop} currentCompany={COMPANY} />;
     const { rerender } = render(make([{ ...source, status: 'Draft' }]));
     fireEvent.click(screen.getByRole('button', { name: /Start from a quotation/ }));
+    expect(screen.getByText('No accepted quotations with line items are available.')).toBeInTheDocument();
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    rerender(make([{ ...source, status: 'Accepted', dueDate: yesterday }]));
     expect(screen.getByText('No accepted quotations with line items are available.')).toBeInTheDocument();
     rerender(make([{ ...source, status: 'Accepted' }]));
     fireEvent.change(screen.getByRole('combobox', { name: 'Accepted quotation' }), { target: { value: String(source.id) } });
