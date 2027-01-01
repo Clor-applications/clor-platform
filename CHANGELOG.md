@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-e132dd2 - 2027-01-02
+
+API revision `aws:e132dd2`. Previous release `rel-5848436` (roll back there).
+
+- #838 Honor client-specific Books statement permissions for accountants
+
 ## rel-713592a - 2027-01-01
 
 API revision `aws:713592a`. Previous release `rel-bc2ca13` (roll back there).
