@@ -36,3 +36,13 @@ echo 'Refused missing client certificate.'
 test "$(probe --key "$dir/client/key.pem" --cert "$dir/client/cert.pem" -d '{"task":"intro","prompt":"unauthorized"}')" = 400
 echo 'refused extra input'
 node --import tsx src/scripts/checkOpsWording.ts --central
+
+if [ "${1:-}" = --journey ]; then
+  # Pin a local owner and let the test harness allocate a disposable database.
+  # Never use caller-specified test DB names or a configured remote database.
+  for var in TEST_DATABASE_URL TEST_PAYROLL_DATABASE_URL TEST_PEOPLE_DATABASE_URL TEST_PLATFORM_DATABASE_URL; do
+    export "$var="
+  done
+  export PGADMIN_URL="postgresql://$(id -un)@127.0.0.1:5432/postgres"
+  CLOR_OPS_MODEL_JOURNEY=1 ./node_modules/.bin/vitest run src/__tests__/opsModelJourney.test.ts
+fi

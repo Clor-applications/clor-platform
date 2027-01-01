@@ -6,11 +6,12 @@ import { opsEnquiries } from './api';
 import { Err, errorWords, Loading, when } from './kit';
 import { SupportDraft } from './SupportDraft';
 import { DemoAgenda, DemoBooking } from './ManagerMeetings';
-import { Campaign, Results } from './ManagerMarketing';
+import { MarketingStudio } from './MarketingStudio';
+import { Campaign, Results, WeeklyCampaign } from './ManagerMarketing';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
 const names = { whatsapp: 'WhatsApp messages', enquiries: 'Customer enquiries', book: 'Schedule a demo', agenda: 'Demo schedule',
-  results: 'Marketing results', campaign: 'Campaign draft' };
+  studio: 'Digital marketing team', weekly: 'Weekly campaign', results: 'Marketing results', campaign: 'Campaign draft' };
 
 function EnquiryList({ plan, change, inbox, go, disabled }) {
   const [page, setPage] = useState(0);
@@ -73,6 +74,8 @@ export function ManagerWork({ plan, change, inbox, go, disabled, running, setRun
       <button type="button" className={quiet} disabled={running} onClick={() => change(null)}>Clear task</button>
     </header>
     {plan.work === 'whatsapp' ? <WhatsAppDesk /> :
+      plan.work === 'studio' ? <MarketingStudio {...props} revision={revision} setRunning={setRunning} /> :
+      plan.work === 'weekly' ? <WeeklyCampaign {...props} /> :
       plan.work === 'campaign' ? <Campaign {...props} /> :
       plan.work === 'results' ? <Results {...props} /> :
       plan.work === 'agenda' ? <DemoAgenda {...props} /> :

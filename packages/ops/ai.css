@@ -234,3 +234,22 @@
 
 .ai-customer-history { padding: 12px 14px; border-radius: 10px; background: var(--ai-soft); }
 .ai-customer-history li + li { border-top: var(--ai-line); }
+
+.ai-studio {
+  display: grid;
+  grid-template-columns: minmax(180px, 28%) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.ai-studio-list, .ai-studio-detail { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ai-studio-list { gap: 4px; }
+.ai-studio-list button { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 10px; }
+.ai-studio-list button:hover { background: var(--ai-soft); }
+.ai-studio-list button[aria-pressed="true"] { box-shadow: inset 3px 0 var(--ai-accent); }
+.ai-studio-list span { font-size: 12px; color: var(--ai-muted); }
+.ai-studio-detail textarea { min-height: 225px; resize: vertical; line-height: 1.6; width: 100%; }
+.ai-social-preview { max-width: min(100%, 340px); height: auto; border-radius: 10px; }
+@container ai (max-width: 660px) {
+  .ai-studio { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ai-studio-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

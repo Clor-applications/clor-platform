@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUp, CalendarPlus, Megaphone, MessagesSquare, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
+import { CalendarDays, ArrowUp, CalendarPlus, Megaphone, MessagesSquare, CalendarClock, ChartNoAxesCombined, ListChecks, Mail, ScanEye } from 'lucide-react';
 import { businessRequest } from './businessRequest';
 import { ManagerWork } from './ManagerWork';
 import { Reference } from './Knowledge';
@@ -15,6 +15,7 @@ const examples = [
   [ListChecks, 'Priorities', 'What needs my attention?'],
   [MessagesSquare, 'Customer queries', 'Review customer queries'],
   [CalendarPlus, 'Book demo', 'Schedule a demo'],
+  [CalendarDays, 'Marketing team', 'Open the digital marketing team'],
   [Megaphone, 'Plan campaign', 'Plan a marketing campaign'],
   [CalendarClock, 'Trials & renewals', 'Check trials and renewals'],
   [Mail, 'Sales follow-up', 'Prepare a sales follow-up'],
@@ -142,6 +143,13 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
     {!brief.work && inbox.data.team.followUpsDue > 0 && <button className="ops-link" type="button" onClick={() => go('agents')}>
       Follow-ups due · {inbox.data.team.followUpsDue}
     </button>}
+    {!plan && !thinking && inbox.data.team.marketing && <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={quiet} disabled={busy || Boolean(query.trim())}
+        onClick={() => setPlan({ work: 'weekly', channel: 'LinkedIn', monday: inbox.data.team.marketing.monday })}>
+        Review this week’s campaign
+      </button>
+      <span className="ws-item-sub">CLOR {inbox.data.team.marketing.product} · LinkedIn, email and WhatsApp</span>
+    </div>}
     <form className="ai-question" onSubmit={e => { e.preventDefault(); ask(query); }}>
       <input aria-label="Ask your AI manager" autoComplete="off" maxLength={300} disabled={busy}
         className="ui-input ai-query" placeholder="Ask a question or assign work"
@@ -149,7 +157,7 @@ export function TeamManager({ inbox, assignments, steps, go, locked, command }) 
       <button className={primary} type="submit" disabled={!query.trim() || busy} aria-label="Ask manager"><ArrowUp size={18} aria-hidden="true" /></button>
     </form>
     {thinking && <p role="status">Checking your question…</p>}
-    {plan?.work && <ManagerWork key={JSON.stringify([plan.work, plan.kind, plan.row?.id, plan.day, plan.days, plan.product, plan.city, plan.channel, plan.audience])}
+    {plan?.work && <ManagerWork key={JSON.stringify([plan.work, plan.kind, plan.row?.id, plan.day, plan.days, plan.product, plan.city, plan.channel, plan.audience, plan.monday])}
       plan={plan} change={setPlan} inbox={inbox} go={go} disabled={busy || Boolean(query.trim())}
       running={running} setRunning={setRunning} revision={assignments.switchRevision} />}
     {!thinking && !plan?.work && !plan?.agent && !rows.length && <div className="ai-prompts">
