@@ -35,6 +35,7 @@ export { default as Usage } from './screens/Usage';
 export { default as Members } from './screens/Members';
 export { default as AccountActivity } from './screens/AccountActivity';
 export { default as Companies } from './screens/Companies';
+export { default as CaWorkspace } from './screens/CaWorkspace';
 export { default as CompanySetups } from './screens/CompanySetups';
 export { default as NotificationSettings } from './screens/NotificationSettings';
 export { default as Automations } from './screens/Automations';

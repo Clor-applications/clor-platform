@@ -20,3 +20,5 @@ export const cancelClientStart = (id) => apiFetch(`/accounts/client-starts/${enc
 export const previewClientStart = (token) => apiFetch('/company-starts/preview', { method: 'POST', body: { token }, skipAuth: true });
 export const acceptClientStartNew = (token, fullName, password) => apiFetch('/company-starts/accept', { method: 'POST', body: { token, fullName, password }, skipAuth: true });
 export const acceptClientStartSignedIn = (token) => apiFetch('/company-starts/accept-signed-in', { method: 'POST', body: { token }, skipAuth: true });
+
+export const getFirmDirectory = () => apiFetch('/account/ca-workspace');

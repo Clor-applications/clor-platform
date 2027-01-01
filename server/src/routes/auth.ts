@@ -462,7 +462,7 @@ authRouter.get('/me', requireLiveAuth, async (req: Request, res: Response) => {
     },
   });
   if (!user) return res.status(401).json({ error: SIGNED_OUT_TEXT });
-  const ownAccount = await platformPrisma.account.findUnique({ where: { id: user.accountId }, select: { code: true } });
+  const ownAccount = await platformPrisma.account.findUnique({ where: { id: user.accountId }, select: { code: true, isCaFirm: true } });
 
   /* Same rule as login: every company this person can open. */
   const everyMembership = await platformPrisma.userOrgMembership.findMany({
@@ -601,7 +601,12 @@ authRouter.get('/me', requireLiveAuth, async (req: Request, res: Response) => {
     platformPrisma.account.findMany({ where: { id: { in: accountIds } }, select: { id: true, name: true, code: true } })
   );
   const accounts = await Promise.all(
-    accountRows.map(async (a) => ({ id: a.id, name: a.name, code: a.code || null, home: a.id === user.accountId, role: await accountRoleOf(a.id, user.id) }))
+    accountRows.map(async (a) => {
+      const role = await accountRoleOf(a.id, user.id);
+      const home = a.id === user.accountId;
+      const firmAdmin = home && !req.auth?.ssoOrgId && ownAccount?.isCaFirm && role && ACCOUNT_ADMINS.includes(role);
+      return { id: a.id, name: a.name, code: a.code || null, home, role, ...(firmAdmin ? { isCaFirm: true } : {}) };
+    })
   );
   accounts.sort((x, y) => Number(y.home) - Number(x.home) || String(x.name).localeCompare(String(y.name)));
 
@@ -679,6 +684,7 @@ authRouter.post('/signup', signupLimiter, async (req: Request, res: Response) =>
       email: z.string().email(),
       password: z.string().min(8),
       name: z.string().min(1),
+      accountType: z.enum(['COMPANY', 'CA_FIRM']).default('COMPANY'),
       /** The privacy notice and terms version shown on the sign-up form. */
       noticeVersion: z.string().trim().max(40).optional(),
     })
@@ -714,7 +720,7 @@ authRouter.post('/signup', signupLimiter, async (req: Request, res: Response) =>
      skip the trial by opening /signup (platform audit, 11 Nov 2026). */
   const offer = await trialOffer();
   const plan = { ...SIGNUP_APPS, status: 'trialing' as const, trialEndsAt: new Date(Date.now() + offer.trialDays * 86_400_000) };
-  const { user } = await createAccountWithOwner({ email, name: body.name, passwordHash, noticeVersion: body.noticeVersion, plan });
+  const { user } = await createAccountWithOwner({ email, name: body.name, isCaFirm: body.accountType === 'CA_FIRM', passwordHash, noticeVersion: body.noticeVersion, plan });
 
   const { session, refreshToken } = await createSession({
     accountId: user.accountId,

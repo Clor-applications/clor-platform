@@ -1091,8 +1091,11 @@ function ShellScreens() {
   /* `wholeCompany`: a screen of company-wide figures, which a team-only role (a Team Manager) is refused by the server; not offered to it. */
   const teamOnly = grants.key === tenantKey && Boolean(grants.teamOnly);
   /* `accountAdmin`: a page above any one company (Company setups), for owners and administrators of the person's own account. */
-  const homeAccountAdmin = ['OWNER', 'ADMIN'].includes((accounts || []).find((a) => a.home)?.role);
-  const allowed = withoutEmptyHubs((app?.nav || []).filter((item) => item.section || (holds(item.permission) && switchedOn(item) && !(item.wholeCompany && teamOnly) && !(item.accountAdmin && !homeAccountAdmin))), app?.modules);
+  const homeAccount = (accounts || []).find(a => a.home);
+  const homeAccountAdmin = ['OWNER', 'ADMIN'].includes(homeAccount?.role);
+  const firmAdmin = homeAccountAdmin && homeAccount.isCaFirm === true && homeAccount.id === tenant.accountId && !tenant.supportGrant;
+  const accountPageAllowed = item => (!item.accountAdmin || homeAccountAdmin) && (!item.firmOnly || firmAdmin);
+  const allowed = withoutEmptyHubs((app?.nav || []).filter((item) => item.section || (holds(item.permission) && switchedOn(item) && !(item.wholeCompany && teamOnly) && accountPageAllowed(item))), app?.modules);
   const nav = allowed.filter((item, i) => !item.section || (allowed[i + 1] && !allowed[i + 1].section));
   /* A screen the open app does not have is not a screen: the same company
      switch that changes the app leaves last app's screen key behind, and
@@ -1148,7 +1151,7 @@ function ShellScreens() {
   const screenDenied = Boolean(screenItem?.overviewOf && !nav.includes(screenItem)) || Boolean(screenItem?.permission && !holds(screenItem.permission) && (extraAccess || !app?.access));
   /* An app may draw its own navigation instead of handing the shell a list. */
   const Root = app?.Root || null;
-  const screenMissing = Boolean(!Root && app && openedWith && screenKey === openedWith && !app.screens?.[addressedScreen] && !chosenLanding?.moved);
+  const screenMissing = Boolean(screenItem?.firmOnly && !firmAdmin) || Boolean(!Root && app && openedWith && screenKey === openedWith && !app.screens?.[addressedScreen] && !chosenLanding?.moved);
   /* Or ask for the split sidebar: modules on a rail, the open module's screens beside it (splitNav.js). */
   const modules = resolveModules(app, nav);
   /* What the rail counts as waiting, in all, and the screen the first counted module opens: the bell says the same number. */

@@ -38,7 +38,7 @@ describe('the app a new company opens in (B2)', () => {
     expect(landingAfterSetup(['payroll'])).toBe('payroll');
   });
 
-  it('opens Admin Centre for multiple independent choices regardless of entry product', () => {
+  it('uses Admin Centre for an unspecified bundle without reviving stale tab preferences', () => {
     captureAppIntent('?app=payroll');
     expect(landingAfterSetup(['accounting', 'payroll'])).toBe('admin');
     expect(landingAfterSetup(['accounting', 'people'])).toBe('admin');
@@ -47,6 +47,20 @@ describe('the app a new company opens in (B2)', () => {
 
   it('is People for Attendance when People was picked too, since People includes it', () => {
     expect(landingAfterSetup(['attendance', 'people'], 'attendance')).toBe('people');
+  });
+
+  it.each([
+    ['books', ['people', 'accounting'], 'accounting'],
+    ['accounting', ['payroll', 'accounting'], 'accounting'],
+    ['people', ['accounting', 'people'], 'people'],
+    ['payroll', ['people', 'payroll'], 'payroll'],
+    ['attendance', ['payroll', 'attendance'], 'attendance'],
+    ['attendance', ['people', 'attendance', 'payroll'], 'people'],
+    ['books', ['payroll'], 'payroll'],
+    ['books', ['payroll', 'people'], 'admin'],
+    ['https://example.org', ['payroll', 'people'], 'admin'],
+  ])('honours %s only while selected in %j', (entry, picked, expected) => {
+    expect(landingAfterSetup(picked, entry)).toBe(expected);
   });
 
   it('is nothing for nothing known', () => {
