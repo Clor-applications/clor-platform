@@ -59,6 +59,16 @@ privacy_capable() {
   docker run --rm --network none --entrypoint /bin/sh "$1" -c 'test -f /app/prisma/people/migrations/20270106160000_optional_permissions/migration.sql'
 }
 
+privacy_check() {
+  local report="state/privacy-${1##*:}-$2.json"
+  mkdir -p state
+  # Keep the inventory and any database errors on the host, out of public CI.
+  (umask 077; docker run --rm --env-file api.env --env-file secrets.env -e "PRIVACY_CHECK=$2" "$1" > "$report.tmp" 2> "$report.err") \
+    || { echo "Privacy $2 check failed. Review $report.err on the host." >&2; return 1; }
+  mv "$report.tmp" "$report"
+  echo "Verified database pool budget and privacy inventory ($2)"
+}
+
 prepare_image() {
   # The cutover already loaded both before the pause. Keep network calls
   # to Parameter Store and the registry out of the maintenance window.
@@ -76,6 +86,7 @@ case "${1:-}" in
     docker pull --quiet "$IMAGE"
     privacy_capable "$IMAGE" || { echo "Missing privacy migration in candidate" >&2; exit 1; }
     docker compose config --quiet
+    privacy_check "$IMAGE" before
     # Compose sends SIGTERM to the API, which closes HTTP and releases job
     # leases. Never bring back a pre-consent worker after attempting migration.
     docker rm -f clor-api-next >/dev/null 2>&1 || true
@@ -87,6 +98,7 @@ case "${1:-}" in
     record privacy-cutover.json '{"required":true}'
     export CUTOVER_PREPARED="$IMAGE"
     ./clor-server.sh migrate "$IMAGE"
+    privacy_check "$IMAGE" after
     ./clor-server.sh stage "$IMAGE"
     ./clor-server.sh switch "$IMAGE"
     ;;
