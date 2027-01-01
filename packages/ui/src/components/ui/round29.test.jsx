@@ -16,14 +16,24 @@ import JoinLeaveBars from '../../timeOff/JoinLeaveBars';
 import ReportChart from '../../../../../apps/people/src/components/ReportChart';
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete document.documentElement.dataset.palette;
 });
 
 describe('round 29: several messages at once (toaststack A)', () => {
   it('stands three open, newest in front, outside Books', () => {
     render(<Toaster />);
+    expect(seen.props.position).toBe('bottom-right');
     expect(seen.props.visibleToasts).toBe(3);
     expect(seen.props.expand).toBe(true);
+  });
+
+  it('can place mobile notifications above bottom navigation', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { rerender } = render(<Toaster />);
+    expect(seen.props.position).toBe('top-center');
+    rerender(<Toaster position="top-left" />);
+    expect(seen.props.position).toBe('top-left');
   });
 
   it('leaves Books with its collapsed pile of five', () => {

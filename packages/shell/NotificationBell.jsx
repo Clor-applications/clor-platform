@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlarmClock, Bell, BellOff, Check, X } from '@ui/components/ui/lineIcons';
 
 import { Popover } from '@base-ui/react/popover';
@@ -37,23 +37,52 @@ const ago = (iso) => {
  * plus the reader's own open tasks): the badge says it, so the bell, Home and
  * the Inbox never disagree. Unread notices stay the list underneath.
  */
-export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell, waiting = 0, onOpenWaiting }) {
-  /* `failed`: the last read did not arrive. The panel says so, with a retry, instead of "No notifications yet". */
-  const [state, setState] = useState({ key: '', unread: 0, items: [], failed: false });
+export default function NotificationBell(props) {
+  return <CompanyBell key={props.tenantKey} {...props} />;
+}
+
+// Derive each pending change from the last confirmed inbox. Removing a failed
+// change never restores a stale snapshot over another successful change.
+function applyChange(inbox, { type, id }) {
+  const all = type === 'all';
+  const unread = all ? 0 : Math.max(0, inbox.unread - Number(inbox.items.some((n) => n.id === id && !n.readAt)));
+  const items = type === 'snooze'
+    ? inbox.items.filter((n) => n.id !== id)
+    : inbox.items.map((n) => (!n.readAt && (all || n.id === id) ? { ...n, readAt: true } : n));
+  return { ...inbox, items, unread };
+}
+
+function CompanyBell({ tenantKey, onOpen, icon: Icon = Bell, waiting = 0, onOpenWaiting }) {
+  const [inbox, setInbox] = useState({ unread: 0, items: [], failed: false });
+  const [pending, setPending] = useState([]);
+  const { items, unread, failed } = pending.reduce(applyChange, inbox);
   const [open, setOpen] = useState(false);
   const [mutes, setMutes] = useState([]);
+  const sequence = useRef(0);
+  const inFlight = useRef(0);
+  const mounted = useRef(false);
 
-  const load = useCallback(() => {
-    if (!tenantKey) return;
-    getInbox(30)
-      .then((d) => setState({ key: tenantKey, unread: Number(d?.unread) || 0, items: Array.isArray(d?.notifications) ? d.notifications : [], failed: false }))
-      .catch(() => setState((s) => (s.key === tenantKey ? { ...s, failed: true } : { key: tenantKey, unread: 0, items: [], failed: true })));
+  const load = useCallback(async () => {
+    if (!tenantKey || inFlight.current) return;
+    const mine = ++sequence.current;
+    try {
+      const d = await getInbox(30);
+      if (mounted.current && mine === sequence.current) {
+        setInbox({ unread: Number(d?.unread) || 0, items: Array.isArray(d?.notifications) ? d.notifications : [], failed: false });
+      }
+    } catch {
+      if (mounted.current && mine === sequence.current) setInbox((s) => ({ ...s, failed: true }));
+    }
   }, [tenantKey]);
 
   useEffect(() => {
+    mounted.current = true;
     load();
     const i = setInterval(load, 60_000);
-    return () => clearInterval(i);
+    return () => {
+      mounted.current = false;
+      clearInterval(i);
+    };
   }, [load]);
   useEffect(() => {
     if (!open) return;
@@ -73,25 +102,36 @@ export default function NotificationBell({ tenantKey, onOpen, icon: Icon = Bell,
       })
       .catch(() => notify.error(muted ? 'Could not stop showing those. Try again.' : 'Could not show those again. Try again.'));
 
-  const items = state.key === tenantKey ? state.items : [];
-  const failed = state.key === tenantKey && state.failed;
-  const unread = state.key === tenantKey ? state.unread : 0;
   const waitingN = Number(waiting) || 0;
   /* The badge counts distinct unread notices (the server reads a stacked daily digest as one); what needs this person's action is the first line of the list. */
   const badge = unread;
   const badgeLabel = `${unread} unread`;
 
-  const openOne = async (n) => {
+  const update = async (change, save, failure) => {
+    sequence.current++;
+    inFlight.current++;
+    setPending((list) => [...list, change]);
+    try {
+      await save();
+      if (mounted.current) setInbox((current) => applyChange(current, change));
+    } catch {
+      if (mounted.current) notify.error(failure);
+    } finally {
+      inFlight.current--;
+      if (mounted.current) {
+        setPending((list) => list.filter((item) => item !== change));
+        if (!inFlight.current) load();
+      }
+    }
+  };
+
+  const openOne = (n) => {
     setOpen(false);
-    if (!n.readAt) markRead([n.id]).then(load).catch(() => undefined);
+    if (!n.readAt) update({ type: 'read', id: n.id }, () => markRead([n.id]), 'Could not mark this notification read. Try again.');
     if (n.link && onOpen) onOpen(n.link);
   };
-  const readAll = () => markAllRead().then(load).catch(() => notify.error('Could not mark them read. Try again.'));
-  const snooze = (n) => {
-    /* Gone from the list at once; the server keeps it until 9 AM tomorrow (India time). */
-    setState((s) => ({ ...s, items: s.items.filter((x) => x.id !== n.id), unread: n.readAt ? s.unread : Math.max(0, s.unread - 1) }));
-    snoozeNotice(n.id).then(load).catch(load);
-  };
+  const readAll = () => update({ type: 'all' }, markAllRead, 'Could not mark them read. Try again.');
+  const snooze = (n) => update({ type: 'snooze', id: n.id }, () => snoozeNotice(n.id), 'Could not set the reminder. Try again.');
 
   return (
     /* base-ui places the panel on screen, closes it on Escape or a click elsewhere and returns the keyboard to the bell. */

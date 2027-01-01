@@ -14,16 +14,19 @@ const COPY = {
   notFound: { Icon: SearchX, title: 'This is no longer here', body: 'It may have been removed, or the link is out of date.' },
   conflict: { Icon: RefreshCw, title: 'Someone else changed this', body: 'Reload to see their changes, then make yours again. Nothing was overwritten.' },
   tooMany: { Icon: Clock, title: 'Too many tries', body: 'Wait a minute, then try again.' },
-  failed: { Icon: AlertCircle, title: 'That didn’t work', body: '' },
+  failed: { Icon: AlertCircle, title: 'That didn’t work', body: 'Check the details and try again.' },
   slow: { Icon: Clock, title: 'Taking longer than usual', body: 'Still working on it. This can take a few more seconds.' },
 };
 
-export default function ErrorState({ kind, error = null, title, body, onRetry = null, retryLabel = null, onCancel = null, onBack = null, compact = false }) {
+export default function ErrorState({ kind, error = null, title, body, onRetry = null, retryLabel = null, onCancel = null, onBack = null, compact = false, page = false, children }) {
   const k = kind || errorKind(error) || 'failed';
   const c = COPY[k] || COPY.failed;
   const Icon = c.Icon;
-  const message = body ?? (k === 'failed' && error?.message ? error.message : c.body);
+  const message = body ?? c.body;
+  const Heading = page ? 'h1' : 'p';
   const ref = error?.requestId;
+  const showRef = typeof ref === 'string' && /^[A-Za-z0-9._:-]{1,80}$/.test(ref)
+    && (page || k === 'unavailable' || k === 'failed');
   return (
     <div className={`ui-error-state ${compact ? 'is-compact' : ''}`} role={k === 'slow' ? 'status' : 'alert'}>
       {!compact && ['unavailable', 'failed', 'offline', 'notFound'].includes(k) ? (
@@ -31,10 +34,14 @@ export default function ErrorState({ kind, error = null, title, body, onRetry = 
       ) : (
         <span className="ui-error-state-pic" aria-hidden="true"><Icon size={compact ? 20 : 32} className="ui-error-state-icon" /></span>
       )}
-      <p className="ui-error-state-title">{title || c.title}</p>
+      {page && Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 && (
+        <p className="ui-caption">Error {error.status}</p>
+      )}
+      <Heading className={page ? 'ui-t-page' : 'ui-error-state-title'}>{title || c.title}</Heading>
       {message ? <p className="ui-error-state-body">{message}</p> : null}
-      {ref && (k === 'unavailable' || k === 'failed') ? <p className="ui-caption">Reference: <span className="tabular-nums">{ref}</span></p> : null}
-      <div className="ui-error-state-actions">
+      {showRef && <p className="ui-caption max-w-full break-all">Request ID <code>{ref}</code></p>}
+      <div className="ui-error-state-actions flex-wrap justify-center">
+        {children}
         {onBack && k === 'notFound' ? <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack}>Go back</button> : null}
         {onCancel && k === 'slow' ? <button type="button" className="ui-btn ui-btn-secondary" onClick={onCancel}>Cancel</button> : null}
         {onRetry && !['forbidden', 'notFound', 'slow'].includes(k) ? <button type="button" className="ui-btn ui-btn-primary" onClick={onRetry}>{k === 'conflict' ? 'Reload' : retryLabel || defaultRetry()}</button> : null}

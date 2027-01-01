@@ -11,6 +11,8 @@ import { useStrongText } from '@ui/components/ui/useStrongText';
 import { useTheme } from '@ui/components/ui/useTheme';
 import { Menu as UiMenu, MenuGroup, MenuGroupLabel, MenuItem, MenuPanel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '@ui/components/ui/Menu';
 const ProfileScreen = React.lazy(() => import('@ui/profile/ProfileScreen').then(m => ({ default: m.ProfileScreen })));
+import PageRecovery from '@ui/components/ui/PageRecovery';
+import { usePageTransition } from '@ui/components/ui/usePageTransition';
 import Toaster from '@ui/components/ui/Toaster';
 import { getMyPermissions } from '@ui/api/permissions';
 import { PermissionProvider } from '@ui/permissions/PermissionContext';
@@ -459,6 +461,7 @@ function ShellScreens() {
   /* Closes on a click anywhere else, and on Escape. It did neither: the only
      way out of the app switcher was to click the app switcher again. */
   const [showMoreApps, setShowMoreApps] = useState(false);
+  const pageRef = usePageTransition(JSON.stringify([activeAppId, platformScreen, showMoreApps, screenKey]));
   /* A phone with no app menu in the bar (the Workspace, a screen outside any app) chooses its company here. */
   const [meOpen, setMeOpen] = useState(false);
 
@@ -1715,7 +1718,7 @@ function ShellScreens() {
           ) : null}
 
           {/* `flush`: the app's pages sit edge to edge on the white content column, as Accounting's do. */}
-          <main id="main-content" data-people-time={timePage && !platformScreen && !showMoreApps ? screen : undefined} tabIndex={-1} className={`flex-1 min-w-0 outline-none ${app?.flush ? `ui-content ${phone ? 'pb-24' : ''}` : phone ? 'p-4 pb-24' : 'p-6'}`}>
+          <main id="main-content" ref={pageRef} data-people-time={timePage && !platformScreen && !showMoreApps ? screen : undefined} tabIndex={-1} className={`flex-1 min-w-0 outline-none ${app?.flush ? `ui-content ${phone ? 'pb-24' : ''}` : phone ? 'p-4 pb-24' : 'p-6'}`}>
             <PrintFooter name={user?.fullName || user?.email || ''} />
             {/* Round 61 "tabtitle" A: the browser tab says the page first, then the app. "externallink" A: ↗ on links leaving CLOR. */}
             <TitleSync page={showMoreApps ? 'More apps' : platformScreen === 'help' ? 'Help centre' : platformScreen === 'profile' ? 'My profile' : screenItem?.label || ''} app={app?.name || ''} />
@@ -1752,8 +1755,8 @@ function ShellScreens() {
                 </div>
               </ScreenBoundary>
             ) : screenMissing ? (
-              <ScreenState
-                title="This page isn’t here"
+              <PageRecovery
+                error={{ status: 404 }}
                 text={`${app?.name || 'This app'} has no page at this address. It may have moved, or the link may be mistyped.`}
                 action={landing ? { label: `Go to ${app.name}`, run: () => goTo(landing) } : null}
               />
@@ -1766,13 +1769,14 @@ function ShellScreens() {
                 action={payrollNeedsRole ? null : { label: 'Open Payroll', run: () => goTo(landing) }}
               />
             ) : screenDenied ? (
-              <ScreenState
+              <PageRecovery error={{ status: 403 }}
                 title={`You can’t open ${screenItem?.label || 'this page'}`}
                 text={`It needs the “${permissionWords([].concat(screenItem.permission)[0])}” permission in ${tenant.name}, and none of your roles here gives it. An administrator of the company can give you a role that does.`}
                 action={landing && landing !== screen ? { label: app.id === 'payroll' && payrollNeedsRole ? 'About Payroll access' : `Go to ${app.name}`, run: () => goTo(landing) } : null}
               />
             ) : Screen ? (
-              <ScreenBoundary appName={app?.name} resetKey={`${app?.id}:${screen}:${tenant.id}`}>
+              <ScreenBoundary resetKey={`${app?.id}:${screen}:${tenant.id}`}
+                action={landing && landing !== screen ? { label: 'Return home', run: () => goTo(landing) } : null}>
                 {/* Same rule as an app that draws itself: a company change is a
                     remount, not a re-render with stale figures on screen. */}
                 {/* `openScreen(key)` lets a screen link to another of its app's screens (a "3 waiting" note opening the list). */}
