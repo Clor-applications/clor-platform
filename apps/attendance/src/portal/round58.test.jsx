@@ -131,6 +131,21 @@ describe('round 58: punching (outsidearea A, punchdone A)', () => {
     }
   });
 
+  it.each(['FIELD', 'SITE'])('allows another explicit reading after a rough %s punch', async (mode) => {
+    geo(13, 80);
+    navigator.geolocation.getCurrentPosition.mockImplementationOnce(ok => ok({ coords: { latitude: 13, longitude: 80, accuracy: 200 } }));
+    const onPunch = vi.fn().mockRejectedValueOnce({ body: { code: 'ROUGH_LOCATION' }, message: 'Try a precise location' });
+    render(<PhonePunch phone={{ allowed: true, mode, next: 'IN', sites: [site] }} onPunch={onPunch} />);
+    fireEvent.click(screen.getByRole('button', { name: /Share my location to punch/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Punch in now/ }));
+    const share = await screen.findByRole('button', { name: /Share my location to punch/ });
+    expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Punch in now/ })).toBeDisabled();
+    fireEvent.click(share);
+    expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(2);
+    expect(onPunch).toHaveBeenCalledTimes(1);
+  });
+
   it('outside the site: says how far and the allowed distance, with Try again and Punch with a reason', async () => {
     geo(13.0029, 80.0); /* about 320 m north */
     const onAskInstead = vi.fn();

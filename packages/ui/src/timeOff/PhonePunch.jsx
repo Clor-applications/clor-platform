@@ -171,6 +171,11 @@ export default function PhonePunch({ phone, punches = [], onPunch, onDone, priva
       onDone?.();
     } catch (err) {
       if (err?.name !== 'SignedOut' && !(err && err.constructor && err.constructor.name === 'SignedOut')) {
+        if (err?.code === 'ROUGH_LOCATION' || err?.body?.code === 'ROUGH_LOCATION') {
+          setPosition(null);
+          setAsked(false);
+          setRefusedOutside('');
+        }
         if (err?.code === 'OUTSIDE' || err?.body?.code === 'OUTSIDE') setRefusedOutside(String(err?.message || ''));
         else setMessage({ ok: false, text: errorWords(err, 'record the punch') });
       }
