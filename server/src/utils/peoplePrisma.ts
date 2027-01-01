@@ -1,3 +1,4 @@
+import { poolOptions } from './runtimeLimits.js';
 import { PrismaClient } from '../generated/people/index.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { tenantScoped } from './tenantScope.js';
@@ -18,6 +19,7 @@ import { withFileOffload } from './fileOffload.js';
  */
 /* Told which company the request is for (utils/tenantScope.ts). */
 const client = tenantScoped(new PrismaClient({
+  ...poolOptions(process.env.PEOPLE_DATABASE_URL),
   log: ['warn', 'error'],
 }));
 

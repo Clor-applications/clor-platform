@@ -152,17 +152,17 @@ export function check(shape: Shape) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (shape.params) {
       const p = parseEdge(shape.params, req.params);
-      if (!p.ok) return res.status(400).json({ error: p.error });
+      if (!p.ok) return res.status(400).json({ error: p.error, code: 'VALIDATION_ERROR' });
     }
     if (shape.query) {
       const p = parseEdge(shape.query, req.query);
-      if (!p.ok) return res.status(400).json({ error: p.error });
+      if (!p.ok) return res.status(400).json({ error: p.error, code: 'VALIDATION_ERROR' });
       req.query = p.data as any;
     }
     if (shape.body) {
       /* No body at all (a POST that only names a record) reads as an empty one. */
       const p = parseEdge(shape.body, req.body === undefined || req.body === null ? {} : req.body);
-      if (!p.ok) return res.status(400).json({ error: p.error });
+      if (!p.ok) return res.status(400).json({ error: p.error, code: 'VALIDATION_ERROR' });
       req.body = p.data;
     }
     next();

@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { createServer } from 'node:http';
+import { httpLimits } from './utils/runtimeLimits.js';
 import { buildApp } from './app.js';
 import { startRecurringScheduler } from './services/recurringScheduler.js';
 import { startRetentionPurge } from './services/retention.js';
@@ -61,7 +63,12 @@ reportProcessErrors();
 const app = buildApp();
 const port = Number(process.env.PORT || 4001);
 
-const server = app.listen(port, () => {
+// Bound header/body receipt separately from idle sockets. Active streams keep
+// their connection. Never claim a timed-out write was rolled back or replay it.
+const { idleTimeout, ...limits } = httpLimits();
+const server = createServer(limits, app);
+server.setTimeout(idleTimeout);
+server.listen(port, () => {
   // eslint-disable-next-line no-console
   console.log(`API listening on http://localhost:${port}`);
 });

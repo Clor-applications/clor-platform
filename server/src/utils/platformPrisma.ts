@@ -1,3 +1,4 @@
+import { poolOptions } from './runtimeLimits.js';
 import { PrismaClient } from '../generated/platform/index.js';
 import { tenantScoped } from './tenantScope.js';
 import { auditScope } from './auditScope.js';
@@ -27,6 +28,7 @@ import { auditScope } from './auditScope.js';
 /* Told which company the request is for (utils/tenantScope.ts). A change to who may do what is written in one
    transaction with its audit entry, which lives in this database (utils/auditScope.ts). */
 export const platformPrisma = tenantScoped(new PrismaClient({
+  ...poolOptions(process.env.PLATFORM_DATABASE_URL),
   log: ['warn', 'error'],
 }), { txHook: () => {
   const pending = auditScope.getStore();
