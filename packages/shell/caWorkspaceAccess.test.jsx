@@ -51,7 +51,7 @@ it.each([
   if (allowed) {
     expect(await screen.findByRole('heading', { name: 'Firm directory' })).toBeVisible();
   } else {
-    expect(await screen.findByText('This page isn’t here')).toBeVisible();
+    expect(await screen.findByText('Page not found')).toBeVisible();
     expect(screen.queryByText('Firm directory')).toBeNull();
     expect(screen.queryByText('CA Firm Workspace')).toBeNull();
   }
@@ -70,6 +70,6 @@ it('leaves the firm-only screen when opening a client', async () => {
   render(<Shell />);
   fireEvent.click(await screen.findByRole('button', { name: 'Open client' }));
   await waitFor(() => expect(screen.queryByText('Firm directory')).toBeNull());
-  expect(screen.queryByText('This page isn’t here')).toBeNull();
+  expect(screen.queryByText('Page not found')).toBeNull();
   expect(window.location.search).not.toContain('caWorkspace');
 });
