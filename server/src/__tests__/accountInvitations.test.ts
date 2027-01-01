@@ -71,6 +71,45 @@ describe('invitations', () => {
     expect(me.accounts[0]).toMatchObject({ id: o.accountId, role: 'MEMBER' });
   });
 
+  it('lets two different administrators review the same file but creates each branch and invitation once', async () => {
+    const o = await owner('two-editors');
+    const base = '/api/orgs/' + o.orgId;
+    const { roles } = (await request(app).get(base + '/roles').set(at(o)).expect(200)).body;
+    const adminId = roles.find((role: any) => role.roleType === 'ADMIN').id;
+    const roleId = roles.find((role: any) => role.name === 'HR User').id;
+    const email = mail('second-admin');
+    await invite(o, { email, accountRole: 'ADMIN', grants: [{ orgId: o.orgId, roleIds: [adminId] }] }).expect(201);
+    await accept(tokenFor(email)).expect(200);
+    const { token } = (await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body;
+    const userId = (jwt.decode(token) as { userId: string }).userId;
+    expect(userId).not.toBe(o.userId);
+    const staff = [o, { ...o, email, userId, token }];
+    const recipient = mail('shared-row');
+    for (const person of staff) {
+      for (const route of [base + '/branches', '/api/account/invitations']) {
+        const review = await request(app).post(route + '/import-review').set(at(person))
+          .send({ orgId: o.orgId, purpose: 'preview', count: 1, ...(route.includes('invitations') && { emails: [recipient] }) }).expect(200);
+        expect(review.body.actorUserId).toBe(person.userId);
+      }
+    }
+    const created = await Promise.all(staff.map((person, i) => request(app).post(base + '/branches').set(at(person)).send({
+      createOnly: true, reviewedBy: person.userId, branchCode: i ? 'West' : 'WEST',
+      branchName: 'West', branchType: 'SERVICE', addressLine1: '11 Main Road', state: 'Karnataka',
+    })));
+    expect(created.map(reply => reply.status).sort()).toEqual([201, 409]);
+    expect(created.find(reply => reply.status === 409)?.body.code).toBe('BRANCH_EXISTS');
+    const branchId = created.find(reply => reply.status === 201)!.body.branch.id;
+    const invitations = await Promise.all(staff.map(person => invite(person, {
+      createOnly: true, reviewedBy: person.userId, email: recipient, accountRole: 'MEMBER',
+      grants: [{ orgId: o.orgId, branchIds: [branchId], roleIds: [roleId] }],
+    })));
+    expect(invitations.map(reply => reply.status).sort()).toEqual([201, 409]);
+    expect(invitations.find(reply => reply.status === 409)?.body.code).toBe('INVITATION_EXISTS');
+    expect(sent.filter(m => m.to === recipient)).toHaveLength(1);
+    const info = (await preview(tokenFor(recipient)).expect(200)).body.access;
+    expect(info).toMatchObject([{ branches: ['West'], roles: ['HR User'], branchRoles: true, allBranches: false }]);
+  }, 60000);
+
   it('protects invitation links from spreadsheet replays and rechecks every import download', async () => {
     const o = await owner('import');
     const email = mail('one-file');

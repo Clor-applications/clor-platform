@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const csv = vi.hoisted(() => vi.fn());
+vi.mock('@ui/utils/csv', async original => ({ ...await original(), downloadCsv: csv }));
 const api = vi.hoisted(() => ({ accountPeople: vi.fn(), createInvitation: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 const companyApi = vi.hoisted(() => ({
@@ -55,6 +57,40 @@ beforeEach(() => {
 
 /* W-4: the account's people, their effective access, and separate acts. */
 describe('Workspace → Members', () => {
+  it.each(['new member', 'role change'])('refreshes a changed directory before exporting a %s', async change => {
+    csv.mockClear();
+    render(<Members tenant={{ id: 'c1' }} />);
+    await screen.findByText('Kavya');
+    const people = change === 'new member'
+      ? [...DIR.people, { ...DIR.people[2], userId: 'u4', name: 'Daya' }]
+      : DIR.people.map(m => m.userId !== 'u2' ? m : { ...m, accountRole: 'ADMIN' });
+    api.accountPeople.mockResolvedValue({ ...DIR, people, download: { orgId: 'c1', expiresAt: new Date(Date.now() + 60000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('members list changed');
+    expect(csv).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(csv).toHaveBeenCalledTimes(1));
+    expect(csv.mock.calls[0][0].rows).toHaveLength(people.length);
+    if (change === 'role change') expect(csv.mock.calls[0][0].rows[1].Access).toBe('Administrator');
+  });
+
+  it('drops a pending download after the search changes and exports the new selection only', async () => {
+    csv.mockClear();
+    render(<Members tenant={{ id: 'c1' }} />);
+    await screen.findByText('Kavya');
+    let finish;
+    const reply = { ...DIR, download: { orgId: 'c1', expiresAt: new Date(Date.now() + 60000) } };
+    api.accountPeople.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(reply);
+    const button = screen.getByRole('button', { name: 'Export' });
+    fireEvent.click(button);
+    fireEvent.change(screen.getByPlaceholderText('Search members'), { target: { value: 'Kavya' } });
+    await act(async () => finish(reply));
+    expect(csv).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(csv).toHaveBeenCalledTimes(1));
+    expect(csv.mock.calls[0][0].rows.map(row => row.Name)).toEqual(['Kavya']);
+  });
+
   it('stops a members download if account access changed while the list was open', async () => {
     render(<Members tenant={{ id: 'c1', name: 'Anand Traders' }} />);
     await screen.findByText('Kavya');

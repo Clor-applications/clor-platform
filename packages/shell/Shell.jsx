@@ -1266,10 +1266,14 @@ function ShellScreens() {
               const action = railAction({ single: m.single, phone, panelShown, opensHome: Boolean(app?.railOpensHome || m.opensHome), current });
               if (action === 'go') goTo(m.home);
               else if (action === 'goOpen') {
-                /* W-R3: the module's landing page and its panel together; the screen follows the rail. */
-                goTo(m.home);
-                if (tablet) setTabletPanel(true);
-                else setPanelClosed(false);
+                // Opening a screen closes the previous overlay. Show this module's
+                // choices only after navigation succeeds, including on tablets.
+                confirmLeave(askLeave).then(ok => {
+                  if (!ok) return;
+                  goToNow(m.home);
+                  if (tablet) setTabletPanel(true);
+                  else setPanelClosed(false);
+                });
               }
               else if (action === 'close') { if (tablet) setTabletPanel(false); else setPanelClosed(true); }
               else {
