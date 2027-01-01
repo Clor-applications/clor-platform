@@ -61,7 +61,7 @@ const ROUTES = {
 const answer = (status, body) => Promise.resolve({ ok: status < 400, status, json: async () => body });
 
 beforeEach(() => {
-  localStorage.setItem('clor.portal.token', 'test-token');
+  localStorage.setItem('clor.portal.session', 'test-device');
   localStorage.setItem('clor.portal.lang', 'hi');
   vi.stubGlobal('fetch', vi.fn((url) => {
     const path = String(url).replace(/^.*\/portal/, '').split('?')[0];

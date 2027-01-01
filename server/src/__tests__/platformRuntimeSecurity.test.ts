@@ -7,6 +7,8 @@ import { httpLimits, poolOptions } from '../utils/runtimeLimits.js';
 import { requestId } from '../utils/log.js';
 import { errorHandler, notFound } from '../middleware/errors.js';
 import { check } from '../middleware/validate.js';
+import jwt from 'jsonwebtoken';
+import { portalReply } from '../utils/portalCookie.js';
 import { setRefreshCookie } from '../utils/refreshCookie.js';
 
 afterEach(() => {
@@ -40,6 +42,10 @@ app.post('/check', check({ body: z.object({ name: z.string() }) }), (_req, res) 
 app.get('/duplicate', () => { throw Object.assign(new Error('private'), { name: 'PrismaClientKnownRequestError', code: 'P2002' }); });
 app.get('/public/invoice/:id', () => { throw Object.assign(new Error('private'), { code: 'RAW_DB_CODE' }); });
 app.get('/cookie', (_req, res) => { setRefreshCookie(res, 'new-cookie'); res.end(); });
+app.post('/employee-cookie', (req, res) => {
+  const token = jwt.sign({ sid: 'test-device' }, 'test-only', { expiresIn: '1h' });
+  res.json(portalReply(req, res, token, 'test-device'));
+});
 app.use(notFound);
 app.use(errorHandler);
 
@@ -73,4 +79,11 @@ it('omits sensitive path, query and exception values from development diagnostic
   const output = JSON.stringify(log.mock.calls);
   expect(output).toContain('/public/invoice/[token]');
   expect(output).not.toMatch(/secret-|private|RAW_DB_CODE/);
+});
+
+it('limits the production employee credential to HTTPS portal requests', async () => {
+  vi.stubEnv('NODE_ENV', 'production');
+  const response = await request(app).post('/employee-cookie').set('X-Portal-Session', 'start').expect(200);
+  expect(response.body).toEqual({ sessionId: 'test-device' });
+  expect(String(response.headers['set-cookie'])).toMatch(/^clor_portal=.*Path=\/api\/portal;.*HttpOnly; Secure; SameSite=Strict/);
 });

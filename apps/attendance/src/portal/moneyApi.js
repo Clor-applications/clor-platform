@@ -1,6 +1,6 @@
-import { API_BASE } from '@platform/http';
+import { portalFetch, rememberPortalSession } from './portalSession';
 
-import { SignedOut, portalToken, setPortalToken } from './portalApi';
+import { SignedOut } from './portalApi';
 
 /**
  * The employee app's money calls (server: routes/peopleMoneyPortal.ts): bills
@@ -8,12 +8,11 @@ import { SignedOut, portalToken, setPortalToken } from './portalApi';
  * same "signed out" handling as portalApi's own transport.
  */
 async function call(path, { method = 'GET', body } = {}) {
-  const token = portalToken();
   let res;
   try {
-    res = await fetch(`${API_BASE}/portal/people/money${path}`, {
+    res = await portalFetch(`/people/money${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -26,7 +25,7 @@ async function call(path, { method = 'GET', body } = {}) {
     data = null;
   }
   if (res.status === 401 && data?.code === 'PORTAL_SIGNIN') {
-    setPortalToken('');
+    rememberPortalSession(null);
     throw new SignedOut(data.error);
   }
   if (!res.ok) throw Object.assign(new Error(data?.error || `Request failed (${res.status})`), { code: data?.code, status: res.status });
@@ -51,8 +50,7 @@ export const answerMoney = (kind, rowId, note) => call(`/${kind}/${id(rowId)}/re
 
 /** A bill's own file, as a blob URL to show or open; the caller revokes it. */
 export async function billUrl(billId) {
-  const token = portalToken();
-  const res = await fetch(`${API_BASE}/portal/people/money/bills/${id(billId)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await portalFetch(`/people/money/bills/${id(billId)}`);
   if (!res.ok) throw new Error('Could not open the bill.');
   return URL.createObjectURL(await res.blob());
 }

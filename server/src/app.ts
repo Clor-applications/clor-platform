@@ -304,7 +304,7 @@ export function buildApp() {
       credentials: true,
       /* Browsers may reuse a preflight for 2 h (Chrome caps it there) instead of asking before every call. */
       maxAge: 7200,
-      allowedHeaders: ['Content-Type', 'Authorization', 'x-org-id', 'x-branch-id', 'x-warehouse-id', 'x-step-up', 'Idempotency-Key'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'x-org-id', 'x-branch-id', 'x-warehouse-id', 'x-step-up', 'x-portal-session', 'Idempotency-Key'],
       /* Content-Disposition: a file the server names (an export) keeps that name when the web app saves it. */
       exposedHeaders: ['X-Request-Id', 'Idempotency-Replayed', 'Content-Disposition'],
     })
@@ -483,6 +483,15 @@ export function buildApp() {
   /* The employee portal: its own sign-in (company + employee code), no CLOR
      user and no tenant headers — so, like the two above, before the routers
      that require both. */
+  // Cookie-mode requests always send a custom header. Reject disallowed
+  // origins server-side too, before any portal router can read or mutate data.
+  app.use('/api/portal', (req, res, next) => {
+    const origin = req.get('origin');
+    if (req.get('x-portal-session') && origin && res.getHeader('Access-Control-Allow-Origin') !== origin) {
+      return res.status(403).json({ error: 'This site cannot access the employee portal.', code: 'PORTAL_ORIGIN' });
+    }
+    next();
+  });
   /* People's own employee-facing routes first: the portal router answers every other /api/portal path itself. */
   app.use('/api/portal/people/referrals', peopleReferralsPortalRouter);
   app.use('/api/portal/people/money', peopleMoneyPortalRouter);
