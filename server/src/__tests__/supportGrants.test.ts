@@ -124,11 +124,12 @@ describe('a support grant', () => {
     const workspace = '/api/orgs/' + c.orgId + '/ai-workspace';
     await request(app).get(workspace).set(at(staff)).expect(404);
     await request(app).put(workspace).set(at(staff)).send({ enabled: true, dailyLimit: 20, ticketDailyLimit: null, revision: null }).expect(404);
-    const branch = await request(app).post(`/api/orgs/${c.orgId}/branches`).set(at(staff)).send({ name: `Fixed by support ${rnd()}`, state: 'Karnataka' });
-    /* Past the grant and the permission check: whatever the route says next is the route's own answer. */
-    expect(branch.status).not.toBe(403);
-    expect(branch.body.code).toBeUndefined();
+    const payload = { branchCode: `SG${rnd()}`, branchName: 'Fixed by support', addressLine1: '2 Layout', state: 'Karnataka' };
+    const branch = await request(app).post(`/api/orgs/${c.orgId}/branches`).set(at(staff)).send(payload).expect(201);
+    expect(branch.body.branch).toMatchObject({ orgId: c.orgId, ...payload });
     expect((await auditLines(c)).some((l) => l.action === 'CHANGED')).toBe(true);
+    await request(app).post(`/api/orgs/${c.orgId}/support-grants/${g.id}/end`).set(at(c)).send({}).expect(200);
+    await request(app).get(`/api/orgs/${c.orgId}/ledger/accounts`).set(at({ ...staff, branchId: branch.body.branch.id })).expect(403);
   }, 120_000);
 
   it('can be narrowed by the customer, never widened', async () => {

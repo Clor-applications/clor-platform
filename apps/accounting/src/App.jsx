@@ -1,3 +1,4 @@
+import { setAccessToken } from '@platform/accessToken';
 import { payrollForLocation } from '@ui/utils/bookJournals';
 import InventoryModule from './features/inventory/InventoryModule';
 import './books.css';
@@ -740,12 +741,7 @@ const AppShell = () => {
     } catch {
       // A failed call must not trap the user in a signed-in shell.
     }
-    try {
-      localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
-    } catch {
-      // ignore
-    }
+    setAccessToken('');
     setIsAuthenticated(false);
     // The shell owns sign-in; without this it keeps the signed-in frame.
     window.dispatchEvent(new CustomEvent('auth:session-expired'));

@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '@ui/utils/partyStanding';
 import { hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
 import { applyInvoiceLineProfitCentre, applyInvoiceProfitCentre } from './invoiceProfitCentre';
@@ -160,7 +161,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
        browser's copy, so the invoice read Cancelled here while the books on
        the server still carried the sale. */
     const backendInvoiceId = String(existingInvoiceRecord?.backendInvoiceId || '').trim();
-    const hasSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
+    const hasSession = Boolean(String(getAccessToken() || '').trim() && String(platformOrgId() || '').trim());
     if (hasSession && backendInvoiceId) {
       try {
         await updateInvoiceStatusApi(backendInvoiceId, { status: 'Cancelled' });
@@ -1165,7 +1166,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       }
     }
 
-    const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
+    const hasApiSession = Boolean(String(getAccessToken() || '').trim() && String(platformOrgId() || '').trim());
     const toApiPayload = (invoice) => ({
       branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
       warehouseId: String(invoice.warehouseId || '').trim(),

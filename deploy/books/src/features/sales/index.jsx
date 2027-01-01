@@ -1,3 +1,4 @@
+import { getAccessToken } from '../../api/accessToken';
 import { serverLines } from '../../utils/documentItems';
 import ColumnViews from '@ui/components/list/ColumnViews';
 import SourceDocumentPicker from '../../components/SourceDocumentPicker';
@@ -875,7 +876,7 @@ export const InvoicesList = ({
     if (!ok) return;
 
     const hasApiSession = Boolean(
-      String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim()
+      String(getAccessToken() || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim()
     );
     const backendInvoiceId = String(invoice?.backendInvoiceId || '').trim();
     if (hasApiSession && backendInvoiceId) {
@@ -904,7 +905,7 @@ export const InvoicesList = ({
 
   const deleteInvoiceCore = async (invoice) => {
     const run = async () => {
-      const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
+      const hasApiSession = Boolean(String(getAccessToken() || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
       const backendInvoiceId = String(invoice?.backendInvoiceId || '').trim();
       if (hasApiSession && backendInvoiceId) {
         try {
@@ -2752,7 +2753,7 @@ export const CreditNotesList = ({
 export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenInvoiceSettings = null, onDuplicateInvoice = null, screenTitle = '', screenSubtitle = '', onBack = null }) => {
   const [dimensionData, setDimensionData] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
@@ -3792,7 +3793,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       }
     }
 
-    const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
+    const hasApiSession = Boolean(String(getAccessToken() || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
     const toApiPayload = (invoice) => ({
       branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
       warehouseId: String(invoice.warehouseId || '').trim(),
@@ -5309,7 +5310,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, onClose, screenTitle = '', screenSubtitle = '', onBack = null }) => {
   const [estimateCentres, setEstimateCentres] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setEstimateCentres(Object.fromEntries(rows)); })
@@ -5939,7 +5940,7 @@ export const CREDIT_NOTE_REASONS = [
 export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoiceId, onClose, warehouses = [], branches = [], defaultWarehouseId = '', screenTitle = '', onBack = null }) => {
   const [returnCentres, setReturnCentres] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     listDimensions('PROFIT_CENTRE', selectedDimensionOrg(currentCompany)).then((data) => { if (live) setReturnCentres(data); })
       .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));

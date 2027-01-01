@@ -1,7 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
-import fs from 'node:fs';
-import path from 'node:path';
 import { reportError } from '../utils/log.js';
 import { safeUrl } from '../utils/safeUrl.js';
 import { noteApiError } from '../services/ops/apiErrors.js';
@@ -17,17 +15,20 @@ export const UNREADABLE = 'The request could not be read. Reload the page and tr
 export const ourFault = (requestId?: string | null) => (requestId ? `${OUR_FAULT} If it keeps happening, give CLOR support this reference: ${requestId}.` : OUR_FAULT);
 
 export function notFound(req: Request, res: Response) {
-  res.status(404).json({ error: NO_SUCH_PAGE });
+  res.status(404).json({ error: NO_SUCH_PAGE, code: 'NOT_FOUND' });
 }
 
 export function errorHandler(err: any, req: Request, res: Response, next: NextFunction) {
-  // Default
-  let status = Number(err?.status || 500);
+  if (res.headersSent) return next(err);
+  const supplied = Number(err?.status);
+  let status = Number.isInteger(supplied) && supplied >= 400 && supplied <= 599 ? supplied : 500;
+  let code = err?.expose && typeof err.code === 'string' ? err.code : status >= 500 ? 'SERVER_ERROR' : 'REQUEST_ERROR';
   let message = String(err?.message || OUR_FAULT);
 
   // Body parser / JSON parse errors
   if (err instanceof SyntaxError && String((err as any)?.type || '').includes('entity.parse.failed')) {
     status = 400;
+    code = 'INVALID_JSON';
     message = UNREADABLE;
   }
 
@@ -35,6 +36,7 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
   if (err instanceof ZodError) {
     status = 400;
     /* The schema's own words when it gave some; otherwise the answer named in words (middleware/validate.ts). */
+    code = 'VALIDATION_ERROR';
     message = issueWords(err.issues?.[0]);
   }
 
@@ -44,28 +46,14 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
   if (prismaName === 'PrismaClientKnownRequestError') {
     if (prismaCode === 'P2002') {
       status = 409;
+      code = 'ALREADY_EXISTS';
       message = ALREADY_THERE;
     }
   }
 
-  if (process.env.NODE_ENV !== 'production') {
-    // eslint-disable-next-line no-console
-    console.error('API error:', err && err.stack ? err.stack : err);
-
-    try {
-      const logDir = path.join(process.cwd(), 'logs');
-      fs.mkdirSync(logDir, { recursive: true });
-      const logFile = path.join(logDir, 'api-errors.log');
-      const line = [
-        `[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`,
-        `status=${status}`,
-        `message=${message}`,
-        `stack=${err && err.stack ? String(err.stack).replace(/\s+/g, ' ') : String(err)}`,
-      ].join(' | ');
-      fs.appendFileSync(logFile, line + '\n', 'utf8');
-    } catch {
-      // ignore logging failures
-    }
+  // Never persist raw request URLs, parser input, or database messages locally.
+  if (process.env.NODE_ENV === 'development') {
+    console.error('API error', { method: req.method, path: safeUrl(req.originalUrl).split('?')[0], status, code, requestId: (req as any).id });
   }
 
   /* Production used to log nothing here at all: a 500 left no trace. Now each one goes to Error Reporting with its request id. */
@@ -81,5 +69,5 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
   }
 
   /* The id lets whoever saw the error quote it, and support find it in the logs. */
-  res.status(status).json({ error: message, ...(err?.expose && err?.code ? { code: err.code } : {}), ...(status >= 500 && (req as any).id ? { requestId: (req as any).id } : {}) });
+  res.status(status).json({ error: message, code, ...(status >= 500 && (req as any).id ? { requestId: (req as any).id } : {}) });
 }

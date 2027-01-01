@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { apiFetch } from '@platform/http';
 import { orgId as platformOrgId, requireOrgId } from '@platform/context';
 
@@ -10,7 +11,7 @@ import { orgId as platformOrgId, requireOrgId } from '@platform/context';
 
 /** True when this session can reach the API at all — mirrors the invoice guard. */
 export const hasApiSession = () =>
-  Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
+  Boolean(String(getAccessToken() || '').trim() && String(platformOrgId() || '').trim());
 
 const PATHS = {
   bill: 'bills',

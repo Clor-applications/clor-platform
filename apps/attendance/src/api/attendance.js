@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { formatDateIn, todayIst } from '@ui/utils/dates';
 import { API_BASE, apiFetch } from '@platform/http';
 import { branchId, requireOrgId as orgId } from '@platform/context';
@@ -301,7 +302,7 @@ export const listPayrollExportLayouts = () => get('/payroll-export/layouts').the
  */
 export async function downloadPayrollExport(month, layout, format, { retried = false } = {}) {
   let token = '';
-  try { token = String(localStorage.getItem('token') || '').trim(); } catch { /* private window */ }
+  try { token = String(getAccessToken() || '').trim(); } catch { /* private window */ }
   const branch = branchId();
   const res = await fetch(`${API_BASE}${base()}/months/${encodeURIComponent(month)}/payroll-export${query({ layout, format })}`, {
     credentials: 'include',

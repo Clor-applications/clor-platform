@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { GST_STATE_BY_CODE, getCompanyGstProfile, getCompanyStateCode, getGstStateFromGstin, isCompanyGstEnabled } from '@ui/utils/gst';
@@ -653,10 +654,10 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     try {
       const activeOrg = String(platformOrgId() || '').trim();
       const orgId = String(currentCompany?.profile?.backendCompanyId || activeOrg || '').trim();
-      if (localStorage.getItem('token') && !orgId) {
+      if (getAccessToken() && !orgId) {
         throw new Error('Company details are still loading. Please try again.');
       }
-      if (orgId && localStorage.getItem('token')) {
+      if (orgId && getAccessToken()) {
         const targetContext = await apiFetch('/auth/me', {
           skipBranchHeader: true,
           skipWarehouseHeader: true,
@@ -811,7 +812,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     }));
 
     const backendCompanyId = resolveServerOrgId(currentCompany) || '';
-    const token = localStorage.getItem('token');
+    const token = getAccessToken();
     const orgId = String(platformOrgId() || '').trim();
 
     const authHeaders = useMemo(() => {

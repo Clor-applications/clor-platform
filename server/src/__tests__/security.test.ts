@@ -390,7 +390,7 @@ describe('signing in with OpenID Connect', () => {
       const back = new URL(bounced.headers.get('location') || '');
       const done = await request(app).get(`/api/auth/sso/callback?${back.searchParams.toString()}`).set('Cookie', cookie).expect(302);
       expect(done.headers.location).toMatch(/\/attendance\?sso=ok$/);
-      expect(String(done.headers['set-cookie'])).toMatch(/neev_rt=/);
+      expect(String(done.headers['set-cookie'])).toMatch(/clor_rt=/);
 
       const user = await platformPrisma.user.findFirst({ where: { email: `asha@${domain}` } });
       expect(user?.fullName).toBe('Asha Rao');

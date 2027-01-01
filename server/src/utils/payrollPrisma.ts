@@ -1,3 +1,4 @@
+import { poolOptions } from './runtimeLimits.js';
 import { PrismaClient } from '../generated/payroll/index.js';
 import { tenantScoped } from './tenantScope.js';
 
@@ -24,6 +25,7 @@ import { tenantScoped } from './tenantScope.js';
  */
 /* Told which company the request is for (utils/tenantScope.ts). */
 export const payrollPrisma = tenantScoped(new PrismaClient({
+  ...poolOptions(process.env.PAYROLL_DATABASE_URL),
   log: ['warn', 'error'],
 }));
 

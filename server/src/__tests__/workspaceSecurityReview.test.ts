@@ -74,7 +74,7 @@ const POLICY = {
   allowedEmailDomains: null as string | null,
 };
 const setPolicy = (o: Ctx, patch: Partial<typeof POLICY>) => request(app).put(`/api/orgs/${o.orgId}/security/policy`).set(at(o)).send({ ...POLICY, ...patch });
-const cookieOf = (res: request.Response) => ((res.headers['set-cookie'] as unknown as string[] | undefined) || []).find((c) => c.startsWith('neev_rt=')) || '';
+const cookieOf = (res: request.Response) => ((res.headers['set-cookie'] as unknown as string[] | undefined) || []).find((c) => c.startsWith('clor_rt=')) || '';
 const refreshWith = (res: request.Response) => request(app).post('/api/auth/refresh').set('Cookie', cookieOf(res).split(';')[0]);
 const maxAgeOf = (res: request.Response) => Number(/Max-Age=(\d+)/.exec(cookieOf(res))?.[1] || 0);
 

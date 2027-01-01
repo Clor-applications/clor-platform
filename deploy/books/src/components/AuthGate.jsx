@@ -1,3 +1,4 @@
+import { setAccessToken } from '../api/accessToken';
 import BooksLogo from './BooksLogo';
 import React, { useState, useEffect } from 'react';
 
@@ -162,7 +163,7 @@ const AuthGate = ({ onAuth }) => {
         setVerificationCode('');
       }
       if (res.ok && res.data?.token) {
-        localStorage.setItem('token', res.data.token);
+        setAccessToken(res.data.token);
         /*
          * Deliberately not stored. The server returns no refresh token any
          * more — it sets an HttpOnly cookie instead — and keeping a copy where
@@ -188,7 +189,7 @@ const AuthGate = ({ onAuth }) => {
           try {
             restoreBooksCompanyContext(await getMyAuthContext(), localStorage, companyCode);
           } catch (error) {
-            localStorage.removeItem('token');
+            setAccessToken('');
             setSecondStep(null);
             setVerificationCode('');
             throw error;
@@ -356,7 +357,7 @@ const AuthGate = ({ onAuth }) => {
           localStorage.setItem('branchId', String(res.data.branch.id));
         }
         setSuccess('Company created');
-        localStorage.setItem('token', signupToken);
+        setAccessToken(signupToken);
         setCompanyHandle(String(res.data.company?.slug || ''));
         /*
          * Modules are asked here rather than after the first sign-in, because

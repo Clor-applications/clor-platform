@@ -717,6 +717,11 @@
       "reason": "Employee self-service: reads their own schedule; portal token (authenticate) + anyAppLive (A-11); org and employee from the token."
     },
     {
+      "method": "POST",
+      "path": "/api/portal/session-cookie",
+      "reason": "An authenticated employee exchanges their existing signed device credential for an HttpOnly cookie without extending its lifetime."
+    },
+    {
       "method": "GET",
       "path": "/api/portal/sessions",
       "reason": "The employee's own signed-in devices, nothing else (A-33)."

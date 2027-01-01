@@ -10,6 +10,7 @@ export const NOT_SHOWN = new Set([
   'XXXX XXXX {}', /* a masked number */
   'Bearer {}',
   'Content-Disposition',
+  'AbortError',
   'NotAllowedError',
   'SignedOut',
   'PageDown',

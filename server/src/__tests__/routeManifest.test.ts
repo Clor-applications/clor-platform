@@ -61,6 +61,7 @@ describe('route manifest (A-49)', () => {
     expect(find('GET', '/api/auth/sso/callback').principal).toBe('public');
     expect(find('POST', '/api/portal/login').principal).toBe('public');
     expect(find('GET', '/api/portal/me').principal).toBe('employee-token');
+    expect(find('POST', '/api/portal/session-cookie').principal).toBe('employee-token');
     /* Registered before the router's own authenticate(): public, by position. */
     expect(find('GET', '/v1/openapi.json').principal).toBe('public');
     expect(find('POST', '/api/billing/accounts/:accountId/subscription').principal).toBe('platform-operator');

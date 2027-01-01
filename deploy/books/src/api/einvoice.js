@@ -1,3 +1,4 @@
+import { getAccessToken } from './accessToken';
 import { apiFetch } from './http';
 
 const requireOrgId = () => {
@@ -7,7 +8,7 @@ const requireOrgId = () => {
 };
 
 export const hasEInvoiceApiSession = () =>
-  Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
+  Boolean(String(getAccessToken() || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
 
 export async function getEInvoiceSettingsApi() {
   const data = await apiFetch(`/orgs/${requireOrgId()}/einvoice/settings`);

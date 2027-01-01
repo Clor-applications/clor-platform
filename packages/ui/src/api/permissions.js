@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { apiFetch } from '@platform/http';
 import { branchId, requireOrgId as orgId } from '@platform/context';
 import { shareWhile } from '../utils/shareWhile';
@@ -14,7 +15,7 @@ const askMyPermissions = () =>
  * `getMyPermissionsAgain`, which never joins an earlier question.
  */
 export const getMyPermissions = () =>
-  shareWhile(`permissions|${orgId()}|${branchId() || ''}|${localStorage.getItem('token') || ''}`, askMyPermissions);
+  shareWhile(`permissions|${orgId()}|${branchId() || ''}|${getAccessToken() || ''}`, askMyPermissions);
 export const getMyPermissionsAgain = () => askMyPermissions();
 
 export const getRolePermissions = (roleId) =>

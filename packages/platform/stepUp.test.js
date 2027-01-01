@@ -1,3 +1,4 @@
+import { setAccessToken } from './accessToken';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /*
@@ -11,7 +12,7 @@ const reply = (status, body) => ({ ok: status < 400, status, headers: new Header
 
 beforeEach(() => {
   calls.length = 0;
-  localStorage.setItem('token', 'access-token');
+  setAccessToken('access-token');
   window.prompt = vi.fn(() => '123456');
 });
 

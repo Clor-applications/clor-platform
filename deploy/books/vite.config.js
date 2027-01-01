@@ -34,7 +34,7 @@ export default defineConfig({
   },
   server: {
     // The logos and sign-in artwork live outside the standalone app.
-    fs: { allow: ['.', '../../docs/brand', '../../public/auth'] },
+    fs: { allow: ['.', '../../docs/brand', '../../public/auth', '../../packages/platform/accessToken.js'] },
     // Quick tunnels get a fresh random hostname each time they start, so the
     // host cannot be listed literally. Vite rejects unknown Host headers by
     // default (CVE-2025-31486), which shows up as a bare 403 from the tunnel.

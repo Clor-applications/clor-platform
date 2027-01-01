@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { API_BASE, apiFetch } from '@platform/http';
 import { requireOrgId as orgId, selectedBranchId } from '@platform/context';
 
@@ -27,7 +28,7 @@ export const commitImport = (batchId) =>
  * not JSON, and the auth headers still have to travel with it.
  */
 export async function downloadTemplate(docType) {
-  const token = String(localStorage.getItem('token') || '');
+  const token = String(getAccessToken() || '');
   const res = await fetch(`${API_BASE}${base()}/imports/template/${encodeURIComponent(docType)}`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),

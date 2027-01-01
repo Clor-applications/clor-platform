@@ -33,13 +33,11 @@ const env = {
   /* The API has an address of its own, as on live: links to pages it draws must name it. */
   API_PUBLIC_URL: `http://127.0.0.1:${apiPort}`,
   CORS_ORIGIN: baseURL,
-  /* Six people sign in at the start of every run, from one address. */
+  /* All staff and employee test browsers sign in from one address. */
   DISABLE_RATE_LIMIT: 'true',
   BCRYPT_ROUNDS: '4',
   /* The world's owners and admins have no authenticator app; production keeps this on for new companies (services/policy.ts). */
   NEW_COMPANY_ADMIN_TWO_FACTOR: 'off',
-  /* Sign-ins saved once at the start stay good for the whole run, so parallel tests never race to refresh one session. */
-  JWT_EXPIRES_IN: '12h',
   PRISMA_HIDE_UPDATE_MESSAGE: '1',
   RECURRING_SCHEDULER: 'off',
   /* The sample company opens with its account and logins only: filling it with data can take over a minute. */

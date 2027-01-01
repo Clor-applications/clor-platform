@@ -360,7 +360,7 @@ sends an e-mail when:
 | `clor-db-busy` | the database's processor is above 85% for 15 minutes |
 | `clor-db-disk-low` | the database has under 3 GB of disk left |
 | `clor-db-memory-low` | the database has under 100 MB of memory free for 15 minutes |
-| `clor-db-connections-high` | more than 80 connections are open (micro allows about 110) |
+| `clor-db-connections-high` | more than 80 connections are open (above the planned 78) |
 
 About $1 a month. Make it, or change it, with:
 
@@ -392,4 +392,19 @@ outside checks and their policies.
 - Bigger database: change `DbInstanceClass`
   with the same `cloudformation deploy` command plus
   `--parameter-overrides DbInstanceClass=db.t4g.medium`. A few minutes of
-  downtime. Raise the `DB_POOL_*` numbers in `api.env` with it.
+  downtime. Recheck demand and the pool budget before raising any limits.
+
+## Connection budget
+
+The AWS API uses 8 Accounting, 8 Platform, 10 People and 4 Payroll connections
+per process. The pool wait limit is 10 seconds. Two full processes during a
+replacement, the eight-connection preview, four Console connections and six
+for migrations and operations require 78 usable slots. Scheduled jobs share
+the API pools. Recalculate before increasing process count or pool sizes.
+
+With `DB_POOL_PROCESS_BUDGET` set, API startup checks all four effective URLs,
+the server's actual connection limit minus reserved slots, and the application
+role's connection limit. A smaller preview still checks room for the full
+candidate. Check the `database_pool_budget` log before switching traffic.
+If the check fails, retain the current release and review the database capacity
+and pool limits. Never infer a slot count from nominal instance RAM.

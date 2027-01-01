@@ -1,3 +1,4 @@
+import { setAccessToken } from '../../api/accessToken';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,7 +51,7 @@ describe('sales invoice draft lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    localStorage.setItem('token', 'test-session');
+    setAccessToken('test-session');
     localStorage.setItem('activeOrgId', 'org-1');
   });
 
