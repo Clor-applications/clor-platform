@@ -1,3 +1,4 @@
+import { getAccessToken } from '../../api/accessToken';
 import { serverLines } from '../../utils/documentItems';
 import { isPostedPartyDocument } from '../../utils/partyStanding';
 import DocumentApprovals, { ApprovalOptions, isApprovalFilter, submittedForApproval } from '../approvals/DocumentApprovals';
@@ -97,7 +98,7 @@ import { useFeatures } from '../../permissions/useFeatures';
 export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenBillSettings = null, screenTitle = '', onBack = null }) => {
   const [dimensionData, setDimensionData] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
@@ -1930,7 +1931,7 @@ export const PurchaseOrderForm = ({
 }) => {
   const [orderCentres, setOrderCentres] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setOrderCentres(Object.fromEntries(rows)); })
@@ -3306,7 +3307,7 @@ export const DebitNoteForm = ({
 }) => {
   const [returnCentres, setReturnCentres] = useState({});
   useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
+    if (!getAccessToken() || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
     listDimensions('COST_CENTRE', selectedDimensionOrg(currentCompany)).then((data) => { if (live) setReturnCentres(data); })
       .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));

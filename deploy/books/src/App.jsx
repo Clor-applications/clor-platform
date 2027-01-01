@@ -27,7 +27,8 @@ import StockAdjustments from './features/inventory/StockAdjustments';
 import { notify, confirmDialog } from './components/ui/notify';
 import { blockIfClosed } from './utils/bookClose';
 import { getMyPeriodLocks } from './api/periodLock';
-import { apiFetch } from './api/http';
+import { getAccessToken, setAccessToken, hasSessionHint } from './api/accessToken';
+import { API_BASE, apiFetch } from './api/http';
 import { attachDraftsForNewRecords } from './components/pendingAttachments';
 import BranchField from './components/BranchField';
 import { listCustomers, listVendors, listOrgMasters, createOrgMaster, updateOrgMaster } from './api/masters';
@@ -9031,10 +9032,10 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     try {
       const orgId = String(currentCompany?.profile?.backendCompanyId || '').trim();
       const activeOrg = String(localStorage.getItem('activeOrgId') || '').trim();
-      if (localStorage.getItem('token') && !orgId) {
+      if (getAccessToken() && !orgId) {
         throw new Error('Company details are still loading. Please try again.');
       }
-      if (orgId && localStorage.getItem('token')) {
+      if (orgId && getAccessToken()) {
         const targetContext = await apiFetch('/auth/me', {
           skipBranchHeader: true,
           skipWarehouseHeader: true,
@@ -9189,7 +9190,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     }));
 
     const backendCompanyId = resolveServerOrgId(currentCompany) || '';
-    const token = localStorage.getItem('token');
+    const token = getAccessToken();
     const orgId = String(localStorage.getItem('activeOrgId') || '').trim();
 
     const authHeaders = useMemo(() => {
@@ -11649,7 +11650,7 @@ const AppShell = () => {
   const branchesFeatureEnabled = isEnabled('branches');
   const warehousesFeatureEnabled = isEnabled('warehouses');
   const { density, set: setDensity } = useDensity();
-  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(localStorage.getItem('token')));
+  const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(getAccessToken()));
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
   const [accountIdTab, setAccountIdTab] = useState('user');
@@ -11693,7 +11694,7 @@ const AppShell = () => {
    * the height is a constant too: one calc, no polling, no feedback loop.
    */
   const getDbStorageKey = () => {
-    const token = String(localStorage.getItem('token') || '').trim();
+    const token = String(getAccessToken() || '').trim();
     const authed = Boolean(token);
     const accountId = authed ? (String(localStorage.getItem('accountId') || 'unknown').trim() || 'unknown') : 'guest';
     const orgId = authed
@@ -11729,7 +11730,7 @@ const AppShell = () => {
    */
   const loadDbFromStorage = useCallback(() => {
     const storageKey = getDbStorageKey();
-    const token = String(localStorage.getItem('token') || '').trim();
+    const token = String(getAccessToken() || '').trim();
     const authed = Boolean(token);
 
     let raw = null;
@@ -11910,7 +11911,7 @@ const AppShell = () => {
        * the server clear it — a sign-out that cannot reach the credential is
        * not a sign-out.
        */
-      await fetch('/api/auth/logout', {
+      await fetch(`${API_BASE}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -11918,12 +11919,7 @@ const AppShell = () => {
     } catch {
       // A failed call must not trap the user in a signed-in shell.
     }
-    try {
-      localStorage.removeItem('token');
-      localStorage.removeItem('refreshToken');
-    } catch {
-      // ignore
-    }
+    setAccessToken('');
     setIsAuthenticated(false);
   };
 
@@ -15300,7 +15296,7 @@ const AppShell = () => {
         onAuth={(payload) => {
           const token = typeof payload === 'string' ? payload : payload?.token;
           if (!token) return;
-          localStorage.setItem('token', token);
+          setAccessToken(token);
 
           const onboarding = typeof payload === 'object' ? payload?.onboarding : null;
           setOnboardingRequested(Boolean(onboarding?.orgId));
@@ -16109,7 +16105,7 @@ const App = () => {
 
 const AuthedApp = () => {
   const [sessionKey, setSessionKey] = useState(() => {
-    const token = String(localStorage.getItem('token') || '').trim();
+    const token = String(getAccessToken() || '').trim();
     const org = String(localStorage.getItem('activeOrgId') || '').trim();
     const branch = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
     const warehouse = String(localStorage.getItem('activeWarehouseId') || '').trim();
@@ -16117,7 +16113,7 @@ const AuthedApp = () => {
   });
 
   const [restoreError, setRestoreError] = useState('');
-  const [restoringCompany, setRestoringCompany] = useState(() => sessionKey.startsWith('auth:')
+  const [restoringCompany, setRestoringCompany] = useState(() => hasSessionHint()
     || Boolean(booksCompanyCode(window.location.pathname))
     || /\/signin\/?$/.test(window.location.pathname));
 
@@ -16134,13 +16130,13 @@ const AuthedApp = () => {
           context = await getMyAuthContext(target);
           if (context.activeOrgId !== target) throw new Error('Could not open the selected company.');
         }
-        if (cancelled || !localStorage.getItem('token')) return;
+        if (cancelled || !getAccessToken()) return;
         if (context.user?.accountId) localStorage.setItem('accountId', context.user.accountId);
         if (context.user?.email) localStorage.setItem('userEmail', context.user.email);
         const { org, branch, warehouse } = restoreBooksCompanyContext(context, localStorage, code, requestedOrgId);
         setSessionKey(`auth:${org}:${branch}:${warehouse}`);
       } catch (error) {
-        if (!cancelled && (booksCompanyCode(window.location.pathname) || new URLSearchParams(window.location.search).has('booksCompany')) && localStorage.getItem('token')) setRestoreError(error.message);
+        if (!cancelled && (booksCompanyCode(window.location.pathname) || new URLSearchParams(window.location.search).has('booksCompany')) && getAccessToken()) setRestoreError(error.message);
       } finally {
         if (!cancelled) setRestoringCompany(false);
       }
@@ -16150,10 +16146,10 @@ const AuthedApp = () => {
   }, [restoringCompany]);
 
   useEffect(() => {
-    // Login and org switching both happen through localStorage in this app, so
+    // Observe in-memory sign-in and the company selection in browser storage, so
     // poll cheaply rather than threading a callback through every call site.
     const id = setInterval(() => {
-      const token = String(localStorage.getItem('token') || '').trim();
+      const token = String(getAccessToken() || '').trim();
       const org = String(localStorage.getItem('activeOrgId') || '').trim();
       const branch = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
       const warehouse = String(localStorage.getItem('activeWarehouseId') || '').trim();
