@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Get CLOR</title>
+    <link rel="icon" id="favicon" />
+    <meta name="theme-color" content="#14152B" />
+    <style>
+      :root { --fg: #18181b; --muted: #52525b; --border: #e4e4e7; --surface: #fff; --bg: #fafafa; --brand: #18181b; }
+      @media (prefers-color-scheme: dark) { :root { --fg: #fafafa; --muted: #a1a1aa; --border: #27272a; --surface: #09090b; --bg: #000; --brand: #fafafa; } }
+      body { margin: 0; font: 16px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+      main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; }
+      header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
+      header img { width: 64px; height: 64px; border-radius: 14px; }
+      h1 { font-size: 28px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; }
+      p { margin: 6px 0; color: var(--muted); }
+      section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-top: 16px; }
+      h2 { font-size: 16px; margin: 0 0 8px; }
+      ol { margin: 8px 0 0 18px; padding: 0; color: var(--fg); }
+      li { margin: 4px 0; }
+      .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 8px; font-weight: 600; text-decoration: none; color: var(--bg); background: var(--brand); }
+      .btn[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+      .meta { font-size: 13px; color: var(--muted); margin-top: 8px; }
+      code { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img id="app-icon" hidden alt="" />
+        <div>
+          <h1 id="app-name">CLOR</h1>
+          <p id="app-blurb">Get the app for your phone.</p>
+        </div>
+      </header>
+
+      <section>
+        <h2>Android</h2>
+        <div class="row">
+          <a id="apk" class="btn" aria-disabled="true">Download the APK</a>
+          <a id="play" class="btn" aria-disabled="true" style="background: transparent; color: var(--fg); border: 1px solid var(--border)">Google Play — coming soon</a>
+        </div>
+        <p class="meta" id="apk-meta">Checking for the latest build…</p>
+        <ol>
+          <li>Open the downloaded file. If asked, allow installs from your browser.</li>
+          <li id="signin-hint">Use your usual sign-in.</li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>iPhone and iPad</h2>
+        <p>Open <code class="host">your CLOR site</code> in Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. It opens full screen with its own icon and works like an app.</p>
+      </section>
+
+      <section>
+        <h2>Any phone, no install</h2>
+        <p>Everything works in the browser at <a href="/" style="color: var(--fg)" class="host">your CLOR site</a><span id="portal-note">; employees use <a href="/#/portal" style="color: var(--fg)">your CLOR site/#/portal</a></span>.</p>
+      </section>
+
+      <p class="meta">Privacy: <a href="/#/legal/privacy" style="color: var(--muted)">how CLOR handles your data</a>.</p>
+    </main>
+    <script src="/download/app.js" defer></script>
+  </body>
+</html>
