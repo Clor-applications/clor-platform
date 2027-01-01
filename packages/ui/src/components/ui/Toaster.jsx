@@ -1,5 +1,5 @@
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Toaster as SonnerToaster, toast as sonnerToast } from 'sonner';
 
 import { EXPLORE_READ_ONLY_TEXT, subscribeConfirms, subscribeToasts } from './notify';
@@ -7,12 +7,11 @@ import { useLayer } from './layerStack';
 import { Button } from './Primitives';
 
 /**
- * The one place notifications become pixels: a toast stack bottom-right and
+ * The one place notifications become pixels: a configurable toast stack and
  * a styled confirm dialog. Mounted once at the app root.
  *
  * Toasts: role="status" polite live region, auto-dismiss (errors linger
  * longer because they carry instructions), manual dismiss always available.
- * Newest at the bottom, nearest the corner they appear from.
  *
  * Confirm: replaces window.confirm. Escape cancels, the danger action is a
  * real ui-btn-danger, and focus starts on Cancel so a stray Enter cannot
@@ -27,7 +26,17 @@ const restoreFocus = (el) => {
   if (el && typeof el.focus === 'function' && document.contains(el)) el.focus();
 };
 
-export default function Toaster({ backgroundRef } = {}) {
+// Phone navigation occupies the bottom edge. A caller can override either layout.
+const phoneQuery = '(max-width: 767px)';
+const defaultPosition = () => window.matchMedia?.(phoneQuery)?.matches ? 'top-center' : 'bottom-right';
+const subscribeWidth = (onChange) => {
+  const media = window.matchMedia?.(phoneQuery);
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
+};
+
+export default function Toaster({ backgroundRef, position } = {}) {
+  const placement = useSyncExternalStore(subscribeWidth, defaultPosition, () => 'bottom-right');
   // The Ops page is a sibling of both prompts. Keep it out of keyboard
   // navigation until the last prompt closes, including a code over a confirm.
   const returnTo = useRef(null);
@@ -175,7 +184,7 @@ export default function Toaster({ backgroundRef } = {}) {
         success toast is the same green as a paid pill.
       */}
       <SonnerToaster
-        position="bottom-right"
+        position={position ?? placement}
         offset={16}
         gap={8}
         /*

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import ScreenBoundary, { isStaleRelease } from './ScreenBoundary';
+import ScreenBoundary from './ScreenBoundary';
+import { isStaleRelease } from '@ui/components/ui/releaseError';
 
 const Throws = ({ error }) => {
   throw error;

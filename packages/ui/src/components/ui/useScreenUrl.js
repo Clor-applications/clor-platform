@@ -19,12 +19,16 @@ import { useEffect, useRef } from 'react';
  * not the document is a link that lies about where it goes.
  */
 
-const keyFromHash = () => {
+const screenFromHash = (isKnown, unavailable) => {
   const raw = String(window.location.hash || '').replace(/^#\/?/, '').trim();
-  return raw.split('?')[0].split('/')[0] || '';
+  const key = raw.split('?')[0].split('/')[0];
+  if (!key) return null;
+  if (isKnown(key)) return key;
+  // A plain #anchor is not a route. Leave help links and skip links alone.
+  return window.location.hash.startsWith('#/') ? unavailable : null;
 };
 
-export function useScreenUrl({ active, setActive, isKnown, ready = true }) {
+export function useScreenUrl({ active, setActive, isKnown, ready = true, unavailable }) {
   /* The screen the URL last said, so a write does not read back as a visit. */
   const ours = useRef(null);
   const started = useRef(false);
@@ -39,8 +43,8 @@ export function useScreenUrl({ active, setActive, isKnown, ready = true }) {
   useEffect(() => {
     if (started.current || !ready) return;
     started.current = true;
-    const wanted = keyFromHash();
-    if (wanted && wanted !== active && isKnown(wanted)) {
+    const wanted = screenFromHash(isKnown, unavailable);
+    if (wanted && wanted !== active) {
       ours.current = wanted;
       setActive(wanted);
     }
@@ -90,8 +94,9 @@ export function useScreenUrl({ active, setActive, isKnown, ready = true }) {
   /* Follow Back and Forward. */
   useEffect(() => {
     const onPop = () => {
-      const wanted = keyFromHash();
-      if (!wanted || !isKnown(wanted)) return;
+      if (!ready) return;
+      const wanted = screenFromHash(isKnown, unavailable);
+      if (!wanted || wanted === active) return;
       ours.current = wanted;
       setActive(wanted);
     };
@@ -101,7 +106,7 @@ export function useScreenUrl({ active, setActive, isKnown, ready = true }) {
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('hashchange', onPop);
     };
-  }, [setActive, isKnown]);
+  }, [setActive, isKnown, ready, unavailable, active]);
 }
 
 export default useScreenUrl;

@@ -38,14 +38,32 @@ export default function useRequest(load, deps, { slowAfter = 4000, enabled = tru
 }
 
 /** The browser's own guess at connectivity. Only a hint (spec §8): a failed request is the real signal. */
-export function useOnlineHint() {
-  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+export function useConnectionStatus(showRecovery = false) {
+  const [status, setStatus] = useState(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online'
+  );
   useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
+    let timer;
+    const off = () => {
+      clearTimeout(timer);
+      setStatus('offline');
+    };
+    const on = () => {
+      clearTimeout(timer);
+      setStatus(showRecovery ? 'reconnected' : 'online');
+      if (showRecovery) timer = setTimeout(() => setStatus('online'), 3000);
+    };
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-  return online;
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, [showRecovery]);
+  return status;
+}
+
+export function useOnlineHint() {
+  return useConnectionStatus() !== 'offline';
 }
