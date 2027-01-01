@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Shell from './Shell';
 const account = vi.hoisted(() => ({ id: 'account-1', home: true, role: 'OWNER', isCaFirm: false }));
 
@@ -9,14 +9,18 @@ vi.mock('@ui/api/permissions', () => ({
 }));
 vi.mock('./session', () => {
   const tenant = { id: 'company-1', accountId: 'account-1', branchId: 'branch-1', code: 'PRIMARY', name: 'QA Primary', subscriptions: ['accounting'] };
+  const client = { ...tenant, id: 'company-2', accountId: 'client', code: 'CLIENT', name: 'Client' };
   return {
-    useSession: () => ({ user: { fullName: 'QA Viewer', email: 'viewer@example.com' }, tenant, tenants: [tenant], accounts: [account] }),
+    useSession: () => {
+      const [id, setTenantId] = React.useState(tenant.id);
+      return { user: { fullName: 'QA Viewer', email: 'viewer@example.com' }, tenant: id === client.id ? client : tenant, setTenantId, tenants: [tenant, client], accounts: [account] };
+    },
   };
 });
 vi.mock('./NotificationBell', () => ({ default: () => null }));
 vi.mock('./Announcements', () => ({ AnnouncementBar: () => null }));
 vi.mock('../../apps/admin/src/screens.jsx', () => ({
-  CaWorkspace: () => <h1>Firm directory</h1>,
+  CaWorkspace: ({ switchCompany }) => <><h1>Firm directory</h1><button onClick={() => switchCompany('company-2')}>Open client</button></>,
 }));
 vi.mock('../../apps/accounting/src/App', () => ({ default: () => <h1>Books dashboard</h1> }));
 
@@ -58,4 +62,14 @@ it('keeps password recovery accessible when an existing session is still valid',
   render(<Shell />);
   expect(await screen.findByRole('button', { name: /email me a reset link/i })).toBeVisible();
   expect(window.location.pathname).toBe('/forgot-password');
+});
+
+it('leaves the firm-only screen when opening a client', async () => {
+  Object.assign(account, { role: 'OWNER', isCaFirm: true, home: true });
+  window.history.replaceState(null, '', '/o/PRIMARY/?app=admin&open=caWorkspace');
+  render(<Shell />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open client' }));
+  await waitFor(() => expect(screen.queryByText('Firm directory')).toBeNull());
+  expect(screen.queryByText('This page isn’t here')).toBeNull();
+  expect(window.location.search).not.toContain('caWorkspace');
 });

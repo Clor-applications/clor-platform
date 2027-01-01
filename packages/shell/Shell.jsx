@@ -395,6 +395,8 @@ function ShellScreens() {
     if (paramsTenant && tenant?.id) {
       setScreenParamsState(null);
       setLiveParams(null);
+      // A client cannot inherit a firm-only page from its accountant.
+      if (appById(activeAppId)?.nav?.some(item => item.key === screenKey && item.firmOnly)) setScreenKey(null);
     }
     setParamsTenant(tenant?.id || null);
   }
