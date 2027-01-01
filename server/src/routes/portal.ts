@@ -13,8 +13,8 @@ import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { portalUpdates as referralUpdates } from '../services/people/talent/referrals.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { notifyPermission } from '../services/notifications.js';
-import { privacyNoticeFor } from '../services/attendance/privacyNotice.js';
-import { clearBiometricPolicy } from '../services/attendance/biometrics.js';
+import { privacyNoticeFor, PRIVACY_RESPONSE_DAYS } from '../services/attendance/privacyNotice.js';
+import { retireCopies, verifiedAdult } from '../services/attendance/biometrics.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { pfSaved, schemeComponents, sinceApril, slipParts } from '../services/payroll/payslipYear.js';
 import { DeclarationError, financialYearOf, regimeInForce, saveDeclaration, shapeDeclaration } from '../services/payroll/taxDeclaration.js';
@@ -152,6 +152,8 @@ const PORTAL_FIELDS = {
   portalSessionsRevokedAt: true,
   portalLanguage: true,
   mobilePunch: true,
+  phoneConsentAt: true,
+  biometricConsentAt: true,
   geofenceId: true,
   dateOfBirth: true,
   dateOfJoining: true,
@@ -1390,8 +1392,7 @@ portalRouter.get('/documents/:id', check({ params: idParams }), async (req, res)
 
 const DATA_REQUEST_TYPES = new Set(['ACCESS', 'CORRECTION', 'ERASURE', 'NOMINATE', 'GRIEVANCE']);
 const DATA_REQUEST_VERB: Record<string, string> = { ACCESS: 'see their personal data', CORRECTION: 'correct their personal data', ERASURE: 'erase their personal data', NOMINATE: 'name a nominee for their data rights', GRIEVANCE: 'raise a data-protection grievance', WITHDRAW: 'withdraw consent' };
-/** Requests are answered within 30 days; a grievance within the 90 the DPDP Rules allow (PRV-02). */
-const answerBy = (type?: string) => new Date(Date.now() + (type === 'GRIEVANCE' ? 90 : 30) * 86_400_000);
+const answerBy = () => new Date(Date.now() + PRIVACY_RESPONSE_DAYS * 86_400_000);
 
 // ---------------------------------------------------------------------------
 // Privacy notice and my data (DPDP)
@@ -1400,7 +1401,12 @@ const answerBy = (type?: string) => new Date(Date.now() + (type === 'GRIEVANCE' 
 portalRouter.get('/privacy-notice', async (req, res) => {
   const e = req.portal!.employee;
   const notice = await privacyNoticeFor(e.orgId);
-  res.json({ notice, read: e.privacyNoticeVersion === notice.version });
+  const settings = await peoplePrisma.attendanceSettings.findUnique({ where: { orgId: e.orgId }, select: { biometricCopy: true } });
+  const adult = verifiedAdult(e.dateOfBirth) && e.status !== 'LEFT';
+  res.json({ notice, read: e.privacyNoticeVersion === notice.version, permissions: {
+    PHONE: { available: adult && e.mobilePunch, granted: Boolean(e.phoneConsentAt) },
+    BIOMETRIC: { available: adult && Boolean(settings?.biometricCopy), granted: Boolean(e.biometricConsentAt) },
+  } });
 });
 
 /** "I have read this" — for the version they were shown. */
@@ -1412,22 +1418,51 @@ portalRouter.post('/privacy-notice/read', check({ body: z.object({ version: code
   res.json({ read: true, version: notice.version });
 });
 
+// The displayed notice is currently English even when portal navigation is translated.
+const consentEvidence = (purpose: string, action: 'GRANT' | 'WITHDRAW', noticeVersion: string, at: Date) =>
+  ({ purpose, action, noticeVersion, language: 'en', source: 'EMPLOYEE_PORTAL', at: at.toISOString() });
+
+portalRouter.post('/consent/grant', check({ body: z.object({ what: z.enum(['BIOMETRIC', 'PHONE']), version: code(80) }) }), async (req, res) => {
+  const { id, orgId, accountId } = req.portal!.employee;
+  const { what, version } = req.body;
+  const result = await peopleWrite(orgId, async () => {
+    const person = await peoplePrisma.employee.findFirstOrThrow({ where: { id, orgId, accountId } });
+    if (!person.portalEnabled || person.status === 'LEFT' || !verifiedAdult(person.dateOfBirth)) return 'This choice requires an active employee with a verified adult date of birth.';
+    const notice = await privacyNoticeFor(orgId);
+    if (version !== notice.version || person.privacyNoticeVersion !== version) return 'Read the current privacy notice before choosing.';
+    const bio = what === 'BIOMETRIC';
+    const enabled = bio ? (await peoplePrisma.attendanceSettings.findUnique({ where: { orgId } }))?.biometricCopy : person.mobilePunch;
+    if (!enabled) return 'Your employer has not enabled this option.';
+    if (bio ? person.biometricConsentAt : person.phoneConsentAt) return null;
+    const now = new Date();
+    await peoplePrisma.employee.update({ where: { id }, data: bio ? { biometricConsentAt: now, biometricOptOutAt: null } : { phoneConsentAt: now } });
+    await peoplePrisma.dataRequest.create({ data: {
+      accountId, orgId, employeeId: id, type: 'CONSENT', status: 'RESOLVED',
+      details: bio ? 'Allowed CLOR to copy fingerprints and face between readers.' : 'Allowed location and any required selfie for phone punches.',
+      consentEvidence: consentEvidence(what, 'GRANT', version, now), resolution: 'Employee opted in.', reviewedAt: now, dueAt: now,
+    } });
+    return null;
+  });
+  if (result) return res.status(409).json({ error: result });
+  res.json({ ok: true });
+});
+
 /**
- * Everything held about me, at once (DPDP s.11): the summary and the data,
+ * Retained attendance and privacy records (DPDP s.11): the summary and the data,
  * as a file. Fingerprint and face data are never sent — only whether CLOR
  * holds a copy — as the template itself is of no use to a person and a risk
  * in a download.
  */
 portalRouter.get('/my-data', async (req, res) => {
   const e = req.portal!.employee;
-  const since = new Date(Date.now() - 400 * 86_400_000);
-  const [file, siteIds, punches, records, requests, leave, dataRequests, templates, org, hr, hooks, notice] = await Promise.all([
+  const [file, siteIds, punches, attempts, records, requests, leave, dataRequests, templates, org, hr, hooks, notice] = await Promise.all([
     peoplePrisma.employee.findUnique({ where: { id: e.id } }),
     peoplePrisma.readerIdAtSite.findMany({ where: { orgId: e.orgId, employeeId: e.id }, select: { areaId: true, pin: true } }),
-    peoplePrisma.devicePunch.findMany({ where: { orgId: e.orgId, employeeId: e.id, at: { gte: since } }, orderBy: { at: 'asc' }, select: { localTime: true, kind: true, serialNumber: true, verifyMode: true, latitude: true, longitude: true, accuracyM: true, geofenceId: true } }),
-    peoplePrisma.attendanceRecord.findMany({ where: { orgId: e.orgId, employeeId: e.id, date: { gte: since.toISOString().slice(0, 10) } }, orderBy: { date: 'asc' } }),
-    peoplePrisma.attendanceRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { createdAt: 'desc' }, take: 500 }),
-    peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { fromDate: 'desc' }, take: 500 }),
+    peoplePrisma.devicePunch.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { at: 'asc' }, select: { at: true, address: true, outsideSite: true, reviewStatus: true, localTime: true, kind: true, serialNumber: true, verifyMode: true, latitude: true, longitude: true, accuracyM: true, geofenceId: true } }),
+    peoplePrisma.phonePunchAttempt.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { at: 'asc' }, select: { at: true, code: true, message: true, latitude: true, longitude: true, accuracyM: true } }),
+    peoplePrisma.attendanceRecord.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { date: 'asc' } }),
+    peoplePrisma.attendanceRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { createdAt: 'desc' } }),
+    peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { fromDate: 'desc' } }),
     peoplePrisma.dataRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id }, orderBy: { createdAt: 'desc' } }),
     peoplePrisma.biometricTemplate.groupBy({ by: ['type'], where: { orgId: e.orgId, employeeId: e.id }, _count: { _all: true } }),
     platformPrisma.org.findUnique({ where: { id: e.orgId }, select: { name: true } }),
@@ -1441,17 +1476,19 @@ portalRouter.get('/my-data', async (req, res) => {
   const summary = {
     company: org?.name || null,
     role: `${org?.name || 'Your employer'} is the Data Fiduciary; CLOR processes the data for it.`,
-    heldAbout: ['Your employee file', 'Reader IDs', `Punches since ${since.toISOString().slice(0, 10)}`, 'Attendance days', 'Corrections and leave', 'Data requests', templates.length ? 'CLOR holds an encrypted copy of your fingerprints/face (not included here)' : 'CLOR holds no copy of your fingerprints or face'],
+    heldAbout: ['Your employee file', 'Reader IDs', 'Retained punches and phone attempts', 'Attendance days', 'Corrections and leave', 'Data requests', templates.length ? 'CLOR holds an encrypted copy of your fingerprints/face (not included here)' : 'CLOR holds no copy of your fingerprints or face'],
     sharedWith: [`${org?.name || 'Your employer'} (HR and managers it allows)`, 'CLOR (Data Processor)', ...hr.map((h) => `${h.name} (HR tool)`), ...hooks.map((h) => `${h.name} (connected system)`)],
     noticeVersion: notice.version,
     generatedAt: new Date().toISOString(),
   };
+  res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Content-Disposition', `attachment; filename="my-data-${new Date().toISOString().slice(0, 10)}.json"`);
   res.json({
     summary,
     profile,
     readerIds: { company: e.devicePin || e.code || null, sites: siteIds },
     punches,
+    phonePunchAttempts: attempts,
     attendanceDays: records,
     corrections: requests,
     leave,
@@ -1462,25 +1499,29 @@ portalRouter.get('/my-data', async (req, res) => {
 
 /**
  * Withdraw consent (DPDP s.6(4)): to CLOR keeping copies of my fingerprints
- * and face (they are deleted now), or to phone punches reading my location
+ * and face (retired immediately), or to phone punches reading my location
  * (phone punching stops for me). Recorded as a request HR can see, answered.
  */
 portalRouter.post('/consent/withdraw', check({ body: z.object({ what: text(40).nullish() }) }), async (req, res) => {
   const e = req.portal!.employee;
   const what = String(req.body?.what || '').toUpperCase();
   if (what !== 'BIOMETRIC' && what !== 'PHONE') return res.status(400).json({ error: 'Say what you are withdrawing.' });
-  let done = '';
-  if (what === 'BIOMETRIC') {
-    const gone = await peoplePrisma.biometricTemplate.deleteMany({ where: { orgId: e.orgId, employeeId: e.id } });
-    await peoplePrisma.employee.update({ where: { id: e.id }, data: { biometricOptOutAt: new Date() } });
-    clearBiometricPolicy(e.orgId);
-    done = `Withdrawn. CLOR deleted ${gone.count} stored cop${gone.count === 1 ? 'y' : 'ies'} of your fingerprints/face and will keep none. The readers still recognise you; ask HR if you want to be removed from them too.`;
-  } else {
-    await peoplePrisma.employee.update({ where: { id: e.id }, data: { mobilePunch: false } });
-    done = 'Withdrawn. Your phone will no longer punch or read your location; punch at a reader.';
-  }
-  await peoplePrisma.dataRequest.create({
-    data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type: 'WITHDRAW', details: what === 'BIOMETRIC' ? 'Withdrew consent to CLOR keeping copies of my fingerprints and face.' : 'Withdrew consent to phone punches reading my location.', status: 'RESOLVED', resolution: done, reviewedAt: new Date(), dueAt: new Date() },
+  const done = await peopleWrite(e.orgId, async () => {
+    const now = new Date();
+    const notice = await privacyNoticeFor(e.orgId);
+    let done = '';
+    if (what === 'BIOMETRIC') {
+      const gone = await retireCopies(e.orgId, e.id);
+      await peoplePrisma.employee.update({ where: { id: e.id }, data: { biometricOptOutAt: new Date() } });
+      done = gone.onHold ? 'Withdrawn. Copies are blocked from use and preserved until the hold is released. Ask HR about removal from readers.' : `Withdrawn. CLOR deleted ${gone.count} stored cop${gone.count === 1 ? 'y' : 'ies'} of your fingerprints/face and will keep none. The readers still recognise you; ask HR if you want to be removed from them too.`;
+    } else {
+      await peoplePrisma.employee.update({ where: { id: e.id }, data: { mobilePunch: false, phoneConsentAt: null } });
+      done = 'Withdrawn. Your phone will no longer punch or read your location; punch at a reader.';
+    }
+    await peoplePrisma.dataRequest.create({
+      data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type: 'WITHDRAW', consentEvidence: consentEvidence(what, 'WITHDRAW', notice.version, now), details: what === 'BIOMETRIC' ? 'Withdrew consent to CLOR keeping copies of my fingerprints and face.' : 'Withdrew consent to phone punches reading my location.', status: 'RESOLVED', resolution: done, reviewedAt: new Date(), dueAt: new Date() },
+    });
+    return done;
   });
   await notifyPermission(e.accountId, e.orgId, 'PEOPLE::Employees::EDIT', { kind: 'people.data_request', title: `${e.name} withdrew consent (${what === 'BIOMETRIC' ? 'fingerprint copies' : 'phone punches'})`, body: done, link: { app: 'attendance', screen: 'dataRequests' } });
   res.json({ ok: true, message: done });
@@ -1501,7 +1542,7 @@ portalRouter.post('/data-requests', check({ body: z.object({ type: text(40).null
   if (!details) return res.status(400).json({ error: 'Say what you are asking for.' });
   const open = await peoplePrisma.dataRequest.count({ where: { orgId: e.orgId, employeeId: e.id, status: 'PENDING' } });
   if (open >= 3) return res.status(409).json({ error: 'You already have three requests waiting. HR will answer those first.' });
-  const r = await peoplePrisma.dataRequest.create({ data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type, details, dueAt: answerBy(type) } });
+  const r = await peoplePrisma.dataRequest.create({ data: { accountId: e.accountId, orgId: e.orgId, employeeId: e.id, type, details, dueAt: answerBy() } });
   await notifyPermission(e.accountId, e.orgId, 'PEOPLE::Employees::EDIT', { kind: 'people.data_request', title: `${e.name} asked to ${DATA_REQUEST_VERB[type]}`, body: details || null, link: { app: 'attendance', screen: 'dataRequests' } });
   res.status(201).json({ request: r });
 });

@@ -8,7 +8,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
-import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { ATTENDANCE_MODULE, ATTENDANCE_RESOURCE } from '../services/attendance/guards.js';
 import { hrOrAttendanceRouteOk } from '../services/people/guards.js';
 import { CODE_TTL_MS, validPosition } from '../services/attendance/portal.js';
@@ -132,7 +132,18 @@ portalAdminRouter.put(`${base}/portal-access`, can(PermissionAction.EDIT), async
   }
   /* Switching the portal off ends their sessions and any unused code; the password is kept for when it is switched back on. */
   const data: any = { ...change, ...(change.portalEnabled === false ? { portalSetupHash: null, portalSetupExpires: null } : {}) };
-  const r = await peoplePrisma.employee.updateMany({ where: { accountId, orgId, id: { in: employeeIds } }, data });
+  const r = await peopleWrite(orgId, async () => {
+    const where = { accountId, orgId, id: { in: employeeIds } };
+    if (change.mobilePunch === false) data.phoneConsentAt = null;
+    // A new location scope or selfie requirement needs a new decision.
+    if (change.phonePunchMode || change.selfieRequired === true) {
+      await peoplePrisma.employee.updateMany({ where: { ...where, OR: [
+        ...(change.phonePunchMode ? [{ phonePunchMode: { not: change.phonePunchMode } }] : []),
+        ...(change.selfieRequired === true ? [{ selfieRequired: false }] : []),
+      ] }, data: { phoneConsentAt: null } });
+    }
+    return peoplePrisma.employee.updateMany({ where, data });
+  });
   /* A-33: switched off, their devices are ended on record too. */
   if (change.portalEnabled === false) {
     for (const id of employeeIds) await endPortalSessions({ id, accountId, orgId }, 'employee app switched off', actorFrom(req));

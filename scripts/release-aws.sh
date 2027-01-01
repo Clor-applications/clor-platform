@@ -25,8 +25,8 @@
 #                                     again. Does not undo a migration.
 #
 # Needs on this Mac: aws (signed in), docker (running), node, npm, wrangler.
-# Migrations must be additive, as before: the old image keeps serving on the
-# new schema until the switch, and again after a rollback.
+# Migrations normally need to be additive. The first employee privacy upgrade
+# drains the old handlers and requires --go (see clor-server.sh).
 set -euo pipefail
 
 export AWS_REGION=${AWS_REGION:-ap-south-1}
@@ -140,7 +140,7 @@ if [ -n "$ROLLBACK" ]; then
   [ "$MODE" != stage ] || stop "--rollback goes with --go, or alone for a dry run."
   step "Roll the API back to rel-$ROLLBACK$([ "$MODE" = dry ] && echo ' (dry run: nothing is run)')"
   on_server go "make $REPO:$ROLLBACK the live image" "$(server_files)./clor-server.sh switch $REPO:$ROLLBACK" \
-    || stop "The server could not switch to rel-$ROLLBACK; it put back what was serving."
+    || stop "The server could not switch to rel-$ROLLBACK. Check the serving revision."
   say "A rollback does not undo a migration, the web app or the website."
   exit 0
 fi
@@ -178,11 +178,25 @@ else
     # Asked twice: an answer lost on the way (seen 26 Nov 2026, "nothing yet" while an image served)
     # left the release without a rollback target.
     for _ in 1 2; do
-      SERVING=$(on_server stage "which image is serving" "cd /opt/clor 2>/dev/null && ./clor-server.sh serving || true" | sed -n 's/^     | //p' | tail -1 || true)
+      SERVING=$(on_server stage "which image is serving" "cd /opt/clor 2>/dev/null && ./clor-server.sh serving || true" | sed -n 's/^     | //p' | grep -v '^[[:space:]]*$' | tail -1 || true)
       [ -z "$SERVING" ] || break
     done
   fi
   say "Serving now (the rollback target): ${SERVING:-the server did not say}"
+
+  # The old API ignores retiredAt and can dispatch copies after the data change.
+  # Use the actual serving revision, not the most recent release tag.
+  PRIVACY_CUTOVER=0
+  if [ "$MODE" != dry ]; then
+    current=${SERVING##*:}
+    [[ "$current" =~ ^[0-9a-f]{7,40}$ ]] && git rev-parse --verify --quiet "$current^{commit}" >/dev/null \
+      || stop "Cannot establish the serving revision for the privacy upgrade. Check the server and git history."
+    if ! git cat-file -e "$current:server/prisma/people/migrations/20270106160000_optional_permissions/migration.sql" 2>/dev/null; then
+      [ "$MODE" = go ] && [ "$SKIP_WEB" = 0 ] \
+        || stop "The first privacy upgrade requires Go with the web app and a maintenance window."
+      PRIVACY_CUTOVER=1
+    fi
+  fi
 
   step "1. The on-site connector, signed"
   if [ -f "$SIGNING_KEY" ]; then
@@ -233,24 +247,31 @@ else
   fi
   run stage docker buildx build --platform "linux/$ARCH" -f docker/api.cloudrun.Dockerfile -t "$IMAGE" --push server
 
-  step "4. Apply the migrations"
-  on_server stage "apply the migrations with $IMAGE" "$(server_files)./clor-server.sh migrate $IMAGE" \
-    || stop "The migrations failed. Nothing was switched; customers are still on ${SERVING:-the old image}."
+  if [ "$PRIVACY_CUTOVER" = 1 ]; then
+    # One host command keeps going even if the runner disconnects after drain.
+    step "4–6. Drain, migrate, check and switch the employee privacy release"
+    on_server go "employee privacy cutover" "$(server_files)./clor-server.sh privacy-cutover $IMAGE $(printf '%q' "$SERVING")" \
+      || stop "Privacy cutover failed. Check serving and migration state immediately. Keep legacy handlers off and roll forward."
+  else
+    step "4. Apply the migrations"
+    on_server stage "apply the migrations with $IMAGE" "$(server_files)./clor-server.sh migrate $IMAGE" \
+      || stop "The migrations failed. Nothing was switched; customers are still on ${SERVING:-the old image}."
 
-  step "5. Start the new image beside the live one and ask it /ready"
-  on_server stage "stage $IMAGE" "$(server_files)./clor-server.sh stage $IMAGE" \
-    || stop "The new image did not become ready. Nothing was switched; customers are still on ${SERVING:-the old image}."
+    step "5. Start the new image beside the live one and ask it /ready"
+    on_server stage "stage $IMAGE" "$(server_files)./clor-server.sh stage $IMAGE" \
+      || stop "The new image did not become ready. Nothing was switched; customers are still on ${SERVING:-the old image}."
 
-  if [ "$MODE" = stage ]; then
-    step "Staged"
-    say "$IMAGE started and answered /ready, and was stopped again. Customers are on ${SERVING:-the old image}."
-    say "To finish the release, run: scripts/release-aws.sh --go"
-    exit 0
+    if [ "$MODE" = stage ]; then
+      step "Staged"
+      say "$IMAGE started and answered /ready, and was stopped again. Customers are on ${SERVING:-the old image}."
+      say "To finish the release, run: scripts/release-aws.sh --go"
+      exit 0
+    fi
+
+    step "6. Make it the live image   (--go only)"
+    on_server go "switch to $IMAGE" "$(server_files)./clor-server.sh switch $IMAGE" \
+      || stop "The server could not switch to $IMAGE; it put back what was serving."
   fi
-
-  step "6. Make it the live image   (--go only)"
-  on_server go "switch to $IMAGE" "$(server_files)./clor-server.sh switch $IMAGE" \
-    || stop "The server could not switch to $IMAGE; it put back what was serving."
   printf '   $ curl --fail --max-time 20 %q   (up to 6 tries, 10 seconds apart)\n' "$READY_URL"
   if [ "$MODE" = go ]; then
     try=1

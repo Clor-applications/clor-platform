@@ -146,7 +146,7 @@ export function PrivacyNotice() {
         <ul>
           <li>Password-reset and email-verification records: deleted 7 days after they expire or are used.</li>
           <li>Ended sign-in sessions, with their IP address and browser: deleted 90 days after they end.</li>
-          <li>Sign-in attempt history: <span className="legal-placeholder">[retention period to be decided by the operator]</span>.</li>
+          <li>Sign-in attempt history: kept for account security. The default has no automatic expiry. When automatic deletion is enabled, the retention period is at least 366 days.</li>
           <li>
             Account data: while the account is open, and afterwards only as long as the law requires.{' '}
             When a business closes its company, the company is deleted after a 30-day notice period, and backups

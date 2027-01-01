@@ -599,7 +599,7 @@ export async function build(id: string, accountId: string, orgId: string, q: any
   if (id === 'biometrics') {
     const [people, templates] = await Promise.all([
       peoplePrisma.employee.findMany({ where: { accountId, orgId, status: { not: 'LEFT' } }, select: { id: true, name: true, code: true, department: true, devicePin: true }, orderBy: { name: 'asc' } }),
-      peoplePrisma.biometricTemplate.groupBy({ by: ['employeeId', 'type'], where: { accountId, orgId, employeeId: { not: null } }, _count: { _all: true } }),
+      peoplePrisma.biometricTemplate.groupBy({ by: ['employeeId', 'type'], where: { accountId, orgId, retiredAt: null, employeeId: { not: null } }, _count: { _all: true } }),
     ]);
     const count = (id: string, face: boolean) =>
       templates.filter((t) => t.employeeId === id && (face ? t.type === FACE : t.type === 1)).reduce((s, t) => s + t._count._all, 0);

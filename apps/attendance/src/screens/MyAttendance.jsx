@@ -91,6 +91,7 @@ export default function MyAttendance() {
       <PageHeader entity="attendance" title="My attendance" description={`${me.employee.name}${me.employee.code ? ` · ${me.employee.code}` : ''} · ${me.shift.name} (${me.shift.startTime}–${me.shift.endTime})`} />
       <div className="pb-8 space-y-6">
 
+      {!me.phone?.allowed && me.phone?.why ? <p role="note" className="ui-caption">{me.phone.why}</p> : null}
       {me.phone?.allowed ? (
         <PhonePunch phone={me.phone} punches={me.punches} onPunch={phonePunch} onDone={load} />
       ) : null}

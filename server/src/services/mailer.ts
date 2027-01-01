@@ -231,6 +231,15 @@ export async function resolveTransport(accountId?: string | null, orgId?: string
 // Sending
 // ---------------------------------------------------------------------------
 
+/** Let the owning workflow reconcile retries without exposing addresses or mail bodies. */
+export async function deliveryStatuses(orgId: string, templateKey: string, relatedType: string, ids: string[]) {
+  const messages = await platformPrisma.emailOutbox.findMany({
+    where: { orgId, templateKey, relatedType, relatedId: { in: ids }, reminderKey: { not: null } },
+    select: { reminderKey: true, status: true },
+  });
+  return new Map(messages.map((m) => [m.reminderKey!, m.status]));
+}
+
 export type SendOptions = {
   templateKey: string;
   to: string;
@@ -240,6 +249,8 @@ export type SendOptions = {
   orgId?: string | null;
   relatedType?: string;
   relatedId?: string;
+  /** Unique delivery claim shared with retries. */
+  deliveryKey?: string;
   /** Set for messages the recipient cannot opt out of. */
   transactional?: boolean;
   reminderAt?: Date;
@@ -302,6 +313,7 @@ export async function sendTemplate(opts: SendOptions) {
         subject,
         bodyText,
         status: 'SUPPRESSED',
+        reminderKey: opts.deliveryKey,
         lastError: staffLogin ? 'This person signs in with a username' : sample ? 'Sample company: nothing is sent' : 'Company archived',
         relatedType: opts.relatedType ?? null,
         relatedId: opts.relatedId ?? null,
@@ -367,7 +379,7 @@ export async function sendTemplate(opts: SendOptions) {
         ? JSON.stringify(opts.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, base64: Buffer.from(a.content, 'utf8').toString('base64') })))
         : null,
       status: 'QUEUED',
-      reminderKey: opts.relatedType === 'TrialReminder' ? opts.relatedId : null,
+      reminderKey: opts.deliveryKey ?? (opts.relatedType === 'TrialReminder' ? opts.relatedId : null),
       /* In hand from the start: the retry job leaves it alone while this send is under way. */
       claimedAt: new Date(),
       relatedType: opts.relatedType ?? null,

@@ -100,7 +100,7 @@ describe('the employee portal', () => {
   let token: string;
   beforeAll(async () => {
     c = await makeOwner();
-    emp = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ name: 'Asha Rao', code: 'P101', dateOfJoining: '2026-01-01' }).expect(201)).body.employee;
+    emp = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ name: 'Asha Rao', code: 'P101', dateOfBirth: '1992-10-01', dateOfJoining: '2026-01-01' }).expect(201)).body.employee;
   }, 60_000);
 
   it('hands out a one-time code; the person chooses their own password', async () => {
@@ -214,6 +214,9 @@ describe('the employee portal', () => {
     const off = await me(token).post('/punch', { ...SITE, accuracy: 10 }).expect(403);
     expect(off.body.code).toBe('PHONE_OFF');
     await hr(c).put('/portal-access', { employeeIds: [emp.id], mobilePunch: true }).expect(200);
+    const { version } = (await me(token).get('/privacy-notice').expect(200)).body.notice;
+    await me(token).post('/privacy-notice/read', { version }).expect(200);
+    await me(token).post('/consent/grant', { what: 'PHONE', version }).expect(200);
     expect((await me(token).post('/punch', { ...SITE, accuracy: 10 }).expect(409)).body.code).toBe('NO_SITE');
 
     const fence = (await hr(c).post('/geofences', { name: 'MG Road office', ...SITE, radiusMeters: 200 }).expect(201)).body.geofence;

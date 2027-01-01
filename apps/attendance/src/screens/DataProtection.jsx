@@ -50,7 +50,7 @@ function Announcement() {
         <button type="button" className="ui-icon-btn" aria-label="Hide this" onClick={hide}><X size={16} aria-hidden="true" /></button>
       </div>
       <ul className="mt-2 list-disc space-y-1 ps-5">
-        <li><strong>Fingerprint and face copies are off by default.</strong> Readers still recognise people. CLOR keeps a copy, to put someone enrolled at one gate on the others, only if you switch it on below and confirm employees were told and agreed. Copies are encrypted. Copies kept before today are not used, and are deleted on 18 November 2026 unless you switch copying on.</li>
+        <li><strong>Fingerprint and face copies are off by default.</strong> Readers still recognise people. CLOR keeps a copy, to put someone enrolled at one gate on the others, only if you switch it on below and confirm employees were told and agreed. Each employee must also opt in under My data. Copies are encrypted and any held records are blocked from use after withdrawal.</li>
         <li><strong>Nobody under 18</strong> has their location read for phone punches or a fingerprint copy kept. Add dates of birth so CLOR can tell.</li>
         <li><strong>Employees see a privacy notice</strong> in the portal, built from your settings, and are asked to read each new version. Set your privacy contact below.</li>
         <li><strong>People can use their rights in the portal:</strong> download their data, correct it, ask for erasure, withdraw consent, name a nominee and raise a grievance. Each request shows an answer-by date 30 days out.</li>
@@ -95,7 +95,7 @@ export default function DataProtection({ openScreen }) {
   const copyOff = async () => {
     if (!mayEdit) return;
     const n = data.status.templatesStored;
-    if (!(await confirmDialog({ title: 'Stop keeping fingerprint and face copies?', message: `CLOR deletes ${n ? `the ${n} cop${n === 1 ? 'y' : 'ies'} it holds` : 'any copies it holds'} now. The readers keep their own; someone enrolled at one reader will need enrolling at the others.`, confirmLabel: 'Stop and delete' }))) return;
+    if (!(await confirmDialog({ title: 'Stop keeping fingerprint and face copies?', message: `CLOR stops using ${n ? `the ${n} cop${n === 1 ? 'y' : 'ies'} it holds` : 'any copies it holds'} now and deletes them unless a hold requires preservation. Readers keep their own copies.`, confirmLabel: 'Stop and delete' }))) return;
     save({ biometricCopy: false }, (r) => `Copying off. ${r.templatesDeleted} cop${r.templatesDeleted === 1 ? 'y' : 'ies'} deleted.`);
   };
 
@@ -144,11 +144,11 @@ export default function DataProtection({ openScreen }) {
         <div className="ui-form-part-head">
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
           <h2 id="bio-h" className="ui-t-sec">Fingerprint and face copies</h2>
-          <span className={`ui-pill ${data.settings.biometricCopy ? 'ui-pill-pos' : 'ui-pill-neutral'}`}>{data.settings.biometricCopy ? 'CLOR keeps copies' : 'CLOR keeps none'}</span>
+          <span className={`ui-pill ${data.settings.biometricCopy ? 'ui-pill-pos' : 'ui-pill-neutral'}`}>{data.settings.biometricCopy ? 'Copying enabled' : 'Copying disabled'}</span>
         </div>
         </div>
         <div className="ui-form-part-body space-y-3">
-        <p className="text-sm">Readers hold fingerprints and faces to recognise people. With copying on, CLOR keeps an encrypted copy so a person enrolled at one reader is put on the company’s other readers. It is biometric data, so it is off unless you switch it on, never kept for anyone under 18 or anyone who withdrew, and deleted when they leave.</p>
+        <p className="text-sm">Readers hold fingerprints and faces to recognise people. With copying on, CLOR keeps an encrypted copy so a person enrolled at one reader is put on the company’s other readers. It is biometric data, so it is off unless you switch it on, only available for matched employees with a date of birth confirming they are at least 18. Each eligible employee must also opt in under My data. Leaving or withdrawing stops use immediately. Copies protected by a hold are deleted after release.</p>
         {data.settings.biometricCopy ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="ui-caption">On since {fmt(data.settings.biometricCopyAt)} · {s.templatesStored} cop{s.templatesStored === 1 ? 'y' : 'ies'} held · {s.optedOut} withdrew</span>
@@ -199,7 +199,7 @@ export default function DataProtection({ openScreen }) {
             <tr><td>Selfies from phone punches</td><td className="text-end">{data.retention.selfieDays} days</td></tr>
             <tr><td>Location of a phone punch (the punch stays)</td><td className="text-end">{Math.round(data.retention.locationDays / 30.4)} months</td></tr>
             <tr><td>Originals of what readers sent</td><td className="text-end">{Math.round(data.retention.readerEventDays / 30.4)} months</td></tr>
-            <tr><td>Fingerprint and face copies</td><td className="text-end">until the person leaves or withdraws</td></tr>
+            <tr><td>Fingerprint and face copies</td><td className="text-end">until exit or withdrawal, subject to holds</td></tr>
             <tr><td>Punches, days, leave</td><td className="text-end">as labour and wage laws require of you</td></tr>
             <tr><td>Logs of processing</td><td className="text-end">at least 1 year</td></tr>
           </tbody>
@@ -247,6 +247,23 @@ export default function DataProtection({ openScreen }) {
 }
 
 function BreachRow({ b, onChanged, mayEdit }) {
+  const [recording, setRecording] = useState(false);
+  const [names, setNames] = useState({});
+  const [contact, setContact] = useState({ employeeId: '', method: 'PHONE', reference: '' });
+  const pending = b.pending || [];
+  const unsent = pending.filter((p) => p.status === 'UNSENT').length;
+  const canClose = !pending.length && b.boardIntimatedAt && b.boardReportAt;
+  const openContact = async () => {
+    try {
+      const people = await listEmployees();
+      setNames(Object.fromEntries(people.map((p) => [p.id, [p.name, p.code].filter(Boolean).join(' · ')])));
+    } catch {
+      notify.error('Could not load employee names. Try again.');
+      return;
+    }
+    setContact({ employeeId: pending[0]?.employeeId || '', method: 'PHONE', reference: '' });
+    setRecording(true);
+  };
   const [busy, setBusy] = useState(false);
   const run = async (fn, ok) => {
     setBusy(true);
@@ -261,7 +278,7 @@ function BreachRow({ b, onChanged, mayEdit }) {
     }
   };
   const tell = async () => {
-    if (!(await confirmDialog({ title: `Email the ${b.affected} affected people?`, message: 'Each gets what happened, when, what it may mean, what was done, what they can do, and your privacy contact.', confirmLabel: 'Send' }))) return;
+    if (!(await confirmDialog({ title: `Email up to ${unsent} people awaiting notice?`, message: 'Each gets what happened, when, what it may mean, what was done, what they can do, and your privacy contact.', confirmLabel: 'Send' }))) return;
     run(() => notifyBreach(b.id), (r) => `Sent to ${r.sent}.${r.noEmail.length ? ` ${r.noEmail.length} have no email address: tell them another way (${r.noEmail.slice(0, 5).map((x) => x.name).join(', ')}${r.noEmail.length > 5 ? '…' : ''}).` : ''}`);
   };
   const now = () => new Date().toISOString();
@@ -274,14 +291,43 @@ function BreachRow({ b, onChanged, mayEdit }) {
       </div>
       <p className="ui-caption">Found {fmt(b.discoveredAt)} · {b.affected} people · {b.categories}</p>
       <p className="ui-caption">
-        Board: {b.boardIntimatedAt ? `told ${fmt(b.boardIntimatedAt)}` : 'not told yet'} · report {b.boardReportAt ? `sent ${fmt(b.boardReportAt)}` : `due by ${fmt(b.boardReportDue)}`}{b.boardReference ? ` · ref ${b.boardReference}` : ''} · People: {b.peopleNotifiedAt ? `${b.notifiedCount} emailed ${fmt(b.peopleNotifiedAt)}` : 'not told yet'}
+        Board: {b.boardIntimatedAt ? `told ${fmt(b.boardIntimatedAt)}` : 'not told yet'} · report {b.boardReportAt ? `sent ${fmt(b.boardReportAt)}` : `due by ${fmt(b.boardReportDue)}`}{b.boardReference ? ` · ref ${b.boardReference}` : ''} · People: {b.notifiedCount || 0} of {b.affected} notified
       </p>
+      {pending.length > 0 && b.status === 'OPEN' ? (
+        <p className="ui-caption">{pending.length} awaiting notification. Record another method if email is unavailable or fails.</p>
+      ) : null}
+      {mayEdit && recording && b.status === 'OPEN' && pending.length > 0 ? (
+        <form className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          run(() => updateBreach(b.id, { contact }), () => {
+            setRecording(false);
+            return 'Notification recorded.';
+          });
+        }}>
+          <label className="block"><span className="ui-label">Person notified</span>
+            <select required className="ui-input w-full" value={contact.employeeId} onChange={(e) => setContact({ ...contact, employeeId: e.target.value })}>
+              {pending.map((p) => <option key={p.employeeId} value={p.employeeId}>{names[p.employeeId] || p.employeeId} · {p.status.toLowerCase()}</option>)}
+            </select>
+          </label>
+          <label className="block"><span className="ui-label">How you notified them</span>
+            <select className="ui-input w-full" value={contact.method} onChange={(e) => setContact({ ...contact, method: e.target.value })}>
+              <option value="PHONE">Phone</option><option value="IN_PERSON">In person</option><option value="POST">Post</option><option value="OTHER">Other</option>
+            </select>
+          </label>
+          <label className="block"><span className="ui-label">Evidence reference</span>
+            <input className="ui-input w-full" required minLength={3} maxLength={240} placeholder="Receipt or contact log reference" value={contact.reference} onChange={(e) => setContact({ ...contact, reference: e.target.value })} />
+          </label>
+          <button type="submit" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || contact.reference.trim().length < 3}>Save notification</button>
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setRecording(false)}>Cancel</button>
+        </form>
+      ) : null}
       {mayEdit && b.status === 'OPEN' ? (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || !b.affected} onClick={tell}>Tell affected people</button>
+          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || !unsent} onClick={tell}>Tell affected people</button>
+          {pending.length && !recording ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={openContact} disabled={busy}>Record other notification</button> : null}
           {!b.boardIntimatedAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => run(() => updateBreach(b.id, { boardIntimatedAt: now() }), () => 'Board intimation noted.')}>Board told now</button> : null}
-          {!b.boardReportAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => { const ref = window.prompt('Board reference, if any') || null; run(() => updateBreach(b.id, { boardReportAt: now(), boardReference: ref }), () => 'Board report noted.'); }}>Report sent now</button> : null}
-          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => run(() => updateBreach(b.id, { status: 'CLOSED' }), () => 'Closed.')}>Close</button>
+          {b.boardIntimatedAt && !b.boardReportAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => { const ref = window.prompt('Board reference, if any') || null; run(() => updateBreach(b.id, { boardReportAt: now(), boardReference: ref }), () => 'Board report noted.'); }}>Report sent now</button> : null}
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy || !canClose} onClick={() => run(() => updateBreach(b.id, { status: 'CLOSED' }), () => 'Closed.')}>Close</button>
         </div>
       ) : null}
     </li>

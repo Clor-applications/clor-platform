@@ -48,6 +48,7 @@ export const OPERATOR_ACTION_LABELS: Record<string, string> = {
   VENDOR_DOCUMENT_ADDED: 'Added a vendor document',
   VENDOR_DOCUMENT_REMOVED: 'Removed a vendor document',
   BREACH_RECORDED: 'Recorded a data breach',
+  BREACH_NOTIFY_PENDING: 'Checked outstanding breach notifications',
   BREACH_NOTIFIED: 'Told customers about a data breach',
   SWITCH_PAUSED: 'Paused a form on clor.in',
   SWITCH_OPENED: 'Opened a form on clor.in',

@@ -34,3 +34,9 @@ describe('legal pages', () => {
     expect(cells).toContain('clor.session');
   });
 });
+
+it('explains the default and configured sign-in retention periods', () => {
+  render(<LegalPage doc="privacy" />);
+  expect(document.body.textContent).toContain('at least 366 days');
+  expect(document.body.textContent).not.toContain('retention period to be decided');
+});

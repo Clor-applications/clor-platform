@@ -1,8 +1,9 @@
+import PunchLocation from '../components/PunchLocation';
 import RegisterReview from '@ui/components/list/RegisterReview';
 import TimeRegisterTable from '@ui/components/list/TimeRegisterTable';
 import { useReviewSelection, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Fingerprint, MapPin, Router, Users, UserX } from '@ui/components/ui/lineIcons';
+import { Camera, Fingerprint, Router, Users, UserX } from '@ui/components/ui/lineIcons';
 import { ExceptionTag, exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
@@ -261,9 +262,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
                       <td className="ui-col-meta whitespace-nowrap">
                         {t.latitude != null ? (
                           <span className="inline-flex items-center gap-2">
-                            <a className="ui-link inline-flex items-center gap-1" href={`https://www.openstreetmap.org/?mlat=${t.latitude}&mlon=${t.longitude}#map=18/${t.latitude}/${t.longitude}`} target="_blank" rel="noreferrer" title={t.accuracyM != null ? `Accurate to about ${Math.round(t.accuracyM)} m` : undefined}>
-                              <MapPin size={14} aria-hidden="true" />{t.siteName || 'Map'}
-                            </a>
+                            <PunchLocation row={t} label={t.siteName || 'Location'} />
                             {t.photoId ? (
                               <button type="button" className="ui-icon-btn" aria-label={`Selfie with ${t.employeeName || t.pin}'s punch at ${t.localTime}`} onClick={() => showPhoto(t)}>
                                 <Camera size={16} aria-hidden="true" />

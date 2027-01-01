@@ -132,6 +132,8 @@ describe('the phone punch in the app', () => {
     expect((await api(c).post('/me/punch', { ...SITE, accuracy: 10 }).expect(403)).body.code).toBe('PHONE_OFF');
 
     await api(c).put('/portal-access', { employeeIds: [emp.id], mobilePunch: true }).expect(200);
+    expect((await api(c).post('/me/punch', { ...SITE, accuracy: 10 }).expect(403)).body.code).toBe('CONSENT_REQUIRED');
+    await peoplePrisma.employee.update({ where: { id: emp.id }, data: { dateOfBirth: '1990-01-01', phoneConsentAt: new Date() } });
     await api(c).post('/geofences', { name: 'MG Road office', ...SITE, radiusMeters: 200 }).expect(201);
     expect((await api(c).post('/me/punch', { ...FAR, accuracy: 10 }).expect(403)).body.code).toBe('OUTSIDE');
 

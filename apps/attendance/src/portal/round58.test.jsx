@@ -114,6 +114,23 @@ describe('round 58: punching (outsidearea A, punchdone A)', () => {
     Object.defineProperty(navigator, 'geolocation', { value: g, configurable: true });
   };
 
+  it('waits for a tap even with permission and takes only one location reading', async () => {
+    geo(13, 80);
+    const permissions = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted' }) } });
+    try {
+      render(<PhonePunch phone={{ allowed: true, mode: 'SITE', next: 'IN', sites: [site] }} onPunch={vi.fn()} />);
+      const share = await screen.findByRole('button', { name: /Share my location to punch/ });
+      expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+      fireEvent.click(share);
+      expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledTimes(1);
+      expect(navigator.geolocation.watchPosition).not.toHaveBeenCalled();
+    } finally {
+      if (permissions) Object.defineProperty(navigator, 'permissions', permissions);
+      else delete navigator.permissions;
+    }
+  });
+
   it('outside the site: says how far and the allowed distance, with Try again and Punch with a reason', async () => {
     geo(13.0029, 80.0); /* about 320 m north */
     const onAskInstead = vi.fn();

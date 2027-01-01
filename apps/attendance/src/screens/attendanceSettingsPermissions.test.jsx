@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { PermissionContext } from '@ui/permissions/context';
+import { listBreaches, updateBreach } from '../api/attendance';
 import DataProtection from './DataProtection';
 import Integrations from './Integrations';
 import Contractors from './Contractors';
@@ -31,6 +32,8 @@ vi.mock('../api/attendance', async (importOriginal) => ({
     notice: { version: 1, sections: [] },
   })),
   listBreaches: vi.fn(async () => []),
+  listEmployees: vi.fn(async () => [{ id: 'e1', name: 'QA Employee', code: 'QA-1' }]),
+  updateBreach: vi.fn(async () => ({})),
 
   listShifts: vi.fn(async () => [{ id: 'day', name: 'General', startTime: '09:00', endTime: '18:00', isActive: true, weeklyOffDays: '0' }]),
   listRotations: vi.fn(async () => []),
@@ -123,4 +126,23 @@ it('lets Viewers inspect privacy settings while keeping notice and breach change
   view.rerender(withPermissions(<DataProtection />, [key + '::VIEW', key + '::EDIT']));
   expect(screen.getByDisplayValue('QA Privacy').readOnly).toBe(false);
   expect(screen.getByRole('button', { name: 'Record a breach' }).disabled).toBe(false);
+});
+
+it('requires pending notifications to be recorded before breach closure', async () => {
+  const user = userEvent.setup();
+  const key = 'ATTENDANCE::Employee Portal';
+  const when = '2026-12-01T00:00:00Z';
+  const breach = {
+    id: 'b1', title: 'Attendance export', status: 'OPEN', discoveredAt: when, boardIntimatedAt: when, boardReportAt: when,
+    affected: 1, notifiedCount: 0, pending: [{ employeeId: 'e1', status: 'UNSENT' }],
+  };
+  listBreaches.mockResolvedValueOnce([breach]).mockResolvedValueOnce([{ ...breach, notifiedCount: 1, pending: [] }]);
+  render(withPermissions(<DataProtection />, [key + '::VIEW', key + '::EDIT']));
+  const record = await screen.findByRole('button', { name: 'Record other notification' });
+  expect(screen.getByRole('button', { name: 'Close' }).disabled).toBe(true);
+  await user.click(record);
+  await user.type(await screen.findByLabelText('Evidence reference'), 'Call 42');
+  await user.click(screen.getByRole('button', { name: 'Save notification' }));
+  expect(updateBreach).toHaveBeenCalledWith('b1', { contact: { employeeId: 'e1', method: 'PHONE', reference: 'Call 42' } });
+  expect(screen.getByRole('button', { name: 'Close' }).disabled).toBe(false);
 });

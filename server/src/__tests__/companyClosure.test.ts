@@ -206,3 +206,48 @@ describe('closing a company', () => {
     expect(JSON.parse(record.deletedCounts || '{}')['platform.Org']).toBe(1);
   });
 });
+
+const hold = async (c: Ctx) => {
+  const { saveRetention } = await import('../services/people/privacy.js');
+  await saveRetention({
+    accountId: c.accountId,
+    orgId: c.orgId,
+    userId: c.userId,
+    dataType: 'PEOPLE_RECORD',
+    legalHold: true,
+    holdReason: 'Synthetic preservation test',
+  });
+  expect(await peoplePrisma.retentionRule.count({ where: { orgId: c.orgId, legalHold: true } })).toBe(1);
+};
+describe('legal holds during erasure and closure', () => {
+  it('preserves former employee details under hold on direct anonymisation', async () => {
+    const c = await makeCompany();
+    const p = await peoplePrisma.employee.findFirstOrThrow({ where: { orgId: c.orgId } });
+    await peoplePrisma.employee.update({ where: { id: p.id }, data: { status: 'LEFT', dateOfLeaving: '2026-11-01', personalEmail: 'held@example.com' } });
+    await hold(c);
+    const result = await request(app)
+      .post('/api/orgs/' + c.orgId + '/people/employees/' + p.id + '/anonymise')
+      .set(at(c))
+      .send({ confirmName: p.name });
+    const saved = await peoplePrisma.employee.findUniqueOrThrow({ where: { id: p.id } });
+    expect({ status: result.status, retained: saved.personalEmail === 'held@example.com' }).toEqual({ status: 409, retained: true });
+  }, 60000);
+  it('checks a hold added during the closure notice period before deletion', async () => {
+    const c = await makeCompany();
+    await request(app)
+      .get('/api/orgs/' + c.orgId + '/export?scope=all')
+      .set(at(c))
+      .expect(200);
+    await closure(c).post({ confirmName: c.name }).expect(201);
+    await hold(c);
+    await purgeClosedCompanies(new Date(Date.now() + (noticeDays() + 1) * 86400000), { only: [c.orgId] });
+    const employeeCount = await peoplePrisma.employee.count({ where: { orgId: c.orgId } });
+    const row = await platformPrisma.orgClosure.findUniqueOrThrow({ where: { orgId: c.orgId } });
+    expect({ deleted: row.status === 'DELETED', employeeCount }).toEqual({ deleted: false, employeeCount: 1 });
+    expect(row.purgeError).toMatch(/legal hold/i);
+    const { saveRetention } = await import('../services/people/privacy.js');
+    await saveRetention({ accountId: c.accountId, orgId: c.orgId, userId: c.userId, dataType: 'PEOPLE_RECORD', legalHold: false });
+    await purgeClosedCompanies(new Date(Date.now() + (noticeDays() + 1) * 86400000), { only: [c.orgId] });
+    expect((await platformPrisma.orgClosure.findUniqueOrThrow({ where: { orgId: c.orgId } })).status).toBe('DELETED');
+  }, 60000);
+});

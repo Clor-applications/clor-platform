@@ -51,8 +51,11 @@ const api = (c: Ctx) => ({
   post: (p: string, b: unknown = {}) => request(app).post(`/api/orgs/${c.orgId}/attendance${p}`).set(at(c)).send(b as any),
   put: (p: string, b: unknown) => request(app).put(`/api/orgs/${c.orgId}/attendance${p}`).set(at(c)).send(b as any),
 });
-const person = async (c: Ctx, body: Record<string, unknown>) =>
-  (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ dateOfJoining: '2026-01-01', ...body }).expect(201)).body.employee;
+const person = async (c: Ctx, body: Record<string, unknown>) => {
+  const employee = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ dateOfJoining: '2026-01-01', ...body }).expect(201)).body.employee;
+  if (body.dateOfBirth) await peoplePrisma.employee.update({ where: { id: employee.id }, data: { biometricConsentAt: new Date() } });
+  return employee;
+};
 const reader = (sn: string) => ({
   heartbeat: () => request(app).get(`/iclock/getrequest?SN=${sn}`),
   push: (lines: string[], table = 'ATTLOG') => request(app).post(`/iclock/cdata?SN=${sn}&table=${table}`).set('Content-Type', 'text/plain').send(lines.join('\n')),
@@ -248,7 +251,7 @@ describe('who is on which reader', () => {
     const b = await addReader(c, 'Gate B');
     await drain(a.r);
     await drain(b.r);
-    const p = await person(c, { name: 'Ravi Kumar', code: '501' });
+    const p = await person(c, { name: 'Ravi Kumar', code: '501', dateOfBirth: '1990-05-01' });
     // Queued to both readers at creation.
     let grid = (await api(c).get('/reader-sync').expect(200)).body;
     let row = grid.rows.find((x: any) => x.employeeId === p.id);
@@ -294,7 +297,7 @@ describe('who is on which reader', () => {
     await api(c).put(`/devices/${s.device.id}`, { name: 'South gate', direction: 'both', areaId: south.id }).expect(200);
     for (const x of [hq, n, s]) await drain(x.r);
 
-    const p = await person(c, { name: 'Meera', code: '601', areaId: north.id });
+    const p = await person(c, { name: 'Meera', code: '601', dateOfBirth: '1990-05-01', areaId: north.id });
     expect((await drain(hq.r)).length).toBe(1);
     expect((await drain(n.r)).length).toBe(1);
     expect(await drain(s.r)).toEqual([]);

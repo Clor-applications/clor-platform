@@ -10,7 +10,7 @@ import { ATTENDANCE_MODULE, ATTENDANCE_RESOURCE, attendanceRouteOk } from '../se
 import { COMMANDS, FACE, FETCH_TEMPLATE_COMMANDS, ONLINE_WINDOW_MS, SEQ, USERPIC, VERIFY_MODES, commandEffect, messageCommand, normaliseFirmware, pinKey, userCommandFor } from '../services/attendance/adms.js';
 import { ISO_DATE, sendError, today } from '../services/attendance/days.js';
 import { siteIdClash } from '../services/attendance/readerIds.js';
-import { biometricPolicy } from '../services/attendance/biometrics.js';
+import { biometricPolicy, sendableWhere } from '../services/attendance/biometrics.js';
 import { CATALOGUE, SUPPORT_LABEL, TESTS, supportOf } from '../services/attendance/certification.js';
 import { syncVendorConnection } from '../services/attendance/vendorSync.js';
 import { moveIdAtSite, attachPunchesTo, copyAllTemplatesTo, servesArea } from '../services/attendance/readerSync.js';
@@ -794,8 +794,6 @@ devicesRouter.post('/orgs/:orgId/attendance/punches/match', can(PermissionAction
       const clash = await siteIdClash(orgId, areaId, pin, employee.id);
       if (clash) return res.status(409).json({ error: clash });
       if (!own) await peoplePrisma.readerIdAtSite.create({ data: { accountId, orgId, employeeId: employee.id, areaId, pin, createdByUserId: req.auth!.userId } });
-      const siteReaders = (await peoplePrisma.attendanceDevice.findMany({ where: { orgId, areaId }, select: { id: true } })).map((d) => d.id);
-      await peoplePrisma.biometricTemplate.updateMany({ where: { orgId, pin, employeeId: null, scope: '', sourceDeviceId: { in: siteReaders } }, data: { employeeId: employee.id, scope: areaId } });
       return res.json(await attachPunchesTo(accountId, orgId, employee, pin, areaId));
     }
     const holder = await peoplePrisma.employee.findFirst({ where: { orgId, devicePin: pin, id: { not: employee.id } }, select: { name: true } });
@@ -804,7 +802,6 @@ devicesRouter.post('/orgs/:orgId/attendance/punches/match', can(PermissionAction
       return res.status(409).json({ error: `${employee.name} already has Reader ID ${employee.devicePin}. Change it on their employee file first.` });
     }
     await peoplePrisma.employee.update({ where: { id: employee.id }, data: { devicePin: pin } });
-    await peoplePrisma.biometricTemplate.updateMany({ where: { orgId, pin, employeeId: null }, data: { employeeId: employee.id } });
     res.json(await attachPunchesTo(accountId, orgId, employee, pin));
   } catch (e) {
     return sendError(res, e);
@@ -818,7 +815,7 @@ devicesRouter.post('/orgs/:orgId/attendance/punches/match', can(PermissionAction
 devicesRouter.get('/orgs/:orgId/attendance/biometrics', can(PermissionAction.VIEW), async (req, res) => {
   if (!(await attendanceRouteOk(req, res))) return;
   const { accountId, orgId } = req.tenant!;
-  const rows = await peoplePrisma.biometricTemplate.groupBy({ by: ['pin', 'employeeId', 'type'], where: { accountId, orgId }, _count: { _all: true }, _max: { updatedAt: true } });
+  const rows = await peoplePrisma.biometricTemplate.groupBy({ by: ['pin', 'employeeId', 'type'], where: { accountId, orgId, retiredAt: null }, _count: { _all: true }, _max: { updatedAt: true } });
   const names = new Map(
     (await peoplePrisma.employee.findMany({ where: { orgId }, select: { id: true, name: true, code: true } })).map((e) => [e.id, e])
   );
@@ -842,7 +839,7 @@ devicesRouter.get('/orgs/:orgId/attendance/biometrics/photo', can(PermissionActi
   const { accountId, orgId } = req.tenant!;
   const pin = String(req.query.pin || '').trim();
   if (!pin) return res.status(400).json({ error: 'Which Reader ID?' });
-  const t = await peoplePrisma.biometricTemplate.findFirst({ where: { accountId, orgId, pin, type: USERPIC }, orderBy: { updatedAt: 'desc' }, select: { data: true, updatedAt: true } });
+  const t = await peoplePrisma.biometricTemplate.findFirst({ where: { accountId, orgId, pin, type: USERPIC, ...sendableWhere(await biometricPolicy(orgId)) }, orderBy: { updatedAt: 'desc' }, select: { data: true, updatedAt: true } });
   if (!t) return res.status(404).json({ error: 'No photo from a reader for this person.' });
   res.json({ pin, photo: `data:image/jpeg;base64,${t.data}`, updatedAt: t.updatedAt });
 });

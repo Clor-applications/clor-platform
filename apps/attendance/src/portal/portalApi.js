@@ -116,6 +116,7 @@ export const askData = (body) => call('/data-requests', { method: 'POST', body }
 export const getPrivacyNotice = () => call('/privacy-notice');
 export const readPrivacyNotice = (version) => call('/privacy-notice/read', { method: 'POST', body: { version } });
 export const getMyData = () => call('/my-data');
+export const grantConsent = (what, version) => call('/consent/grant', { method: 'POST', body: { what, version } });
 export const withdrawConsent = (what) => call('/consent/withdraw', { method: 'POST', body: { what } });
 export const decideApproval = (type, id, body) => call(`/approvals/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, { method: 'POST', body });
 export const getAttendance = (month) => call(`/attendance${month ? `?month=${encodeURIComponent(month)}` : ''}`);

@@ -19,7 +19,7 @@ import { countItems } from '../components/countItems';
  * erase — and HR's answer, which the person reads back in the portal. HR's
  * queue, so it sits with Personnel (ClorTime's Data Requests).
  */
-const TYPES = { ACCESS: 'See their data', CORRECTION: 'Correct their data', ERASURE: 'Erase their data', NOMINATE: 'Name a nominee', GRIEVANCE: 'Grievance', WITHDRAW: 'Withdrew consent' };
+const TYPES = { ACCESS: 'See their data', CORRECTION: 'Correct their data', ERASURE: 'Erase their data', NOMINATE: 'Name a nominee', GRIEVANCE: 'Grievance', CONSENT: 'Gave consent', WITHDRAW: 'Withdrew consent' };
 const TABS = [
   { value: 'PENDING', label: 'Waiting', tone: 'partial' },
   { value: 'RESOLVED', label: 'Done', tone: 'paid' },

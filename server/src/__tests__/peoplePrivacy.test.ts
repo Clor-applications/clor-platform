@@ -86,13 +86,13 @@ describe('privacy notices (PRV-01)', () => {
 });
 
 describe('requests (PRV-02)', () => {
-  it('a grievance is due in 90 days, an access request in 30; an erasure shows what the law keeps', async () => {
+  it('a grievance is due in 30 days, an access request in 30; an erasure shows what the law keeps', async () => {
     const e = (await people(boss).post('/employees', { name: 'Arun Pillai', code: 'PRV-2', dateOfJoining: '2024-01-05' }).expect(201)).body.employee;
     const portal = await portalFor(boss, companyCode, e);
     const g = (await request(app).post('/api/portal/data-requests').set(portal).send({ type: 'GRIEVANCE', details: 'My data was shared.' }).expect(201)).body.request;
     const a = (await request(app).post('/api/portal/data-requests').set(portal).send({ type: 'ACCESS', details: 'Show me my data.' }).expect(201)).body.request;
     const days = (r: any) => Math.round((Date.parse(r.dueAt) - Date.parse(r.createdAt)) / 86_400_000);
-    expect(days(g)).toBe(90);
+    expect(days(g)).toBe(30);
     expect(days(a)).toBe(30);
     await runInTenant(boss.orgId, () => peoplePrisma.employee.update({ where: { id: e.id }, data: { status: 'LEFT', dateOfLeaving: '2026-03-31' } }));
     await runInTenant(boss.orgId, () => peoplePrisma.dataRequest.create({ data: { accountId: (g as any).accountId, orgId: boss.orgId, employeeId: e.id, type: 'ERASURE', details: 'Erase me.' } }));

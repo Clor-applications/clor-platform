@@ -82,7 +82,7 @@ describe('fingerprints and faces under DPDP', () => {
     const b = serial();
     await addReader(c, a);
     await addReader(c, b);
-    await person(c, { name: 'Ravi', code: '104' });
+    const ravi = await person(c, { name: 'Ravi', code: '104', dateOfBirth: '1990-05-01' });
     const finger = tmpl('104');
     await reader(a).push([`USER PIN=104\tName=Ravi\tPri=0`, `FP PIN=104\tFID=6\tSize=1200\tValid=1\tTMP=${finger}`], 'OPERLOG').expect(200);
     expect(await peoplePrisma.biometricTemplate.count({ where: { orgId: c.orgId } })).toBe(0);
@@ -94,13 +94,27 @@ describe('fingerprints and faces under DPDP', () => {
     expect((await dp(c).put({ biometricCopy: true }).expect(400)).body.error).toMatch(/Confirm/);
     await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
     await reader(a).push([`FP PIN=104\tFID=6\tSize=1200\tValid=1\tTMP=${finger}`], 'OPERLOG').expect(200);
+    expect(await peoplePrisma.biometricTemplate.count({ where: { orgId: c.orgId } })).toBe(0);
+    const me = await portalFor(c, ravi.id, '104');
+    const { version } = (await me.get('/privacy-notice').expect(200)).body.notice;
+    const grant = { what: 'BIOMETRIC', version };
+    await me.post('/consent/grant', grant).expect(409);
+    await me.post('/privacy-notice/read', { version }).expect(200);
+    await me.post('/consent/grant', { ...grant, version: 'stale' }).expect(409);
+    await me.post('/consent/grant', grant).expect(200);
+    await me.post('/consent/grant', grant).expect(200);
+    const events = await peoplePrisma.dataRequest.findMany({ where: { employeeId: ravi.id, type: 'CONSENT' } });
+    expect(events).toHaveLength(1);
+    expect(events[0].consentEvidence).toMatchObject({ purpose: 'BIOMETRIC', action: 'GRANT', language: 'en', source: 'EMPLOYEE_PORTAL', noticeVersion: version });
+    await reader(a).push([`FP PIN=104\tFID=6\tSize=1200\tValid=1\tTMP=${finger}`], 'OPERLOG').expect(200);
     const stored = await peoplePrisma.biometricTemplate.findMany({ where: { orgId: c.orgId } });
     expect(stored).toHaveLength(1);
     /* Sealed at rest; the reader gets the template itself. */
     expect(stored[0].data.startsWith('enc:')).toBe(true);
     expect(stored[0].data).not.toContain(finger.slice(0, 20));
     const copy = await peoplePrisma.deviceCommand.findFirst({ where: { serialNumber: b, command: { contains: 'FINGERTMP' } } });
-    expect(copy!.command).toContain(`TMP=${finger}`);
+    expect(copy!.command).toContain('TemplateRef=');
+    expect(copy!.command).not.toContain(finger);
     const audit = await platformPrisma.auditLog.findFirst({ where: { orgId: c.orgId, entity: 'DataProtection' }, orderBy: { createdAt: 'desc' } });
     expect(audit!.message).toMatch(/switched on/);
 
@@ -135,7 +149,8 @@ describe('fingerprints and faces under DPDP', () => {
     await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
     const a = serial();
     await addReader(c, a);
-    const p = await person(c, { name: 'Meena', code: '601' });
+    const p = await person(c, { name: 'Meena', code: '601', dateOfBirth: '1990-05-01' });
+    await peoplePrisma.employee.update({ where: { id: p.id }, data: { biometricConsentAt: new Date() } });
     await reader(a).push([`FP PIN=601\tFID=1\tSize=1200\tValid=1\tTMP=${tmpl('601')}`], 'OPERLOG').expect(200);
     expect(await peoplePrisma.biometricTemplate.count({ where: { orgId: c.orgId, employeeId: p.id } })).toBe(1);
     const me = await portalFor(c, p.id, '601');
@@ -188,7 +203,7 @@ describe('the employee privacy notice and rights', () => {
     expect(data.punches).toHaveLength(1);
     expect(data.profile.portalPasswordHash).toBeUndefined();
     expect(data.profile.name).toBe('Lata');
-    expect(Object.keys(data)).toEqual(['summary', 'profile', 'readerIds', 'punches', 'attendanceDays', 'corrections', 'leave', 'dataRequests', 'biometricCopies']);
+    expect(Object.keys(data)).toEqual(['summary', 'profile', 'readerIds', 'punches', 'phonePunchAttempts', 'attendanceDays', 'corrections', 'leave', 'dataRequests', 'biometricCopies']);
     await me.post('/data-requests', { type: 'ACCESS', details: 'Please send copies of my issued letters.' }).expect(201);
     const n = (await me.post('/data-requests', { type: 'NOMINATE', details: 'My brother, Ravi, +91 90000 00000' }).expect(201)).body.request;
     expect(new Date(n.dueAt).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
@@ -214,16 +229,34 @@ describe('breach register', () => {
     await api(c).put(`/data-protection/breaches/${made.id}`, { status: 'CLOSED' }).expect(409);
     const sent = (await api(c).post(`/data-protection/breaches/${made.id}/notify`).expect(200)).body;
     expect(sent.sent).toBe(2);
+    expect(sent.breach.peopleNotifiedAt).toBeNull();
+    expect(sent.breach.pending).toEqual([{ employeeId: b.id, status: 'UNSENT' }]);
+    const repeated = await api(c).post(`/data-protection/breaches/${made.id}/notify`).expect(200);
+    expect(repeated.body.sent).toBe(0);
     expect(sent.noEmail.map((x: any) => x.name)).toEqual(['No Email']);
     const mails = await platformPrisma.emailOutbox.findMany({ where: { orgId: c.orgId, templateKey: 'people.data_breach' } });
     expect(mails.map((m) => m.toEmail).sort()).toEqual(['one@example.com', 'three@example.com']);
     const mail = mails.find((m) => m.toEmail === 'one@example.com');
-    void d;
     expect(mail!.bodyText).toMatch(/dpo@example.com/);
     await api(c).put(`/data-protection/breaches/${made.id}`, { boardIntimatedAt: new Date().toISOString(), boardReportAt: new Date().toISOString(), boardReference: 'DPB/2026/1' }).expect(200);
     const listed = (await api(c).get('/data-protection/breaches').expect(200)).body.breaches[0];
     expect(listed).toMatchObject({ boardReference: 'DPB/2026/1', boardReportLate: false });
-    await api(c).put(`/data-protection/breaches/${made.id}`, { status: 'CLOSED' }).expect(200);
+    const path = `/data-protection/breaches/${made.id}`;
+    await api(c).put(path, { status: 'CLOSED' }).expect(409);
+    const contact = { employeeId: b.id, method: 'PHONE', reference: 'Contact log entry 42' };
+    await api(c).put(path, { contact: { ...contact, employeeId: a.id } }).expect(409);
+    const resolved = await api(c).put(path, { contact }).expect(200);
+    expect(resolved.body.breach).toMatchObject({ notifiedCount: 3, pending: [] });
+    expect(resolved.body.breach.contactEvidence[0]).toMatchObject(contact);
+    // A delayed outbox retry must be reconciled even after the aggregate reached three.
+    await platformPrisma.emailOutbox.update({ where: { id: mail!.id }, data: { status: 'FAILED' } });
+    await api(c).put(path, { status: 'CLOSED' }).expect(409);
+    const waiting = await api(c).post(path + '/notify').expect(200);
+    expect(waiting.body.breach.pending).toEqual([{ employeeId: a.id, status: 'FAILED' }]);
+    expect(await platformPrisma.emailOutbox.count({ where: { orgId: c.orgId, templateKey: 'people.data_breach' } })).toBe(2);
+    await platformPrisma.emailOutbox.update({ where: { id: mail!.id }, data: { status: 'SENT' } });
+    await api(c).put(path, { status: 'CLOSED' }).expect(200);
+    await api(c).post(path + '/notify').expect(409);
   });
 });
 
@@ -242,4 +275,237 @@ describe('retention', () => {
     expect(after).toMatchObject({ latitude: null, longitude: null, accuracyM: null, localTime: '2024-01-02 09:00:00' });
     expect(await peoplePrisma.readerEvent.count({ where: { orgId: c.orgId, deviceId: device.id } })).toBe(0);
   });
+});
+
+describe('privacy safeguards across the whole workflow', () => {
+  for (const minor of [true, false])
+    it('never records coordinates on ' + (minor ? 'MINOR' : 'PHONE_OFF'), async () => {
+      const c = await makeOwner();
+      const p = await person(c, { name: 'Test Worker', code: '901', dateOfBirth: minor ? new Date().getFullYear() - 15 + '-01-01' : '1990-01-01' });
+      await api(c)
+        .put('/portal-access', { employeeIds: [p.id], mobilePunch: true })
+        .expect(200);
+      const me = await portalFor(c, p.id, '901');
+      if (!minor) await me.post('/consent/withdraw', { what: 'PHONE' }).expect(200);
+      const response = await me.post('/punch', { latitude: 12.91, longitude: 77.61, accuracy: 12 }).expect(403);
+      expect(response.body.code).toBe(minor ? 'MINOR' : 'PHONE_OFF');
+      const rows = await peoplePrisma.phonePunchAttempt.findMany({ where: { orgId: c.orgId, employeeId: p.id } });
+      expect(rows.filter((x) => x.latitude != null || x.longitude != null || x.accuracyM != null).length).toBe(0);
+    });
+  for (const mode of ['withdraw', 'disable'])
+    it('blocks pending fingerprint transfer after ' + mode, async () => {
+      const c = await makeOwner();
+      const a = serial(),
+        b = serial();
+      await addReader(c, a);
+      await addReader(c, b);
+      const p = await person(c, { name: 'Test Adult', code: '902', dateOfBirth: '1991-03-06' });
+      await peoplePrisma.employee.update({ where: { id: p.id }, data: { biometricConsentAt: new Date() } });
+      await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
+      const finger = tmpl('audit-test');
+      await reader(a)
+        .push(['FP PIN=902\tFID=6\tSize=1200\tValid=1\tTMP=' + finger], 'OPERLOG')
+        .expect(200);
+      const where = { serialNumber: b, command: { contains: 'TemplateRef=' }, status: 'PENDING' };
+      expect(await peoplePrisma.deviceCommand.count({ where })).toBe(1);
+      expect(await peoplePrisma.deviceCommand.count({ where: { serialNumber: b, command: { contains: finger } } })).toBe(0);
+      if (mode === 'withdraw') await (await portalFor(c, p.id, '902')).post('/consent/withdraw', { what: 'BIOMETRIC' }).expect(200);
+      else await dp(c).put({ biometricCopy: false }).expect(200);
+      expect(await peoplePrisma.biometricTemplate.count({ where: { orgId: c.orgId } })).toBe(0);
+      const { claimNextCommand } = await import('../services/attendance/commandQueue.js');
+      const next = await claimNextCommand({ serialNumber: b, command: { contains: 'TemplateRef=' } });
+      expect(next).toBeNull();
+      expect(await peoplePrisma.deviceCommand.count({ where: { ...where, status: 'CANCELLED' } })).toBe(1);
+    });
+  it('rechecks an age correction before retrying a previously claimed command', async () => {
+    const c = await makeOwner();
+    const a = serial(),
+      b = serial();
+    await addReader(c, a);
+    await addReader(c, b);
+    const p = await person(c, { name: 'Age correction', code: '908', dateOfBirth: '1991-03-06' });
+    await peoplePrisma.employee.update({ where: { id: p.id }, data: { biometricConsentAt: new Date() } });
+    await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
+    await reader(a)
+      .push(['FP PIN=908\tFID=6\tSize=1200\tValid=1\tTMP=' + tmpl('retry')], 'OPERLOG')
+      .expect(200);
+    const { claimNextCommand } = await import('../services/attendance/commandQueue.js');
+    const target = { serialNumber: b, command: { contains: 'TemplateRef=' } };
+    const sent = await claimNextCommand(target);
+    expect(sent?.command).toContain(tmpl('retry'));
+    await peoplePrisma.employee.update({ where: { id: p.id }, data: { dateOfBirth: new Date().getFullYear() - 15 + '-01-01' } });
+    await peoplePrisma.deviceCommand.update({ where: { id: sent!.id }, data: { status: 'PENDING' } });
+    expect(await claimNextCommand(target)).toBeNull();
+    expect((await peoplePrisma.deviceCommand.findUniqueOrThrow({ where: { id: sent!.id } })).status).toBe('CANCELLED');
+  });
+  it('does not store biometric data for unmatched IDs', async () => {
+    const c = await makeOwner();
+    const a = serial();
+    await addReader(c, a);
+    await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
+    await reader(a)
+      .push(['FP PIN=903\tFID=1\tSize=1200\tValid=1\tTMP=' + tmpl('903')], 'OPERLOG')
+      .expect(200);
+    expect(await peoplePrisma.biometricTemplate.count({ where: { orgId: c.orgId, employeeId: null } })).toBe(0);
+  });
+  it('does not copy without a valid birth date, and checks the exact birthday', async () => {
+    const { verifiedAdult } = await import('../services/attendance/biometrics.js');
+    expect(verifiedAdult('2004-02-30', '2027-01-01')).toBe(false);
+    expect(verifiedAdult('2009-01-02', '2027-01-01')).toBe(false);
+    expect(verifiedAdult('2009-01-02', '2027-01-02')).toBe(true);
+    const c = await makeOwner();
+    const a = serial();
+    await addReader(c, a);
+    await person(c, { name: 'Date missing', code: '907' });
+    await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
+    await reader(a)
+      .push(['FP PIN=907\tFID=1\tSize=1200\tValid=1\tTMP=' + tmpl('907')], 'OPERLOG')
+      .expect(200);
+    expect(await peoplePrisma.biometricTemplate.count({ where: { orgId: c.orgId } })).toBe(0);
+  });
+  it('grievance due date matches the employee promise', async () => {
+    const c = await makeOwner(),
+      p = await person(c, { name: 'Test Date', code: '904' });
+    const me = await portalFor(c, p.id, '904');
+    const notice = JSON.stringify((await me.get('/privacy-notice').expect(200)).body.notice.sections);
+    const days = Number(notice.match(/answer within (\d+) days/)?.[1]);
+    expect(days).toBeGreaterThan(0);
+    const r = (await me.post('/data-requests', { type: 'GRIEVANCE', details: 'Test grievance about the date' }).expect(201)).body.request;
+    expect(Math.round((Date.parse(r.dueAt) - Date.now()) / 86400000)).toBe(days);
+  });
+  it('cannot close without notifying anyone and missing Board steps', async () => {
+    const c = await makeOwner(),
+      p = await person(c, { name: 'No Address', code: '905' });
+    const base = '/data-protection/breaches';
+    const r = (
+      await api(c)
+        .post(base, {
+          title: 'Test',
+          description: 'Test',
+          discoveredAt: new Date().toISOString(),
+          categories: ['attendance'],
+          employeeIds: [p.id],
+          consequences: 'Test',
+          mitigation: 'Test',
+          stepsForPeople: 'Test',
+        })
+        .expect(201)
+    ).body.breach;
+    const n = (
+      await api(c)
+        .post(base + '/' + r.id + '/notify')
+        .expect(200)
+    ).body;
+    expect(n.sent).toBe(0);
+    expect(n.noEmail).toHaveLength(1);
+    await api(c)
+      .put(base + '/' + r.id, { status: 'CLOSED' })
+      .expect(409);
+    await api(c)
+      .put(base + '/' + r.id, { contact: { employeeId: p.id, method: 'IN_PERSON', reference: 'Signed receipt 1' } })
+      .expect(200);
+    await api(c)
+      .put(base + '/' + r.id, { status: 'CLOSED' })
+      .expect(409);
+  });
+  it('removes expired field addresses and attempt positions', async () => {
+    const c = await makeOwner(),
+      a = serial();
+    await addReader(c, a);
+    const p = await person(c, { name: 'Test Location', code: '906' });
+    await reader(a).push(['906\t2024-01-02 09:00:00\t0\t1']).expect(200);
+    const punch = await peoplePrisma.devicePunch.findFirstOrThrow({ where: { orgId: c.orgId, pin: '906' } });
+    const coords = { latitude: 12.91, longitude: 77.61, accuracyM: 12 };
+    await peoplePrisma.devicePunch.update({ where: { id: punch.id }, data: { ...coords, address: 'Synthetic address', outsideSite: true } });
+    const attempt = await peoplePrisma.phonePunchAttempt.create({
+      data: { ...coords, orgId: c.orgId, accountId: punch.accountId, employeeId: p.id, at: punch.at, code: 'OUTSIDE', message: 'Test' },
+    });
+    const hold = await peoplePrisma.retentionRule.create({
+      data: { accountId: punch.accountId, orgId: c.orgId, dataType: 'ATTENDANCE', legalHold: true, keepYears: 1, basis: 'Test hold' },
+    });
+    await purgeExpiredRecords();
+    expect((await peoplePrisma.devicePunch.findUniqueOrThrow({ where: { id: punch.id } })).address).toBe('Synthetic address');
+    expect((await peoplePrisma.phonePunchAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).accuracyM).toBe(12);
+    await peoplePrisma.retentionRule.update({ where: { id: hold.id }, data: { legalHold: false } });
+    await purgeExpiredRecords();
+    await purgeExpiredRecords();
+    const saved = await peoplePrisma.devicePunch.findUniqueOrThrow({ where: { id: punch.id } });
+    expect(saved.latitude).toBeNull();
+    const failed = await peoplePrisma.phonePunchAttempt.findUnique({ where: { id: attempt.id } });
+    expect({ addressRemains: !!saved.address, attemptLocationRemains: failed?.latitude != null }).toEqual({
+      addressRemains: false,
+      attemptLocationRemains: false,
+    });
+  });
+});
+
+describe('individual consent and preservation', () => {
+  it('requires fresh consent after HR re-enables punching and exports older attempts and addresses', async () => {
+    const c = await makeOwner();
+    const p = await person(c, { name: 'Field worker', code: '950', dateOfBirth: '1992-04-01' });
+    const me = await portalFor(c, p.id, '950');
+    const enable = () => api(c).put('/portal-access', { employeeIds: [p.id], mobilePunch: true, phonePunchMode: 'FIELD' }).expect(200);
+    await enable();
+    const { version } = (await me.get('/privacy-notice').expect(200)).body.notice;
+    await me.post('/privacy-notice/read', { version }).expect(200);
+    const point = { latitude: 12.91, longitude: 77.61, accuracy: 20 };
+    await me.post('/punch', point).expect(403);
+    await me.post('/consent/grant', { what: 'PHONE', version }).expect(200);
+    const punch = await me.post('/punch', point).expect(201);
+    expect(punch.body.address).toBeNull();
+    await peoplePrisma.devicePunch.updateMany({ where: { employeeId: p.id }, data: { at: new Date('2022-02-02'), address: 'Legacy address' } });
+    await me.post('/consent/withdraw', { what: 'PHONE' }).expect(200);
+    await enable();
+    await me.post('/punch', point).expect(403);
+    const { accountId } = await peoplePrisma.employee.findUniqueOrThrow({ where: { id: p.id } });
+    const entries = Array.from({ length: 501 }, (_, i) => ({
+      accountId, orgId: c.orgId, employeeId: p.id, requestedByUserId: 'portal:' + p.id, reason: 'Synthetic record ' + i,
+    }));
+    await peoplePrisma.attendanceRequest.createMany({ data: entries.map((r) => ({ ...r, date: '2022-01-01' })) });
+    await peoplePrisma.leaveRequest.createMany({ data: entries.map((r) => ({ ...r, leaveTypeId: 'test', fromDate: '2022-01-01', toDate: '2022-01-01', days: 1 })) });
+    const file = await me.get('/my-data').expect(200);
+    expect(file.body.corrections).toHaveLength(501);
+    expect(file.body.leave).toHaveLength(501);
+    expect(file.headers['cache-control']).toContain('no-store');
+    expect(file.body.punches[0].address).toBe('Legacy address');
+    expect(file.body.phonePunchAttempts).toHaveLength(2);
+    expect(file.body.phonePunchAttempts.every((x: any) => x.latitude === null && x.longitude === null && x.accuracyM === null)).toBe(true);
+    expect(file.body.dataRequests[0].consentEvidence.action).toBe('WITHDRAW');
+  });
+
+  for (const path of ['withdraw', 'disable', 'exit']) {
+    it('preserves but blocks copies on ' + path + ' until hold release', async () => {
+      const c = await makeOwner();
+      const sn = serial();
+      await addReader(c, sn);
+      await dp(c).put({ biometricCopy: true, attest: true }).expect(200);
+      const p = await person(c, { name: 'Held', code: '951', dateOfBirth: '1990-01-01' });
+      const me = await portalFor(c, p.id, '951');
+      const { version } = (await me.get('/privacy-notice').expect(200)).body.notice;
+      await me.post('/privacy-notice/read', { version }).expect(200);
+      const grant = () => me.post('/consent/grant', { what: 'BIOMETRIC', version }).expect(200);
+      await grant();
+      const enrol = () => reader(sn).push(['FP PIN=951\tFID=1\tSize=1200\tValid=1\tTMP=' + tmpl('951')], 'OPERLOG').expect(200);
+      await enrol();
+      const where = { orgId: c.orgId, employeeId: p.id };
+      const before = await peoplePrisma.biometricTemplate.findFirstOrThrow({ where });
+      const hold = await peoplePrisma.retentionRule.create({ data: { accountId: before.accountId, orgId: c.orgId, legalHold: true, basis: 'Test', dataType: 'ATTENDANCE', keepYears: 1 } });
+      if (path === 'withdraw') await me.post('/consent/withdraw', { what: 'BIOMETRIC' }).expect(200);
+      if (path === 'disable') await dp(c).put({ biometricCopy: false }).expect(200);
+      if (path === 'exit') await (await import('../services/attendance/readerSync.js')).revokeFromReaders(c.orgId, p, null);
+      await purgeExpiredRecords();
+      const held = await peoplePrisma.biometricTemplate.findFirstOrThrow({ where });
+      expect(held.retiredAt).toBeTruthy();
+      expect(held.data).toBe(before.data);
+      expect((await peoplePrisma.employee.findUniqueOrThrow({ where: { id: p.id } })).biometricConsentAt).toBeNull();
+      if (path === 'withdraw') {
+        await grant();
+        await enrol();
+        expect(await peoplePrisma.biometricTemplate.count({ where: { ...where, retiredAt: null } })).toBe(0);
+      }
+      await peoplePrisma.retentionRule.update({ where: { id: hold.id }, data: { legalHold: false } });
+      await purgeExpiredRecords();
+      expect(await peoplePrisma.biometricTemplate.count({ where })).toBe(0);
+    });
+  }
 });
