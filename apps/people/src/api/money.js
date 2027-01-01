@@ -1,3 +1,4 @@
+import { getAccessToken } from '@platform/accessToken';
 import { API_BASE, apiFetch } from '@platform/http';
 import { branchId, orgId } from '@platform/context';
 
@@ -39,7 +40,7 @@ export const saveCategory = (body) => (body.id ? send(`/categories/${id(body.id)
 
 async function fetchFile(path) {
   let token = '';
-  try { token = String(localStorage.getItem('token') || '').trim(); } catch { /* private window */ }
+  try { token = String(getAccessToken() || '').trim(); } catch { /* private window */ }
   const branch = branchId();
   const res = await fetch(`${API_BASE}${base()}${path}`, { credentials: 'include', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'x-org-id': orgId(), ...(branch ? { 'x-branch-id': branch } : {}) } });
   if (!res.ok) {
