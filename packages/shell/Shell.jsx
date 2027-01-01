@@ -598,7 +598,7 @@ function ShellScreens() {
     if (!user) return;
     try {
       const { pathname, search, hash } = window.location;
-      const trimmed = pathname.replace(/\/(signin|signup|get-started|forgot-password)\/?$/, '/');
+      const trimmed = pathname.replace(/\/(signin|signup|get-started)\/?$/, '/');
       if (trimmed !== pathname) window.history.replaceState(null, '', trimmed + search + hash);
     } catch {
       /* best effort */
@@ -769,7 +769,7 @@ function ShellScreens() {
   const urlReady = useRef(false);
   // Verification, invite and signup links own their addresses even for a signed-in visitor.
   const workspaceEntry = user && tenant && !twoFactorSetupRequired && !startLink &&
-    !inviteToken && !takeOverToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
+    publicPage !== 'forgot' && !inviteToken && !takeOverToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
   const canRouteApp = Boolean(workspaceEntry && subscriptions);
   // Attendance can belong inside People. Wait for that answer before mounting
   // inboxes and announcements on a host that may just be forwarding.
@@ -1039,6 +1039,12 @@ function ShellScreens() {
     );
   }
 
+  // A spent reset link can leave the old session valid. Let that visitor request a fresh link too.
+  if (publicPage === 'forgot') {
+    return <ForgotPassword app={appFromHost() || appIntent()} onHome={() => window.location.assign(MARKETING_URL)}
+      onSignIn={() => user ? window.location.replace('/') : setPublicPage('signin')} />;
+  }
+
   if (!user && exploreEnded) return <ExploreEnded demoUrl={DEMO_URL} />;
   if (!user) {
     /* The product's front page is clor.in now; the app opens on its doors. */
@@ -1047,9 +1053,6 @@ function ShellScreens() {
       return <SignUp onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
     }
     const signInApp = appFromHost() || appIntent();
-    if (publicPage === 'forgot') {
-      return <ForgotPassword app={signInApp} onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
-    }
     const product = new URLSearchParams(window.location.search).get('from') === 'trial' && signInApp ? appById(signInApp)?.name : null;
     return <SignIn onHome={toSite} product={product} onSignUp={() => {
       window.location.assign(signInApp ? `/start?app=${encodeURIComponent(signInApp)}` : '/start');

@@ -52,3 +52,10 @@ it.each([
     expect(screen.queryByText('CA Firm Workspace')).toBeNull();
   }
 });
+
+it('keeps password recovery accessible when an existing session is still valid', async () => {
+  window.history.replaceState(null, '', '/forgot-password?app=accounting');
+  render(<Shell />);
+  expect(await screen.findByRole('button', { name: /email me a reset link/i })).toBeVisible();
+  expect(window.location.pathname).toBe('/forgot-password');
+});
