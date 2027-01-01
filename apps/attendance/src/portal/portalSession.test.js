@@ -83,3 +83,21 @@ it('cancels an old write if another employee signs in during migration', async (
   expect(fetch).toHaveBeenCalledOnce();
   expect(localStorage.getItem('clor.portal.session')).toBe('next-employee');
 });
+
+it.each(['/login', '/activate'])('waits for a delayed sign-out cookie before %s', async (path) => {
+  const { portalFetch, rememberPortalSession } = await import('./portalSession');
+  rememberPortalSession({ sessionId: 'old' });
+  let finish;
+  const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(response({ sessionId: 'new' }));
+  vi.stubGlobal('fetch', fetch);
+  const leaving = portalFetch('/signout', { method: 'POST' });
+  rememberPortalSession(null);
+  const entering = portalFetch(path, { method: 'POST' });
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  expect(fetch.mock.calls[0][1].headers['X-Portal-Session']).toBe('old');
+  finish(response({ ok: true }));
+  await leaving;
+  expect(await (await entering).json()).toEqual({ sessionId: 'new' });
+  expect(fetch.mock.calls[1][1].headers['X-Portal-Session']).toBe('start');
+});
