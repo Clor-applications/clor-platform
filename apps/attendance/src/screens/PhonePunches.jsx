@@ -1,7 +1,8 @@
+import PunchLocation from '../components/PunchLocation';
 import { ExceptionTag } from '@ui/components/ui/ExceptionTag';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import RangePresets from '@ui/components/ui/RangePresets';
-import { Ban, Camera, ExternalLink, MapPin, Navigation, Smartphone, Users } from '@ui/components/ui/lineIcons';
+import { Ban, Camera, MapPin, Navigation, Smartphone, Users } from '@ui/components/ui/lineIcons';
 import ApproveActions from '@ui/components/ui/ApproveActions';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
@@ -33,6 +34,7 @@ const REFUSED = {
   NO_SITE: 'No punch area set up',
   TOO_SOON: 'Less than a minute after the last',
   BAD_PHOTO: 'Selfie not usable',
+  CONSENT_REQUIRED: 'Phone consent or age check needed',
   PHONE_OFF: 'Phone punch switched off',
 };
 const TABS = [
@@ -53,7 +55,6 @@ const COLUMNS = {
   why: (r) => REFUSED[r.code] || 'Refused',
 };
 const metres = (m) => (m == null ? '—' : m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
-const mapUrl = (lat, lon) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`;
 
 
 /* What Export writes: the rows on screen, as shown (AT-01). */
@@ -125,7 +126,7 @@ export default function PhonePunches({ menuLabel } = {}) {
   const tools = (p) => (
     <>
       {p.photoId ? <button type="button" className="ui-icon-btn" aria-label={`${p.name}'s selfie`} title="Selfie" onClick={() => view(p)}><Camera size={14} aria-hidden="true" /></button> : null}
-      {p.latitude != null ? <a className="ui-icon-btn" href={mapUrl(p.latitude, p.longitude)} target="_blank" rel="noreferrer" aria-label={`Where ${p.name} punched, on a map`} title="On a map"><MapPin size={14} aria-hidden="true" /></a> : null}
+      <PunchLocation row={p} />
     </>
   );
   const empty = (colSpan, icon, title, description) => (
@@ -191,7 +192,7 @@ export default function PhonePunches({ menuLabel } = {}) {
                 <th className="ui-col-grow" scope="col">Last place</th>
                 <ColumnHeader label="In or out" col="kind" state={filters} />
                 <ColumnHeader label="Time" col="time" state={filters} type="date" />
-                <th scope="col"><span className="sr-only">Selfie and map</span></th>
+                <th scope="col"><span className="sr-only">Selfie and location</span></th>
               </tr>
             </thead>
             <tbody className="ui-rows">
@@ -222,12 +223,12 @@ export default function PhonePunches({ menuLabel } = {}) {
               </tr>
             </thead>
             <tbody className="ui-rows">
-              {!rows.length ? empty(7, Navigation, 'No field punches', 'People set to Field under Portal access can punch from anywhere; their punches show here with the address.') : rows.map((p) => (
+              {!rows.length ? empty(7, Navigation, 'No field punches', 'People set to Field under Portal access can punch from anywhere; their punches appear here for review.') : rows.map((p) => (
                 <tr key={p.id}>
                   <td className="ui-col-date whitespace-nowrap tabular-nums" data-phone="key">{p.time}</td>
                   <td className="ui-col-entity" data-phone="name">{p.name}</td>
                   <td>{kindLabel(p)}</td>
-                  <td className="ui-col-grow whitespace-normal min-w-[12rem]" data-phone="sub"><span className="ui-punch-place" title={p.address || ''}>{p.address ? <><MapPin size={13} aria-hidden="true" className="ui-punch-pin" />{p.address}</> : <span className="ui-caption">Address not found</span>}</span><span className="ui-caption">{p.accuracy != null ? `±${metres(p.accuracy)}` : ''}</span></td>
+                  <td className="ui-col-grow whitespace-normal min-w-[12rem]" data-phone="sub"><span className="ui-punch-place" title={p.address || ''}>{p.address ? <><MapPin size={13} aria-hidden="true" className="ui-punch-pin" />{p.address}</> : <span className="ui-caption">{p.latitude == null ? 'Location expired' : 'Outside work sites'}</span>}</span><span className="ui-caption">{p.accuracy != null ? `±${metres(p.accuracy)}` : ''}</span></td>
                   <td>{p.nearest ? <span>{p.nearest.name}<span className="ui-caption"> · {metres(p.nearest.distance)} away</span></span> : <span className="ui-caption">—</span>}</td>
                   <td className="ui-col-h-center" data-phone="tag"><ExceptionTag label={p.review === 'PENDING' || p.review === 'REJECTED' ? reviewLabel(p) : ''} normal={reviewLabel(p)} tone={p.review === 'REJECTED' ? 'neg' : 'warn'} /></td>
                   <td className="ui-col-meta" data-phone="act">
@@ -254,7 +255,7 @@ export default function PhonePunches({ menuLabel } = {}) {
                 <ColumnHeader label="Site" col="site" state={filters} />
                 <th scope="col" className="ui-num">From centre</th>
                 <th scope="col" className="ui-num">Accuracy</th>
-                <th scope="col"><span className="sr-only">Selfie and map</span></th>
+                <th scope="col"><span className="sr-only">Selfie and location</span></th>
               </tr>
             </thead>
             <tbody className="ui-rows">
@@ -282,7 +283,7 @@ export default function PhonePunches({ menuLabel } = {}) {
                 <ColumnHeader label="Why refused" col="why" state={filters}  className="ui-col-grow" />
                 <th scope="col">Nearest site</th>
                 <th scope="col" className="ui-num">Accuracy</th>
-                <th scope="col"><span className="sr-only">Map</span></th>
+                <th scope="col"><span className="sr-only">Location</span></th>
               </tr>
             </thead>
             <tbody className="ui-rows">
@@ -293,7 +294,7 @@ export default function PhonePunches({ menuLabel } = {}) {
                   <td data-phone="sub"><span className="ui-pill ui-pill-warn mr-1.5">{REFUSED[r.code] || 'Refused'}</span><span className="ui-caption">{r.message}</span></td>
                   <td>{r.nearest ? <span>{r.nearest.name}<span className="ui-caption"> · {metres(r.nearest.distance)} away (allowed {metres(r.nearest.radius)})</span></span> : <span className="ui-caption">—</span>}</td>
                   <td className="ui-num">{r.accuracy != null ? `±${metres(r.accuracy)}` : '—'}</td>
-                  <td className="ui-col-meta text-end" data-phone="act">{r.latitude != null ? <a className="ui-icon-btn" href={mapUrl(r.latitude, r.longitude)} target="_blank" rel="noreferrer" aria-label="On a map" title="On a map"><ExternalLink size={14} aria-hidden="true" /></a> : null}</td>
+                  <td className="ui-col-meta text-end" data-phone="act"><PunchLocation row={r} /></td>
                 </tr>
               ))}
             </tbody>

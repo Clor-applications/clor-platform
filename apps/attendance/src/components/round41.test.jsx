@@ -8,7 +8,7 @@ import { latestPlaces, placeOf } from './round41';
 const punches = [
   { id: 'p1', employeeId: 'e1', name: 'Ravi Kumar', at: '2026-11-18T03:30:00Z', time: '2026-11-18 09:00', kind: 'IN', address: 'MG Road, Bengaluru' },
   { id: 'p2', employeeId: 'e2', name: 'Asha N', at: '2026-11-18T04:00:00Z', time: '2026-11-18 09:30', kind: 'IN', site: 'Head Office' },
-  { id: 'p3', employeeId: 'e1', name: 'Ravi Kumar', at: '2026-11-18T08:15:00Z', time: '2026-11-18 13:45', kind: 'OUT', address: 'Indiranagar, Bengaluru' },
+  { id: 'p3', latitude: 12.91, longitude: 77.61, accuracy: 18, employeeId: 'e1', name: 'Ravi Kumar', at: '2026-11-18T08:15:00Z', time: '2026-11-18 13:45', kind: 'OUT', address: 'Indiranagar, Bengaluru' },
 ];
 
 describe('where the field team is now', () => {
@@ -44,6 +44,10 @@ describe('Phone punches → Where now', () => {
     render(<PhonePunches />);
     fireEvent.click(await screen.findByRole('tab', { name: /where now/i }));
     await waitFor(() => expect(screen.getByText('Indiranagar, Bengaluru')).toBeInTheDocument());
+    expect(document.querySelector('a[href*="openstreetmap"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /view punch location for ravi/i }));
+    expect(await screen.findByRole('dialog', { name: 'Punch location' })).toHaveTextContent('12.91');
+    expect(screen.getByText('77.61')).toBeInTheDocument();
     expect(screen.queryByText('MG Road, Bengaluru')).toBeNull();
     expect(screen.getByText('Head Office')).toBeInTheDocument();
   });
