@@ -11,6 +11,8 @@ import { policyProblem } from '../services/people/leavePolicy.js';
  */
 const { buildApp } = await import('../app.js');
 
+const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+const { runInTenant } = await import('../utils/tenantScope.js');
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
   await new Promise((done) => app.close(done));
@@ -100,6 +102,7 @@ describe('the policy on a type', () => {
 
   it('the sandwich rule counts the Sunday between, and advance leave goes below zero', async () => {
     const plain = (await att(c, 'post', '/leave/types', { name: `Plain ${rnd()}`, annualDays: 10 }).expect(201)).body.type;
+    await runInTenant(c.orgId, () => peoplePrisma.leaveType.update({ where: { id: plain.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } }));
     const sandwich = (await att(c, 'post', '/leave/types', { name: `Sandwich ${rnd()}`, annualDays: 10, sandwich: true }).expect(201)).body.type;
     const p = await person(c, { name: 'Weekender' });
     /* Saturday 12 to Monday 14 September 2026; Sunday 13 is the weekly off. */
@@ -120,6 +123,7 @@ describe('the ledger', () => {
   it('adds, takes away and pays out days with a reason, and explains the balance', async () => {
     const c = await company({ people: true });
     const el = (await att(c, 'post', '/leave/types', { name: 'Earned', annualDays: 12, carryForwardMax: 30 }).expect(201)).body.type;
+    await runInTenant(c.orgId, () => peoplePrisma.leaveType.update({ where: { id: el.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } }));
     const lop = (await att(c, 'post', '/leave/types', { name: 'Loss of pay', isPaid: false }).expect(201)).body.type;
     const p = await person(c, { name: 'Ledger Person' });
     const bal = async (year = 2026) => (await att(c, 'get', `/leave/balances?year=${year}`).expect(200)).body.rows.find((r: any) => r.employeeId === p.id).balances[el.id];
