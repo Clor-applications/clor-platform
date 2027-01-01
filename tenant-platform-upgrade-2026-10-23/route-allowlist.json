@@ -343,6 +343,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/portal/consent/grant",
+      "reason": "Only the authenticated employee may opt in after reading the current notice. authenticate checks anyAppLive and supplies the employee and company."
+    },
+    {
+      "method": "POST",
       "path": "/api/portal/consent/withdraw",
       "reason": "Employee self-service: changes their own consent; portal token (authenticate) + anyAppLive (A-11); org and employee from the token."
     },
