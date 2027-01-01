@@ -148,7 +148,7 @@ export default function DataProtection({ openScreen }) {
         </div>
         </div>
         <div className="ui-form-part-body space-y-3">
-        <p className="text-sm">Readers hold fingerprints and faces to recognise people. With copying on, CLOR keeps an encrypted copy so a person enrolled at one reader is put on the company’s other readers. It is biometric data, so it is off unless you switch it on, never kept for anyone under 18 or anyone who withdrew, and deleted when they leave.</p>
+        <p className="text-sm">Readers hold fingerprints and faces to recognise people. With copying on, CLOR keeps an encrypted copy so a person enrolled at one reader is put on the company’s other readers. It is biometric data, so it is off unless you switch it on, only available for matched employees with a date of birth confirming they are at least 18. Copies are removed when employees leave or withdraw.</p>
         {data.settings.biometricCopy ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="ui-caption">On since {fmt(data.settings.biometricCopyAt)} · {s.templatesStored} cop{s.templatesStored === 1 ? 'y' : 'ies'} held · {s.optedOut} withdrew</span>
@@ -247,6 +247,23 @@ export default function DataProtection({ openScreen }) {
 }
 
 function BreachRow({ b, onChanged, mayEdit }) {
+  const [recording, setRecording] = useState(false);
+  const [names, setNames] = useState({});
+  const [contact, setContact] = useState({ employeeId: '', method: 'PHONE', reference: '' });
+  const pending = b.pending || [];
+  const unsent = pending.filter((p) => p.status === 'UNSENT').length;
+  const canClose = !pending.length && b.boardIntimatedAt && b.boardReportAt;
+  const openContact = async () => {
+    try {
+      const people = await listEmployees();
+      setNames(Object.fromEntries(people.map((p) => [p.id, [p.name, p.code].filter(Boolean).join(' · ')])));
+    } catch {
+      notify.error('Could not load employee names. Try again.');
+      return;
+    }
+    setContact({ employeeId: pending[0]?.employeeId || '', method: 'PHONE', reference: '' });
+    setRecording(true);
+  };
   const [busy, setBusy] = useState(false);
   const run = async (fn, ok) => {
     setBusy(true);
@@ -261,7 +278,7 @@ function BreachRow({ b, onChanged, mayEdit }) {
     }
   };
   const tell = async () => {
-    if (!(await confirmDialog({ title: `Email the ${b.affected} affected people?`, message: 'Each gets what happened, when, what it may mean, what was done, what they can do, and your privacy contact.', confirmLabel: 'Send' }))) return;
+    if (!(await confirmDialog({ title: `Email up to ${unsent} people awaiting notice?`, message: 'Each gets what happened, when, what it may mean, what was done, what they can do, and your privacy contact.', confirmLabel: 'Send' }))) return;
     run(() => notifyBreach(b.id), (r) => `Sent to ${r.sent}.${r.noEmail.length ? ` ${r.noEmail.length} have no email address: tell them another way (${r.noEmail.slice(0, 5).map((x) => x.name).join(', ')}${r.noEmail.length > 5 ? '…' : ''}).` : ''}`);
   };
   const now = () => new Date().toISOString();
@@ -274,14 +291,43 @@ function BreachRow({ b, onChanged, mayEdit }) {
       </div>
       <p className="ui-caption">Found {fmt(b.discoveredAt)} · {b.affected} people · {b.categories}</p>
       <p className="ui-caption">
-        Board: {b.boardIntimatedAt ? `told ${fmt(b.boardIntimatedAt)}` : 'not told yet'} · report {b.boardReportAt ? `sent ${fmt(b.boardReportAt)}` : `due by ${fmt(b.boardReportDue)}`}{b.boardReference ? ` · ref ${b.boardReference}` : ''} · People: {b.peopleNotifiedAt ? `${b.notifiedCount} emailed ${fmt(b.peopleNotifiedAt)}` : 'not told yet'}
+        Board: {b.boardIntimatedAt ? `told ${fmt(b.boardIntimatedAt)}` : 'not told yet'} · report {b.boardReportAt ? `sent ${fmt(b.boardReportAt)}` : `due by ${fmt(b.boardReportDue)}`}{b.boardReference ? ` · ref ${b.boardReference}` : ''} · People: {b.notifiedCount || 0} of {b.affected} notified
       </p>
+      {pending.length > 0 && b.status === 'OPEN' ? (
+        <p className="ui-caption">{pending.length} awaiting notification. Record another method if email is unavailable or fails.</p>
+      ) : null}
+      {mayEdit && recording && b.status === 'OPEN' && pending.length > 0 ? (
+        <form className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          run(() => updateBreach(b.id, { contact }), () => {
+            setRecording(false);
+            return 'Notification recorded.';
+          });
+        }}>
+          <label className="block"><span className="ui-label">Person notified</span>
+            <select required className="ui-input w-full" value={contact.employeeId} onChange={(e) => setContact({ ...contact, employeeId: e.target.value })}>
+              {pending.map((p) => <option key={p.employeeId} value={p.employeeId}>{names[p.employeeId] || p.employeeId} · {p.status.toLowerCase()}</option>)}
+            </select>
+          </label>
+          <label className="block"><span className="ui-label">How you notified them</span>
+            <select className="ui-input w-full" value={contact.method} onChange={(e) => setContact({ ...contact, method: e.target.value })}>
+              <option value="PHONE">Phone</option><option value="IN_PERSON">In person</option><option value="POST">Post</option><option value="OTHER">Other</option>
+            </select>
+          </label>
+          <label className="block"><span className="ui-label">Evidence reference</span>
+            <input className="ui-input w-full" required minLength={3} maxLength={240} placeholder="Receipt or contact log reference" value={contact.reference} onChange={(e) => setContact({ ...contact, reference: e.target.value })} />
+          </label>
+          <button type="submit" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || contact.reference.trim().length < 3}>Save notification</button>
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setRecording(false)}>Cancel</button>
+        </form>
+      ) : null}
       {mayEdit && b.status === 'OPEN' ? (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || !b.affected} onClick={tell}>Tell affected people</button>
+          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || !unsent} onClick={tell}>Tell affected people</button>
+          {pending.length && !recording ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={openContact} disabled={busy}>Record other notification</button> : null}
           {!b.boardIntimatedAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => run(() => updateBreach(b.id, { boardIntimatedAt: now() }), () => 'Board intimation noted.')}>Board told now</button> : null}
-          {!b.boardReportAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => { const ref = window.prompt('Board reference, if any') || null; run(() => updateBreach(b.id, { boardReportAt: now(), boardReference: ref }), () => 'Board report noted.'); }}>Report sent now</button> : null}
-          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => run(() => updateBreach(b.id, { status: 'CLOSED' }), () => 'Closed.')}>Close</button>
+          {b.boardIntimatedAt && !b.boardReportAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => { const ref = window.prompt('Board reference, if any') || null; run(() => updateBreach(b.id, { boardReportAt: now(), boardReference: ref }), () => 'Board report noted.'); }}>Report sent now</button> : null}
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy || !canClose} onClick={() => run(() => updateBreach(b.id, { status: 'CLOSED' }), () => 'Closed.')}>Close</button>
         </div>
       ) : null}
     </li>
