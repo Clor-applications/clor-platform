@@ -132,15 +132,19 @@ describe('Home', () => {
     expect(openScreen).toHaveBeenCalledWith('members', { risk: 'no2fa' });
     expect(top.getByText('Neev Steels has no GSTIN')).toBeInTheDocument();
     expect(top.getByText('Gate is offline')).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: '2 urgent items' })).toBeInTheDocument();
     const titles = top.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    const allLabel = `${titles.length} items to review`;
+    expect(top.getByRole('list', { name: allLabel })).toBeVisible();
+    expect(top.getAllByText('Needs action')).toHaveLength(2);
     const invitationIndex = titles.findIndex((title) => title.includes('pending invitation'));
     expect(invitationIndex).toBeGreaterThan(titles.findIndex((title) => title.includes('sync problem')));
     expect(invitationIndex).toBeGreaterThan(titles.findIndex((title) => title.includes('without an authenticator')));
     /* The chips show one subject at a time. */
     fireEvent.click(top.getByRole('button', { name: /^Companies/ }));
     expect(top.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Neev Steels has no GSTIN']);
+    expect(top.getByRole('list', { name: 'Companies, 1 item to review' })).toBeVisible();
     fireEvent.click(top.getByRole('button', { name: /^All/ }));
+    expect(top.getByRole('list', { name: allLabel })).toBeVisible();
     expect(top.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(1);
 
     /* One company: no Companies table repeating it. */
@@ -254,7 +258,12 @@ describe('Home', () => {
     const openApp = vi.fn();
     render(<AdminHome tenant={{ ...tenant, subscriptions: ['people', 'accounting', 'payroll'] }} catalog={CATALOG} navItems={[{ key: 'home' }]} openApp={openApp} />);
     const waitingList = within(await screen.findByRole('region', { name: 'Needs attention' }));
-    const people = await waitingList.findByRole('button', { name: /3 requests to approve/ });
+    expect(await waitingList.findByRole('list', { name: '3 items to review' })).toBeVisible();
+    expect(waitingList.getByText('You can’t open Payroll yet')).toBeVisible();
+    expect(screen.queryByText(/payrolls to approve/)).toBeNull();
+    fireEvent.click(waitingList.getByRole('button', { name: /^Apps 2/ }));
+    expect(waitingList.getByRole('list', { name: 'Apps, 2 items to review' })).toBeVisible();
+    const people = waitingList.getByRole('button', { name: /3 requests to approve/ });
     expect(people.closest('li')).toHaveTextContent('In People.');
     expect(http.apiFetch.mock.calls[0][0]).toMatch(/\/workspace\/waiting$/);
     expect(waitingList.getByRole('button', { name: /2 documents to approve/ }).closest('li')).toHaveTextContent('In Books.');
