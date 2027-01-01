@@ -43,12 +43,14 @@ const ACCOUNTING_MODULES = new Set(['SALES', 'PURCHASE', 'INVENTORY', 'ACCOUNTIN
  * 11 Nov 2026: an Attendance subscription opened every People permission).
  */
 export const ATTENDANCE_OPENS_PEOPLE = new Set(['Employees', 'Org Structure', 'Documents', 'Announcements', 'Requests', 'Approvals']);
+// Statement readers need the same Books entitlement as ledger readers.
+const BOOKS_STATEMENTS = new Set(['Trial Balance', 'Profit & Loss', 'Balance Sheet']);
 const MODULE_APPS: Record<string, string[]> = {
   PAYROLL: ['payroll'],
   ATTENDANCE: ['attendance', 'people'],
 };
 export const appsForModule = (m: string, subModule?: string | null): string[] | null => {
-  if (ACCOUNTING_MODULES.has(m)) return ['accounting'];
+  if (ACCOUNTING_MODULES.has(m) || (m === 'REPORTS' && BOOKS_STATEMENTS.has(subModule ?? ''))) return ['accounting'];
   /* A plugin's module opens with the plugin; whether the plugin has an app beside it is services/subscriptions.ts's question. */
   const plugin = pluginForModule(m);
   if (plugin) return [plugin.code];

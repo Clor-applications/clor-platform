@@ -299,6 +299,7 @@ describe('what a grant leaves out stays shut, however it is reached', () => {
     const acc = await asAccountant(client, firm);
     await payroll(acc).expect(200);
     for (const r of [
+      await request(app).get('/api/orgs/' + client.orgId + '/ledger/trial-balance').set(at(acc)),
       await approvals(acc),
       await request(app).post(`/api/orgs/${acc.orgId}/approvals/none/decide`).set(at(acc)).send({ approve: true }),
       await request(app).post(`/api/orgs/${acc.orgId}/approvals/none/retry-post`).set(at(acc)).send({}),
@@ -384,3 +385,96 @@ describe('what a grant leaves out stays shut, however it is reached', () => {
     expect(await holders()).not.toContain(firm.userId);
   }, 90_000);
 });
+
+it('keeps each CA client’s statements, role and consent separate in one session', async () => {
+  const firm = await company('ca');
+  const [trader, reviewer] = await Promise.all([company('trader'), company('review')]);
+  await outsideTenant('test: verified CA', () => platformPrisma.user.update({where: {id: firm.userId}, data: {emailVerifiedAt: new Date()}}));
+  const path = (client: Ctx) => '/api/orgs/' + client.orgId;
+  const grant = async (client: Ctx, name: string) => {
+    const res = await request(app).post(path(client) + '/outside-access').set(at(client))
+      .send({email: firm.email, branchId: client.branchId, apps: ['accounting'], expiresAt: new Date(Date.now() + 86400000).toISOString()}).expect(201);
+    const roles = (await request(app).get(path(client) + '/roles').set(at(client)).expect(200)).body.roles;
+    const role = roles.find((r: {name: string}) => r.name === name);
+    expect(role).toBeDefined();
+    await request(app).post(path(client) + '/users/' + firm.userId + '/roles').set(at(client))
+      .send({roleId: role.id, branchId: client.branchId}).expect(201);
+    return res.body.id;
+  };
+  const other = await request(app).post(path(trader) + '/branches').set(at(trader)).send({
+    branchCode: 'WEST', branchName: 'West', branchType: 'SERVICE', addressLine1: 'QA Street',
+    city: 'Mysuru', state: 'Karnataka', country: 'India', gstRegistrationType: 'UNREGISTERED',
+  }).expect(201);
+  const west = {...trader, branchId: other.body.branch.id};
+  const postSale = (client: Ctx, subtotal: number, token = client.token) =>
+    request(app).post(path(client) + '/invoices').set(at({...client,token})).send({
+      date:'2026-08-16', number: 'CA-' + rnd(), customerName: 'Client sample', status:'Unpaid',
+      subtotal, cgstTotal: subtotal * 9/100, sgstTotal: subtotal * 9/100, gstTotal: subtotal * 18/100,
+      igstTotal: 0, total: subtotal * 118/100, items:[{description:'Work', quantity:1, rate:subtotal, gstRate:18}],
+    });
+  await postSale(trader, 1000).expect(201);
+  await postSale(west, 2000).expect(201);
+  await postSale(reviewer, 4000).expect(201);
+  const traderId = await grant(trader,'Accountant');
+  const reviewId = await grant(reviewer,'Reports Only');
+  const token = await login(firm.email);
+  const read = (client: Ctx, url: string, user = token) =>
+    request(app).get(path(client) + '/' + url).set(at({...client,token:user}));
+  const trial = 'ledger/trial-balance?allBranches=true';
+  expect((await meOrgs(token)).sort()).toEqual([firm.orgId,trader.orgId,reviewer.orgId].sort());
+  expect((await read(trader,trial,trader.token).expect(200)).body.totals.debit).toBe(3540);
+  expect((await read(trader,trial).expect(200)).body.totals.debit).toBe(1180);
+  await read(west,trial).expect(403);
+  await read(trader,'export?scope=data').expect(403);
+  await read(trader,'payroll/components').expect(403);
+  await read(reviewer,'invoices').expect(403);
+  await read(reviewer,'ledger/accounts').expect(403);
+  await postSale(reviewer,6000,token).expect(403);
+  for (const [report,field,total] of [['trial-balance','debit',4720],['profit-loss','netProfit',4000],['balance-sheet','assets',4720]] as const) {
+    const result = await read(reviewer,'ledger/'+report+'?allBranches=true');
+    expect.soft([result.status,result.body.totals?.[field]],report).toEqual([200,total]);
+  }
+  await admin(trader).post(traderId,'suspend',{reason:'Period complete'}).expect(200);
+  await read(trader,trial).expect(403);
+  expect(await meOrgs(token)).not.toContain(trader.orgId);
+  expect(await meOrgs(token)).toContain(reviewer.orgId);
+  expect((await read(reviewer, trial).expect(200)).body.totals.debit).toBe(4720);
+  await admin(trader).post(traderId, 'resume').expect(200);
+  await admin(reviewer).post(reviewId,'revoke',{reason:'Review complete'}).expect(200);
+  await read(reviewer,trial).expect(403);
+  expect(await meOrgs(token)).not.toContain(reviewer.orgId);
+  // Default accountants may prepare the invoice, but cannot set its issue status on creation.
+  const draft = (await postSale(trader, 500, token).expect(201)).body;
+  expect(draft.invoice.status).toBe('Draft');
+  expect(draft.strippedFields).toContain('status');
+  expect((await read(trader, trial).expect(200)).body.totals.debit).toBe(1180);
+  await request(app).patch(path(trader) + '/invoices/' + draft.invoice.id + '/status')
+    .set(at(trader)).send({ status: 'Unpaid' }).expect(200);
+  expect((await read(trader,trial).expect(200)).body.totals.debit).toBe(1770);
+  expect((await read(reviewer,trial,reviewer.token).expect(200)).body.totals.debit).toBe(4720);
+}, 90000);
+
+it('a single financial statement permission opens only that statement', async () => {
+  const [client, firm] = await Promise.all([company('reader'), company('cabooks')]);
+  await outsideTenant('test: verified firm', () => platformPrisma.user.update({
+    where: { id: firm.userId }, data: { emailVerifiedAt: new Date() },
+  }));
+  const base = '/api/orgs/' + client.orgId;
+  await request(app).post(base + '/outside-access').set(at(client)).send({
+    email: firm.email, branchId: client.branchId, apps: ['accounting'],
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+  }).expect(201);
+  const role = await request(app).post(base + '/roles').set(at(client))
+    .send({ name: 'Statement reader', roleType: 'CUSTOM', permissions: [] }).expect(201);
+  const roleId = role.body.role.id;
+  await request(app).put(base + '/roles/' + roleId + '/permissions').set(at(client))
+    .send({ permissions: ['REPORTS::Balance Sheet::VIEW'] }).expect(200);
+  await request(app).post(base + '/users/' + firm.userId + '/roles').set(at(client))
+    .send({ roleId, branchId: client.branchId }).expect(201);
+  const acc = await asAccountant(client, firm);
+  const read = (name: string) => request(app).get(base + '/ledger/' + name).set(at(acc));
+  await read('balance-sheet').expect(200);
+  for (const other of ['trial-balance', 'profit-loss', 'accounts', 'entries', 'verify-chain']) {
+    await read(other).expect(403);
+  }
+}, 90000);
