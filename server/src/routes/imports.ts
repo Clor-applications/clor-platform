@@ -400,11 +400,11 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
   const { accountId, orgId } = req.tenant!;
 
   const batch = await prisma.importBatch.findFirst({
-    where: { id: String(req.params.batchId), accountId, orgId },
+    where: { id: String(req.params.batchId), accountId, orgId, branchId: req.tenant!.branchId },
     include: { rows: { orderBy: { rowNumber: 'asc' } } },
   });
   if (!batch) return res.status(404).json({ error: 'Import not found' });
-  if (batch.status === 'COMMITTED') return res.status(409).json({ error: 'This import has already been committed' });
+  if (batch.rows.every(row => row.status === 'COMMITTED')) return res.status(409).json({ error: 'This import has already been committed' });
 
   const spec = specFor(batch.docType)!;
 
@@ -452,10 +452,19 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
     }
   }
 
+  // Validate whole documents, including multi-line bills and notes.
+  for (const group of groups) {
+    const invalid = group.rows.find(row => errors.has(row.id));
+    if (!invalid) continue;
+    for (const row of group.rows) {
+      if (!errors.has(row.id)) errors.set(row.id, [`Correct row ${invalid.rowNumber} before importing this document`]);
+    }
+  }
+
   await prisma.$transaction(
     pending.map((r) =>
-      prisma.importRow.update({
-        where: { id: r.id },
+      prisma.importRow.updateMany({
+        where: { id: r.id, status: { not: 'COMMITTED' } },
         data: errors.has(r.id)
           ? { status: 'ERROR', error: errors.get(r.id)?.join('; ') }
           : { status: 'VALID', error: null },
@@ -468,7 +477,7 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/validate', CREATE, async (req,
 
   const saved = await prisma.importBatch.update({
     where: { id: batch.id },
-    data: { status: 'VALIDATED', validRows, errorRows },
+    data: { status: pending.length < batch.rows.length ? 'PARTIAL' : 'VALIDATED', validRows, errorRows },
   });
 
   res.json({
@@ -498,7 +507,7 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
   const userId = req.auth!.userId;
 
   const batch = await prisma.importBatch.findFirst({
-    where: { id: String(req.params.batchId), accountId, orgId },
+    where: { id: String(req.params.batchId), accountId, orgId, branchId: req.tenant!.branchId },
     include: { rows: { orderBy: { rowNumber: 'asc' } } },
   });
   if (!batch) return res.status(404).json({ error: 'Import not found' });
@@ -509,12 +518,12 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
   const spec = specFor(batch.docType)!;
   await ensureLedgerSetup(accountId, orgId, userId);
 
-  // Older batches may have passed validation with only part of an invoice.
-  if (batch.docType === 'INVOICE') {
+  // Older batches can have only some lines marked valid.
+  {
     const validIds = new Set(batch.rows.filter(r => r.status === 'VALID').map(r => r.id));
     const mixed = groupRows(batch.rows, spec.groupBy).some(({ rows }) =>
       rows.some(r => validIds.has(r.id)) && rows.some(r => !validIds.has(r.id)));
-    if (mixed) return res.status(409).json({ error: 'Validate this file again before importing incomplete invoices' });
+    if (mixed) return res.status(409).json({ error: 'Validate this file again before importing incomplete documents' });
   }
   const ready = batch.rows.filter((r) => r.status === 'VALID');
   const groups = groupRows(ready, spec.groupBy);
@@ -546,265 +555,261 @@ importsRouter.post('/orgs/:orgId/imports/:batchId/commit', CREATE, async (req, r
 
   for (const g of groups) {
     try {
-      if (batch.docType === 'JOURNAL') {
-        const prior = await matchingPostedJournals(accountId, orgId, branchId, batch.id, [g]);
-        if (prior.has(g.key)) throw new Error(`Journal ${g.key} was already posted as ${prior.get(g.key)}`);
-        const first = g.rows[0].data;
-        const seriesName = String(first.transaction_series || '').trim();
-        const availableSeries = await prisma.numberSeries.findMany({ where: {
-          accountId, orgId, docType: 'JOURNAL', isActive: true, branchId,
-        } });
-        const selectedSeries = availableSeries.find((series) => series.name.trim().toLowerCase() === seriesName.toLowerCase() && series.branchId === branchId)
-          || availableSeries.find((series) => series.name.trim().toLowerCase() === seriesName.toLowerCase());
-        if (!selectedSeries) throw new Error(`No active journal transaction series named "${seriesName}"`);
-        const entry = await prisma.$transaction(async (tx) => {
+      // Claim every line in this transaction. The claim rolls back with the
+      // document and posting, even when two commit requests race.
+      const ids = g.rows.map(row => row.id);
+      const journal = await prisma.$transaction(async tx => {
+        const claim = await tx.importRow.updateMany({
+          where: { batchId: batch.id, id: { in: ids }, status: 'VALID' },
+          data: { status: 'COMMITTED', error: null },
+        });
+        if (claim.count !== ids.length) throw new Error('Document already processed. Refresh this batch.');
+        const finish = (targetId: string) => tx.importRow.updateMany({
+          where: { batchId: batch.id, id: { in: ids } }, data: { targetId },
+        });
+        if (batch.docType === 'JOURNAL') {
+          const prior = await matchingPostedJournals(accountId, orgId, branchId, batch.id, [g]);
+          if (prior.has(g.key)) throw new Error(`Journal ${g.key} was already posted as ${prior.get(g.key)}`);
+          const first = g.rows[0].data;
+          const seriesName = String(first.transaction_series || '').trim();
+          const availableSeries = await tx.numberSeries.findMany({ where: {
+            accountId, orgId, docType: 'JOURNAL', isActive: true, branchId,
+          } });
+          const selectedSeries = availableSeries.find((series) => series.name.trim().toLowerCase() === seriesName.toLowerCase() && series.branchId === branchId)
+            || availableSeries.find((series) => series.name.trim().toLowerCase() === seriesName.toLowerCase());
+          if (!selectedSeries) throw new Error(`No active journal transaction series named "${seriesName}"`);
           const allocated = await allocateNumber(tx, { accountId, orgId, branchId, docType: 'JOURNAL', userId, date: String(first.date).trim(), seriesId: selectedSeries.id });
-          return postEntry({
-          accountId,
-          orgId,
-          branchId,
-          userId,
-          date: String(first.date).trim(),
-          journalCode: 'JV',
-          entryNo: allocated.number,
-          narration: String(first.narration || `Imported ${g.key}`).trim(),
-          sourceDocType: 'IMPORT_JOURNAL',
-          sourceDocId: `${batch.id}:${g.key}`,
-          lines: g.rows.map((r) => ({
-            ledgerAccountId: resolveJournalLedger(r.data, accounts).account!.id,
-            debit: money(r.data.debit) || undefined,
-            credit: money(r.data.credit) || undefined,
-            description: String(r.data.description || r.data.narration || '').trim() || undefined,
-          })),
+          const entry = await postEntry({
+            accountId,
+            orgId,
+            branchId,
+            userId,
+            date: String(first.date).trim(),
+            journalCode: 'JV',
+            entryNo: allocated.number,
+            narration: String(first.narration || `Imported ${g.key}`).trim(),
+            sourceDocType: 'IMPORT_JOURNAL',
+            sourceDocId: `${batch.id}:${g.key}`,
+            lines: g.rows.map((r) => ({
+              ledgerAccountId: resolveJournalLedger(r.data, accounts).account!.id,
+              debit: money(r.data.debit) || undefined,
+              credit: money(r.data.credit) || undefined,
+              description: String(r.data.description || r.data.narration || '').trim() || undefined,
+            })),
           }, tx);
-        }, { timeout: 20_000 });
 
-        await prisma.$transaction(
-          g.rows.map((r) =>
-            prisma.importRow.update({
-              where: { id: r.id },
-              data: { status: 'COMMITTED', targetId: String((entry as any)?.id || ''), error: null },
-            })
-          )
-        );
-        committed += g.rows.length;
-        postedJournals.push({ serial: g.key, number: String((entry as any)?.entryNo || ''), entryId: String((entry as any)?.id || '') });
-      }
+          await finish(entry.id);
+          return { serial: g.key, number: entry.entryNo, entryId: entry.id };
+        }
 
-      if (batch.docType === 'INVOICE') {
-        const first = g.rows[0].data;
-        const items = g.rows.map((r) => {
-          const qty = money(r.data.quantity);
-          const importedItem = itemBySku.get(String(r.data.item || r.data.item_code || '').trim().toLowerCase());
-          const rateValue = money(r.data.rate);
-          const rate = Number.isNaN(rateValue) ? Number(importedItem?.salePrice || 0) : rateValue;
-          const gstValue = money(r.data.gst_rate);
-          const gstRate = Number.isNaN(gstValue) ? Number(importedItem?.gstRate || 0) : gstValue;
-          // A line discount is a percentage off the line before tax, which is
-          // how the creation form applies it — importing without it made every
-          // discounted historical line arrive at list price.
-          const discountPct = Math.max(0, Math.min(100, money(r.data.discount_pct) || 0));
-          const gross = qty * rate;
-          const taxable = gross - (gross * discountPct) / 100;
-          return {
-            description: String(r.data.description || '').trim(),
-            itemCode: String(r.data.item || r.data.item_code || '').trim() || undefined,
-            unit: String(r.data.unit || '').trim() || importedItem?.unit || undefined,
-            hsnSac: String(r.data.hsn_sac || '').trim() || undefined,
-            quantity: qty,
-            rate,
-            discountPct: discountPct || undefined,
-            gstRate,
-            taxableAmount: taxable,
-            gstAmount: (taxable * gstRate) / 100,
-            lineTotal: taxable + (taxable * gstRate) / 100,
-          };
-        });
+        if (batch.docType === 'INVOICE') {
+          const first = g.rows[0].data;
+          const items = g.rows.map((r) => {
+            const qty = money(r.data.quantity);
+            const importedItem = itemBySku.get(String(r.data.item || r.data.item_code || '').trim().toLowerCase());
+            const rateValue = money(r.data.rate);
+            const rate = Number.isNaN(rateValue) ? Number(importedItem?.salePrice || 0) : rateValue;
+            const gstValue = money(r.data.gst_rate);
+            const gstRate = Number.isNaN(gstValue) ? Number(importedItem?.gstRate || 0) : gstValue;
+            // A line discount is a percentage off the line before tax, which is
+            // how the creation form applies it — importing without it made every
+            // discounted historical line arrive at list price.
+            const discountPct = Math.max(0, Math.min(100, money(r.data.discount_pct) || 0));
+            const gross = qty * rate;
+            const taxable = gross - (gross * discountPct) / 100;
+            return {
+              description: String(r.data.description || '').trim(),
+              itemCode: String(r.data.item || r.data.item_code || '').trim() || undefined,
+              unit: String(r.data.unit || '').trim() || importedItem?.unit || undefined,
+              hsnSac: String(r.data.hsn_sac || '').trim() || undefined,
+              quantity: qty,
+              rate,
+              discountPct: discountPct || undefined,
+              gstRate,
+              taxableAmount: taxable,
+              gstAmount: (taxable * gstRate) / 100,
+              lineTotal: taxable + (taxable * gstRate) / 100,
+            };
+          });
 
-        const subtotal = items.reduce((s2, i) => s2 + i.taxableAmount, 0);
-        const gstTotal = items.reduce((s2, i) => s2 + i.gstAmount, 0);
-        const total = subtotal + gstTotal;
-        const tax = splitGst(gstTotal, first.tax_type);
+          const subtotal = items.reduce((s2, i) => s2 + i.taxableAmount, 0);
+          const gstTotal = items.reduce((s2, i) => s2 + i.gstAmount, 0);
+          const total = subtotal + gstTotal;
+          const tax = splitGst(gstTotal, first.tax_type);
 
-        // Historical numbers are kept exactly as supplied: renumbering an
-        // imported year makes it impossible to tie back to the old system.
-        const created = await prisma.invoice.create({
-          data: {
+          // Historical numbers are kept exactly as supplied: renumbering an
+          // imported year makes it impossible to tie back to the old system.
+          const created = await tx.invoice.create({
+            data: {
+              accountId,
+              orgId,
+              branchId,
+              number: g.key,
+              date: String(first.date).trim(),
+              dueDate: String(first.due_date || '').trim() || null,
+              customerName: String(first.customer_name).trim(),
+              customerGstin: String(first.customer_gstin || '').trim() || null,
+              placeOfSupplyState: String(first.place_of_supply || '').trim() || null,
+              refNo: String(first.ref_no || '').trim() || null,
+              refDate: String(first.ref_date || '').trim() || null,
+              warehouseId: warehouseByName.get(String(first.warehouse || first.warehouse_id || '').trim().toLowerCase()) || null,
+              extrasJson: JSON.stringify({
+                shipTo: String(first.ship_to || '').trim() || undefined,
+                customFields: {
+                  ...Object.fromEntries(Object.entries(first)
+                    .filter(([key, value]) => key.startsWith('custom_') && String(value || '').trim())
+                    .map(([key, value]) => [key.slice('custom_'.length), String(value).trim()])),
+                  customField1: String(first.custom_field1 || '').trim() || undefined,
+                  customField2: String(first.custom_field2 || '').trim() || undefined,
+                  customField3: String(first.custom_field3 || '').trim() || undefined,
+                },
+              }),
+              subtotal: new Prisma.Decimal(subtotal.toFixed(2)),
+              cgstTotal: new Prisma.Decimal(tax.cgst.toFixed(2)),
+              sgstTotal: new Prisma.Decimal(tax.sgst.toFixed(2)),
+              igstTotal: new Prisma.Decimal(tax.igst.toFixed(2)),
+              gstTotal: new Prisma.Decimal(gstTotal.toFixed(2)),
+              total: new Prisma.Decimal(total.toFixed(2)),
+              baseTotal: new Prisma.Decimal(total.toFixed(2)),
+              status: 'Unpaid',
+              itemsJson: JSON.stringify(items),
+              sourceSystem: batch.sourceSystem,
+              sourceKey: g.key,
+              createdByUserId: userId,
+            },
+          });
+
+          // An imported invoice posts to the ledger exactly as a keyed-in one
+          // does. Without this the books were quietly short by everything that
+          // had been imported, while the invoice list looked complete.
+          await postEntry({
             accountId,
             orgId,
             branchId,
-            number: g.key,
+            userId,
             date: String(first.date).trim(),
-            dueDate: String(first.due_date || '').trim() || null,
-            customerName: String(first.customer_name).trim(),
-            customerGstin: String(first.customer_gstin || '').trim() || null,
-            placeOfSupplyState: String(first.place_of_supply || '').trim() || null,
-            refNo: String(first.ref_no || '').trim() || null,
-            refDate: String(first.ref_date || '').trim() || null,
-            warehouseId: warehouseByName.get(String(first.warehouse || first.warehouse_id || '').trim().toLowerCase()) || null,
-            extrasJson: JSON.stringify({
-              shipTo: String(first.ship_to || '').trim() || undefined,
-              customFields: {
-                ...Object.fromEntries(Object.entries(first)
-                  .filter(([key, value]) => key.startsWith('custom_') && String(value || '').trim())
-                  .map(([key, value]) => [key.slice('custom_'.length), String(value).trim()])),
-                customField1: String(first.custom_field1 || '').trim() || undefined,
-                customField2: String(first.custom_field2 || '').trim() || undefined,
-                customField3: String(first.custom_field3 || '').trim() || undefined,
-              },
+            journalCode: 'SAL',
+            narration: `Imported invoice ${g.key}`,
+            sourceDocType: 'INVOICE',
+            sourceDocId: created.id,
+            lines: invoicePostingLines({
+              customerName: String(first.customer_name).trim(),
+              subtotal,
+              cgstTotal: tax.cgst,
+              sgstTotal: tax.sgst,
+              igstTotal: tax.igst,
+              total,
             }),
-            subtotal: new Prisma.Decimal(subtotal.toFixed(2)),
-            cgstTotal: new Prisma.Decimal(tax.cgst.toFixed(2)),
-            sgstTotal: new Prisma.Decimal(tax.sgst.toFixed(2)),
-            igstTotal: new Prisma.Decimal(tax.igst.toFixed(2)),
-            gstTotal: new Prisma.Decimal(gstTotal.toFixed(2)),
-            total: new Prisma.Decimal(total.toFixed(2)),
-            baseTotal: new Prisma.Decimal(total.toFixed(2)),
-            status: 'Unpaid',
-            itemsJson: JSON.stringify(items),
-            sourceSystem: batch.sourceSystem,
-            sourceKey: g.key,
-            createdByUserId: userId,
-          },
-        });
+          }, tx);
 
-        // An imported invoice posts to the ledger exactly as a keyed-in one
-        // does. Without this the books were quietly short by everything that
-        // had been imported, while the invoice list looked complete.
-        await postEntry({
-          accountId,
-          orgId,
-          branchId,
-          userId,
-          date: String(first.date).trim(),
-          journalCode: 'SAL',
-          narration: `Imported invoice ${g.key}`,
-          sourceDocType: 'INVOICE',
-          sourceDocId: created.id,
-          lines: invoicePostingLines({
-            customerName: String(first.customer_name).trim(),
-            subtotal,
-            cgstTotal: tax.cgst,
-            sgstTotal: tax.sgst,
-            igstTotal: tax.igst,
-            total,
-          }),
-        });
+          await finish(created.id);
+          return null;
+        }
 
-        await prisma.$transaction(
-          g.rows.map((r) =>
-            prisma.importRow.update({
-              where: { id: r.id },
-              data: { status: 'COMMITTED', targetId: created.id, error: null },
-            })
-          )
-        );
-        committed += g.rows.length;
-      }
+        const model = DOC_MODEL[batch.docType];
+        if (model) {
+          const first = g.rows[0].data;
+          const partyColumn = PARTY_COLUMN[batch.docType];
+          const items = g.rows.map((r) => {
+            const qty = money(r.data.quantity);
+            const rate = money(r.data.rate);
+            const gstRate = money(r.data.gst_rate) || 0;
+            const taxable = qty * rate;
+            return {
+              description: String(r.data.description || '').trim(),
+              quantity: qty,
+              rate,
+              gstRate,
+              taxableAmount: taxable,
+              gstAmount: (taxable * gstRate) / 100,
+              lineTotal: taxable + (taxable * gstRate) / 100,
+            };
+          });
 
-      const model = DOC_MODEL[batch.docType];
-      if (model) {
-        const first = g.rows[0].data;
-        const partyColumn = PARTY_COLUMN[batch.docType];
-        const items = g.rows.map((r) => {
-          const qty = money(r.data.quantity);
-          const rate = money(r.data.rate);
-          const gstRate = money(r.data.gst_rate) || 0;
-          const taxable = qty * rate;
-          return {
-            description: String(r.data.description || '').trim(),
-            quantity: qty,
-            rate,
-            gstRate,
-            taxableAmount: taxable,
-            gstAmount: (taxable * gstRate) / 100,
-            lineTotal: taxable + (taxable * gstRate) / 100,
-          };
-        });
+          const subtotal = items.reduce((s2, i) => s2 + i.taxableAmount, 0);
+          const gstTotal = items.reduce((s2, i) => s2 + i.gstAmount, 0);
+          const total = subtotal + gstTotal;
+          const tax = splitGst(gstTotal, first.tax_type);
 
-        const subtotal = items.reduce((s2, i) => s2 + i.taxableAmount, 0);
-        const gstTotal = items.reduce((s2, i) => s2 + i.gstAmount, 0);
-        const total = subtotal + gstTotal;
-        const tax = splitGst(gstTotal, first.tax_type);
+          const created = await (tx as any)[model].create({
+            data: {
+              accountId,
+              orgId,
+              branchId,
+              number: g.key,
+              date: String(first.date).trim(),
+              againstDocId: String(first.against_invoice || first.against_bill || '').trim() || null,
+              partyName: String(first[partyColumn] || '').trim(),
+              partyGstin: String(first.vendor_gstin || first.customer_gstin || '').trim() || null,
+              subtotal: new Prisma.Decimal(subtotal.toFixed(2)),
+              cgstTotal: new Prisma.Decimal(tax.cgst.toFixed(2)),
+              sgstTotal: new Prisma.Decimal(tax.sgst.toFixed(2)),
+              igstTotal: new Prisma.Decimal(tax.igst.toFixed(2)),
+              gstTotal: new Prisma.Decimal(gstTotal.toFixed(2)),
+              total: new Prisma.Decimal(total.toFixed(2)),
+              baseTotal: new Prisma.Decimal(total.toFixed(2)),
+              status: 'Unpaid',
+              itemsJson: JSON.stringify(items),
+              sourceSystem: batch.sourceSystem,
+              sourceKey: g.key,
+              createdByUserId: userId,
+            },
+          });
 
-        const created = await (prisma as any)[model].create({
-          data: {
+          // Imported documents post to the ledger exactly as ones keyed in by
+          // hand do. A type that skipped posting would leave the books quietly
+          // short by whatever was imported.
+          const posting = DOC_POSTING[batch.docType];
+          await postEntry({
             accountId,
             orgId,
             branchId,
-            number: g.key,
+            userId,
             date: String(first.date).trim(),
-            againstDocId: String(first.against_invoice || first.against_bill || '').trim() || null,
-            partyName: String(first[partyColumn] || '').trim(),
-            partyGstin: String(first.vendor_gstin || first.customer_gstin || '').trim() || null,
-            subtotal: new Prisma.Decimal(subtotal.toFixed(2)),
-            cgstTotal: new Prisma.Decimal(tax.cgst.toFixed(2)),
-            sgstTotal: new Prisma.Decimal(tax.sgst.toFixed(2)),
-            igstTotal: new Prisma.Decimal(tax.igst.toFixed(2)),
-            gstTotal: new Prisma.Decimal(gstTotal.toFixed(2)),
-            total: new Prisma.Decimal(total.toFixed(2)),
-            baseTotal: new Prisma.Decimal(total.toFixed(2)),
-            status: 'Unpaid',
-            itemsJson: JSON.stringify(items),
-            sourceSystem: batch.sourceSystem,
-            sourceKey: g.key,
-            createdByUserId: userId,
-          },
-        });
+            journalCode: posting.journalCode,
+            narration: `Imported ${batch.docType} ${g.key}`,
+            sourceDocType: batch.docType,
+            sourceDocId: created.id,
+            lines: posting.lines({
+              partyName: String(first[partyColumn] || '').trim(),
+              subtotal,
+              cgstTotal: tax.cgst,
+              sgstTotal: tax.sgst,
+              igstTotal: tax.igst,
+              total,
+            }),
+          }, tx);
 
-        // Imported documents post to the ledger exactly as ones keyed in by
-        // hand do. A type that skipped posting would leave the books quietly
-        // short by whatever was imported.
-        const posting = DOC_POSTING[batch.docType];
-        await postEntry({
-          accountId,
-          orgId,
-          branchId,
-          userId,
-          date: String(first.date).trim(),
-          journalCode: posting.journalCode,
-          narration: `Imported ${batch.docType} ${g.key}`,
-          sourceDocType: batch.docType,
-          sourceDocId: created.id,
-          lines: posting.lines({
-            partyName: String(first[partyColumn] || '').trim(),
-            subtotal,
-            cgstTotal: tax.cgst,
-            sgstTotal: tax.sgst,
-            igstTotal: tax.igst,
-            total,
-          }),
-        });
-
-        await prisma.$transaction(
-          g.rows.map((r) =>
-            prisma.importRow.update({
-              where: { id: r.id },
-              data: { status: 'COMMITTED', targetId: created.id, error: null },
-            })
-          )
-        );
-        committed += g.rows.length;
-      }
+          await finish(created.id);
+          return null;
+        }
+        throw new Error('Unsupported document type');
+      }, { timeout: 20_000 });
+      if (journal) postedJournals.push(journal);
+      committed += ids.length;
     } catch (e: any) {
       const message = batch.docType === 'INVOICE' && e?.code === 'P2002'
         ? 'This invoice number already exists in this company'
         : String(e?.message || e);
-      failures.push({ group: g.key, error: message });
-      await prisma.$transaction(
-        g.rows.map((r) => prisma.importRow.update({ where: { id: r.id }, data: { status: 'ERROR', error: message } }))
-      );
+      const changed = await prisma.importRow.updateMany({
+        where: { batchId: batch.id, id: { in: g.rows.map(row => row.id) }, status: 'VALID' },
+        data: { status: 'ERROR', error: message },
+      });
+      if (changed.count) failures.push({ group: g.key, error: message });
     }
   }
 
-  const saved = await prisma.importBatch.update({
-    where: { id: batch.id },
-    data: {
-      status: failures.length && !committed ? 'FAILED' : 'COMMITTED',
-      committedRows: batch.committedRows + committed,
-      errorRows: batch.errorRows + failures.length,
-      committedAt: new Date(),
-    },
+  // Derive totals from durable row outcomes, including errors from validation.
+  const saved = await prisma.$transaction(async tx => {
+    await tx.importBatch.update({ where: { id: batch.id }, data: { updatedAt: new Date() } });
+    const committedRows = await tx.importRow.count({ where: { batchId: batch.id, status: 'COMMITTED' } });
+    const errorRows = await tx.importRow.count({ where: { batchId: batch.id, status: 'ERROR' } });
+    const validRows = batch.totalRows - committedRows - errorRows;
+    const status = committedRows === batch.totalRows ? 'COMMITTED' : committedRows ? 'PARTIAL' : 'FAILED';
+    return tx.importBatch.update({
+      where: { id: batch.id },
+      data: { status, committedRows, errorRows, validRows, committedAt: committedRows ? batch.committedAt || new Date() : null },
+    });
   });
 
   res.json({ batch: saved, committed, failures, postedJournals });
@@ -831,7 +836,7 @@ importsRouter.get('/orgs/:orgId/imports/:batchId', VIEW, async (req, res) => {
   const { accountId, orgId } = req.tenant!;
 
   const batch = await prisma.importBatch.findFirst({
-    where: { id: String(req.params.batchId), accountId, orgId },
+    where: { id: String(req.params.batchId), accountId, orgId, branchId: req.tenant!.branchId },
     include: { rows: { orderBy: { rowNumber: 'asc' }, take: 1000 } },
   });
   if (!batch) return res.status(404).json({ error: 'Import not found' });

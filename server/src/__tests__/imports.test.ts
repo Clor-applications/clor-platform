@@ -290,6 +290,7 @@ describe('journal import', () => {
 
     const done = await commit(staged.body.batch.id).expect(200);
     expect(done.body.committed).toBe(0);
+    expect(done.body.batch).toMatchObject({ status: 'FAILED', errorRows: 2, committedRows: 0 });
   });
 
   it('rejects a line carrying both a debit and a credit', async () => {
@@ -445,6 +446,12 @@ describe('invoice import', () => {
     ]);
     const done = await commit(batch.id).expect(200);
     expect(done.body.committed).toBe(1);
+    expect(done.body.batch).toMatchObject({ status: 'PARTIAL', committedRows: 1, errorRows: 3 });
+    const retry = await validate(batch.id).expect(200);
+    expect(retry.body.batch).toMatchObject({ status: 'PARTIAL', validRows: 0, errorRows: 3 });
+    const replay = await commit(batch.id).expect(200);
+    expect(replay.body.committed).toBe(0);
+    expect(replay.body.batch).toMatchObject({ status: 'PARTIAL', committedRows: 1, errorRows: 3 });
     const posted = await prisma.invoice.findMany({
       where: { orgId: owner.orgId, number: { in: [num, num + '-OK', num + '-DATE'] } }, select: { number: true },
     });

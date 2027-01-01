@@ -236,7 +236,7 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
       }))),
     };
   }, [specs, docType, invoiceCustomFields]);
-  const reviewRows = useMemo(() => buildImportReviewRows(csv, spec?.groupBy || 'invoice_no', issues, Boolean(batch), result?.failures || [], batch?.status === 'COMMITTED'), [csv, spec, issues, batch, result]);
+  const reviewRows = useMemo(() => buildImportReviewRows(csv, spec?.groupBy || 'invoice_no', issues, Boolean(batch), result?.failures || [], ['COMMITTED', 'PARTIAL'].includes(batch?.status)), [csv, spec, issues, batch, result]);
   const reviewCounts = Object.fromEntries(['All', 'Ready', 'Needs Review', 'Errors', 'Imported'].map((status) => [status, status === 'All' ? reviewRows.length : reviewRows.filter((row) => row.status === status).length]));
   const visibleRows = reviewRows.filter((row) => (reviewStatus === 'All' || row.status === reviewStatus) && `${row.number} ${row.customer} ${row.narration} ${row.date} ${row.amount} ${row.debit} ${row.credit} ${row.remarks.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
   const postedNumberFor = (serial) => result?.postedJournals?.find((item) => item.serial === serial)?.number || '';
@@ -432,9 +432,22 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
   };
 
   const saveCorrection = async () => {
+    // Keep only unresolved groups when staging a correction. Reindex the
+    // original lines before an edited journal can add or remove lines.
+    const posted = new Set(reviewRows.filter(row => row.status === 'Imported').flatMap(row => row.lines.map(line => line.line)));
+    const { headers, rows } = parseCsv(csv);
+    const numbering = new Map();
+    const pending = rows.filter((_, i) => {
+      if (posted.has(i + 2)) return false;
+      numbering.set(i + 2, numbering.size + 2);
+      return true;
+    });
+    const remaining = [headers, ...pending.map(row => headers.map(key => row[key]))]
+      .map(values => values.map(csvCell).join(',')).join('\r\n');
+    const remap = line => ({ ...line, line: numbering.get(line.line) || 0 });
     const corrected = isJournal
-      ? updateImportJournal(csv, editingRow.lines, journalFields, editLines)
-      : updateImportLines(csv, editLines);
+      ? updateImportJournal(remaining, editingRow.lines.map(remap), journalFields, editLines.map(remap))
+      : updateImportLines(remaining, editLines.map(remap));
     setBusy(true);
     try {
       const prepared = await prepareJournalCsv(corrected);
@@ -751,6 +764,8 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
       {result ? (
         <div className="rounded-lg border border-[rgb(var(--pos)/0.35)] bg-[rgb(var(--pos-soft))] px-4 py-3 text-sm text-[rgb(var(--pos))]">
           {isJournal ? `Posted ${result.postedJournals?.length || 0} journal entr${result.postedJournals?.length === 1 ? 'y' : 'ies'}.` : `Imported ${result.committed} row${result.committed === 1 ? '' : 's'}.`}
+          {result.batch?.status === 'PARTIAL' && <p role="status">Partially imported. {result.batch.errorRows} rows still need correction. Posted documents will be excluded from the next upload.</p>}
+          {result.batch?.status === 'FAILED' && <p role="alert">Nothing was imported. Correct the errors before retrying.</p>}
           {result.failures?.length ? (
             <ul className="mt-2 space-y-1 text-[rgb(var(--neg))]">
               {result.failures.map((f) => (
