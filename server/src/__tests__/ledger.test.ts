@@ -470,3 +470,41 @@ it('paginates the complete permitted journal history without duplicates or cross
  expect([...first.body.entries,...second.body.entries].every((entry:any)=>entry.orgId===A.orgId)).toBe(true);
  expect(first.body.entries[0].lines[0]).toHaveProperty('partyId');
 });
+
+describe('financial reports across permitted branches', () => {
+  it('uses the same branch set for the statements, drill-down and verification', async () => {
+    const owner = await makeTenant('scoped-books');
+    const org = '/api/orgs/' + owner.orgId;
+    const other = await request(app).post(org + '/branches').set(auth(owner)).send({
+      branchCode: 'WEST', branchName: 'West', branchType: 'SERVICE',
+      addressLine1: 'QA Street', city: 'Mysuru', state: 'Karnataka', country: 'India',
+      gstRegistrationType: 'UNREGISTERED',
+    }).expect(201);
+    for (const branchId of [owner.branchId, other.body.branch.id]) {
+      await request(app).post(org + '/invoices').set(auth({ ...owner, branchId })).send(invoicePayload()).expect(201);
+    }
+    const email = 'ledger-' + owner.orgId + '@example.com';
+    const password = 'Test-only!5Books';
+    const staff = await request(app).post('/api/users').set(auth(owner)).send({
+      email, password, fullName: 'Local accountant', orgIds: [owner.orgId],
+      branchIdsByOrg: { [owner.orgId]: [owner.branchId] },
+    }).expect(201);
+    const roles = (await request(app).get(org + '/roles').set(auth(owner)).expect(200)).body.roles;
+    const role = roles.find((row: { name: string }) => row.name === 'Accountant');
+    await request(app).post(org + '/users/' + staff.body.user.id + '/roles').set(auth(owner))
+      .send({ roleId: role.id, branchId: owner.branchId }).expect(201);
+    const login = await request(app).post('/api/auth/login').send({ email, password }).expect(200);
+    const clerk = { ...owner, token: login.body.token };
+    for (const [person, count] of [[owner, 2], [clerk, 1]] as const) {
+      const read = async (path: string) =>
+        (await request(app).get(org + '/ledger/' + path + '?allBranches=true').set(auth(person)).expect(200)).body;
+      const tb = await read('trial-balance');
+      expect(tb.totals.debit).toEqual(count * 1180);
+      const ar = tb.rows.find((row: { controlKind: string }) => row.controlKind === 'AR');
+      expect((await read('profit-loss')).totals.netProfit).toEqual(count * 1000);
+      expect.soft((await read('balance-sheet')).totals.assets).toEqual(count * 1180);
+      expect.soft((await read('accounts/' + ar.accountId + '/lines')).rows).toHaveLength(count);
+      expect.soft((await read('verify-chain')).checked).toEqual(count);
+    }
+  }, 60_000);
+});

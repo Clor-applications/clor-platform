@@ -282,7 +282,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/balance-sheet', requirePermission(MODULE, 
     await balanceSheet({
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: allBranches ? undefined : req.tenant!.branchId,
+      ...(allBranches ? { branchIds: req.tenant!.allowedBranchIds } : { branchId: req.tenant!.branchId }),
       asOf: req.query.asOf ? String(req.query.asOf) : undefined,
     })
   );
@@ -301,7 +301,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/verify-chain', requirePermission(MODULE, P
     await verifyHashChain({
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: allBranches ? undefined : req.tenant!.branchId,
+      ...(allBranches ? { branchIds: req.tenant!.allowedBranchIds } : { branchId: req.tenant!.branchId }),
     })
   );
 });
@@ -316,7 +316,12 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requireP
   if (!requireOrgMatch(req, res)) return;
 
   const account = await prisma.ledgerAccount.findFirst({
-    where: { id: String(req.params.ledgerAccountId), orgId: req.tenant!.orgId },
+    where: {
+      id: String(req.params.ledgerAccountId),
+      accountId: req.tenant!.accountId,
+      orgId: req.tenant!.orgId,
+      OR: [{ branchId: null }, { branchId: { in: req.tenant!.allowedBranchIds } }],
+    },
     select: { id: true, code: true, name: true, accountType: true },
   });
   if (!account) {
@@ -334,7 +339,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/accounts/:ledgerAccountId/lines', requireP
       entry: {
         accountId: req.tenant!.accountId,
         orgId: req.tenant!.orgId,
-        ...(allBranches ? {} : { branchId: req.tenant!.branchId }),
+        branchId: allBranches ? { in: req.tenant!.allowedBranchIds } : req.tenant!.branchId,
         status: { in: ['POSTED', 'REVERSED'] },
         ...(from || to
           ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
