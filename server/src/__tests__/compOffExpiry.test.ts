@@ -110,6 +110,7 @@ describe('comp-off expiry in a company', () => {
     await runInTenant(hr.orgId, () => peoplePrisma.employee.update({ where: { id: asha.id }, data: { userId: ownerId } }));
     /* Carries over a year end, so a run of this test in January reads the same balance. */
     type = (await att(hr, 'post', '/leave/types', { name: 'Comp-off', code: 'CO', annualDays: 0, carryForwardMax: 30 }).expect(201)).body.type;
+    await runInTenant(hr.orgId, () => peoplePrisma.leaveType.update({ where: { id: type.id }, data: { createdAt: new Date(ago(30) + 'T00:00:00Z') } }));
     const rules = (await att(hr, 'get', '/overtime/rules').expect(200)).body.rules;
     await att(hr, 'put', '/overtime/rules', { ...rules, compOffEnabled: true, compOffLeaveTypeId: type.id }).expect(200);
   });

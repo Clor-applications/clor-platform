@@ -83,6 +83,7 @@ describe('earned leave by days worked, with Attendance: the day record', () => {
   beforeAll(async () => {
     c = await company({ people: true, attendance: true });
     el = (await att(c, 'post', '/leave/types', { name: 'Earned (OSH)', code: 'EL', annualDays: 0, accrualBasis: 'PER_DAYS_WORKED', perDaysWorked: 20, minDaysWorked: 180, carryForwardMax: 30 }).expect(201)).body.type;
+    await runInTenant(c.orgId, () => peoplePrisma.leaveType.update({ where: { id: el.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } }));
     sick = (await att(c, 'post', '/leave/types', { name: 'Sick', annualDays: 12 }).expect(201)).body.type;
     full = await person(c, { name: 'Full Year', code: 'A1' });
     mixed = await person(c, { name: 'Mixed', code: 'A2' });
@@ -135,6 +136,7 @@ describe('earned leave by days worked, People only: working days less leave', ()
     c = await company({ people: true, attendance: false });
     await att(c, 'put', '/leave/working-week', { weeklyOffDays: '0,6' }).expect(200);
     el = (await att(c, 'post', '/leave/types', { name: 'Earned (Factories)', annualDays: 0, accrualBasis: 'PER_DAYS_WORKED', perDaysWorked: 20, minDaysWorked: 240 }).expect(201)).body.type;
+    await runInTenant(c.orgId, () => peoplePrisma.leaveType.update({ where: { id: el.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } }));
     unpaid = (await att(c, 'post', '/leave/types', { name: 'Unpaid', isPaid: false }).expect(201)).body.type;
     ravi = await person(c, { name: 'Ravi', code: 'B1' });
     late = await person(c, { name: 'Late Joiner', code: 'B2', dateOfJoining: '2025-07-01' });
@@ -168,7 +170,9 @@ describe('the OSH carry-forward: refused days carry beyond the cap, the excess i
   beforeAll(async () => {
     c = await company({ people: true, attendance: false });
     osh = (await att(c, 'post', '/leave/types', { name: 'EL OSH', annualDays: 10, carryForwardMax: 2, oshCarry: true }).expect(201)).body.type;
+    await runInTenant(c.orgId, () => peoplePrisma.leaveType.update({ where: { id: osh.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } }));
     plain = (await att(c, 'post', '/leave/types', { name: 'EL plain', annualDays: 10, carryForwardMax: 2 }).expect(201)).body.type;
+    await runInTenant(c.orgId, () => peoplePrisma.leaveType.update({ where: { id: plain.id }, data: { createdAt: new Date('2026-01-01T00:00:00Z') } }));
     meera = await person(c, { name: 'Meera', code: 'C1', dateOfJoining: '2026-01-01' });
     for (const t of [osh, plain]) {
       const r = (await att(c, 'post', '/leave/requests', { employeeId: meera.id, leaveTypeId: t.id, fromDate: '2026-12-01', toDate: '2026-12-03', reason: 'Wedding' }).expect(201)).body.request;
