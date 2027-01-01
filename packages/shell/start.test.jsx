@@ -141,6 +141,10 @@ describe('Start a free trial', () => {
       expect(window.history.state).toBeNull();
       expect(screen.getByText(/asha@rao.in is confirmed\. Your trial runs 14 days, no card\./)).toBeInTheDocument();
 
+      expect(screen.getByRole('radio', { name: 'Regular company' })).toBeChecked();
+      fireEvent.click(screen.getByRole('radio', { name: 'CA firm' }));
+      expect(screen.getByText(/Each client grants access separately/)).toBeVisible();
+
       /* Books is ticked from the link, so the state is asked. */
       const books = screen.getByRole('checkbox', { name: /Books/ });
       expect(books).toBeChecked();
@@ -170,7 +174,7 @@ describe('Start a free trial', () => {
       await pickOption(screen.getByLabelText('State of your head office'), 'Karnataka');
       fireEvent.click(screen.getByRole('button', { name: /Open Books/ }));
       await waitFor(() =>
-        expect(api.confirm).toHaveBeenCalledWith({ token: 'mail-token-0123456789abcdef', ownerName: 'Asha Rao', companyName: 'Rao Textiles', apps: ['accounting', 'people'], state: 'Karnataka', password: 'rao-textiles-2026' }),
+        expect(api.confirm).toHaveBeenCalledWith({ token: 'mail-token-0123456789abcdef', accountType: 'CA_FIRM', ownerName: 'Asha Rao', companyName: 'Rao Textiles', apps: ['accounting', 'people'], state: 'Karnataka', password: 'rao-textiles-2026' }),
       );
       await waitFor(() => expect(replace).toHaveBeenCalledWith('/?app=accounting'));
       expect(localStorage.getItem('token')).toBe('access-token');

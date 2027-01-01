@@ -26,6 +26,7 @@ import { authorize } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { resolveAccess } from '../services/access.js';
 import { InvitationError, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../services/accountInvitations.js';
+import { firmDirectory } from '../services/firmDirectory.js';
 import { entitlementFor } from '../services/entitlements.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
@@ -59,6 +60,16 @@ const num = (v: unknown) => {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;
 };
+
+// Client grants are never created or extended by choosing a firm workspace.
+accountRouter.get('/account/ca-workspace', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const { accountId, supportGrant, outsideApps } = req.tenant!;
+  const home = accountId === req.auth!.accountId && !supportGrant && outsideApps === undefined && !req.auth!.ssoOrgId;
+  const directory = home ? await firmDirectory(accountId, req.auth!.userId) : null;
+  if (!directory) return res.status(403).json({ error: 'This workspace is unavailable for this account.' });
+  res.json(directory);
+});
 
 accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
   outsideTenant('account overview: every company on the account, each with its own figures', async () => {

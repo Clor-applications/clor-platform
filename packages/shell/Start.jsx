@@ -4,6 +4,7 @@ import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
 import { isValidGstin } from '@ui/utils/gstin';
 
 import { signupConfirm, signupOptions, signupPending, signupStart } from '@platform/auth';
+import AccountTypeField from './AccountTypeField';
 import AuthLayout from './AuthLayout';
 import GatePage from './GatePage';
 import { Clock } from '@ui/components/ui/lineIcons';
@@ -312,7 +313,7 @@ function ResendLine({ email, app, plan, setHours }) {
 }
 
 function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, signedIn, signOut, onHome, onEnded }) {
-  const [form, setForm] = useState({ ownerName: '', companyName: '', gstin: '', password: '', state: '' });
+  const [form, setForm] = useState({ accountType: 'COMPANY', ownerName: '', companyName: '', gstin: '', password: '', state: '' });
   /* The app the pricing button named (kept with the link) is ticked first. */
   const [chosen, setChosen] = useState(() => new Set([pending.app || link.app].filter(Boolean)));
   const [busy, setBusy] = useState(false);
@@ -378,7 +379,7 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
     try {
       /* Signed out of the other company first, so the sign-out cannot end the new session. */
       if (signedIn && signOut) await signOut();
-      const r = await signupConfirm({ token: link.token, ownerName: form.ownerName.trim(), companyName: form.companyName.trim(), apps: picked, state: askState ? form.state : undefined, gstin: gstin || undefined, password: form.password });
+      const r = await signupConfirm({ token: link.token, accountType: form.accountType, ownerName: form.ownerName.trim(), companyName: form.companyName.trim(), apps: picked, state: askState ? form.state : undefined, gstin: gstin || undefined, password: form.password });
       try {
         localStorage.setItem('token', r.token);
         for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (key.startsWith('clor.sel.')) store.removeItem(key);
@@ -414,6 +415,7 @@ function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, s
     >
       <form onSubmit={submit} className="space-y-5">
         {signedIn ? <p className="ui-caption">You’re signed in as {signedIn.name}. Opening the trial signs you out of that company here.</p> : null}
+        <AccountTypeField value={form.accountType} disabled={busy} onChange={accountType => set({ accountType })} />
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <label className="ui-label" htmlFor="start-name">Your name</label>

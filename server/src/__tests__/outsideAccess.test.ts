@@ -22,9 +22,9 @@ const rnd = () => Math.random().toString(36).slice(2, 8);
 
 type Ctx = { token: string; orgId: string; branchId: string; accountId: string; userId: string; email: string };
 const at = (c: { token: string; orgId: string; branchId: string }) => ({ Authorization: `Bearer ${c.token}`, 'x-org-id': c.orgId, 'x-branch-id': c.branchId });
-async function company(label: string): Promise<Ctx> {
+async function company(label: string, accountType?: 'CA_FIRM' | 'COMPANY'): Promise<Ctx> {
   const email = `oa.${label}.${Date.now()}.${rnd()}@example.com`;
-  const signup = await request(app).post('/api/auth/signup').send({ email, password: 'Passw0rd!23', name: `${label} owner` }).expect(200);
+  const signup = await request(app).post('/api/auth/signup').send({ email, accountType, password: 'Passw0rd!23', name: `${label} owner` }).expect(200);
   const setup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${signup.body.token}`).send({ companyName: `OA ${label} ${Date.now()}-${rnd()}`, state: 'Karnataka' }).expect(200);
   const claims = jwt.decode(signup.body.token) as any;
   const c = { token: signup.body.token, orgId: setup.body.company.orgId, branchId: setup.body.branch.id, accountId: claims.accountId, userId: claims.userId, email };
@@ -477,4 +477,32 @@ it('a single financial statement permission opens only that statement', async ()
   for (const other of ['trial-balance', 'profit-loss', 'accounts', 'entries', 'verify-chain']) {
     await read(other).expect(403);
   }
+}, 90000);
+
+it('limits the CA workspace to firm administrators and currently shared grants', async () => {
+  const firm = await company('firmscope', 'CA_FIRM');
+  const client = await company('ordinary');
+  const read = (ctx: Ctx) => request(app).get('/api/account/ca-workspace')
+    .set(at(ctx));
+  await read(client).expect(403);
+  const ordinary = await request(app).get('/api/auth/me').set(at(client)).expect(200);
+  expect(ordinary.body.accounts[0].isCaFirm).toBeFalsy();
+  await read(firm).expect(200, { clients: [] });
+  const email = 'ca.staff.' + rnd() + '@example.com';
+  const made = await request(app).post('/api/users').set(at(firm)).send({
+    email, fullName: 'Firm colleague', password: 'Passw0rd!23', orgIds: [firm.orgId],
+    branchIdsByOrg: { [firm.orgId]: [firm.branchId] },
+  }).expect(201);
+  const staff = { ...firm, email, userId: made.body.user.id, token: await login(email) };
+  await read(staff).expect(403);
+  expect((await invite(client, staff, { apps: ['accounting'] })).status).toBe(201);
+  await read(firm).expect(200, { clients: [] });
+  expect((await invite(client, firm, { apps: ['accounting'] })).status).toBe(201);
+  const data = await read(firm).expect(200);
+  expect(data.body.clients).toEqual([{ orgId: client.orgId, team: ['Firm colleague'], expiresAt: null }]);
+  await read({ ...client, token: await login(firm.email) }).expect(403);
+  await admin(client).post((await engagementOf(client, staff))!.id, 'suspend').expect(200);
+  expect((await read(firm).expect(200)).body.clients[0].team).toEqual([]);
+  await admin(client).post((await engagementOf(client, firm))!.id, 'revoke').expect(200);
+  await read(firm).expect(200, { clients: [] });
 }, 90000);

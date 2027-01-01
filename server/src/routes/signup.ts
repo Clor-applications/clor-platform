@@ -205,6 +205,7 @@ const text = (label: string, min: number, max: number) =>
 const confirmBody = z.object({
   token: z.string().trim().min(20, 'This link is not complete.'),
   ownerName: text('your name', 2, 120),
+  accountType: z.enum(['COMPANY', 'CA_FIRM']).default('COMPANY'),
   companyName: text('your company’s name', 2, 160),
   apps: z.array(z.string()).default([]),
   /* The head office's state: asked only when Books is chosen (it decides CGST + SGST or IGST). */
@@ -269,6 +270,7 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
     try {
       made = await provisionAccount({
         ownerName: d.ownerName,
+        isCaFirm: d.accountType === 'CA_FIRM',
         ownerEmail: row.email,
         companyName: d.companyName,
         state,

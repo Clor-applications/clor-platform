@@ -188,6 +188,21 @@ describe('the link and the setup step', () => {
     expect(await platformPrisma.user.count({ where: { email } })).toBe(1);
   }, 60_000);
 
+  it('creates a firm workspace only on an explicit choice without adding subscriptions or client access', async () => {
+    const { token } = await started({ app: 'payroll' });
+    await setup(token, { accountType: 'ADMIN' }).expect(400);
+    const r = await setup(token, { accountType: 'CA_FIRM', apps: ['payroll'] }).expect(201);
+    expect(r.body.apps).toEqual(['payroll']);
+    expect(r.body.app).toBe('payroll');
+    const me = await request(app).get('/api/auth/me').set(bearer(r.body.token)).expect(200);
+    expect(me.body.accounts).toEqual([expect.objectContaining({ home: true, role: 'OWNER', isCaFirm: true })]);
+    expect(me.body.orgs).toHaveLength(1);
+    const branch = await platformPrisma.branch.findFirstOrThrow({ where: { orgId: r.body.activeOrgId } });
+    const h = { ...bearer(r.body.token), 'x-org-id': r.body.activeOrgId, 'x-branch-id': branch.id };
+    const directory = await request(app).get('/api/account/ca-workspace').set(h).expect(200);
+    expect(directory.body).toEqual({ clients: [] });
+  }, 60000);
+
   it('takes the password chosen on the setup page: the owner signs in with it and sets up the authenticator at once, and the mail carries no set-password link', async () => {
     const weak = await started();
     expect((await setup(weak.token, { password: 'short' }).expect(400)).body).toMatchObject({ code: 'WEAK_PASSWORD', error: expect.stringMatching(/at least 8 characters/) });

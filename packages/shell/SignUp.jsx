@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
 
+import AccountTypeField from './AccountTypeField';
 import AuthLayout from './AuthLayout';
 import { useSession } from './session';
 import { legalHref } from './legal/useLegalRoute';
@@ -23,7 +24,7 @@ import PasswordInput from '@ui/components/ui/PasswordInput';
 export default function SignUp({ onHome, onSignIn }) {
   const { signUp } = useSession();
 
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ accountType: 'COMPANY', name: '', email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState('');
@@ -57,6 +58,7 @@ export default function SignUp({ onHome, onSignIn }) {
     setErrorField('');
     try {
       const result = await signUp({
+        accountType: form.accountType,
         fullName: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
@@ -99,6 +101,7 @@ export default function SignUp({ onHome, onSignIn }) {
       }
     >
       <form onSubmit={submit} noValidate className="space-y-5">
+        <AccountTypeField value={form.accountType} disabled={busy} onChange={accountType => set({ accountType })} />
         <div>
           <label className="ui-label" htmlFor="signup-name">Your name</label>
           <input
