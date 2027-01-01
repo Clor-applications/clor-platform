@@ -13,24 +13,6 @@ import { allCountries } from './countries';
  * the accounts clerk had nowhere to go.
  */
 
-export const CUSTOMER_TABS = [
-  { key: 'address', label: 'Address' },
-  { key: 'contacts', label: 'Contacts' },
-  { key: 'credit', label: 'Credit Details' },
-  { key: 'statutory', label: 'Statutory Details' },
-  { key: 'others', label: 'Others' },
-];
-
-export const CURRENCY_OPTIONS = [
-  { value: 'INR', label: 'INR - Indian Rupee' },
-  { value: 'USD', label: 'USD - US Dollar' },
-  { value: 'EUR', label: 'EUR - Euro' },
-  { value: 'GBP', label: 'GBP - Pound Sterling' },
-  { value: 'AED', label: 'AED - UAE Dirham' },
-  { value: 'SGD', label: 'SGD - Singapore Dollar' },
-];
-
-
 /**
  * Label on the left, control on the right, explanation behind the icon.
  *

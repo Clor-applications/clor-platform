@@ -254,12 +254,12 @@ import { useDismissable } from '@ui/components/ui/useDismissable';
 import { clearBooksReportLocation, isBooksReportLocation } from './features/reports/reportLocation';
 const ReportsWorkspace = lazy(() => import('./features/reports/ReportsWorkspace'));
 import { ExpensesList, ExpenseForm, JournalEntryForm } from './features/expenses/ExpenseScreens';
-import { normalizeId, ChartAccountForm } from './appShared';
+import { ChartAccountForm } from './appShared';
 import { ItemsList, ChartOfAccounts, UomsList, ItemCategoriesList, GstRatesList } from './features/masters/AccountingMasters';
 import { LedgerView } from './features/reports/FinancialStatements';
 import { GstComplianceWorkspace, MsmeComplianceWorkspace } from './features/gst/GstCompliance';
 import { DocTemplateSettings, CompanyProfile, SettingsView } from './features/settings/AccountingSettingsView';
-import { resolveServerOrgId } from './appShared';
+import { normalizeId, resolveServerOrgId } from './utils/companyIds';
 
 const NavDashboard = emoji('house');
 const NavSales = emoji('money-bag');
@@ -4043,7 +4043,7 @@ const AppShell = () => {
     active, activeBranchId, activeWarehouseId, autoSubmitTransfer, bankAcctForm,
     billEditor, branches, branchesError, branchesForUser, branchesLoading,
     can, companiesIntent, creditNoteEditor, currentCompany, db,
-    dbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction,
+    dbForUser, debitNoteEditor, displayedFinancialYear, estimateEditor, exitWorkspace, gstDbForUser, hasBranchRestriction,
     importKind, inventoryDbForUser, invoiceEditor, isEnabled, journalEditor,
     ledgerNav, openLedger, openSettingsCategory, paymentEditor, poEditor,
     profitLossDbForUser, receiptEditor, reloadWarehouses, setDb, stockTransferEditor,

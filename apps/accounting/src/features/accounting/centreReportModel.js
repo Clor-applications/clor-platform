@@ -98,3 +98,16 @@ export function buildCentreProfitLoss(db, companyId, entries, centreKey, current
   ]);
   return { sections, current: totals(current), previous: totals(previous) };
 }
+
+export function unallocatedLedgerRows(entries) {
+  const grouped = new Map();
+  for (const entry of entries) {
+    if (entry.centreKey !== 'UNALLOCATED') continue;
+    const key = String(entry.ledgerAccountId || entry.ledgerCode || entry.ledgerName || 'Unknown ledger');
+    const row = grouped.get(key) || { key, name: entry.ledgerName || 'Unknown ledger', income: 0, expense: 0 };
+    if (entry.accountType === 'INCOME') row.income += Number(entry.amount || 0);
+    if (entry.accountType === 'EXPENSE') row.expense += Number(entry.amount || 0);
+    grouped.set(key, row);
+  }
+  return [...grouped.values()].map((row) => ({ ...row, net: row.income - row.expense })).sort((a, b) => a.name.localeCompare(b.name));
+}

@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
  */
 export const SPLIT_FROM_APP = [
   'appShared.jsx',
+  'utils/companyIds.js',
   'features/expenses/ExpenseScreens.jsx',
   'features/masters/AccountingMasters.jsx',
   'features/reports/FinancialStatements.jsx',

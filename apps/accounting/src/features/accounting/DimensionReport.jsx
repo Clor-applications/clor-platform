@@ -5,25 +5,12 @@ import { PageHeader } from '@ui/components/ui/Primitives';
 import { getDimensionReport } from '../../api/dimensions';
 import { formatMoney } from '@ui/utils/money';
 import { formatDateIn } from '@ui/utils/dates';
-import { combineCentreReports } from './centreReportModel';
+import { combineCentreReports, unallocatedLedgerRows } from './centreReportModel';
 
 const empty = { centres: [], summary: [], entries: [] };
 const csvCell = (value) => '"' + String(value ?? '').replaceAll('"', '""') + '"';
 const isoDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const thisMonth = () => { const now = new Date(); return { from: isoDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: isoDate(now) }; };
-
-export function unallocatedLedgerRows(entries) {
-  const grouped = new Map();
-  for (const entry of entries) {
-    if (entry.centreKey !== 'UNALLOCATED') continue;
-    const key = String(entry.ledgerAccountId || entry.ledgerCode || entry.ledgerName || 'Unknown ledger');
-    const row = grouped.get(key) || { key, name: entry.ledgerName || 'Unknown ledger', income: 0, expense: 0 };
-    if (entry.accountType === 'INCOME') row.income += Number(entry.amount || 0);
-    if (entry.accountType === 'EXPENSE') row.expense += Number(entry.amount || 0);
-    grouped.set(key, row);
-  }
-  return [...grouped.values()].map((row) => ({ ...row, net: row.income - row.expense })).sort((a, b) => a.name.localeCompare(b.name));
-}
 
 function DimensionReportBody({ currentCompany, canExport = false }) {
   const [filters, setFilters] = useState(thisMonth);

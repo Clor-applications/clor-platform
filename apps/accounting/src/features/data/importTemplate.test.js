@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { narrowTemplate } from './ImportCenter';
+import { narrowTemplate } from './importCsv';
 
 /**
  * The template carries the columns that were asked for.

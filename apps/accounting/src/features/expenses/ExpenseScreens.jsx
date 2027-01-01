@@ -38,7 +38,9 @@ import { applyJournalLedgers } from '@ui/utils/journalLedgerCodes';
 import { saveManualJournal } from '@ui/utils/journalSync';
 import DocHeaderStrip from '@ui/components/ui/DocHeaderStrip';
 import PopupSelect from '../../components/pickers/PopupSelect';
-import { normalizeId, ChartAccountForm } from '../../appShared';
+import { ChartAccountForm } from '../../appShared';
+import { normalizeId } from '../../utils/companyIds';
+import { expenseTdsBase } from './expenseTdsBase';
 
 const ExpenseVoucher = lazy(() => import('./ExpenseVoucher'));
 
@@ -675,21 +677,6 @@ export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = 
 };
 
 const emptyExpenseLine = () => ({ ledgerId: '', description: '', amount: '', gstRate: 0 });
-
-/** Only expense ledgers explicitly marked TDS-applicable form the deduction base. */
-export const expenseTdsBase = (lines = [], ledgers = []) => {
-  const applicable = new Set(
-    (Array.isArray(ledgers) ? ledgers : [])
-      .filter((ledger) => ledger?.tdsApplicable === true)
-      .map((ledger) => String(ledger.id))
-  );
-  return round2(
-    (Array.isArray(lines) ? lines : []).reduce(
-      (sum, line) => sum + (applicable.has(String(line?.ledgerId || '')) ? Number(line?.amount || 0) : 0),
-      0
-    )
-  );
-};
 
 export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, initialData = null, screenTitle = '', onBack = null, branches = [] }) => {
   const [expenseDimensions, setExpenseDimensions] = useState({});

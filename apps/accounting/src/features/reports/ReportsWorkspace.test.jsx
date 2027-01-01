@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import ReportsWorkspace, { expandReportRowsForExport, normalizedReportRows, reportSidebarItems } from './ReportsWorkspace';
+import ReportsWorkspace from './ReportsWorkspace';
+import { reportSidebarItems } from './reportNavigation';
+import { expandReportRowsForExport, normalizedReportRows } from './reportRows';
 
 const company = { id: 1, name: 'Neev' };
 

@@ -6,4 +6,5 @@ export { InvoiceForm } from './InvoiceForm';
 export { InvoicesList } from './InvoicesList';
 export { EstimatesList, EstimateForm } from './Estimates';
 export { CreditNotesList } from './CreditNotes';
-export { CREDIT_NOTE_REASONS, CreditNoteForm } from './salesShared';
+export { CREDIT_NOTE_REASONS } from './creditNoteReasons';
+export { CreditNoteForm } from './salesShared';

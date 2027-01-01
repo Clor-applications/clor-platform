@@ -1,32 +1,51 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { apiFetch } from '@platform/http';
 import { formatDateIn } from '@ui/utils/dates';
 
-export default function DocumentActivityDrawer({ documentId, documentType, documentReference, open, onClose, currentCompany }) {
+const types = { journal: 'JOURNAL', creditNote: 'CREDIT_NOTE', debitNote: 'DEBIT_NOTE', salesOrder: 'SALES_ORDER', purchaseOrder: 'PURCHASE_ORDER', deliveryChallan: 'DELIVERY_CHALLAN', branchTransfer: 'STOCK_TRANSFER', warehouseTransfer: 'STOCK_TRANSFER' };
+
+export default function DocumentActivityDrawer(props) {
+  if (!props.open) return null;
+  const orgId = localStorage.getItem('activeOrgId');
+  // A late page of history belongs to the document that requested it.
+  const key = JSON.stringify([orgId, props.documentType, props.documentId]);
+  return <DocumentHistory key={key} {...props} orgId={orgId} />;
+}
+
+function DocumentHistory({ orgId, documentId, documentType, documentReference, onClose, currentCompany }) {
   const [entries, setEntries] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const orgId = localStorage.getItem('activeOrgId');
-  const load = async (next, live = () => true) => {
-    setLoading(true); setError('');
+  const load = useCallback(async (next, live = () => true) => {
+    if (!orgId || !documentId) return;
+    setLoading(true);
+    setError('');
     try {
-      const types = { journal: 'JOURNAL', creditNote: 'CREDIT_NOTE', debitNote: 'DEBIT_NOTE', salesOrder: 'SALES_ORDER', purchaseOrder: 'PURCHASE_ORDER', deliveryChallan: 'DELIVERY_CHALLAN', branchTransfer: 'STOCK_TRANSFER', warehouseTransfer: 'STOCK_TRANSFER' };
       const query = new URLSearchParams({ entity: types[documentType] || documentType.toUpperCase(), entityId: String(documentId), app: 'accounting', documentOnly: 'true', limit: '30' });
       if (next) query.set('cursor', next);
       const result = await apiFetch(`/orgs/${encodeURIComponent(orgId)}/audit?${query}`);
-      if (live()) { setEntries((previous) => next ? [...previous, ...result.entries.map((entry) => ({ ...entry, metadata: { ...entry.metadata, changes: entry.changes || entry.metadata?.changes } }))] : result.entries.map((entry) => ({ ...entry, metadata: { ...entry.metadata, changes: entry.changes || entry.metadata?.changes } }))); setCursor(result.nextCursor); }
-    } catch (cause) { if (live()) setError(cause.message || 'Unable to load activity'); }
-    finally { if (live()) setLoading(false); }
-  };
+      if (!live()) return;
+      const page = result.entries.map((entry) => ({
+        ...entry, metadata: { ...entry.metadata, changes: entry.changes || entry.metadata?.changes },
+      }));
+      setEntries((previous) => next ? [...previous, ...page] : page);
+      setCursor(result.nextCursor);
+    } catch (cause) {
+      if (live()) setError(cause.message || 'Unable to load activity');
+    } finally {
+      if (live()) setLoading(false);
+    }
+  }, [documentId, documentType, orgId]);
+
   useEffect(() => {
-    if (!open || !documentId || !orgId) return;
-    let live = true; setEntries([]); setCursor(null); load(null, () => live);
+    let live = true;
+    load(null, () => live);
     return () => { live = false; };
-  }, [open, documentId, documentType, orgId]);
-  if (!open) return null;
+  }, [load]);
+
   const label = documentType === 'invoice' ? 'Invoice' : documentType.replace(/([A-Z])/g, ' $1');
   const description = (entry) => {
     if (entry.action === 'JOURNAL_CREATED') return 'Accounting journal entry created.';

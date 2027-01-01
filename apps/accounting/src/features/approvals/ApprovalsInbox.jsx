@@ -48,7 +48,7 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals', onChanged }
     finally { setLoading(false); }
   }, [status, config.scope]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setStatus(config.status); setSelected(null); }, [view]);
+  useEffect(() => { setStatus(config.status); setSelected(null); }, [view, config.status]);
 
   const visible = useMemo(() => requests.filter((r) => {
     if (documentType !== 'ALL' && r.docType !== documentType) return false;
@@ -56,7 +56,7 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals', onChanged }
     const needle = query.trim().toLowerCase();
     return !needle || [r.docType, r.docId, r.document?.number, partyOrLedgerName(r), r.requestedByName, r.status, r.comment]
       .some((value) => String(value || '').toLowerCase().includes(needle));
-  }), [requests, query, view]);
+  }), [requests, query, view, documentType]);
   const counts = {
     pending: requests.filter((r) => r.status === 'PENDING').length,
     approved: requests.filter((r) => r.status === 'APPROVED').length,

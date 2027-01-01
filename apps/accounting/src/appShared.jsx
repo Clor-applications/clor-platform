@@ -1,4 +1,3 @@
-import { orgId as platformOrgId } from '@platform/context';
 /** Helpers the Accounting app's screens share, moved out of App.jsx (behaviour unchanged). */
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { useFeatures } from '@ui/permissions/useFeatures';
@@ -21,11 +20,9 @@ import MasterFormPage from '@ui/components/MasterFormPage';
 import { GST_STATE_BY_CODE } from '@ui/utils/gst';
 
 /* The state list the ledger address table offers, same source as everywhere. */
-export const LEDGER_STATES = Object.entries(GST_STATE_BY_CODE)
+const LEDGER_STATES = Object.entries(GST_STATE_BY_CODE)
   .map(([code, name]) => ({ code, name }))
   .sort((a, b) => a.name.localeCompare(b.name));
-
-export const normalizeId = (v) => String(v ?? '').trim();
 
 /*
  * Handed to the ledger field through the registry, rather than reached for.
@@ -43,36 +40,25 @@ export const ChartAccountForm = ({
   initialData = null,
   initialName = '',
   onCreated,
-  excludeGroupCategories = [],
+  excludeGroupCategories = null,
   includeGroupIds = null,
 }) => {
-  const excludedCats = new Set((Array.isArray(excludeGroupCategories) ? excludeGroupCategories : []).map((x) => String(x || '').trim()));
-  const includeIds = includeGroupIds ? new Set((Array.isArray(includeGroupIds) ? includeGroupIds : []).map((x) => String(x))) : null;
-
-  const groups = (Array.isArray(db.accountGroups) ? db.accountGroups : [])
-    .filter((g) => g.companyId === currentCompany.id)
-    .filter((g) => !g.isLegacy)
-    .filter((g) => !excludedCats.has(String(g.groupCategory || '').trim()))
-    .filter((g) => (includeIds ? includeIds.has(String(g.id)) : true))
-    .slice()
-    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-
-  const types = (Array.isArray(db.accountTypes) ? db.accountTypes : [])
-    .filter((t) => t.companyId === currentCompany.id)
-    .filter((t) => !t.isLegacy)
-    .slice();
+  const groups = useMemo(() => {
+    const excluded = new Set((Array.isArray(excludeGroupCategories) ? excludeGroupCategories : []).map((x) => String(x || '').trim()));
+    const included = includeGroupIds ? new Set((Array.isArray(includeGroupIds) ? includeGroupIds : []).map(String)) : null;
+    return (Array.isArray(db.accountGroups) ? db.accountGroups : [])
+      .filter((group) => group.companyId === currentCompany.id && !group.isLegacy)
+      .filter((group) => !excluded.has(String(group.groupCategory || '').trim()))
+      .filter((group) => !included || included.has(String(group.id)))
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  }, [db.accountGroups, currentCompany.id, excludeGroupCategories, includeGroupIds]);
 
   const typeById = useMemo(() => {
-    const m = new Map();
-    for (const t of types) m.set(String(t.id), t);
-    return m;
+    const types = Array.isArray(db.accountTypes) ? db.accountTypes : [];
+    return new Map(types.filter((t) => t.companyId === currentCompany.id && !t.isLegacy).map((t) => [String(t.id), t]));
   }, [db.accountTypes, currentCompany.id]);
 
-  const groupById = useMemo(() => {
-    const m = new Map();
-    for (const g of groups) m.set(String(g.id), g);
-    return m;
-  }, [db.accountGroups, currentCompany.id]);
+  const groupById = useMemo(() => new Map(groups.map((g) => [String(g.id), g])), [groups]);
 
   const isUnderNamedRoot = useMemo(() => {
     return (groupId, rootLowerName) => {
@@ -171,7 +157,7 @@ export const ChartAccountForm = ({
     // Cash-in-Hand default is not on the list and would render as blank.
     groupId: isEdit
       ? defaultGroupForEdit
-      : includeIds
+      : includeGroupIds
         ? String(
             groups.find((g) => String(g.name || '').trim().toLowerCase() === 'indirect expenses')?.id ??
               groups[0]?.id ??
@@ -1166,24 +1152,4 @@ export const SimpleAccountGroupCreateForm = ({ db, setDb, currentCompany, initia
       )}
     </form>
   );
-};
-
-/**
- * The org id the SERVER knows this company by.
- *
- * The session's `activeOrgId` is also sent by apiFetch as `x-org-id`, so the
- * route parameter must come from that same source. A locally cached company
- * can briefly belong to the previously selected organisation while the new
- * company is hydrating; preferring its backend id makes the URL and header
- * disagree and the server correctly rejects the request as an org mismatch.
- * The company profile remains a cold-start fallback only.
- */
-export const resolveServerOrgId = (company) => {
-  try {
-    const active = String(platformOrgId() || '').trim();
-    if (active) return active;
-  } catch {
-    // Continue to the persisted company fallback below.
-  }
-  return String(company?.profile?.backendCompanyId || '').trim();
 };

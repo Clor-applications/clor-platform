@@ -4,7 +4,7 @@ import { notify } from '@ui/components/ui/notify';
 import { ACCENT_OPTIONS, TRANSFER_TEMPLATE_OPTIONS, getDocSettings } from '@ui/utils/docSettings';
 import { DEFAULT_INVOICE_PRINT_OPTIONS, getInvoicePrintSettings } from '@ui/utils/invoicePrintSettings';
 import InvoicePreview from '../sales/InvoicePreview';
-import ReceiptVoucher, { sampleReceipt } from '../payments/ReceiptVoucher';
+import ReceiptVoucher from '../payments/ReceiptVoucher';
 import { RECEIPT_TEMPLATE_GROUPS } from '../payments/receiptTemplateConfig';
 
 const Field = ({ label, children }) => <label className="invoice-template-field"><span>{label}</span>{children}</label>;
@@ -50,6 +50,18 @@ const PROFILES = [
 
 const defaultsFor = (profile) => ({ ...DEFAULT_INVOICE_PRINT_OPTIONS, ...Object.fromEntries(profile.groups.flatMap((g) => g.options.map(([key]) => [key, true]))) });
 const codeFor = (label) => `${label.split(/\s+/).map((word) => word[0]).join('').toUpperCase()}-2026-001`;
+/* Filler for the template designer preview only, like its sampleInvoice. */
+const sampleReceipt = {
+  number: 'RCP/26-27/000245', date: '2026-10-14', customerName: 'Future Retail Solutions',
+  mode: 'Bank Transfer', reference: 'UTR1234567890', accountName: 'HDFC Bank',
+  amount: 900000, netCashAmount: 900000, currency: 'INR',
+  allocations: [
+    { voucherType: 'invoice', documentNumber: 'INV/26-27/00125', invoiceDate: '2026-09-10', amount: 500000 },
+    { voucherType: 'invoice', documentNumber: 'INV/26-27/00148', invoiceDate: '2026-09-25', amount: 350000 },
+  ],
+  advanceAmount: 50000,
+};
+
 const sampleInvoice = {
   number: 'SI-2026-001', date: '2026-10-10', dueDate: '2026-11-09',
   customerName: 'ABC Traders', customerGstin: '29AACCB1234F1Z7',

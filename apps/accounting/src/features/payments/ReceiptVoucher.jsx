@@ -7,18 +7,6 @@ const asArray = (value) => Array.isArray(value) ? value : [];
 const dateLabel = (value, company) => formatDateIn(value, company) || '—';
 const addressText = (value) => typeof value === 'string' ? value : [value?.line1, value?.line2, value?.city, value?.state, value?.pincode].filter(Boolean).join(', ');
 
-/* Filler for the template designer preview only, like its sampleInvoice. */
-export const sampleReceipt = {
-  number: 'RCP/26-27/000245', date: '2026-10-14', customerName: 'Future Retail Solutions',
-  mode: 'Bank Transfer', reference: 'UTR1234567890', accountName: 'HDFC Bank',
-  amount: 900000, netCashAmount: 900000, currency: 'INR',
-  allocations: [
-    { voucherType: 'invoice', documentNumber: 'INV/26-27/00125', invoiceDate: '2026-09-10', amount: 500000 },
-    { voucherType: 'invoice', documentNumber: 'INV/26-27/00148', invoiceDate: '2026-09-25', amount: 350000 },
-  ],
-  advanceAmount: 50000,
-};
-
 export default function ReceiptVoucher({ company, receipt, db, template = {}, preview = false }) {
   const options = template.printOptions || {};
   const show = (key) => options[key] !== false;

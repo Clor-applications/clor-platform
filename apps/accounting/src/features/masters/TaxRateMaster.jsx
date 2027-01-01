@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pencil, RotateCcw, Save } from 'lucide-react';
 
 import { PageHeader, StatusPill } from '@ui/components/ui/Primitives';
@@ -13,7 +13,7 @@ export function TdsRatesMaster({ db, setDb, currentCompany }) {
   const companyId = currentCompany?.id;
   const saved = currentCompany?.profile?.taxCompliances?.tds?.rateOverrides || {};
   const ledgers = (db.chartOfAccounts || []).filter((ledger) => ledger.companyId === companyId && ledger.isActive !== false);
-  const initialRows = useMemo(() => TDS_NATURES.map((nature) => {
+  const [rows, setRows] = useState(() => TDS_NATURES.map((nature) => {
     const rule = resolveRule(nature.code, todayIso());
     const override = saved[nature.code] || {};
     return {
@@ -28,8 +28,7 @@ export function TdsRatesMaster({ db, setDb, currentCompany }) {
       linkedLedgerId: String(override.linkedLedgerId || ledgers.find((ledger) => String(ledger.tdsNatureCode || '').toUpperCase() === nature.code)?.id || ''),
       editing: false,
     };
-  }), [currentCompany]);
-  const [rows, setRows] = useState(initialRows);
+  }));
 
   const change = (code, field, value) => setRows((current) => current.map((row) => (
     row.code === code ? { ...row, [field]: value } : row

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Save } from 'lucide-react';
 import { apiFetch } from '@platform/http';
 import { notify } from '@ui/components/ui/notify';
@@ -39,18 +39,32 @@ export default function CodeNumberingSettings({ db, setDb, currentCompany, initi
   const moveComponent = (index, direction) => { const next = [...order]; const target = index + direction; if (target < 0 || target >= next.length) return; [next[index], next[target]] = [next[target], next[index]]; change('componentOrder', next); };
   const finishNextNumber = () => { if (nextNumberDraft !== null) { change('nextNumber', Math.max(1, Number(nextNumberDraft) || 1)); setNextNumberDraft(null); setPendingNextNumber(true); } };
 
+  const companyId = currentCompany?.id;
+  const orgId = currentCompany?.profile?.backendCompanyId;
+  // A refreshed company object must not reset edits for the same company.
+  const readCompany = useEffectEvent(() => currentCompany);
   useEffect(() => {
+    const company = readCompany();
+    const defaults = { customer: partyCodeFormat(company, 'customer'), vendor: partyCodeFormat(company, 'vendor') };
     let cancelled = false;
     setError('');
-    setFormats({ customer: partyCodeFormat(currentCompany, 'customer'), vendor: partyCodeFormat(currentCompany, 'vendor') });
+    setFormats(defaults);
     setCounters([]);
+    setBranchId('');
     setNextNumberDraft(null);
     setPendingNextNumber(false);
-    Promise.resolve().then(() => apiFetch(endpoint(currentCompany), { skipWarehouseHeader: true }))
-      .then((result) => { if (cancelled) return; setFormats({ customer: { ...partyCodeFormat(currentCompany, 'customer'), ...(result.partyCodeSettings?.customer || {}) }, vendor: { ...partyCodeFormat(currentCompany, 'vendor'), ...(result.partyCodeSettings?.vendor || {}) } }); setCounters(result.counters || []); })
+    Promise.resolve().then(() => apiFetch(endpoint(company), { skipWarehouseHeader: true }))
+      .then((result) => {
+        if (cancelled) return;
+        setFormats({
+          customer: { ...defaults.customer, ...result.partyCodeSettings?.customer },
+          vendor: { ...defaults.vendor, ...result.partyCodeSettings?.vendor },
+        });
+        setCounters(result.counters || []);
+      })
       .catch((cause) => { if (!cancelled) setError(String(cause?.message || cause)); });
     return () => { cancelled = true; };
-  }, [currentCompany?.profile?.backendCompanyId]);
+  }, [companyId, orgId]);
 
   const save = async () => {
     const clean = { ...format, prefix: String(format.prefix || '').trim().toUpperCase(), suffix: String(format.suffix || '').trim().toUpperCase(), digits: Number(format.digits), nextNumber: nextNumberDraft === null ? Number(format.nextNumber) : Number(nextNumberDraft) };

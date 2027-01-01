@@ -15,17 +15,17 @@ export default function SalesBySalesman({ db, currentCompany }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
 
-  const salesmen = (db.salesmen || []).filter((s) => s.companyId === companyId);
-
-  const inRange = (d) => {
-    const day = String(d || '').slice(0, 10);
-    if (!day) return false;
-    if (from && day < from) return false;
-    if (to && day > to) return false;
-    return true;
-  };
-
   const rows = useMemo(() => {
+    const salesmen = (db.salesmen || []).filter((s) => s.companyId === companyId);
+
+    const inRange = (d) => {
+      const day = String(d || '').slice(0, 10);
+      if (!day) return false;
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+      return true;
+    };
+
     const map = new Map(
       salesmen.map((s) => [
         Number(s.id),
@@ -60,7 +60,7 @@ export default function SalesBySalesman({ db, currentCompany }) {
     const out = [...map.values()].sort((a, b) => b.invoiceSales - a.invoiceSales);
     if (unassigned.invoices || unassigned.orders || unassigned.estimates) out.push(unassigned);
     return out;
-  }, [db.invoices, db.salesOrders, db.estimates, salesmen, companyId, from, to]);
+  }, [db.invoices, db.salesOrders, db.estimates, db.salesmen, companyId, from, to]);
 
   const totals = rows.reduce(
     (t, r) => ({

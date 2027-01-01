@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 
 import { listPaymentModes } from '@ui/api/payments';
 
@@ -48,7 +48,9 @@ export default function usePaymentModes(db = null, companyId = null) {
     }));
   }, [db, companyId]);
 
+  // Reload on changes to the account values, even if the caller rebuilds db on every render.
   const modesKey = JSON.stringify(localModes);
+  const readLocalModes = useEffectEvent(() => localModes);
   const orgId = String(localStorage.getItem('activeOrgId') || '');
   const branchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '');
   useEffect(() => {
@@ -78,7 +80,7 @@ export default function usePaymentModes(db = null, companyId = null) {
              the posting id and backend metadata, but it must not invent a
              display code for a ledger whose chart row deliberately has none
              (the default Cash ledger is the common case). */
-          for (const local of localModes) {
+          for (const local of readLocalModes()) {
             const byId = serverModes.find((row) => String(row?.id || '') === String(local.id));
             const byName = serverModes.find(
               (row) => String(row?.name || '').trim().toLowerCase() === String(local.name || '').trim().toLowerCase()

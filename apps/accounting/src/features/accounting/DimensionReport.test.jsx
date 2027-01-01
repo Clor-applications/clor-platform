@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unallocatedLedgerRows } from './DimensionReport';
+import { unallocatedLedgerRows } from './centreReportModel';
 
 describe('cost centre analysis summary', () => {
   it('groups only unallocated postings by ledger without changing the centre total', () => {

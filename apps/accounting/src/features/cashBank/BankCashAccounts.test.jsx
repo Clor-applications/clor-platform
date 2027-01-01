@@ -9,7 +9,8 @@ vi.mock('../payments/usePaymentModes', () => ({ default: () => ({ modes: [
   { id: 'credit', localId: 15, name: 'SBI Cash Credit', controlKind: 'BANK' },
 ], loading: false, error: '' }) }));
 
-import BankCashAccounts, { cashBankAccounts } from './BankCashAccounts';
+import BankCashAccounts from './BankCashAccounts';
+import { cashBankAccounts } from './cashBankAccounts';
 
 /**
  * Where the money is.

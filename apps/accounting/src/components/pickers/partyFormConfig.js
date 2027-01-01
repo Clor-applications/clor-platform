@@ -73,3 +73,20 @@ export const VENDOR_CFG = {
     help: 'If disabled, debit notes cannot be raised against this vendor.',
   },
 };
+
+export const CUSTOMER_TABS = [
+  { key: 'address', label: 'Address' },
+  { key: 'contacts', label: 'Contacts' },
+  { key: 'credit', label: 'Credit Details' },
+  { key: 'statutory', label: 'Statutory Details' },
+  { key: 'others', label: 'Others' },
+];
+
+export const CURRENCY_OPTIONS = [
+  { value: 'INR', label: 'INR - Indian Rupee' },
+  { value: 'USD', label: 'USD - US Dollar' },
+  { value: 'EUR', label: 'EUR - Euro' },
+  { value: 'GBP', label: 'GBP - Pound Sterling' },
+  { value: 'AED', label: 'AED - UAE Dirham' },
+  { value: 'SGD', label: 'SGD - Singapore Dollar' },
+];

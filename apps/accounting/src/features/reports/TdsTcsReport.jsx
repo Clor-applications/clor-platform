@@ -19,15 +19,19 @@ import { csvSafeValue } from '@ui/utils/csv';
 export default function TdsTcsReport({ db, setDb, currentCompany }) {
   const companyId = currentCompany.id;
   const fy = useMemo(() => fyRange(), []);
-  const config = getTdsConfig(db, companyId);
+  const config = useMemo(() => getTdsConfig(db, companyId), [db, companyId]);
 
   const [tab, setTab] = useState('tds');
   const [threshold, setThreshold] = useState(String(config.threshold));
   const [rate, setRate] = useState(String(config.rate));
 
-  const effConfig = { ...config, threshold: Number(threshold) || 0, rate: Number(rate) || 0 };
-  const tdsRows = useMemo(() => tds194qRows(db, companyId, effConfig, fy), [db, companyId, threshold, rate, fy]);
-  const tcsRows = useMemo(() => tcs206cRows(db, companyId, effConfig, fy), [db, companyId, threshold, rate, fy]);
+  const { tdsRows, tcsRows } = useMemo(() => {
+    const effective = { ...config, threshold: Number(threshold) || 0, rate: Number(rate) || 0 };
+    return {
+      tdsRows: tds194qRows(db, companyId, effective, fy),
+      tcsRows: tcs206cRows(db, companyId, effective, fy),
+    };
+  }, [db, companyId, config, threshold, rate, fy]);
 
   const rows = tab === 'tds' ? tdsRows : tcsRows;
   const liable = rows.filter((r) => r.tax > 0);

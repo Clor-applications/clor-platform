@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reportSidebarItems, reportViewPermission } from './ReportsWorkspace';
+import { reportSidebarItems, reportViewPermission } from './reportNavigation';
 
 describe('report role access', () => {
   it('shows only report groups and statements granted to a role', () => {

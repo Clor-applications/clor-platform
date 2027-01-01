@@ -20,10 +20,6 @@ import { escapeHtml as esc } from '@ui/utils/html';
 
 
 const BillPreview = ({ db, currentCompany, bill }) => {
-  const number = (value) => new Intl.NumberFormat(getNumberLocale(currentCompany), {
-    minimumFractionDigits: getDecimalPlaces(currentCompany),
-    maximumFractionDigits: getDecimalPlaces(currentCompany),
-  }).format(Number(value) || 0);
   // Terms are stored per document type and were only ever printed on the
   // invoice, so a bill could hold terms that nothing put on the page.
   const billTerms = String(getDocSettings(db, currentCompany)?.templates?.bill?.termsText || '').trim();
@@ -48,11 +44,15 @@ const BillPreview = ({ db, currentCompany, bill }) => {
       .reduce((t, dn) => t + (Number(dn.total) || 0), 0);
   }, [db?.debitNotes, bill?.id]);
 
-  const lines = bill?.items || [];
 
   /** The printable document, standalone so print and download share one source. */
   const documentHtml = useMemo(() => {
-    const rows = lines
+    const decimals = getDecimalPlaces(currentCompany);
+    const formatter = new Intl.NumberFormat(getNumberLocale(currentCompany), {
+      minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    });
+    const number = (value) => formatter.format(Number(value) || 0);
+    const rows = (bill?.items || [])
       .map((l, i) => {
         const qty = Number(l.quantity) || 0;
         const rate = Number(l.rate) || 0;
@@ -154,7 +154,7 @@ const BillPreview = ({ db, currentCompany, bill }) => {
 
       <div class="sign"><div>Received by ____________________</div><div>For ${esc(currentCompany?.name || '')}</div></div>
       </body></html>`;
-  }, [bill, lines, currentCompany, companyGstin, companyState, vendor, returnedValue, returned.fullyReturned, billTerms]);
+  }, [bill, currentCompany, companyGstin, companyState, vendor, returnedValue, returned.fullyReturned, billTerms]);
 
   const print = () => {
     const w = window.open('', '_blank');

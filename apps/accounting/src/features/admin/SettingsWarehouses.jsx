@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TableSkeleton } from '@ui/components/ui/Primitives';
 import { exportRows } from '@ui/components/ListToolbar';
@@ -93,7 +93,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
     return map;
   }, [branches]);
 
-  const loadBranches = async () => {
+  const loadBranches = useCallback(async () => {
     if (!orgId) return;
     try {
       setError('');
@@ -105,9 +105,9 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
       setBranches([]);
       setError(err.message || 'Failed to load branches');
     }
-  };
+  }, [orgId]);
 
-  const loadWarehouses = async () => {
+  const loadWarehouses = useCallback(async () => {
     if (!orgId) return;
     setLoading(true);
     setError('');
@@ -119,12 +119,12 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
     } finally {
       setLoading(false);
     }
-  };
+  }, [orgId]);
 
   useEffect(() => {
     loadBranches();
     loadWarehouses();
-  }, [orgId, branchId]);
+  }, [loadBranches, loadWarehouses, branchId]);
 
   const onChange = (k) => (e) => {
     const next = e.target.value;

@@ -7,17 +7,11 @@ import { notify, confirmDialog } from '@ui/components/ui/notify';
 import { formatMoney } from '@ui/utils/money';
 import { fyRange } from '@ui/utils/tdsTcs';
 import { fyNameFor, setBookLockOnServer } from '@ui/utils/bookLockSync';
-import { financialYearLockThrough } from '@ui/utils/bookClose';
 import { selectedBranchId } from '@platform/context';
 
 import { getProfitLoss } from '@ui/api/ledger';
 import { hasApiSession } from '@ui/api/purchaseDocs';
 import { buildProfitLoss } from '../reports/profitLossModel';
-
-export const isDateLocked = (db, companyId, date) => {
-  const through = financialYearLockThrough(db, companyId, date);
-  return Boolean(through && String(date || '').slice(0, 10) <= through);
-};
 
 export default function YearEndClose({ db, setDb, currentCompany, canLock = true, canDraft = true, canViewAssets = false, canEditAssets = false }) {
   const companyId = currentCompany.id;

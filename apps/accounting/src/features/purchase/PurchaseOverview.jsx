@@ -28,11 +28,8 @@ import {
   Panel,
   PanelLink,
   Segmented,
-  buildPeriods,
-  iso,
-  parseIso,
-  prettyDate,
 } from '../overview/OverviewParts';
+import { buildPeriods, iso, parseIso, prettyDate } from '../overview/overviewDates';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
 
 const LazySeriesBars = lazy(() =>

@@ -10,7 +10,8 @@ vi.mock('@ui/components/ui/notify', () => ({
   notify: { success: (...a) => notify.success(...a), error: (...a) => notify.error(...a) },
 }));
 
-import CompanyFormFields, { emptyCompanyForm, INDUSTRIES } from './CompanyFormFields';
+import CompanyFormFields from './CompanyFormFields';
+import { emptyCompanyForm, INDUSTRIES } from './companyFormConfig';
 
 /**
  * The company form at signup.

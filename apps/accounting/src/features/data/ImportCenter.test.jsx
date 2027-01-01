@@ -5,7 +5,8 @@ import { FeatureContext } from '@ui/permissions/featureContext';
 import { setFeatures } from '@ui/api/features';
 import { stageImport, validateImport, commitImport } from '../../api/imports';
 import { createLedgerAccount, getLedgerAccounts } from '@ui/api/ledger';
-import ImportCenter, { buildImportReviewRows, normalizeJournalTemplate, updateImportJournal, updateImportLines } from './ImportCenter';
+import ImportCenter from './ImportCenter';
+import { buildImportReviewRows, normalizeJournalTemplate, updateImportJournal, updateImportLines } from './importCsv';
 
 vi.mock('@ui/api/features', () => ({ setFeatures: vi.fn(async () => ({})) }));
 vi.mock('@ui/api/ledger', () => ({

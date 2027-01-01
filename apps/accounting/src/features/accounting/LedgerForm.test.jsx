@@ -9,7 +9,7 @@ vi.mock('@ui/api/masters', async (importOriginal) => ({
 }));
 
 import { ChartAccountForm } from '../../App';
-import { expenseTdsBase } from '../expenses/ExpenseScreens';
+import { expenseTdsBase } from '../expenses/expenseTdsBase';
 
 /**
  * The ledger master: one form whose shape follows the group.

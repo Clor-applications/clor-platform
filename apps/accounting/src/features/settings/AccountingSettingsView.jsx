@@ -13,7 +13,7 @@ import PopupSelect from '@ui/components/pickers/PopupSelect';
 import { ACCENT_OPTIONS, TEMPLATE_OPTIONS, VOUCHER_DEFS, getDocSettings } from '@ui/utils/docSettings';
 import Modal from '@ui/components/ui/Modal';
 import { exportRows } from '@ui/components/ListToolbar';
-import { resolveServerOrgId } from '../../appShared';
+import { resolveServerOrgId } from '../../utils/companyIds';
 import { TemplatePreview } from './TemplatePreview';
 export { TemplatePreview };
 
