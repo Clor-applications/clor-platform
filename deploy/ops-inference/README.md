@@ -8,6 +8,8 @@ Use Node 22, OpenSSL, curl and the server development dependencies with generate
 
 The check builds the standalone worker, creates temporary TLS identities, binds loopback port 9443, tests rejection of missing credentials and extra fields, then checks 18 fixed wording tasks and nine report examples. It stops the worker and removes the test credentials on exit. It does not read records or write usage. Review all wording and timings on the target hardware. Check cold starts and concurrent requests against the 6.5 second timeout.
 
+To test a complete sales interaction with the installed model, run `bash deploy/ops-inference/verify.sh --journey` from the repository root. This also requires local PostgreSQL on port 5432 with database creation rights for the current OS user and the platform test role configured as for the server test suite. The script pins the database host to loopback and the test harness creates a disposable database. A synthetic LinkedIn enquiry receives a model-generated draft. The test checks a contact hold, rejects an altered reply, approves the exact text for copying, books a demo, rejects a second booking and checks the campaign report. It sends no messages and makes no Google or Meta requests.
+
 Run `bash deploy/ops-inference/verify-aws.sh` to validate the deployment locally with Docker Compose and Node. It renders the Compose configuration using dummy settings, then substitutes local scripts for AWS, Docker and curl to check staging with inference off, paused, enabled and failing. It does not launch containers or contact AWS.
 
 ## Provision a private worker

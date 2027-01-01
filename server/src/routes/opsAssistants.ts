@@ -1,3 +1,5 @@
+import { verifyDemoCalendar } from '../services/aiWorkspace/googleCalendar.js';
+import { marketingCalendar, marketingDecision, reviewMarketing } from '../services/aiWorkspace/marketingStudio.js';
 import { historyInput, customerHistory } from '../services/aiWorkspace/customerHistory.js';
 import { agendaPeriod, demoAgenda, marketingPeriod, marketingReport } from '../services/aiWorkspace/business.js';
 import { classifyReport, testCentralModel } from '../services/aiWorkspace/localModel.js';
@@ -59,11 +61,29 @@ opsAssistantsRouter.post('/ops/assistants/customer-history', requireOperatorRole
   return whileEnabled(() => customerHistory(req.auth!.userId, input.data));
 }));
 
+opsAssistantsRouter.get('/ops/assistants/marketing/calendar', requireOperatorRole('SUPER_ADMIN'),
+  staffOnly(() => whileEnabled(() => marketingCalendar())));
+
+opsAssistantsRouter.post('/ops/assistants/marketing/review', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp,
+  staffOnly(req => {
+    const decision = marketingDecision.safeParse(req.body);
+    if (!decision.success) throw new DraftError(400, 'Check the marketing item and review decision.');
+    return reviewMarketing(req.auth!.userId, decision.data);
+  }));
+
 opsAssistantsRouter.get('/ops/assistants/marketing', requireOperatorRole('SUPER_ADMIN'), staffOnly(req => {
   const request = marketingPeriod.safeParse(req.query);
   if (!request.success) throw new DraftError(400, 'Choose 7, 30 or 90 days.');
   return whileEnabled(() => marketingReport(Number(request.data.days)));
 }));
+
+opsAssistantsRouter.post('/ops/assistants/calendar-check', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp,
+  staffOnly(req => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length) {
+      throw new DraftError(400, 'Check only the configured CLOR calendar.');
+    }
+    return whileEnabled(verifyDemoCalendar);
+  }));
 
 opsAssistantsRouter.get('/ops/assistants/demo-agenda', requireOperatorRole('SUPER_ADMIN'), staffOnly(req => {
   const request = agendaPeriod.safeParse(req.query);

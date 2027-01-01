@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { demoCalendar, callbackDate } from './demoCalendar';
 import { plusDaysIso } from '@ui/utils/dates';
 import useRequest from '@ui/components/ui/useRequest';
-import { opsDemoAgenda, opsDemoTeam, opsSetDemoStatus } from './api';
+import { opsCalendarCheck, opsDemoAgenda, opsDemoTeam, opsSetDemoStatus } from './api';
 import { countsChanged, day, Err, errorWords, Loading, when } from './kit';
 
 const quiet = 'ws-btn ws-btn--quiet ws-btn--small';
@@ -13,6 +13,27 @@ function CalendarLink({ item }) {
   const calendar = demoCalendar(item);
   return calendar && <a className="ws-name-link" href={'data:text/calendar;charset=utf-8,' + encodeURIComponent(calendar)}
     download="clor-demo.ics" aria-label={'Download calendar file for ' + item.company}>Download .ics</a>;
+}
+
+function CalendarCheck({ disabled }) {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState('');
+  async function verify() {
+    setChecking(true);
+    setResult('');
+    try {
+      const { canSync, checkedAt } = await opsCalendarCheck();
+      setResult((canSync ? 'Google Calendar confirmed write access' : 'Full access to private demo events is missing') +
+        ' · ' + when(checkedAt) + ' IST');
+    } catch (err) { setResult(errorWords(err, 'check the calendar connection')); }
+    finally { setChecking(false); }
+  }
+  return <div className="flex gap-2 items-center flex-wrap">
+    <button type="button" className={quiet} disabled={disabled || checking} onClick={verify}>
+      {checking ? 'Checking permissions…' : 'Check Google Calendar access'}
+    </button>
+    {result && <span role="status">{result}</span>}
+  </div>;
 }
 
 export function DemoAgenda({ plan, change, go, disabled }) {
@@ -25,6 +46,7 @@ export function DemoAgenda({ plan, change, go, disabled }) {
       {['today', 'tomorrow'].map(value => <button type="button" key={value} className={quiet} aria-pressed={plan.day === value}
         disabled={disabled} onClick={() => change({ work: 'agenda', day: value })}>{value === 'today' ? 'Today' : 'Tomorrow'}</button>)}
     </div>
+    {data.googleCalendar && <CalendarCheck disabled={disabled} />}
     {!data.items.length && <p>No CLOR demos scheduled for this day.</p>}
     <ul className="ws-list">{data.items.map(item => <li key={item.id} className="ws-item flex-wrap gap-2 justify-between">
       <div><strong>{item.company}</strong> {item.products}<p className="ws-item-sub">{when(item.demoAt)} IST · {item.demoMinutes} min</p></div>

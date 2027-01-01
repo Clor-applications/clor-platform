@@ -270,8 +270,11 @@ export const opsAiUsage = days => apiFetch('/ops/assistants/usage' + q({ days })
 export const opsAiHealth = () => apiFetch('/ops/assistants/health', o);
 export const opsAiCosts = body => apiFetch('/ops/assistants/costs', { ...o, method: 'PUT', body });
 export const opsAssistants = () => apiFetch('/ops/assistants', o);
+export const opsMarketingCalendar = () => apiFetch('/ops/assistants/marketing/calendar', o);
+export const opsReviewMarketing = body => apiFetch('/ops/assistants/marketing/review', { ...o, method: 'POST', body });
 export const opsMarketingReport = days => apiFetch('/ops/assistants/marketing' + q({ days }), o);
 export const opsCustomerHistory = body => apiFetch('/ops/assistants/customer-history', { ...o, method: 'POST', body });
+export const opsCalendarCheck = () => apiFetch('/ops/assistants/calendar-check', { ...o, method: 'POST', body: {} });
 export const opsDemoAgenda = day => apiFetch('/ops/assistants/demo-agenda' + q({ day }), o);
 export const opsReportPlan = signals => apiFetch('/ops/assistants/report-plan', { ...o, method: 'POST', body: { signals } });
 export const opsTestModel = () => apiFetch('/ops/assistants/test-model', { ...o, method: 'POST', body: {} });

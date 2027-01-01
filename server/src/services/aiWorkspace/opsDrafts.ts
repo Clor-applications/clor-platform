@@ -6,6 +6,7 @@ import { istDate } from '../../utils/istDate.js';
 import { switchState } from '../platformSwitches.js';
 import { DraftError, todayIST } from './support.js';
 import { founderBrief } from './brief.js';
+import { weeklyMarketingPlan } from './marketingPlan.js';
 import { liveChecks } from './enquiryChecks.js';
 import { orderedSales } from './salesRouting.js';
 import { deviceGuide, centralEnabled, localModel, suggest, validWording, wordingSource } from './localModel.js';
@@ -51,6 +52,8 @@ export async function dashboard(operator: string, role: string) {
   if (await requireEnabled() !== revision) throw changed();
   const { sales, finance, reviewed } = queues;
   const team = owner ? { followUpsDue: brief?.work.due, ...(sorted && { salesRanked: true }), lastRun: run?.at ?? null, urgent, reviewed,
+    // A fresh scheduled Sales check is required, including when there are zero leads.
+    ...(checks?.sales != null && { marketing: weeklyMarketingPlan(now) }),
     ...(checks && { attention: { sales: checks.sales, support: checks.support } }),
     work: run?.work.map(({ id, kind, updatedAt, held }) => ({ id, kind, updatedAt, held })) ?? [] } : null;
   return { brief, sales: sorted ?? sales, finance, team, used, limit: MAX_PER_DAY, prices: prices?.version ?? null, centralEnabled: centralEnabled(), modelConfigured: centralEnabled() || Boolean(localModel()), wordingSource: wordingSource() };

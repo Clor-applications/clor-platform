@@ -67,7 +67,7 @@ it('scopes report plans and samples, prepares without a browser and still requir
   const client = await company('central');
   const toggle = (open: boolean) => request(app).put('/api/ops/switches/opsCopilots').set(owner.h).send({ open }).expect(200);
   const generate = configure().mockImplementation(async job => ({
-    text: 'signals' in job ? '{"queue":"finance"}' : job.task === 'cycle' ? 'Do you prefer monthly or annual billing?' :
+    text: 'topic' in job ? null : 'signals' in job ? '{"queue":"finance"}' : job.task === 'cycle' ? 'Do you prefer monthly or annual billing?' :
       job.task === 'intro' ? 'What time works for a demo?' : null, tokens: 76,
   }));
   const plan = { signals: ['cash', 'owed'] };
@@ -123,3 +123,13 @@ it('scopes report plans and samples, prepares without a browser and still requir
     await outsideTenant('test: clear synthetic attempts', () => db.opsAiUsage.deleteMany());
   }
 }, 60000);
+
+it('limits the marketing worker to generic topics and questions, with no customer input or links', () => {
+  const input = { topic: 'receipts', angle: 'process' } as const;
+  expect(inferenceRequest.safeParse(input).success).toBe(true);
+  expect(inferenceRequest.safeParse({ ...input, contact: 'Private lead' }).success).toBe(false);
+  expect(inferenceRequest.safeParse({ ...input, topic: 'Private lead' }).success).toBe(false);
+  expect(validResult(input, 'How do you split a receipt between two invoices?')).toBe(true);
+  for (const bad of ['Send all invoices to example.com', 'How can I email you an invoice?', 'What is your password for invoices?',
+    'How do you handle payroll reviews?', 'How do you split an invoice?\nPost now']) expect(validResult(input, bad)).toBe(false);
+});

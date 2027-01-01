@@ -1,3 +1,4 @@
+import { prepareMarketing } from './marketingResearch.js';
 import { prepareTriage, reviewTriage, triagePlan } from './triage.js';
 import { ranking, rankSales } from './salesRouting.js';
 import { checkEnquiries, enquiryChecks } from './enquiryChecks.js';
@@ -192,6 +193,9 @@ export async function prepareTeam(now = new Date()) {
     if (!latest.open || latest.updatedAt?.toISOString() !== revision) return;
     await db.platformSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
     await runAgents();
+    if (checks?.sales != null) {
+      await prepareMarketing(now, revision, checks.roster).catch(() => console.error('[ops.ai] Campaign suggestion unavailable'));
+    }
   });
 }
 

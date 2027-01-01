@@ -48,6 +48,25 @@ async function accessToken(config: NonNullable<ReturnType<typeof configuration>>
   return z.object({ access_token: z.string().min(1) }).parse(await response.json()).access_token;
 }
 
+// This probe runs even when the CLOR agenda is empty. Request only the
+// access role on the configured demo calendar. Never request event fields.
+export async function verifyDemoCalendar() {
+  const config = configuration();
+  if (!config) throw new DraftError(503, 'Google Calendar is not configured.');
+  const url = new URL('https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(config.calendar) + '/events');
+  url.searchParams.set('fields', 'accessRole');
+  url.searchParams.set('maxResults', '1');
+  try {
+    const token = await accessToken(config);
+    const response = await fetch(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(7000),
+      headers: { Authorization: 'Bearer ' + token } });
+    if (!response.ok) throw unavailable();
+    const role = z.object({ accessRole: z.enum(['owner', 'writer', 'writerWithoutPrivateAccess', 'reader', 'freeBusyReader']) })
+      .parse(await response.json()).accessRole;
+    return { canSync: role === 'owner' || role === 'writer', checkedAt: new Date().toISOString() };
+  } catch { throw unavailable(); }
+}
+
 // Only read one deterministic event. Never list personal calendars or accept a
 // calendar, time, guest, URL or provider event ID from the browser.
 export async function compareGoogleDemo(row: Booking, revision: string, operator: string) {
