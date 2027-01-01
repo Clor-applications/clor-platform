@@ -1,0 +1,138 @@
+import { it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+
+const { buildApp } = await import('../app.js');
+const { prisma } = await import('../utils/prisma.js');
+const { platformPrisma } = await import('../utils/platformPrisma.js');
+
+const app = buildApp().listen(0, '127.0.0.1');
+afterAll(() => new Promise((done) => app.close(done)));
+
+const rnd = () => Math.random().toString(36).slice(2, 8);
+const uuid = () => `pos-${Date.now()}-${rnd()}-${rnd()}`;
+
+type Ctx = { token: string; orgId: string; branchId: string; accountId: string; userId: string };
+let owner: Ctx;
+let cashAccountId = '';
+const at = (c: Ctx, branchId = c.branchId) => ({
+  Authorization: `Bearer ${c.token}`,
+  'x-org-id': c.orgId,
+  'x-branch-id': branchId,
+});
+
+async function makeOwner(prefix: string): Promise<Ctx> {
+  const email = `${prefix}.${Date.now()}.${rnd()}@example.com`;
+  const signup = await request(app)
+    .post('/api/auth/signup')
+    .send({ email, password: 'Passw0rd!23', name: 'Till owner' })
+    .expect(200);
+  const setup = await request(app)
+    .post('/api/auth/setup-company')
+    .set('Authorization', `Bearer ${signup.body.token}`)
+    .send({ companyName: `Till Co ${Date.now()}-${rnd()}`, state: 'Karnataka' })
+    .expect(200);
+  const org = await platformPrisma.org.findUnique({ where: { id: setup.body.company.orgId }, select: { accountId: true } });
+  const user = await platformPrisma.user.findFirst({ where: { email }, select: { id: true } });
+  return {
+    token: signup.body.token,
+    orgId: setup.body.company.orgId,
+    branchId: setup.body.branch.id,
+    accountId: org!.accountId,
+    userId: user!.id,
+  };
+}
+
+const makeLedger = async (c: Ctx, name: string, controlKind: 'CASH' | 'BANK') => {
+  const r = await request(app)
+    .post(`/api/orgs/${c.orgId}/ledger/accounts`)
+    .set(at(c))
+    .send({ name, accountType: 'ASSET', controlKind })
+    .expect(201);
+  return String(r.body.account.id);
+};
+
+const mapTender = (c: Ctx, tender: string, ledgerAccountId: string, branchId?: string) =>
+  request(app)
+    .put(`/api/orgs/${c.orgId}/pos/tender-accounts`)
+    .set(at(c, branchId))
+    .send({ tender, ledgerAccountId });
+
+const checkout = (c: Ctx, body: Record<string, unknown>, branchId?: string) =>
+  request(app).post(`/api/orgs/${c.orgId}/pos/checkout`).set(at(c, branchId)).send(body);
+
+/** Everything a checkout could have written, counted. */
+const counts = async (orgId: string) => ({
+  invoices: await prisma.invoice.count({ where: { orgId } }),
+  payments: await prisma.payment.count({ where: { orgId } }),
+  allocations: await prisma.paymentAllocation.count({ where: { orgId } }),
+  entries: await prisma.journalEntry.count({ where: { orgId } }),
+  lines: await prisma.journalLine.count({ where: { orgId } }),
+});
+
+/** The end of the branch's hash chain — the thing a stray write would move. */
+const chainTip = async (orgId: string, branchId: string) => {
+  const last = await prisma.journalEntry.findFirst({
+    where: { orgId, branchId },
+    orderBy: { entryNo: 'desc' },
+    select: { entryNo: true, hash: true },
+  });
+  return last ? `${last.entryNo}:${last.hash}` : 'empty';
+};
+
+/** What one ledger account's balance moved by, in paise. */
+const balancePaise = async (orgId: string, ledgerAccountId: string) => {
+  const lines = await prisma.journalLine.findMany({
+    where: { orgId, ledgerAccountId, entry: { status: 'POSTED' } },
+    select: { debit: true, credit: true },
+  });
+  return lines.reduce(
+    (s, l) => s + Math.round(Number(l.debit) * 100) - Math.round(Number(l.credit) * 100),
+    0
+  );
+};
+
+const everyEntryBalances = async (orgId: string) => {
+  const entries = await prisma.journalEntry.findMany({ where: { orgId }, include: { lines: true } });
+  return entries.every((e) => {
+    const d = e.lines.reduce((s, l) => s + Math.round(Number(l.debit) * 100), 0);
+    const c = e.lines.reduce((s, l) => s + Math.round(Number(l.credit) * 100), 0);
+    return d === c;
+  });
+};
+
+beforeAll(async () => {
+  owner = await makeOwner('poscheckout');
+  cashAccountId = await makeLedger(owner, 'Counter Till', 'CASH');
+  await mapTender(owner, 'CASH', cashAccountId).expect(200);
+});
+
+
+it('preserves ledger, receipt, allocations and stock through a switch to 713592a and back', async () => {
+  const previous = await import('../../../../baseline/server/src/app.js');
+  const old = previous.buildApp().listen(0, '127.0.0.1');
+  try {
+    const url = '/api/orgs/' + owner.orgId;
+    const wh = (await request(app).get(url + '/warehouses').set(at(owner)).expect(200)).body.warehouses[0].id;
+    const itemId = (await request(app).post(url + '/items').set(at(owner)).send({ name: 'Test beans', unit: 'Nos', gstRate: 0 }).expect(201)).body.item.id;
+    const line = (quantity: number) => ({ itemId, quantity, description: 'Test beans', rate: 10, amount: quantity * 10, gstRate: 0 });
+    await request(app).post(url + '/bills').set(at(owner)).send({ date: '2026-06-12', partyName: 'Test supplier', subtotal: 100, total: 100, status: 'Unpaid', warehouseId: wh, items: [line(10)] }).expect(201);
+    const body = { checkoutId: uuid(), date: '2026-06-12', customerName: 'Test customer', tender: 'CASH', warehouseId: wh, items: [line(2)], subtotal: 20, total: 20, gstTotal: 0 };
+    const first = (await checkout(owner, body).expect(201)).body;
+    const saved = await counts(owner.orgId);
+    const tip = await chainTip(owner.orgId, owner.branchId);
+    expect(saved).toMatchObject({ invoices: 1, payments: 1, allocations: 1 });
+    const unrelated = await makeOwner('other');
+    for (const service of [old, app]) {
+      const replay = (await request(service).post(url + '/pos/checkout').set(at(owner)).send(body).expect(200)).body;
+      expect(replay).toMatchObject({ replayed: true, invoice: { id: first.invoice.id, paidAmount: 20 }, payment: { id: first.payment.id }, allocation: { id: first.allocation.id }, journalEntryIds: first.journalEntryIds });
+      const stock = await request(service).get(url + '/stock/on-hand').query({ itemIds: itemId, warehouseId: wh }).set(at(owner)).expect(200);
+      expect(stock.body.onHand.find((r: any) => r.itemId === itemId).qty).toBe(8);
+      await request(service).get(url + '/stock/on-hand').query({ itemIds: itemId, warehouseId: wh })
+        .set({ ...at(owner), Authorization: 'Bearer ' + unrelated.token }).expect(403);
+      expect(await balancePaise(owner.orgId, cashAccountId)).toBe(2000);
+      expect(await everyEntryBalances(owner.orgId)).toBe(true);
+      expect(await counts(owner.orgId)).toEqual(saved);
+      expect(await chainTip(owner.orgId, owner.branchId)).toEqual(tip);
+    }
+  } finally { old.close(); }
+});
