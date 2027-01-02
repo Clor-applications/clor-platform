@@ -43,6 +43,7 @@ import { auditRouter } from './routes/audit.js';
 import { complianceRouter } from './routes/compliance.js';
 import { analyticsRouter } from './routes/analytics.js';
 import { dimensionsRouter } from './routes/dimensions.js';
+import { posSettingsRouter } from './routes/posSettings.js';
 import { posTenderAccountsRouter } from './routes/posTenderAccounts.js';
 import { payrollComponentsRouter } from './routes/payrollComponents.js';
 import { payrollPayGroupsRouter } from './routes/payrollPayGroups.js';
@@ -576,6 +577,7 @@ export function buildApp() {
   app.use('/api', analyticsRouter);
   app.use('/api', dimensionsRouter);
   app.use('/api', posTenderAccountsRouter);
+  app.use('/api', posSettingsRouter);
   app.use('/api', payrollComponentsRouter);
   app.use('/api', payrollPayGroupsRouter);
   app.use('/api', payrollPeriodsRouter);

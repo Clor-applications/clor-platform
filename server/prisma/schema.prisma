@@ -1781,8 +1781,9 @@ model PosTenderAccount {
   orgId     String
   branchId  String
 
-  /// CASH | UPI | CARD
+  /// CASH | UPI | CARD or named POS payment option
   tender          String
+  enabled         Boolean @default(true)
   ledgerAccountId String
 
   createdByUserId String

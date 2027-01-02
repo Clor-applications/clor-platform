@@ -1,8 +1,8 @@
+import { platformPrisma } from '../utils/platformPrisma.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../app.js';
 import { prisma } from '../utils/prisma.js';
-import { platformPrisma } from '../utils/platformPrisma.js';
 
 /**
  * Where a branch's counter takings post.
@@ -172,6 +172,16 @@ describe('what the server refuses', () => {
     const gst = await makeAccount(owner, { name: 'Output SGST', controlKind: null, accountType: 'LIABILITY' });
     expect((await put(owner, 'CASH', sales.id)).status).toBe(400);
     expect((await put(owner, 'CARD', gst.id)).status).toBe(400);
+  });
+
+  it('excludes misclassified cash and bank ledgers even if the control flag remains', async () => {
+    const wrong = await makeAccount(owner, { name: 'Party', controlKind: 'CASH', accountType: 'LIABILITY' });
+    const ordinary = await makeAccount(owner, { name: 'Bank fees', controlKind: null });
+    const list = (await get(owner)).body.eligibleAccounts.map((a: { id: string }) => a.id);
+    expect(list).not.toContain(wrong.id);
+    expect(list).not.toContain(ordinary.id);
+    await put(owner, 'CASH', wrong.id).expect(400);
+    await put(owner, 'UPI', ordinary.id).expect(400);
   });
 
   it('refuses an inactive account', async () => {
@@ -359,4 +369,27 @@ describe('configuration moves no money', () => {
       stock: await prisma.stockBalance.count(),
     }).toEqual(before);
   });
+});
+
+it('isolates named accounts by location and validates edits and ledger types', async () => {
+  const url = '/api/orgs/' + owner.orgId + '/pos/tender-accounts/options';
+  const bank = await makeAccount(owner, { name: 'HDFC', controlKind: 'BANK', branchId: owner.branchId });
+  const fields = { tender: 'CARD', name: 'HDFC Card', ledgerAccountId: bank.id };
+  const save = (patch: object, branch?: string) => request(app).put(url).set(at(owner, branch)).send({ ...fields, ...patch });
+  await save({ tender: 'CASH' }).expect(400);
+  await save({ name: 'UPI' }).expect(409);
+  await save({}, branchB).expect(400);
+  const result = await save({}).expect(200);
+  const id = result.body.paymentOptions[0].id;
+  expect((await get(owner)).body.paymentOptions).toEqual([{ id, enabled: true, ...fields }]);
+  expect((await get(owner, branchB)).body.paymentOptions).toEqual([]);
+  await save({ name: ' hdfc   CARD ' }).expect(409);
+  await save({ id }, branchB).expect(404);
+  await request(app).delete(url + '/' + id).set(at(owner, branchB)).expect(404);
+  await save({ id, tender: 'CASH' }).expect(400);
+  const next = await save({ id, name: 'HDFC terminal' }).expect(200);
+  expect(next.body.paymentOptions[0].id).not.toBe(id);
+  expect(next.body.paymentOptions).toHaveLength(1);
+  await request(app).delete(url + '/' + next.body.paymentOptions[0].id).set(at(owner)).expect(200);
+  expect((await get(owner)).body.paymentOptions).toEqual([]);
 });

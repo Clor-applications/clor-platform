@@ -15,7 +15,7 @@ import { createCustomer, listCustomers, lookupGstin, toServerCustomer, updateCus
 import { useServerMasters, mirrorServerRows } from '../../hooks/useServerMasters';
 import { GST_STATE_BY_CODE, getGstStateFromGstin, isCompanyGstEnabled } from '../../utils/gst';
 import { activePriceListOptions, mergeGstinFetch, validateParty } from '../../utils/partyMaster';
-import { getCustomerDisplayName } from '../../utils/contacts';
+import { getCustomerDisplayName, editableContacts, contactPayload } from '../../utils/contacts';
 import PopupSelect from './PopupSelect';
 import { rankedSearch, soleConfidentMatch } from '../../utils/rankedSearch';
 import { useListboxKeys, openOnKey, focusNextAfter } from './useListboxKeys';
@@ -34,6 +34,8 @@ export const CustomerForm = ({
   /* What was typed in the field that found no match — the name is the reason
      this form was opened, so it arrives already filled in. */
   initialName = '',
+  initialMobile = '',
+  requireServerSave = false,
   onCreated,
   onClose,
 }) => {
@@ -101,9 +103,7 @@ export const CustomerForm = ({
         creditLimit:
           initialData.creditLimit === undefined || initialData.creditLimit === null ? '' : String(initialData.creditLimit),
         shipToAddresses: Array.isArray(initialData.shipToAddresses) ? initialData.shipToAddresses : [],
-        contacts: Array.isArray(initialData.contacts) && initialData.contacts.length
-          ? initialData.contacts
-          : [{ name: '', position: '', email: '', mobile: '' }],
+        contacts: editableContacts(initialData),
         currency: String(initialData.currency || 'INR'),
         priceListId: String(initialData.priceListId || ''),
         msmeNumber: String(initialData.msmeNumber || ''),
@@ -154,9 +154,7 @@ export const CustomerForm = ({
         openingBalanceBranchId: '',
         creditLimit:
           seedData.creditLimit === undefined || seedData.creditLimit === null ? '' : String(seedData.creditLimit),
-        contacts: Array.isArray(seedData.contacts) && seedData.contacts.length
-          ? seedData.contacts
-          : [{ name: '', position: '', email: '', mobile: '' }],
+        contacts: editableContacts(seedData),
         billingAddress: { ...billing, country: String(billing.country || INDIA_COUNTRY) },
         shippingSameAsBilling: true,
         shippingAddress: { ...billing, country: String(billing.country || INDIA_COUNTRY) },
@@ -170,7 +168,7 @@ export const CustomerForm = ({
       openingBalanceType: isEdit ? (initialData?.openingBalanceType || 'Dr') : 'Dr',
       openingBalanceBranchId: '',
       contactPerson: '',
-      mobile: '',
+      mobile: initialMobile,
       email: '',
       alternatePhone: '',
       /*
@@ -193,7 +191,7 @@ export const CustomerForm = ({
       creditLimit: '',
       shipToAddresses: [],
       // One line ready to type into: the commonest customer has exactly one contact.
-      contacts: [{ name: '', position: '', email: '', mobile: '' }],
+      contacts: [{ name: initialMobile ? initialName : '', position: '', email: '', mobile: initialMobile }],
       currency: 'INR',
       priceListId: '',
       msmeNumber: '',
@@ -591,6 +589,7 @@ export const CustomerForm = ({
     const payloadBase = {
       companyId: currentCompany.id,
       ...formData,
+      ...contactPayload(formData, initialData || seedData),
       // Keep the browser copy and the server record on the same six-digit
       // customer series, including when the connection is temporarily down.
       code: allottedCustomerCode,
@@ -606,8 +605,6 @@ export const CustomerForm = ({
       creditLimit:
         String(formData.creditLimit ?? '').trim() === '' ? undefined : Math.max(0, Number(formData.creditLimit) || 0),
       shipToAddresses: (formData.shipToAddresses || []).filter((a) => String(a.line1 || a.label || '').trim()),
-      // A contact row with no name is an empty row somebody added and left.
-      contacts: (formData.contacts || []).filter((c) => String(c.name || '').trim()),
       billingAddress: {
         ...formData.billingAddress,
         state: billingStateFinal,
@@ -775,19 +772,30 @@ export const CustomerForm = ({
     try {
       const created = await createCustomer({ ...toServerCustomer(finalCustomer), code: codeFormat.mode === 'automatic' ? undefined : (formData.code || undefined) });
       const party = created?.party;
+      if (requireServerSave && !party?.id) throw new Error('Missing customer ID.');
       if (party?.id) serverPatch = { backendPartyId: String(party.id), code: party.code || finalCustomer.code || '' };
     } catch (e) {
+      // POS checkout needs a server party ID to keep the bill linked.
+      if (requireServerSave) {
+        notify.error('Could not save the customer. ' + String(e?.message || e));
+        return;
+      }
       notify.error(`Saved on this device only — the server refused it: ${String(e?.message || e)}`);
     }
 
     const storedCustomer = { ...finalCustomer, ...serverPatch };
-    setDb({ ...db, chartOfAccounts: [...coa, { ...ledger, code: storedCustomer.code || ledger.code }], customers: [...(db.customers || []), storedCustomer] });
+    // The calling screen may have a branch or financial-year filtered view.
+    setDb(prev => ({
+      ...prev,
+      chartOfAccounts: [...(prev.chartOfAccounts || []), { ...ledger, code: storedCustomer.code || ledger.code }],
+      customers: [...(prev.customers || []), storedCustomer],
+    }));
 
     if (typeof onCreated === 'function') onCreated(storedCustomer);
     if (saveAndNew) {
       setFormData((p) => ({
         ...p,
-        displayName: '', gstin: '', pan: '', code: '', openingBalance: 0, openingBalanceBranchId: '',
+        displayName: '', mobile: '', gstin: '', pan: '', code: '', openingBalance: 0, openingBalanceBranchId: '',
         contacts: [{ name: '', position: '', email: '', mobile: '' }], shipToAddresses: [],
         billingAddress: { line1: '', line2: '', city: '', district: '', state: '', pincode: '', country: INDIA_COUNTRY },
         shippingAddress: { line1: '', line2: '', city: '', district: '', state: '', pincode: '', country: INDIA_COUNTRY },

@@ -15124,7 +15124,8 @@ const AppShell = () => {
       case 'salesmen':
         return <Salesmen db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'pos':
-        return <PosScreen db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <PosScreen db={dbForUser} stockDb={inventoryDbForUser} setDb={setDb} currentCompany={currentCompany}
+          branchId={activeBranchId} onBranchChange={setActiveBranch} />;
       case 'deliveryChallans':
         return (
           <DeliveryChallans

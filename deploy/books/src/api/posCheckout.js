@@ -45,7 +45,15 @@ export function newCheckoutId() {
  */
 export async function posCheckoutApi(payload) {
   const orgId = requireOrgId();
-  return apiFetch(`/orgs/${orgId}/pos/checkout`, { method: 'POST', body: payload });
+  const { branchId, warehouseId, ...body } = payload;
+  // The POS location assignment takes precedence over the application warehouse.
+  return apiFetch('/orgs/' + orgId + '/pos/checkout', {
+    method: 'POST', body: { ...body, warehouseId }, skipWarehouseHeader: true,
+    headers: {
+      ...(branchId && { 'x-branch-id': branchId }),
+      ...(warehouseId && { 'x-warehouse-id': warehouseId }),
+    },
+  });
 }
 
 /** The code on a refusal, when the server named one. */

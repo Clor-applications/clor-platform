@@ -1,5 +1,13 @@
+import { platformPrisma } from '../utils/platformPrisma.js';
 import { checkDocTotals } from './docTotals.js';
+import { UnknownLineItem, assertLineItemsKnown } from './lineItems.js';
+import { InsufficientStock, withStockCheck } from './stockLedger.js';
+import { optionLedger, parseOption, usableLedger } from './posPaymentOptions.js';
+import { locationPosSeries, posWarehouses, getSettings, customerSelect, partyFilter, phoneKey, validField, posExtras } from './posSettings.js';
+import { getFeatures } from './features.js';
+import { codeFormatFor, reservePartyCode } from './partyCodeNumbering.js';
 import { Prisma } from '@prisma/client';
+import { isMobile } from '../utils/contactValidation.js';
 
 import { prisma } from '../utils/prisma.js';
 import type { DbClient } from '../utils/dbClient.js';
@@ -7,8 +15,6 @@ import { ensureLedgerSetup, invoicePostingLines, postEntry } from './ledger.js';
 import { allocateNumber, ensureDefaultSeries } from './numbering.js';
 import { INERT_PAYMENT_STATUSES, assertAllocationsFit, recalcSettlementForPayment } from './settlement.js';
 import { TENDER_CONTROL_KIND, isPosTender, type PosTender } from './receiptAccounts.js';
-import { UnknownLineItem, assertLineItemsKnown } from './lineItems.js';
-import { InsufficientStock, withStockCheck } from './stockLedger.js';
 
 /**
  * A counter sale, as one transaction.
@@ -34,9 +40,9 @@ import { InsufficientStock, withStockCheck } from './stockLedger.js';
  * calculation authority is its own piece of work and guessing at it here would
  * silently restate live invoices. It does not decide settlement from what the
  * client claims — `status` is never read from the request; `paidAmount` comes
- * from the allocation this transaction wrote. And it does not touch stock:
- * inventory authority is still unresolved, and a POS sale does not move server
- * stock today any more than it did before.
+ * from the allocation this transaction wrote.
+ * Books derives inventory from invoice lines and their warehouse. Writing a
+ * second adjustment here would deduct the same goods twice.
  */
 
 export const POS_SOURCE_SYSTEM = 'POS';
@@ -52,9 +58,7 @@ export type PosCheckoutCode =
   /** Paid at the counter: the ordinary cancellation would only half-reverse it. */
   | 'POS_REFUND_REQUIRED'
   | 'POS_INVALID_SALE'
-  /** A line names an item this company does not have. */
   | 'POS_UNKNOWN_ITEM'
-  /** The sale would take an item below nothing in this warehouse. */
   | 'POS_OUT_OF_STOCK';
 
 export class PosCheckoutError extends Error {
@@ -78,13 +82,16 @@ export type PosCheckoutInput = {
    * thing?".
    */
   checkoutId: string;
+  replayOnly?: boolean;
   tender: PosTender;
+  paymentOptionId?: string;
   date: string;
-  /** Optional: omitted, the server allocates from the POS series. */
+  // Older clients could submit these fields. They cannot override location settings.
   number?: string | null;
   seriesId?: string;
   customerId?: string | null;
   customerName: string;
+  fields?: Record<string, string>;
   customerMobile?: string | null;
   warehouseId?: string | null;
   taxType?: string | null;
@@ -95,7 +102,7 @@ export type PosCheckoutInput = {
   igstTotal: number;
   gstTotal: number;
   total: number;
-  items: unknown[];
+  items: Array<{ itemId?: string | number; backendItemId?: string; trackInventory?: boolean; quantity?: number; [key: string]: unknown }>;
   dimensions?: Array<{ kind: 'COST_CENTRE' | 'PROFIT_CENTRE'; mode: 'percentage'; allocations: Array<{ dimensionId: string; percentage: number }>; source?: 'HEADER' }>;
 };
 
@@ -106,11 +113,55 @@ export type PosCheckoutContext = {
   userId: string;
 };
 
+const walkInSelect = { id: true, name: true, code: true, branchId: true, sourceSystem: true } as const;
+const walkInSource = 'POS_WALK_IN';
+
+// As for normal invoices, the customer ledger is the party attached to both
+// receivables lines. Never create a second GL posting for the same amount.
+async function walkInLedger(tx: Prisma.TransactionClient, ctx: PosCheckoutContext, settings: Awaited<ReturnType<typeof getSettings>>) {
+  const { accountId, orgId, userId } = ctx;
+  const unavailable = () => new PosCheckoutError('POS_INVALID_SALE', 'Choose an active default customer ledger in POS Settings > General.');
+  if (settings.walkInCustomerId) {
+    const chosen = await tx.party.findFirst({ where: { ...partyFilter(ctx), id: settings.walkInCustomerId }, select: walkInSelect });
+    if (!chosen) throw unavailable();
+    return chosen;
+  }
+
+  // Shared automatic ledger. Its identity survives renaming and concurrent retries.
+  const key = { orgId, sourceSystem: walkInSource, sourceKey: 'default' };
+  const existing = await tx.party.findUnique({
+    where: { orgId_sourceSystem_sourceKey: key },
+    select: { ...walkInSelect, accountId: true, partyType: true, isActive: true },
+  });
+  if (existing) {
+    if (existing.accountId !== accountId || !existing.isActive || existing.branchId || existing.partyType === 'VENDOR') throw unavailable();
+    return existing;
+  }
+  // A similar name is not consent to post anonymous sales to an existing customer.
+  const name = 'Walk-in Customer';
+  if (await tx.party.findFirst({ where: { orgId, accountId, name, partyType: { in: ['CUSTOMER', 'BOTH'] } }, select: { id: true } }))
+    throw unavailable();
+  let code = null;
+  if ((await getFeatures(accountId, orgId, tx)).customerCodes !== false) {
+    const org = await platformPrisma.org.findUnique({ where: { id: orgId }, select: { profileJson: true } });
+    const format = codeFormatFor(org?.profileJson ?? null, 'CUSTOMER');
+    if (format.mode === 'manual') throw new PosCheckoutError('POS_INVALID_SALE',
+      'Customer codes are manual. Create a customer with a code and select it in POS Settings > General.');
+    code = await reservePartyCode(tx, accountId, orgId, 'CUSTOMER', format);
+  }
+  return tx.party.create({ data: { ...key, accountId, name, code, partyType: 'CUSTOMER', createdByUserId: userId }, select: walkInSelect });
+}
+
 export type PosCheckoutResult = {
   /** True when this call found the sale already committed and returned it. */
   replayed: boolean;
+  details: ReturnType<typeof posExtras>;
   invoice: {
     id: string;
+    customerId: string | null;
+    customerName: string;
+    automaticCustomer?: { id: string; name: string; code: string | null } | null;
+    warehouseId: string | null;
     number: string;
     date: string;
     total: number;
@@ -142,32 +193,25 @@ const dec = (v: number) => new Prisma.Decimal(v.toFixed(2));
  */
 export async function resolveTenderAccount(
   db: DbClient,
-  opts: { orgId: string; branchId: string; tender: PosTender }
-): Promise<{ id: string; code: string; name: string; controlKind: 'CASH' | 'BANK' }> {
+  opts: { orgId: string; branchId: string; tender: PosTender; paymentOptionId?: string }
+): Promise<{ id: string; code: string; name: string; controlKind: 'CASH' | 'BANK'; optionName?: string }> {
   if (!isPosTender(opts.tender)) {
     throw new PosCheckoutError('POS_INVALID_SALE', `${String(opts.tender)} is not a tender this counter takes.`, 400);
   }
   const wanted = TENDER_CONTROL_KIND[opts.tender];
 
-  const mapping = await db.posTenderAccount.findUnique({
-    where: { orgId_branchId_tender: { orgId: opts.orgId, branchId: opts.branchId, tender: opts.tender } },
-    select: {
-      ledgerAccount: { select: { id: true, code: true, name: true, controlKind: true, branchId: true, isActive: true } },
-    },
+  const mapping = await db.posTenderAccount.findFirst({
+    where: { orgId: opts.orgId, branchId: opts.branchId, enabled: true,
+      ...(opts.paymentOptionId ? { id: opts.paymentOptionId } : { tender: opts.tender }) },
+    select: { tender: true, ledgerAccount: { select: optionLedger } },
   });
-
+  const option = mapping && opts.paymentOptionId ? parseOption(mapping.tender) : null;
   const acc = mapping?.ledgerAccount;
-  const usable =
-    acc && acc.isActive && acc.controlKind === wanted && (acc.branchId === null || acc.branchId === opts.branchId);
-
-  if (!usable) {
-    throw new PosCheckoutError(
-      'POS_TENDER_UNCONFIGURED',
-      `${opts.tender} has no ${wanted === 'CASH' ? 'cash' : 'bank'} account set for this branch. ` +
-        'Set one under Settings → Finance → POS Payment Accounts before taking this tender.'
-    );
+  if (!acc || !usableLedger(opts, opts.tender, acc) || (opts.paymentOptionId && option?.tender !== opts.tender)) {
+    throw new PosCheckoutError('POS_TENDER_UNCONFIGURED', 'Select a valid account in POS Payment Accounts.');
   }
-  return { id: acc!.id, code: acc!.code, name: acc!.name, controlKind: wanted };
+  return { id: acc.id, code: acc.code, name: acc.name, controlKind: wanted, optionName: option?.name };
+
 }
 
 /**
@@ -181,12 +225,15 @@ export async function resolveTenderAccount(
 async function findCommittedCheckout(
   db: DbClient,
   ctx: PosCheckoutContext,
-  checkoutId: string
+  checkoutId: string,
+  warehouseId: string | null
 ): Promise<PosCheckoutResult | null> {
   const invoice = await db.invoice.findFirst({
     where: { orgId: ctx.orgId, sourceSystem: POS_SOURCE_SYSTEM, sourceKey: checkoutId },
   });
   if (!invoice) return null;
+  if (warehouseId && invoice.warehouseId !== warehouseId) throw new PosCheckoutError('POS_CHECKOUT_CONFLICT', 'Checkout belongs to another warehouse.');
+  if (invoice.branchId !== ctx.branchId) throw new PosCheckoutError('POS_CHECKOUT_CONFLICT', 'Checkout belongs to another location.');
 
   const payment = await db.payment.findFirst({
     where: { orgId: ctx.orgId, sourceSystem: POS_SOURCE_SYSTEM, sourceKey: checkoutId },
@@ -220,8 +267,16 @@ async function findCommittedCheckout(
 
   return {
     replayed: true,
+    details: posExtras(invoice.extrasJson),
     invoice: {
       id: invoice.id,
+      customerId: invoice.customerId,
+      customerName: invoice.customerName,
+      automaticCustomer: invoice.customerId ? await db.party.findFirst({
+        where: { accountId: ctx.accountId, orgId: ctx.orgId, id: invoice.customerId, sourceSystem: walkInSource },
+        select: { id: true, name: true, code: true },
+      }) : null,
+      warehouseId: invoice.warehouseId,
       number: invoice.number,
       date: invoice.date,
       total: money(invoice.total),
@@ -244,14 +299,14 @@ async function findCommittedCheckout(
 /**
  * A number for the sale.
  *
- * Server-allocated, from a POS series of its own, because two terminals each
+ * Server-allocated, from a POS series of its own, because two cashiers each
  * counting their own local POS invoices reach POS-3 at the same moment and one
  * of them loses the sale to a duplicate-number error. Numbers already taken are
  * stepped over rather than collided with: an organisation that has been running
  * the old browser-numbered till already holds POS-1..POS-n, and a fresh series
  * would otherwise start underneath them.
  */
-async function allocatePosNumber(tx: Prisma.TransactionClient, ctx: PosCheckoutContext, date: string, seriesId?: string) {
+async function allocatePosNumber(tx: Prisma.TransactionClient, ctx: PosCheckoutContext, date: string, seriesId: string) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const { number } = await allocateNumber(tx, {
       accountId: ctx.accountId,
@@ -270,7 +325,7 @@ async function allocatePosNumber(tx: Prisma.TransactionClient, ctx: PosCheckoutC
 /**
  * Ring up one sale.
  *
- * Everything below the tender check happens inside a single transaction, and
+ * The tender check and all sale writes happen inside a single transaction, and
  * nothing inside it opens another: `postEntry`, `allocateNumber`,
  * `assertAllocationsFit` and `recalcSettlementForPayment` all take the client
  * they are given.
@@ -289,28 +344,36 @@ export async function checkoutPosSale(
   if (!Array.isArray(input.items) || input.items.length === 0) {
     throw new PosCheckoutError('POS_INVALID_SALE', 'A counter sale has to have something in it.', 400);
   }
-  try {
-    await assertLineItemsKnown(ctx.accountId, ctx.orgId, input.items);
-  } catch (e) {
-    if (e instanceof UnknownLineItem) throw new PosCheckoutError('POS_UNKNOWN_ITEM', e.message, 400);
-    throw e;
-  }
 
   // Already rung up? Hand back the sale that exists rather than taking the
   // money twice. Checked before the tender, so a till retrying a sale that
   // succeeded is not refused because an admin has since cleared the mapping.
-  const already = await findCommittedCheckout(prisma, ctx, checkoutId);
+  const requestedWarehouse = String(input.warehouseId || '').trim() || null;
+  const already = await findCommittedCheckout(prisma, ctx, checkoutId, requestedWarehouse);
   if (already) return already;
-
-  /* The figures must agree with the lines before the sale is kept or posted (a sale already rung up is handed back above, whatever it holds). */
+  // A lost response can be reconciled even after stock sync depleted the shelf.
+  if (input.replayOnly) {
+    throw new PosCheckoutError('POS_INVALID_SALE', 'No completed payment found. Review stock before charging again.');
+  }
+  const stockLines = input.items.map(line => ({ ...line, itemId: line.backendItemId || line.itemId }));
+  try {
+    await assertLineItemsKnown(ctx.accountId, ctx.orgId, stockLines);
+  } catch (e) {
+    if (e instanceof UnknownLineItem) throw new PosCheckoutError('POS_UNKNOWN_ITEM', e.message, 400);
+    throw e;
+  }
+  const gst = paise(input.cgstTotal) + paise(input.sgstTotal) + paise(input.igstTotal);
+  const subtotal = paise(input.subtotal);
+  const detailed = input.items.every(line => typeof line.taxableAmount === 'number' && typeof line.gstAmount === 'number');
+  if (gst !== paise(input.gstTotal) || subtotal + gst !== totalPaise ||
+      (detailed && (input.items.reduce((n, line) => n + paise(Number(line.taxableAmount)), 0) !== subtotal ||
+        input.items.reduce((n, line) => n + paise(Number(line.gstAmount)), 0) !== gst))) {
+    throw new PosCheckoutError('POS_INVALID_SALE', 'The items, GST and amount to collect do not agree. Review the bill.', 400);
+  }
   const totalsProblem = checkDocTotals(input as any);
-  if (totalsProblem) throw new PosCheckoutError('POS_INVALID_SALE', `The figures do not add up. ${totalsProblem.message}`, 422);
-
-  const tenderAccount = await resolveTenderAccount(prisma, {
-    orgId: ctx.orgId,
-    branchId: ctx.branchId,
-    tender: input.tender,
-  });
+  if (totalsProblem) throw new PosCheckoutError('POS_INVALID_SALE', 'The figures do not add up. ' + totalsProblem.message, 422);
+  if (input.seriesId != null || input.number != null)
+    throw new PosCheckoutError('POS_INVALID_SALE', 'Invoice numbering is configured under POS Settings > General.', 400);
 
   // Setup and series live outside the sale's transaction: they are shared,
   // idempotent, and holding them inside would make one till's first sale of the
@@ -332,25 +395,79 @@ export async function checkoutPosSale(
   });
 
   const total = Math.round(totalPaise) / 100;
-  const buyer = String(input.customerName || '').trim() || 'Walk-in Customer';
+
 
   try {
     return await prisma.$transaction(async (tx) => {
-      const number = String(input.number || '').trim() || (await allocatePosNumber(tx, ctx, input.date, input.seriesId));
+      const { accountId, orgId, branchId, userId } = ctx;
+      const tenderAccount = await resolveTenderAccount(tx, {
+        orgId, branchId, tender: input.tender, paymentOptionId: input.paymentOptionId,
+      });
+      const paymentLabel = tenderAccount.optionName || input.tender;
+      const branch = await platformPrisma.branch.findFirst({ where: { accountId, orgId, id: branchId, isActive: true }, select: { id: true } });
+      if (!branch) throw new PosCheckoutError('POS_INVALID_SALE', 'Select an active location.', 400);
+      const settings = await getSettings(tx, ctx);
+      const { warehouses, defaultWarehouseId } = await posWarehouses(tx, ctx, userId);
+      const assigned = settings.warehouseId || defaultWarehouseId;
+      const warehouseId = warehouses.find(w => w.id === assigned)?.id ?? null;
+      // The till sends its displayed stock source as a consistency check.
+      // A stale bill must never silently post against a different warehouse.
+      if (requestedWarehouse && !warehouses.some(w => w.id === requestedWarehouse))
+        throw new PosCheckoutError('POS_INVALID_SALE', 'Warehouse unavailable at this location. Check POS settings.', 403);
+      if (requestedWarehouse && requestedWarehouse !== warehouseId)
+        throw new PosCheckoutError('POS_INVALID_SALE', 'Warehouse assignment has changed. Review POS settings before retrying.');
+      const ids = input.items.flatMap(line => line.backendItemId ? [line.backendItemId] : []);
+      const masters = ids.length ? await tx.itemMaster.findMany({
+        where: { accountId, orgId, isActive: true, id: { in: ids }, OR: [{ branchId: null }, { branchId }] },
+        select: { id: true, itemType: true },
+      }) : [];
+      const types = new Map(masters.map(item => [item.id, item.itemType]));
+      for (const line of input.items) {
+        const type = line.backendItemId && types.get(line.backendItemId);
+        if (line.backendItemId && !type) throw new PosCheckoutError('POS_INVALID_SALE', 'Select an active item for this location.', 400);
+        if (line.itemId == null && !line.backendItemId && !line.trackInventory) continue; // legacy description-only charge
+        if (line.itemId == null || !(Number(line.quantity) > 0))
+          throw new PosCheckoutError('POS_INVALID_SALE', 'Select an item and enter a positive quantity.', 400);
+        if (!warehouseId && (line.trackInventory || !type || type === 'STOCK'))
+          throw new PosCheckoutError('POS_INVALID_SALE', 'Assign an accessible warehouse in POS Settings under General before charging for stock items.', 400);
+      }
+      const mobile = input.customerMobile ?? '';
+      if ((settings.requireMobile || mobile) && !isMobile(mobile))
+        throw new PosCheckoutError('POS_INVALID_SALE', 'Enter exactly 10 digits for the mobile number.', 400);
+      const customer = input.customerId ? await tx.party.findFirst({
+        where: { ...partyFilter(ctx), id: input.customerId }, select: customerSelect,
+      }) : null;
+      if ((input.customerId && !customer) || (mobile && (!customer ||
+        ![customer.phone, ...customer.contacts.map(c => c.mobile)].some(n => phoneKey(n) === mobile))))
+        throw new PosCheckoutError('POS_INVALID_SALE', 'Save or select the customer for this mobile number before charging.', 400);
+      const name = customer?.name || String(input.customerName || '').trim();
+      if (!name && settings.requireName) throw new PosCheckoutError('POS_INVALID_SALE', 'Enter a customer name.', 400);
+      // Only an actual shopper supplies GST details or earns rewards.
+      const ledger = customer ?? await walkInLedger(tx, ctx, settings);
+      const buyer = name || (settings.walkInCustomerId ? ledger.name : settings.walkInCustomer);
+      const posFields = settings.fields.map(f => {
+        const value = String(input.fields?.[f.id] ?? '').trim();
+        if ((f.required && !value) || !validField(f.type, value))
+          throw new PosCheckoutError('POS_INVALID_SALE', 'Check ' + f.label + '.', 400);
+        return { id: f.id, label: f.label, value };
+      }).filter(f => f.value);
+      const rewardPoints = customer && settings.rewards ? Math.floor(totalPaise / (settings.spend * 100)) * settings.points : 0;
+      const series = await locationPosSeries(tx, ctx, settings.seriesId);
+      if (!series) throw new PosCheckoutError('POS_INVALID_SALE', 'Choose an active invoice series under POS Settings > General.');
+      const number = await allocatePosNumber(tx, ctx, input.date, series.id);
 
-      /* Held and checked: two tills cannot both sell the last unit. */
-      const invoice = await withStockCheck(tx, { orgId: ctx.orgId, lines: input.items, warehouseId: input.warehouseId }, () =>
-        tx.invoice.create({
+      const invoice = await withStockCheck(tx, { orgId, lines: stockLines, warehouseId }, () => tx.invoice.create({
         data: {
           accountId: ctx.accountId,
           orgId: ctx.orgId,
           branchId: ctx.branchId,
-          warehouseId: String(input.warehouseId || '').trim() || null,
+          warehouseId,
           number,
           date: input.date,
           dueDate: input.date,
-          customerId: String(input.customerId || '').trim() || null,
+          customerId: ledger.id,
           customerName: buyer,
+          customerGstin: customer?.gstin || null,
           placeOfSupplyState: String(input.placeOfSupplyState || '').trim() || null,
           taxType: String(input.taxType || '').trim() || null,
           subtotal: dec(money(input.subtotal)),
@@ -371,14 +488,16 @@ export async function checkoutPosSale(
            */
           status: 'Unpaid',
           paidAmount: dec(0),
-          itemsJson: JSON.stringify(input.items),
+          itemsJson: JSON.stringify(stockLines),
           /* The same three keys the invoice route stores, in the same shape,
              so a hydrated POS sale is indistinguishable from one the browser
              wrote — the day close reads `posSale` and `tender` off it. Absent
              stays absent rather than becoming null, as it does there. */
           extrasJson: JSON.stringify({
             posSale: true,
+            posFields, rewardPoints,
             tender: input.tender,
+            ...(tenderAccount.optionName ? { paymentOptionName: tenderAccount.optionName, paymentOptionId: input.paymentOptionId } : {}),
             ...(input.dimensions?.length ? { dimensions: input.dimensions } : {}),
             ...(String(input.customerMobile || '').trim()
               ? { customerMobile: String(input.customerMobile).trim() }
@@ -412,8 +531,8 @@ export async function checkoutPosSale(
             sgstTotal: money(input.sgstTotal),
             igstTotal: money(input.igstTotal),
             total,
-            warehouseId: input.warehouseId || null,
-            items: input.items as Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null }>,
+            warehouseId,
+            items: input.items.map(line => ({ ...line, itemId: line.backendItemId || String(line.itemId ?? '') })) as Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null }>,
             dimensions: input.dimensions,
           }),
         },
@@ -447,11 +566,11 @@ export async function checkoutPosSale(
           direction: 'RECEIPT',
           number: receiptNumber,
           date: input.date,
-          partyType: invoice.customerId ? 'CUSTOMER' : null,
+          partyType: 'CUSTOMER',
           partyId: invoice.customerId,
           partyName: buyer,
           ledgerAccountId: tenderAccount.id,
-          instrumentRef: input.tender,
+          instrumentRef: paymentLabel,
           amount: dec(total),
           notes: `POS sale ${number}`,
           sourceSystem: POS_SOURCE_SYSTEM,
@@ -489,15 +608,15 @@ export async function checkoutPosSale(
           userId: ctx.userId,
           date: input.date,
           journalCode: tenderAccount.controlKind === 'BANK' ? 'BNK' : 'CSH',
-          narration: `POS receipt ${receiptNumber} - ${buyer} (${input.tender})`,
+          narration: `POS receipt ${receiptNumber} - ${buyer} (${paymentLabel})`,
           sourceDocType: 'RECEIPT',
           sourceDocId: payment.id,
           lines: [
-            { ledgerAccountId: tenderAccount.id, debit: total, description: `${input.tender} taken at the counter` },
+            { ledgerAccountId: tenderAccount.id, debit: total, description: `${paymentLabel} taken at the counter` },
             {
               controlKind: 'AR',
               credit: total,
-              partyType: invoice.customerId ? 'CUSTOMER' : null,
+              partyType: 'CUSTOMER',
               partyId: invoice.customerId,
               description: `From ${buyer}`,
             },
@@ -529,8 +648,14 @@ export async function checkoutPosSale(
 
       return {
         replayed: false,
+        details: posExtras(invoice.extrasJson),
         invoice: {
           id: invoice.id,
+          customerId: invoice.customerId,
+          customerName: invoice.customerName,
+          automaticCustomer: 'sourceSystem' in ledger && ledger.sourceSystem === walkInSource
+            ? { id: ledger.id, name: ledger.name, code: ledger.code } : null,
+          warehouseId: invoice.warehouseId,
           number,
           date: invoice.date,
           total,
@@ -552,23 +677,9 @@ export async function checkoutPosSale(
   } catch (e: any) {
     if (e instanceof InsufficientStock) throw new PosCheckoutError('POS_OUT_OF_STOCK', e.message, 409);
     if (String(e?.code) === 'P2002') {
-      /*
-       * Which index was hit, decided by looking rather than by asking.
-       *
-       * This used to read `e.meta.target` for the word "sourceKey". SQLite
-       * fills that in; PostgreSQL reports "Unique constraint failed on the
-       * (not available)", so the check silently stopped matching and a second
-       * tap at the till was answered with "that number is already used"
-       * instead of the receipt it had just produced. The same sale, reported
-       * as a numbering error.
-       *
-       * So: if this checkout key already has a committed sale, that sale is
-       * the answer, whatever the driver chose to say about the index. Only
-       * when there is no such sale is this really a clash over a number.
-       */
-      const committed = await findCommittedCheckout(prisma, ctx, checkoutId);
+      // Postgres may omit the violated index. Reconcile by checkout key first.
+      const committed = await findCommittedCheckout(prisma, ctx, checkoutId, requestedWarehouse);
       if (committed) return committed;
-
       const target = String(e?.meta?.target ?? '');
       if (target.includes('sourceKey')) {
         throw new PosCheckoutError(

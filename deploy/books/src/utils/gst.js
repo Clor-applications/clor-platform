@@ -140,14 +140,16 @@ export const computeGstForLine = ({ quantity, rate, gstRate, isIntra, discountPc
   const gst = round2(taxable * ((Number.isFinite(gr) ? gr : 0) / 100));
 
   if (isIntra) {
-    const half = round2(gst / 2);
+    // Allocate an odd paise once so the components always add up to the line tax.
+    const gstPaise = Math.round(gst * 100);
+    const cgstPaise = Math.round(gstPaise / 2);
     return {
       taxableAmount: taxable,
       grossAmount: gross,
       discountApplied: discount,
       gstAmount: gst,
-      cgstAmount: half,
-      sgstAmount: half,
+      cgstAmount: cgstPaise / 100,
+      sgstAmount: (gstPaise - cgstPaise) / 100,
       igstAmount: 0,
       lineTotal: round2(taxable + gst),
       taxType: 'CGST_SGST',
