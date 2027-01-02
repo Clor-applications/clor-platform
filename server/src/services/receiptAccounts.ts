@@ -66,6 +66,7 @@ export async function receiptAccountsFor(
     where: {
       orgId: opts.orgId,
       isActive: true,
+      accountType: 'ASSET',
       controlKind: opts.controlKind ? { equals: opts.controlKind } : { in: ['CASH', 'BANK'] },
       code: { notIn: SETUP_CASH_BANK_CODES },
       OR: [{ branchId: null }, { branchId: opts.branchId }],
@@ -97,7 +98,7 @@ export async function assertAccountUsableForTender(
 ): Promise<ReceiptAccount> {
   const account = await db.ledgerAccount.findFirst({
     where: { id: opts.ledgerAccountId, orgId: opts.orgId },
-    select: { id: true, code: true, name: true, controlKind: true, branchId: true, isActive: true },
+    select: { id: true, code: true, name: true, controlKind: true, branchId: true, isActive: true, accountType: true },
   });
 
   // Same message whether it belongs to another organisation or does not exist:
@@ -114,6 +115,7 @@ export async function assertAccountUsableForTender(
     );
   }
 
+  if (account.accountType !== 'ASSET') throw new IneligibleAccount('Choose a cash or bank asset ledger.');
   const wanted = TENDER_CONTROL_KIND[opts.tender];
   if (account.controlKind !== wanted) {
     throw new IneligibleAccount(

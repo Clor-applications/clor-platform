@@ -6,15 +6,14 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
+import { effectiveFor, parseOption, paymentOptionsFor } from '../services/posPaymentOptions.js';
 import { ensureLedgerSetup } from '../services/ledger.js';
 import {
   IneligibleAccount,
   POS_TENDERS,
-  TENDER_CONTROL_KIND,
   assertAccountUsableForTender,
   isPosTender,
   receiptAccountsFor,
-  type PosTender,
 } from '../services/receiptAccounts.js';
 
 /**
@@ -49,53 +48,6 @@ const putSchema = z.object({
   ledgerAccountId: z.string().min(1),
 });
 
-type Effective = {
-  status: 'DIRECT' | 'UNCONFIGURED';
-  ledgerAccountId: string | null;
-  ledgerName: string | null;
-  ledgerCode: string | null;
-  /** What this tender needs, so a picker can offer only those. */
-  controlKind: 'CASH' | 'BANK';
-};
-
-/**
- * What each tender resolves to for one branch.
- *
- * There are two answers, not three. A mapping exists and is usable, or the
- * tender is unconfigured — nothing is inherited from anywhere. A row whose
- * account has since been deactivated, moved to another branch or deleted
- * reports UNCONFIGURED rather than a broken account, because a checkout asking
- * "can I take cash?" needs a usable answer, not a stale one.
- */
-async function effectiveFor(orgId: string, branchId: string): Promise<Record<PosTender, Effective>> {
-  const rows = await prisma.posTenderAccount.findMany({
-    where: { orgId, branchId },
-    select: { tender: true, ledgerAccount: { select: { id: true, code: true, name: true, controlKind: true, branchId: true, isActive: true } } },
-  });
-  const byTender = new Map(rows.filter((r) => isPosTender(r.tender)).map((r) => [r.tender as PosTender, r.ledgerAccount]));
-
-  const out = {} as Record<PosTender, Effective>;
-  for (const tender of POS_TENDERS) {
-    const acc = byTender.get(tender);
-    const usable =
-      acc &&
-      acc.isActive &&
-      acc.controlKind === TENDER_CONTROL_KIND[tender] &&
-      (acc.branchId === null || acc.branchId === branchId);
-
-    out[tender] = usable
-      ? {
-          status: 'DIRECT',
-          ledgerAccountId: acc!.id,
-          ledgerName: acc!.name,
-          ledgerCode: acc!.code,
-          controlKind: TENDER_CONTROL_KIND[tender],
-        }
-      : { status: 'UNCONFIGURED', ledgerAccountId: null, ledgerName: null, ledgerCode: null, controlKind: TENDER_CONTROL_KIND[tender] };
-  }
-  return out;
-}
-
 /**
  * This branch's configuration, and the accounts it may choose from.
  *
@@ -111,12 +63,14 @@ posTenderAccountsRouter.get(
     const { accountId, orgId, branchId } = req.tenant!;
     await ensureLedgerSetup(accountId, orgId, req.auth!.userId);
 
-    const [tenders, eligible] = await Promise.all([
-      effectiveFor(orgId, branchId),
+    const [tenders, eligible, paymentOptions] = await Promise.all([
+      effectiveFor(prisma, { orgId, branchId }),
       receiptAccountsFor(prisma, { orgId, branchId }),
+      paymentOptionsFor(prisma, { orgId, branchId }),
     ]);
 
     res.json({
+      paymentOptions,
       branchId,
       tenders,
       eligibleAccounts: eligible.map((a) => ({
@@ -167,7 +121,7 @@ posTenderAccountsRouter.put(
       update: { ledgerAccountId: body.ledgerAccountId },
     });
 
-    res.json({ branchId, tenders: await effectiveFor(orgId, branchId) });
+    res.json({ branchId, tenders: await effectiveFor(prisma, { orgId, branchId }) });
   }
 );
 
@@ -188,6 +142,86 @@ posTenderAccountsRouter.delete(
     if (!isPosTender(tender)) return res.status(400).json({ error: 'Unknown tender' });
 
     await prisma.posTenderAccount.deleteMany({ where: { orgId, branchId, tender } });
-    res.json({ branchId, tenders: await effectiveFor(orgId, branchId) });
+    res.json({ branchId, tenders: await effectiveFor(prisma, { orgId, branchId }) });
   }
 );
+
+const optionsPath = '/orgs/:orgId/pos/tender-accounts/options';
+const editOptions = requirePermission(MODULE, PermissionAction.EDIT, RESOURCE);
+const optionSchema = putSchema.extend({
+  id: z.string().min(1).optional(),
+  name: z.string().trim().min(1).max(40).regex(/^[^\x00-\x1f\x7f]+$/).transform(s => s.replace(/\s+/g, ' ')),
+});
+
+posTenderAccountsRouter.put(optionsPath, editOptions, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId, branchId } = req.tenant!;
+  const parsed = optionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Enter a name, payment type and ledger.' });
+  const { id, name, tender, ledgerAccountId } = parsed.data;
+  if (isPosTender(name.toUpperCase())) return res.status(409).json({ error: 'Payment name already in use.' });
+  const scope = { accountId, orgId, branchId };
+  try {
+    const result = await prisma.$transaction(async tx => {
+      const current = await paymentOptionsFor(tx, scope);
+      const previous = current.find(option => option.id === id);
+      if (id && !previous) return { error: 'Payment account not found.', status: 404 };
+      if (current.some(option => option.id !== id && option.name.toLowerCase() === name.toLowerCase()))
+        return { error: 'Payment name already in use.', status: 409 };
+      await assertAccountUsableForTender(tx, { orgId, branchId, tender, ledgerAccountId });
+      // Issue a new id on remapping, so an old open till cannot silently
+      // charge the replacement ledger. Both writes commit together.
+      if (id) await tx.posTenderAccount.delete({ where: { id } });
+      await tx.posTenderAccount.create({ data: { ...scope, enabled: previous?.enabled ?? true, tender: tender + ':' + name,
+        ledgerAccountId, createdByUserId: req.auth!.userId } });
+      return { paymentOptions: await paymentOptionsFor(tx, scope) };
+    });
+    if ('error' in result) return res.status(result.status!).json({ error: result.error });
+    res.json(result);
+  } catch (error: any) {
+    if (error instanceof IneligibleAccount) return res.status(error.status).json({ error: error.message });
+    if (error.code === 'P2002') return res.status(409).json({ error: 'Payment name already in use.' });
+    throw error;
+  }
+});
+
+posTenderAccountsRouter.delete(optionsPath + '/:id', editOptions, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId, branchId } = req.tenant!;
+  const where = { accountId, orgId, branchId, id: String(req.params.id) };
+  const existing = await prisma.posTenderAccount.findFirst({ where, select: { tender: true } });
+  if (!existing || !parseOption(existing.tender)) return res.status(404).json({ error: 'Payment account not found.' });
+  await prisma.posTenderAccount.deleteMany({ where });
+  res.json({ paymentOptions: await paymentOptionsFor(prisma, { orgId, branchId }) });
+});
+
+const toggleSchema = z.object({
+  tender: z.enum(POS_TENDERS),
+  id: z.string().min(1).optional(),
+  enabled: z.boolean(),
+});
+
+posTenderAccountsRouter.patch('/orgs/:orgId/pos/tender-accounts', editOptions, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId, branchId } = req.tenant!;
+  const { tender, id, enabled } = toggleSchema.parse(req.body);
+  const scope = { accountId, orgId, branchId };
+  const mapping = await prisma.posTenderAccount.findFirst({
+    where: { ...scope, ...(id ? { id } : { tender }) },
+  });
+  if (!mapping || (id && parseOption(mapping.tender)?.tender !== tender))
+    return res.status(404).json({ error: 'Configure a payment account first.' });
+  if (enabled) {
+    try {
+      await assertAccountUsableForTender(prisma, { orgId, branchId, tender, ledgerAccountId: mapping.ledgerAccountId });
+    } catch (error) {
+      if (error instanceof IneligibleAccount) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  }
+  const changed = await prisma.posTenderAccount.updateMany({
+    where: { ...scope, id: mapping.id, ledgerAccountId: mapping.ledgerAccountId }, data: { enabled },
+  });
+  if (!changed.count) return res.status(409).json({ error: 'Payment account changed. Refresh and try again.' });
+  res.json({ tenders: await effectiveFor(prisma, scope), paymentOptions: await paymentOptionsFor(prisma, scope) });
+});

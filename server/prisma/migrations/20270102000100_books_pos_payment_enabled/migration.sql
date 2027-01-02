@@ -1,0 +1,1 @@
+ALTER TABLE "PosTenderAccount" ADD COLUMN "enabled" BOOLEAN NOT NULL DEFAULT true;

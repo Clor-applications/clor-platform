@@ -321,9 +321,13 @@ export async function allocateNumber(
 /** What the next number would be, for showing on a blank form. */
 export async function peekNumber(opts: SeriesInput & { date: string }) {
   const series = await ensureDefaultSeries(opts);
-  const period = periodKeyFor(series.resetPolicy, opts.date);
-  const formatted = datedSeries(series, opts.date);
+  return previewSeriesNumber(series, opts.date);
+}
+
+export async function previewSeriesNumber(series: NumberSeries, date: string) {
+  const period = periodKeyFor(series.resetPolicy, date);
+  const formatted = datedSeries(series, date);
   const startsNewPeriod = series.resetPolicy !== 'NEVER' && series.periodKey !== period && (!series.formatJson || !!series.periodKey);
-  const candidate = await firstAvailableNumber(prisma, opts.orgId, opts.docType, formatted, startsNewPeriod ? 1 : series.nextNumber, period);
+  const candidate = await firstAvailableNumber(prisma, series.orgId, series.docType, formatted, startsNewPeriod ? 1 : series.nextNumber, period);
   return { number: candidate.number, nextNumber: candidate.value, seriesId: series.id, allowManual: series.allowManual };
 }

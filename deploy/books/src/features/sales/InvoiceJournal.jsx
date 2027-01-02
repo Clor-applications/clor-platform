@@ -155,15 +155,15 @@ export function JournalTabs({ children, journal, actions = null, journalLabel = 
   </>;
 }
 
-export default function InvoiceJournal({ invoice, number, date, branch, customer, dimensions, centres = [], company, accounts = [], rows: previewRows, title = 'Sales Journal', centreLabel = 'Profit Centre', emptyMessage = 'Enter an amount to preview its journal.' }) {
+export default function InvoiceJournal({ invoice, number, date, branch, customer, dimensions, centres = [], company, accounts = [], rows: previewRows, moneyFormatter = formatMoney, title = 'Sales Journal', centreLabel = 'Profit Centre', emptyMessage = 'Enter an amount to preview its journal.' }) {
   const partyName = (typeof customer === 'string' ? customer : customer?.displayName || customer?.name) || invoice?.customerName || '';
   const rows = previewRows ?? invoiceJournalRows(invoice, partyName, dimensions);
   if (!rows.length) return <p className="ui-muted px-3 py-4">{emptyMessage}</p>;
 
   const centreNames = new Map(centres.map((centre) => [String(centre.id), centre.name]));
   const hasCentres = centres.length > 0;
-  const total = (side) => formatMoney(rows.reduce((sum, row) => sum + (row[side] || 0), 0) / 100, company);
-  const amount = (value) => value ? formatMoney(value / 100, company) : '—';
+  const total = (side) => moneyFormatter(rows.reduce((sum, row) => sum + (row[side] || 0), 0) / 100, company);
+  const amount = (value) => value ? moneyFormatter(value / 100, company) : '—';
   const ledger = (kind) => accounts.find((account) =>
     String(account.companyId) === String(company?.id) && account.controlKind === kind && account.active !== false
   )?.name || LEDGERS[kind];

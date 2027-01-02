@@ -573,6 +573,12 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         const invoices = await listInvoicesApi();
         collected.invoices = invoices.map((d) => ({
           ...mapCommon(d, currentCompanyId, 'backendInvoiceId'),
+          ...(d.posSale ? {
+            paymentOptionName: d.paymentOptionName, paymentOptionId: d.paymentOptionId,
+            posSale: true, tender: d.tender, customerMobile: d.customerMobile || '',
+            posFields: d.posFields || [],
+            rewardPoints: num(d.rewardPoints), createdAt: d.createdAt,
+          } : {}),
           customerName: d.partyName || d.customerName || '',
           customerId: d.customerId || d.partyId || '',
           // The GST returns read these; without them every sale read back from the server is filed as B2C.

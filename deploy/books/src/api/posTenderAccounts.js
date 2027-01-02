@@ -19,24 +19,42 @@ const base = () => `/orgs/${encodeURIComponent(orgId())}/pos/tender-accounts`;
 
 // Branch, not warehouse: these accounts belong to a counter, and sending the
 // warehouse header makes the server refuse the call for users without one.
-const opts = { skipWarehouseHeader: true };
+const opts = branchId => ({ skipWarehouseHeader: true, headers: branchId ? { 'x-branch-id': branchId } : {} });
 
 /** The configuration for the branch currently in context, plus what it may choose. */
-export async function getPosTenderAccounts() {
-  const data = await apiFetch(base(), opts);
+export async function getPosTenderAccounts(branchId) {
+  const data = await apiFetch(base(), opts(branchId));
   return {
     branchId: data?.branchId || '',
     tenders: data?.tenders || {},
+    paymentOptions: data?.paymentOptions || [],
     eligibleAccounts: Array.isArray(data?.eligibleAccounts) ? data.eligibleAccounts : [],
   };
 }
 
-export async function setPosTenderAccount({ tender, ledgerAccountId }) {
-  const data = await apiFetch(base(), { method: 'PUT', body: { tender, ledgerAccountId }, ...opts });
+export async function setPosTenderAccount({ tender, ledgerAccountId, branchId }) {
+  const data = await apiFetch(base(), { method: 'PUT', body: { tender, ledgerAccountId }, ...opts(branchId) });
   return data?.tenders || {};
 }
 
-export async function clearPosTenderAccount(tender) {
-  const data = await apiFetch(`${base()}/${encodeURIComponent(tender)}`, { method: 'DELETE', ...opts });
+export async function clearPosTenderAccount(tender, branchId) {
+  const data = await apiFetch(`${base()}/${encodeURIComponent(tender)}`, { method: 'DELETE', ...opts(branchId) });
   return data?.tenders || {};
+}
+
+export async function savePaymentOption(option, branchId) {
+  const data = await apiFetch(base() + '/options', { method: 'PUT', body: option, ...opts(branchId) });
+  return data.paymentOptions;
+}
+
+export async function removePaymentOption(id, branchId) {
+  const data = await apiFetch(base() + '/options/' + encodeURIComponent(id), { method: 'DELETE', ...opts(branchId) });
+  return data.paymentOptions;
+}
+
+export async function setPaymentEnabled({ tender, id, enabled, branchId }) {
+  const { tenders, paymentOptions } = await apiFetch(base(), {
+    method: 'PATCH', body: { tender, id, enabled }, ...opts(branchId),
+  });
+  return { tenders, paymentOptions };
 }

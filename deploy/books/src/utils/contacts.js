@@ -1,3 +1,5 @@
+import { mobileKey, validEmail, validMobile } from './contactValidation';
+
 export const getCustomerDisplayName = (customer) => {
   if (!customer) return '';
   return customer.displayName || customer.name || '';
@@ -41,3 +43,40 @@ export const partyMobile = (party) => {
   if (own) return own;
   return String(primaryContactOf(party)?.mobile || '').trim();
 };
+
+const savedMobile = raw => {
+  const key = mobileKey(raw);
+  return validMobile(key) ? key : String(raw || '');
+};
+
+// Older records sometimes have only a party-level phone or email. Make them
+// editable in Contacts, including malformed values that need correction.
+export function editableContacts(party) {
+  const rows = (Array.isArray(party.contacts) ? party.contacts : []).map(row => ({ ...row, mobile: savedMobile(row.mobile) }));
+  const mobile = savedMobile(party.mobile || party.phone);
+  const email = String(party.email || '').trim();
+  const showMobile = mobile && (!rows.length || (!validMobile(mobile) && !rows.some(row => row.mobile === mobile)));
+  const showEmail = email && (!rows.length || (!validEmail(email) && !rows.some(row => row.email === email)));
+  if (showMobile || showEmail) {
+    const name = party.contactPerson || party.displayName || party.name || '';
+    rows.push({ name: name.slice(0, 120), position: '', mobile: showMobile ? mobile : '', email: showEmail ? email : '' });
+  }
+  return rows.length ? rows : [{ name: '', position: '', email: '', mobile: '' }];
+}
+
+export function contactPayload(form, previous) {
+  const contacts = (form.contacts || [])
+    .filter(row => row.name?.trim() || row.mobile || row.email?.trim())
+    .map(row => ({ ...row, name: row.name?.trim() || form.displayName.trim().slice(0, 120),
+      email: row.email?.trim() || '' }));
+  const primary = primaryContactOf({ contacts });
+  const original = Array.isArray(previous?.contacts) ? previous.contacts : [];
+  const ownMobile = savedMobile(previous?.mobile || previous?.phone);
+  const ownEmail = previous?.email?.trim();
+  // Preserve a separate business address or phone when editing an employee.
+  const mobile = original.length && validMobile(ownMobile) && !original.some(c => savedMobile(c.mobile) === ownMobile)
+    ? ownMobile : primary?.mobile || '';
+  const email = original.length && validEmail(ownEmail) && !original.some(c => c.email?.trim() === ownEmail)
+    ? ownEmail : primary?.email || '';
+  return { contacts, mobile, phone: mobile, email };
+}

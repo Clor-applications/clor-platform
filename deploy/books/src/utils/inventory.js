@@ -123,6 +123,7 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
       const lines = safeArray(doc?.items);
 
       for (const l of lines) {
+        if (doc.posSale && l?.trackInventory === false) continue;
         const itemId = l?.itemId !== undefined && l?.itemId !== null && l?.itemId !== '' ? String(l.itemId) : '';
         if (!itemId) continue;
         const item = itemsById.get(itemId);

@@ -264,6 +264,12 @@ describe('selling what is not there', () => {
       .set(auth(owner))
       .send({ tender: 'CASH', ledgerAccountId: cash.body.account.id })
       .expect(200);
+    // This location now has multiple warehouses. Select the stock source before checkout.
+    await request(app)
+      .put(`/api/orgs/${owner.orgId}/pos/settings`)
+      .set(auth(owner))
+      .send({ warehouseId: wh })
+      .expect(200);
     const pos = await request(app)
       .post(`/api/orgs/${owner.orgId}/pos/checkout`)
       .set(auth(owner))

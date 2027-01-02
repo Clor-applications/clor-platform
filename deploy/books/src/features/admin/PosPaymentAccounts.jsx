@@ -1,146 +1,148 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { SkeletonCard } from '../../components/ui/Primitives';
+import { confirmDialog } from '../../components/ui/notify';
+import {
+  getPosTenderAccounts, setPosTenderAccount, clearPosTenderAccount,
+  savePaymentOption, removePaymentOption, setPaymentEnabled,
+} from '../../api/posTenderAccounts';
 
-import { PageHeader, SkeletonCard } from '../../components/ui/Primitives';
-import { notify } from '../../components/ui/notify';
-import { getPosTenderAccounts, setPosTenderAccount, clearPosTenderAccount } from '../../api/posTenderAccounts';
+const types = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
 
-/**
- * Where the counter's money goes.
- *
- * A till knows it took cash; the books need an account. Until this is set the
- * point of sale has nowhere honest to record what it took, so the tender simply
- * cannot be accepted — which is the right answer, and better than guessing at
- * an account and discovering the mistake at a bank reconciliation.
- *
- * Per branch, deliberately. The accounts belong to a counter, and the branch in
- * context at the top of the screen is the one being configured. Nothing is
- * inherited from anywhere and nothing is chosen by default: a business says
- * where its money lands, or it does not take that tender.
- */
-
-const TENDERS = [
-  { key: 'CASH', label: 'Cash', needs: 'a cash account' },
-  { key: 'UPI', label: 'UPI', needs: 'a bank account' },
-  { key: 'CARD', label: 'Card', needs: 'a bank account' },
-];
-
-export default function PosPaymentAccounts({ currentCompany = null, branchLabel = '', canEdit = true }) {
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState('');
+export default function PosPaymentAccounts({ currentCompany, branchLabel, branchId, onOptionsChanged }) {
+  const [data, setData] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [tenders, setTenders] = useState({});
-  const [accounts, setAccounts] = useState([]);
+  const [draft, setDraft] = useState(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    let cancelled = false;
+    setError('');
+    setData(null);
+    setDraft(null);
+    getPosTenderAccounts(branchId).then(result => {
+      if (!cancelled) setData(result);
+    }).catch(e => {
+      if (!cancelled) setError(e.message || 'Could not load payment accounts.');
+    });
+    return () => { cancelled = true; };
+  }, [branchId, currentCompany?.id]);
+
+  useEffect(() => {
+    if (!data) return;
+    const configuredTenders = Object.keys(types).filter(key => {
+      const mapping = data.tenders[key];
+      return mapping?.status === 'DIRECT' && mapping.enabled && mapping.ledgerAccountId;
+    });
+    const paymentOptions = (data.paymentOptions || []).filter(o => o.enabled && o.ledgerAccountId);
+    onOptionsChanged?.({ configuredTenders, paymentOptions });
+  }, [data, onOptionsChanged]);
+
+  if (!data) return error ? <div role="alert">{error}</div> : <SkeletonCard lines={4} />;
+  const { tenders, eligibleAccounts, paymentOptions = [] } = data;
+  const busy = saving || !!draft;
+  const save = async action => {
+    setSaving(true);
     setError('');
     try {
-      const data = await getPosTenderAccounts();
-      setTenders(data.tenders);
-      setAccounts(data.eligibleAccounts);
+      const changes = await action();
+      setData(prev => ({ ...prev, ...changes }));
+      setDraft(null);
     } catch (e) {
-      setError(String(e?.message || e));
+      setError(e.message || 'Could not save this payment account.');
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  /* Reloads when the branch in context changes: this screen shows one branch's
-     accounts, and showing another's would be worse than showing none. */
-  useEffect(() => {
-    load();
-  }, [load, currentCompany?.id, branchLabel]);
-
-  const choose = async (tender, ledgerAccountId) => {
-    if (!canEdit || saving) return;
-    setSaving(tender);
-    try {
-      const next = ledgerAccountId
-        ? await setPosTenderAccount({ tender, ledgerAccountId })
-        : await clearPosTenderAccount(tender);
-      setTenders(next);
-    } catch (e) {
-      notify.error(String(e?.message || 'Could not save that account.'));
-    } finally {
-      setSaving('');
+      setSaving(false);
     }
   };
 
-  if (loading) return <SkeletonCard lines={4} />;
+  const choose = (tender, ledgerAccountId) => save(async () => ({
+    tenders: ledgerAccountId
+      ? await setPosTenderAccount({ tender, ledgerAccountId, branchId })
+      : await clearPosTenderAccount(tender, branchId),
+  }));
+  const paymentSwitch = (tender, mapping) => {
+    const enabled = !!(mapping?.ledgerAccountId && mapping.enabled);
+    return <button type="button" role="switch" aria-checked={enabled}
+      aria-label={mapping?.name || types[tender]} disabled={busy || !mapping?.ledgerAccountId}
+      className={'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:ring-2 disabled:opacity-50 ' +
+        (enabled ? 'bg-[rgb(var(--brand))]' : 'bg-zinc-300')}
+      onClick={() => save(() => setPaymentEnabled({ tender, id: mapping.id, enabled: !enabled, branchId }))}>
+      <span className={'absolute h-4 w-4 rounded-full bg-white shadow-sm transition-transform ' +
+        (enabled ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
+    </button>;
+  };
+  const remove = async option => {
+    if (await confirmDialog({ title: 'Remove ' + option.name + '?', message: 'Past receipts will stay unchanged.', confirmLabel: 'Remove' })) {
+      await save(async () => ({ paymentOptions: await removePaymentOption(option.id, branchId) }));
+    }
+  };
+  const edit = option => {
+    setError('');
+    setDraft(option);
+  };
+  const submit = event => {
+    event.preventDefault();
+    if (saving || !draft.name.trim() || !draft.ledgerAccountId) return;
+    save(async () => ({ paymentOptions: await savePaymentOption({ ...draft, name: draft.name.trim() }, branchId) }));
+  };
+  const ledgerSelect = (tender, value, onChange, editing = false) => {
+    const kind = tenders[tender]?.controlKind || (tender === 'CASH' ? 'CASH' : 'BANK');
+    const options = eligibleAccounts.filter(a => a.controlKind === kind);
+    return <select className="ui-select w-full min-w-0" aria-label={editing ? 'Ledger' : types[tender] + ' account'}
+      disabled={saving || (!editing && busy)} value={value || ''} required={editing}
+      onChange={event => onChange(event.target.value)}>
+      <option value="">{editing ? 'Select ' + kind.toLowerCase() + ' ledger' : 'Not configured'}</option>
+      {options.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+    </select>;
+  };
 
-  return (
-    <div className="space-y-3">
-      <PageHeader
-        entity="settings"
-        title="POS payment accounts"
-        description={
-          branchLabel
-            ? `Where ${branchLabel} posts the money it takes at the counter.`
-            : 'Where this location posts the money it takes at the counter.'
-        }
-      />
-
-      {error ? (
-        <div className="ui-card p-3 text-sm" role="alert" style={{ borderColor: 'rgb(var(--neg))', color: 'rgb(var(--neg))' }}>
-          {error}
-        </div>
-      ) : null}
-
-      <section className="ui-card overflow-hidden">
-        {TENDERS.map(({ key, label, needs }) => {
-          const current = tenders[key] || { status: 'UNCONFIGURED', controlKind: key === 'CASH' ? 'CASH' : 'BANK' };
-          const options = accounts.filter((a) => a.controlKind === current.controlKind);
-          const configured = current.status === 'DIRECT';
-
-          return (
-            <div key={key} className="ui-feature-row">
-              <span className="min-w-0 flex-1">
-                <span className="text-sm font-medium">{label}</span>
-                {!configured ? (
-                  <span className="ui-caption block mt-0.5">
-                    Not configured — the counter cannot take {label.toLowerCase()} until it has {needs}.
-                  </span>
-                ) : null}
-              </span>
-
-              {canEdit ? (
-                <select
-                  className="ui-select"
-                  style={{ width: '18rem' }}
-                  aria-label={`${label} account`}
-                  disabled={Boolean(saving)}
-                  value={configured ? current.ledgerAccountId : ''}
-                  onChange={(e) => choose(key, e.target.value)}
-                >
-                  {/* No account is selected until somebody selects one. */}
-                  <option value="">Not configured</option>
-                  {options.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                      {a.shared ? ' · shared' : ''}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="ui-muted text-sm">
-                  {configured ? current.ledgerName || options.find((option) => option.id === current.ledgerAccountId)?.name : 'Not configured'}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </section>
-
-      {!accounts.length ? (
-        <p className="ui-subtle text-xs">
-          No cash or bank accounts have been opened yet. Add one under Chart of Accounts, then choose it here.
-        </p>
-      ) : (
-        <p className="ui-subtle text-xs">
-          Each location keeps its own accounts. An account marked shared belongs to the whole organisation; choosing it
-          here is still this location&rsquo;s choice.
-        </p>
-      )}
+  return <section className="ui-card space-y-2">
+    <div className="ui-page-heading flex items-center justify-between gap-2">
+      <h2 className="ui-t-sec">{branchLabel ? branchLabel + ' \u00b7 ' : ''}Payment accounts</h2>
+      {!draft && <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy}
+        onClick={() => edit({ name: '', tender: 'UPI', ledgerAccountId: '' })}>
+        <Plus size={15} aria-hidden="true" /> Add payment account
+      </button>}
     </div>
-  );
+    {draft && <form onSubmit={submit} className="flex flex-wrap items-end gap-2 p-2">
+      <label className="flex-1 min-w-40"><span className="ui-label">Payment name</span>
+        <input className="ui-input w-full" required maxLength={40} placeholder="e.g. PhonePe" value={draft.name}
+          disabled={saving} onChange={event => setDraft({ ...draft, name: event.target.value })} />
+      </label>
+      <label className="w-28"><span className="ui-label">Type</span>
+        <select className="ui-select w-full" value={draft.tender} disabled={saving}
+          onChange={event => setDraft({ ...draft, tender: event.target.value, ledgerAccountId: '' })}>
+          {Object.entries(types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <div className="flex-1 min-w-48"><span className="ui-label">Ledger</span>
+        {ledgerSelect(draft.tender, draft.ledgerAccountId, ledgerAccountId => setDraft({ ...draft, ledgerAccountId }), true)}
+      </div>
+      <button className="ui-btn ui-btn-secondary" type="button" disabled={saving} onClick={() => edit(null)}>Cancel</button>
+      <button className="ui-btn ui-btn-primary" disabled={saving || !draft.name.trim() || !draft.ledgerAccountId}>Save</button>
+    </form>}
+    {error && <div className="px-2 text-sm text-[rgb(var(--neg))]" role="alert">{error}</div>}
+    {!eligibleAccounts.length && <p className="ui-subtle px-2">Add a cash or bank ledger in Chart of Accounts.</p>}
+    <table className="ui-table w-full table-fixed" aria-label="Payment accounts">
+      <thead><tr><th className="w-1/3">Payment account</th><th>Ledger</th><th className="w-24 text-center">Enabled</th>
+        {paymentOptions.length > 0 && <th className="w-32" aria-label="Actions" />}</tr></thead>
+      <tbody>
+        {Object.entries(types).map(([key, label]) => <tr key={key}>
+          <td>{label}</td>
+          <td>{ledgerSelect(key, tenders[key]?.ledgerAccountId, id => choose(key, id))}</td>
+          <td className="text-center">{paymentSwitch(key, tenders[key])}</td>
+          {paymentOptions.length > 0 && <td />}
+        </tr>)}
+        {paymentOptions.map(option => <tr key={option.id}>
+          <td className="break-words">{option.name} <span className="ui-muted text-xs ml-1">{types[option.tender]}</span></td>
+          <td>{eligibleAccounts.find(a => a.id === option.ledgerAccountId)?.name || 'Not configured'}</td>
+          <td className="text-center">{paymentSwitch(option.tender, option)}</td>
+          <td><div className="flex justify-end gap-3">
+            <button type="button" className="ui-link" disabled={busy} onClick={() => edit(option)}>Edit</button>
+            <button type="button" className="ui-link" disabled={busy} onClick={() => remove(option)}>Remove</button>
+          </div></td>
+        </tr>)}
+      </tbody>
+    </table>
+  </section>;
 }
