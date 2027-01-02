@@ -40,7 +40,7 @@ const Row = ({ label, children }) => (
   </div>
 );
 
-export function MyDetails({ guard, refreshKey }) {
+export function MyDetails({ guard, refreshKey, people = true }) {
   const [d, setD] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [failed, setFailed] = useState('');
@@ -49,14 +49,14 @@ export function MyDetails({ guard, refreshKey }) {
       .then((r) => { setD(r); setFailed(''); })
       .catch((e) => setFailed(errText(e, 'load your details')));
     /* Where a resignation stands, shown under My job; a failure here only hides that line. */
-    guard(getLeaving()).then(setLeaving).catch(() => setLeaving(null));
-  }, [guard]);
+    if (people) guard(getLeaving()).then(setLeaving).catch(() => setLeaving(null));
+  }, [guard, people]);
   useEffect(() => { load(); }, [load, refreshKey]);
   if (failed) return <LoadFailed message={failed} onRetry={load} />;
   if (!d) return null;
   return (
     <>
-      <MyJob terms={d.terms} leaving={leaving} />
+      <MyJob terms={d.terms} leaving={people ? leaving : null} />
       <PersonalDetails d={d} guard={guard} reload={load} />
       <MyRequests requests={d.requests} guard={guard} reload={load} />
     </>

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { attendanceApp } from '../apps/attendance/manifest.jsx';
+import { can } from '../packages/ui/src/permissions/can';
 import { peopleApp } from '../apps/people/manifest.jsx';
 import { holdsPermission, writeGuardPermission } from '../packages/shell/Shell.jsx';
 import { PERMISSION_CATALOG, expandPreset } from '../server/src/constants/permissionCatalog.ts';
@@ -31,6 +33,22 @@ const PERSONS = {
 };
 
 describe('People menu by person', () => {
+  it.each([
+    ['EMPLOYEE_SELF_SERVICE', false, false],
+    ['TEAM_MANAGER', false, false],
+    ['EXTERNAL_AUDITOR', false, false],
+    ['COMPLIANCE_OFFICER', true, false],
+    ['HR_MANAGER', true, true],
+    ['ATTENDANCE_MANAGER', true, true],
+  ])('keeps the employee portal administration permissions consistent for %s', (preset, view, edit) => {
+    const permissions = keysOf(preset);
+    for (const [app, key] of [[peopleApp, 'selfService'], [attendanceApp, 'portalAccess']]) {
+      const screen = app.nav.find(item => item.key === key);
+      expect(holdsPermission(screen.permission, permissions, new Set())).toBe(view);
+    }
+    expect(can({ permissions }, 'ATTENDANCE::Employee Portal::EDIT')).toBe(edit);
+  });
+
   it('shows Salary revisions to HR without Payroll only when the owner lets HR read them (Company choices)', () => {
     expect(PERSONS.hrManager.has('compensation')).toBe(false);
     expect(PERSONS.hrReadsPay.has('compensation')).toBe(true);

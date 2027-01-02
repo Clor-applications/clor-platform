@@ -25,7 +25,7 @@ import { PAYROLL_MODULE, PAYROLL_RESOURCE } from '../services/payroll/guards.js'
 import { PermissionAction } from '../constants/enums.js';
 import { isDevOrTest } from '../utils/devMode.js';
 import { EVENT_RESPONSES, EVENT_RESPONSE_KIND, announcementReaches, departmentNames } from '../services/people/workspace.js';
-import { isFeatureEnabled } from '../services/features.js';
+import { getFeatures, isFeatureEnabled } from '../services/features.js';
 import { portalLimiter } from '../middleware/rateLimit.js';
 import { isOvernight, isWeeklyOff, istDate, istTime, nightShiftLabel } from '../services/attendance/compute.js';
 import { nightShiftsOn } from '../services/attendance/nightShift.js';
@@ -40,7 +40,7 @@ import { ATTENDANCE_SOURCE, OVERTIME_SOURCE, closeOnEngine, engineChains } from 
 import { createRequest } from './attendance.js';
 import { REASON_CODES } from '../services/attendance/corrections.js';
 import { KINDS, KIND_WORDS, askRequest, cancelRequest, chainOf, decideRequest, editRequest, rulesFor, shiftChoices, usage as requestUsage } from '../services/attendance/requests.js';
-import { managerStepBy, teamDecidedBy } from '../services/attendance/standIns.js';
+import { managerStepBy, standingInFor, teamDecidedBy } from '../services/attendance/standIns.js';
 import { daysOfMonth, instants, sendError, today, withNames } from '../services/attendance/days.js';
 import { actorNames, answerLeaveQuestion, cancelOwnLeave, createLeave, decideLeaveCancellation, openQuestionOf, reminderState, remindLeave, dayWords, decideRuleLeave, eligibleFor, decideLeave, editLeave, leaveAudit, leaveChainFor, leaveNoticeBody, managerStep, masked, pickRestrictedHoliday, previewOut, restrictedHolidaysFor, shortenLeave, withTypes } from './leave.js';
 import { balancesFor, leavePeriodOf, leaveYearOf } from '../services/attendance/leaveBalances.js';
@@ -349,6 +349,40 @@ const holidayName = (rows: Array<{ date: string; name: string; areaId: string | 
   rows.find((h) => h.date === date && (!h.areaId || h.areaId === areaId))?.name || null;
 
 
+type PortalReviewer = { id: string; accountId: string; orgId: string; userId?: string | null };
+
+async function assignedEngineLeave(e: PortalReviewer, me: string[]) {
+  /* Leave on the approval engine (2c) waits on whoever its step names now, team or not: my team's is mine only when its step names me. */
+  const engineMine = await engineLeaveNaming(e.orgId, me);
+  const named = engineMine.size ? await peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, status: 'PENDING', id: { in: [...engineMine] } }, orderBy: { createdAt: 'asc' } }) : [];
+  /* Only what I may still decide (worked out live): a stand-in whose dates ended, or a manager passed up while away, no longer sees it. */
+  const engineLeaves = [];
+  for (const r of named) if ((await decidesNow(e.accountId, e.orgId, r, portalOf(e.id))) || (e.userId && (await decidesNow(e.accountId, e.orgId, r, e.userId)))) engineLeaves.push(r);
+  return { engineMine, engineLeaves };
+}
+
+// Match the queue even for a reviewer without direct reports. Only test for
+// existence here. The queue and each decision still recheck the actual scope.
+async function hasPortalApprovals(e: PortalReviewer) {
+  const me = [e.userId, portalOf(e.id)].filter(Boolean) as string[];
+  const managers = [e.id, ...await standingInFor(e.orgId, e.id)];
+  const [team, assigned] = await Promise.all([
+    peoplePrisma.employee.findFirst({
+      where: { orgId: e.orgId, reportingManagerId: { in: managers }, id: { not: e.id }, status: { not: 'LEFT' } },
+      select: { id: true },
+    }),
+    peoplePrisma.leaveRequest.findFirst({
+      where: { orgId: e.orgId, OR: [
+        { status: 'PENDING', ruleId: { not: null }, stepUserIds: { hasSome: me } },
+        { status: 'APPROVED', cancelAskedAt: { not: null }, employeeId: { not: e.id }, reviewedByUserId: { in: me } },
+      ] },
+      select: { id: true },
+    }),
+  ]);
+  if (team || assigned) return true;
+  return (await assignedEngineLeave(e, me)).engineLeaves.length > 0;
+}
+
 /** Today at a glance: shift, the day so far, and whether the phone may punch. */
 portalRouter.get('/me', async (req, res) => {
   const e = req.portal!.employee;
@@ -360,7 +394,10 @@ portalRouter.get('/me', async (req, res) => {
     peoplePrisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId: e.id, date: t } } }),
   ]);
   const shift = resolveShift(schedule, e.id, t);
-  const [status, notice] = await Promise.all([phoneStatus(e), privacyNoticeFor(e.orgId)]);
+  const [status, notice, approver, features, people] = await Promise.all([
+    phoneStatus(e), privacyNoticeFor(e.orgId), hasPortalApprovals(e),
+    getFeatures(e.accountId, e.orgId), isAppEntitled(e.accountId, 'people'),
+  ]);
   res.json({
     employee: { name: e.name, code: e.code, department: e.department, designation: e.designation, photoUrl: e.photoUrl },
     company: { name: org?.name || '', code: org?.code || '' },
@@ -375,12 +412,12 @@ portalRouter.get('/me', async (req, res) => {
     record: record ? (await withNames(e.orgId, [record]))[0] : null,
     punches: status.punches,
     phone: status.phone,
-    /* Anyone reporting to this person makes them an approver: the portal shows the Approvals tab. */
-    approver: (await peoplePrisma.employee.count({ where: { orgId: e.orgId, reportingManagerId: e.id, status: { not: 'LEFT' } } })) > 0,
+    approver,
+    payroll: Boolean(features.payroll),
     /* A new or changed privacy notice is shown until they have read it. */
     privacy: { version: notice.version, read: e.privacyNoticeVersion === notice.version },
     /* Money, growth, jobs and engagement are People's: hidden when the company has Attendance alone. */
-    people: await isAppEntitled(req.portal!.accountId, 'people'),
+    people: people && Boolean(features.people),
     /* The language chosen on Me, so a new phone opens in it too. */
     language: e.portalLanguage || 'en',
   });
@@ -412,7 +449,7 @@ portalRouter.get('/home', async (req, res) => {
   const weekStart = plusDays(t, -6);
   const from = monthStart < weekStart ? monthStart : weekStart;
   const year = await leaveYearOf(e.orgId, t);
-  const [org, area, branch, schedule, holidays, records, record, status, notice, leave, myLeave, myCorrections, team] = await Promise.all([
+  const [org, area, branch, schedule, holidays, records, record, status, notice, leave, myLeave, myCorrections, team, canApprove] = await Promise.all([
     platformPrisma.org.findUnique({ where: { id: e.orgId }, select: { name: true, code: true } }),
     e.areaId ? peoplePrisma.area.findFirst({ where: { id: e.areaId, orgId: e.orgId }, select: { name: true } }) : null,
     e.branchId ? platformPrisma.branch.findFirst({ where: { id: e.branchId, orgId: e.orgId }, select: { branchName: true } }) : null,
@@ -426,6 +463,7 @@ portalRouter.get('/home', async (req, res) => {
     peoplePrisma.leaveRequest.count({ where: { orgId: e.orgId, employeeId: e.id, status: 'PENDING' } }),
     peoplePrisma.attendanceRequest.count({ where: { orgId: e.orgId, employeeId: e.id, status: 'PENDING' } }),
     peoplePrisma.employee.findMany({ where: { orgId: e.orgId, reportingManagerId: e.id, status: { not: 'LEFT' } }, select: { id: true, name: true } }),
+    hasPortalApprovals(e),
   ]);
   const mine = holidays.forArea(e.areaId, e.branchId);
   const byDate = new Map(records.map((r) => [r.date, r]));
@@ -449,14 +487,17 @@ portalRouter.get('/home', async (req, res) => {
     .map((ty) => ({ id: ty.id, name: ty.name, ...(leave.balances.get(e.id)?.get(ty.id) || {}) }))
     .map((b: any) => ({ id: b.id, name: b.name, available: b.available ?? null, used: b.used || 0, pending: b.pending || 0 }));
   const ids = team.map((m) => m.id);
-  const [waitingLeave, waitingCorrections, awayToday, waitingPunches] = ids.length
-    ? await Promise.all([
-        peoplePrisma.leaveRequest.count({ where: { orgId: e.orgId, employeeId: { in: ids }, status: 'PENDING', managerApprovedAt: null } }),
-        peoplePrisma.attendanceRequest.count({ where: { orgId: e.orgId, employeeId: { in: ids }, status: 'PENDING', managerApprovedAt: null } }),
-        peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, employeeId: { in: ids }, status: 'APPROVED', fromDate: { lte: t }, toDate: { gte: t } }, select: { employeeId: true } }),
-        peoplePrisma.devicePunch.count({ where: { orgId: e.orgId, employeeId: { in: ids }, outsideSite: true, reviewStatus: 'PENDING' } }),
-      ])
-    : [0, 0, [], 0];
+  // The Android home shortcut and count must agree with the actual queue.
+  // Keep absence names limited to direct reports, even during delegated cover.
+  const [queue, awayToday] = await Promise.all([
+    canApprove ? portalApprovalQueue(e) : null,
+    ids.length ? peoplePrisma.leaveRequest.findMany({
+      where: { orgId: e.orgId, employeeId: { in: ids }, status: 'APPROVED', fromDate: { lte: t }, toDate: { gte: t } },
+      select: { employeeId: true },
+    }) : [],
+  ]);
+  const waiting = queue ? queue.leaves.length + queue.cancellations.length + queue.corrections.length
+    + queue.requests.length + queue.punches.length + queue.overtime.length : 0;
   const names = new Map(team.map((m) => [m.id, m.name]));
   const shift = resolveShift(schedule, e.id, t);
   res.json({
@@ -493,7 +534,7 @@ portalRouter.get('/home', async (req, res) => {
       .filter((h, i, arr) => arr.findIndex((x) => x.date === h.date) === i)
       .slice(0, 4)
       .map((h) => ({ date: h.date, name: h.name })),
-    approvals: { approver: ids.length > 0, team: ids.length, waiting: (waitingLeave as number) + (waitingCorrections as number) + (waitingPunches as number), awayToday: (awayToday as Array<{ employeeId: string }>).map((a) => names.get(a.employeeId) || '').filter(Boolean) },
+    approvals: { approver: Boolean(queue?.approver), team: ids.length, waiting, awayToday: awayToday.map((a) => names.get(a.employeeId) || '').filter(Boolean) },
     privacy: { version: notice.version, read: e.privacyNoticeVersion === notice.version },
   });
 });
@@ -1063,7 +1104,10 @@ async function reportees(e: { orgId: string; id: string }) {
 }
 
 portalRouter.get('/approvals', async (req, res) => {
-  const e = req.portal!.employee;
+  res.json(await portalApprovalQueue(req.portal!.employee));
+});
+
+async function portalApprovalQueue(e: PortalReviewer) {
   const team = await reportees(e);
   const ids = team.map((t) => t.id);
   const names = new Map(team.map((t) => [t.id, t]));
@@ -1076,12 +1120,7 @@ portalRouter.get('/approvals', async (req, res) => {
   /* Leave under the company's leave rule waits on whoever its step names, team or not; my team's is mine only when its step names me. */
   const me = [e.userId, portalOf(e.id)].filter(Boolean) as string[];
   const ruleLeaves = await peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, status: 'PENDING', ruleId: { not: null }, stepUserIds: { hasSome: me } }, orderBy: { createdAt: 'asc' } });
-  /* Leave on the approval engine (2c) waits on whoever its step names now, team or not: my team's is mine only when its step names me. */
-  const engineMine = await engineLeaveNaming(e.orgId, me);
-  const named = engineMine.size ? await peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, status: 'PENDING', id: { in: [...engineMine] } }, orderBy: { createdAt: 'asc' } }) : [];
-  /* Only what I may still decide (worked out live): a stand-in whose dates ended, or a manager passed up while away, no longer sees it. */
-  const engineLeaves = [];
-  for (const r of named) if ((await decidesNow(e.accountId, e.orgId, r, portalOf(e.id))) || (e.userId && (await decidesNow(e.accountId, e.orgId, r, e.userId)))) engineLeaves.push(r);
+  const { engineMine, engineLeaves } = await assignedEngineLeave(e, me);
   /* Approved leave someone asks to cancel (round 47): my team's (or the team I stand in for), or leave I approved. One row per leave. */
   const askedRows = await peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, status: 'APPROVED', cancelAskedAt: { not: null }, employeeId: { not: e.id }, OR: [...(leaveIds.length ? [{ employeeId: { in: leaveIds } }] : []), { reviewedByUserId: { in: me } }] }, orderBy: { fromDate: 'asc' }, take: 200 });
   const askedGroups = new Set<string>();
@@ -1117,8 +1156,8 @@ portalRouter.get('/approvals', async (req, res) => {
     const eng = onEngineOvertime.get(r.id);
     return eng ? eng.chain !== 'HR' && !(eng.chain === 'MANAGER_THEN_HR' && eng.step > 1) : overtimeChainNow !== 'HR';
   };
-  res.json({
-    approver: ids.length > 0 || decidedIds.length > 0 || leaveIds.length > 0 || ruleLeaves.length > 0 || cancelAsks.length > 0,
+  return {
+    approver: ids.length > 0 || decidedIds.length > 0 || leaveIds.length > 0 || ruleLeaves.length > 0 || engineLeaves.length > 0 || cancelAsks.length > 0,
     team: team.length,
     chain: { leave: leaveChain, correction: correctionChain === 'HR_ONLY' ? 'HR' : correctionChain, overtime: overtimeChainNow },
     /* A manager plans cover from dates, not diagnoses: private leave reads "Private leave" with no reason. */
@@ -1135,8 +1174,8 @@ portalRouter.get('/approvals', async (req, res) => {
     punches: fieldPunches.map((p) => ({ id: p.id, type: 'punch', ...who(p.employeeId || ''), date: p.localTime.slice(0, 10), checkIn: p.localTime.slice(11, 16), kind: p.kind, reason: p.address || 'Outside the work sites', latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracyM != null ? Math.round(p.accuracyM) : null, photo: Boolean(p.photoId), askedAt: p.createdAt })),
     /* Overtime and comp-off, when the manager has a say in them. */
     overtime: overtimeAsks.filter(overtimeMine).map((r) => ({ id: r.id, type: 'overtime', ...who(r.employeeId), kind: r.kind, date: r.date, minutes: r.minutes, days: r.days, reason: r.reason, askedAt: r.createdAt })),
-  });
-});
+  };
+}
 
 /**
  * Approve or reject one request. The right to decide is checked here, on this

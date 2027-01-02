@@ -175,6 +175,38 @@ describe('the employee portal', () => {
     expect((await me(token).get('/approvals').expect(200)).body.corrections).toEqual([]);
   });
 
+  it('shows Approvals to an active stand-in and removes it when cover ends', async () => {
+    const person = async (code: string, reportingManagerId?: string) =>
+      (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c))
+        .send({ name: 'Test ' + code, code, dateOfJoining: '2026-01-01', reportingManagerId }).expect(201)).body.employee;
+    const manager = await person('COVER1');
+    const delegate = await person('COVER2');
+    const reporter = await person('COVER3', manager.id);
+    const issued = await hr(c).post('/portal-access/codes', { employeeIds: [delegate.id] }).expect(200);
+    const activate = await request(app).post('/api/portal/activate').send({
+      company, employeeCode: delegate.code, activationCode: issued.body.codes[0].activationCode, password: 'mine pass 1',
+    }).expect(200);
+    const asDelegate = me(activate.body.token);
+    const check = async (expected: boolean) => {
+      expect((await asDelegate.get('/me').expect(200)).body.approver).toBe(expected);
+      const queue = (await asDelegate.get('/approvals').expect(200)).body;
+      expect(queue.approver).toBe(expected);
+      expect(queue.corrections).toHaveLength(expected ? 1 : 0);
+      expect((await asDelegate.get('/home').expect(200)).body.approvals).toMatchObject({
+        approver: expected, team: 0, waiting: expected ? 1 : 0, awayToday: [],
+      });
+    };
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    await hr(c).post('/requests', { employeeId: reporter.id, date: day, checkIn: '09:00', reason: 'Missing punch' }).expect(201);
+    await check(false);
+    const cover = await hr(c).post('/leave/stand-ins', {
+      managerEmployeeId: manager.id, standInEmployeeId: delegate.id, fromDate: day, toDate: day,
+    }).expect(201);
+    await check(true);
+    await hr(c).del('/leave/stand-ins/' + cover.body.standIn.id).expect(200);
+    await check(false);
+  });
+
   it('shows the person their documents, but only those HR marked visible', async () => {
     const pdf = `data:application/pdf;base64,${Buffer.from('%PDF-1.4 test').toString('base64')}`;
     const up = (body: any) => request(app).post(`/api/orgs/${c.orgId}/people/employees/${emp.id}/documents`).set(at(c)).send(body);
