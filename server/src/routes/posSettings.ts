@@ -97,8 +97,29 @@ posSettingsRouter.post(path + '/customer-lookup', view, async (req, res) => {
   const mobile = raw ?? '';
   if ((!id || raw !== undefined) && !isMobile(mobile))
     return res.status(400).json({ error: 'Enter exactly 10 digits for the mobile number.' });
-  const rows = await prisma.party.findMany({ where: { ...partyFilter(req.tenant!), ...(id ? { id } : {}) }, select: customerSelect });
-  const matches = id ? rows : rows.filter(p => [p.phone, ...p.contacts.map(c => c.mobile)].some(n => phoneKey(n) === mobile));
+  const { accountId, orgId, branchId } = req.tenant!;
+  // Filter before applying the limit so old numbers with spaces, 0 or +91
+  // and alternate contacts remain searchable even in large catalogues.
+  const numbers = [mobile, '0' + mobile, '91' + mobile];
+  const ids = id ? [id] : (await prisma.$queryRaw<{ id: string }[]>`
+    SELECT p.id FROM "Party" p
+    WHERE p."accountId" = ${accountId} AND p."orgId" = ${orgId}
+      AND (p."branchId" IS NULL OR p."branchId" = ${branchId})
+      AND p."isActive" AND p."partyType" IN ('CUSTOMER', 'BOTH')
+      AND ((trim(p.phone) ~ '^[+]?[0-9 ()-]+$'
+            AND regexp_replace(p.phone, '[^0-9]', '', 'g') = ANY(${numbers}::text[]))
+        OR EXISTS (
+          SELECT 1 FROM "PartyContact" c WHERE c."partyId" = p.id
+            AND c."accountId" = p."accountId" AND c."orgId" = p."orgId" AND c."isActive"
+            AND trim(c.mobile) ~ '^[+]?[0-9 ()-]+$'
+            AND regexp_replace(c.mobile, '[^0-9]', '', 'g') = ANY(${numbers}::text[])
+        ))
+    ORDER BY p.name, p.id LIMIT 50
+  `).map(row => row.id);
+  const matches = await prisma.party.findMany({
+    where: { ...partyFilter(req.tenant!), id: { in: ids } }, select: customerSelect,
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 50,
+  });
   const points = await customerBalances(prisma, req.tenant!, matches.map(p => p.id));
   res.json({ customers: matches.map(p => ({ backendPartyId: p.id, name: p.name, code: p.code,
     mobile: mobile || [p.phone, ...p.contacts.map(c => c.mobile)].map(phoneKey).find(isMobile) || '',

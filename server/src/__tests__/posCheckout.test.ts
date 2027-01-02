@@ -619,7 +619,24 @@ describe('location POS settings', () => {
     expect(again.body.details).toEqual(first.body.details);
     expect((await lookup()).body.customers[0]).toMatchObject({ backendPartyId: party.id, rewardBalance: 22 });
     await sell(owner, order).expect(400);
-  }, 30000);
+  });
+
+  it('finds legacy contact numbers beyond the first page without exposing other customers', async () => {
+    const c = await makeOwner('poscontacts');
+    const scope = { accountId: c.accountId, orgId: c.orgId };
+    const data = { ...scope, createdByUserId: c.userId, partyType: 'CUSTOMER' };
+    await prisma.party.createMany({ data: Array.from({ length: 55 }, (_, i) => ({
+      ...data, name: 'Customer ' + i, phone: '1234567890',
+    })) });
+    const match = await prisma.party.create({ data: {
+      ...data, name: 'Zed', contacts: { create: [{ ...scope, name: 'Contact', mobile: '0 98765-43210' }] },
+    } });
+    const lookup = (mobile: string) => request(app).post('/api/orgs/' + c.orgId + '/pos/customer-lookup')
+      .set(at(c)).send({ mobile }).expect(200);
+    expect((await lookup('9876543210')).body.customers).toMatchObject([{ backendPartyId: match.id }]);
+    expect((await lookup('1234567890')).body.customers).toHaveLength(50);
+    expect((await lookup('1234567891')).body.customers).toHaveLength(0);
+  });
 });
 
 it('creates one walk-in customer and links both sides of checkout to the chosen location ledger', async () => {
