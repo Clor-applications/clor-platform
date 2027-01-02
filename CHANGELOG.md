@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-f163fda - 2027-01-02
+
+API revision `aws:f163fda`. Previous release `rel-e132dd2` (roll back there).
+
+- #843 Integrate CLOR privacy, sessions, recovery and firm signup
+- #836 Protect employee and platform sessions and enforce API database limits
+- #835 Audit 2 · Enforce employee privacy, preservation and breach delivery controls
+- #841 Add the owner-reviewed marketing calendar and demo calendar checks to CLOR Ops
+- #842 Release record: rel-e132dd2
+
 ## rel-e132dd2 - 2027-01-02
 
 API revision `aws:e132dd2`. Previous release `rel-5848436` (roll back there).
