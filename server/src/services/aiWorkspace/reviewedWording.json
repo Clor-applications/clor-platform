@@ -11,6 +11,7 @@
   "history": "Do you need opening balances or the full transaction history?",
   "vouchers": "What voucher types and dates do you need for the move?",
   "migrationDate": "When do you plan to switch?",
+  "enquiry": "Which part of the workflow would you like us to check?",
   "reminder": "Do you have any questions about this invoice?",
   "incidents": "Review the oldest unresolved critical alert first.",
   "support": "Check the oldest urgent support ticket.",

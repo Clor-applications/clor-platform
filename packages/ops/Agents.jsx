@@ -19,7 +19,7 @@ const empty = { name: '', description: '', instructions: '', checks: [], thresho
   starter: 'What needs my attention?', schedule: 'manual' };
 const links = { sales: 'demos', finance: 'invoices', support: 'tickets', incidents: 'alerts', reviews: 'payments' };
 const hints = {
-  sales: 'Review the demo stage before preparing a follow-up.', support: 'Start with the oldest urgent ticket.',
+  sales: 'Address the customer’s question first. Offer a demo only when requested.', support: 'Start with the oldest urgent ticket.',
   reviews: 'Check payment evidence before considering a reminder.', finance: 'Check holds and payment status.',
   incidents: 'Review critical alerts first.', trial: 'Check trial deadlines and promised calls.',
   renewal: 'Review the renewal date and billing exceptions.', onboarding: 'Check setup and first sign-in progress.',
@@ -85,7 +85,8 @@ function Report({ agent, rows, go, view }) {
           ? go(links[check], check === 'reviews' ? { status: 'REVIEW' } : {})
           : go('aiWorkspace', { section: 'Delegate work' })}>{links[check] ? 'Open queue' : 'Delegate work'}</button>}
       </li>)}</ul>
-    <div className="ws-item-sub whitespace-pre-wrap break-words">{agent.instructions}</div>
+    <div className="ws-item-sub whitespace-pre-wrap break-words">{agent.id === 'sales' && agent.instructions === 'Review new enquiries first. Check the demo stage before preparing a follow-up for approval.'
+      ? hints.sales : agent.instructions}</div>
   </div>;
 }
 

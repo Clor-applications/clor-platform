@@ -15,6 +15,7 @@ const fallback = ['general', '', 'Could you share the steps that led to this iss
 
 function terms(text: string) {
   const normalized = text.toLowerCase()
+    .replace(/\bcheck[ -](in|out)\b/g, 'check$1')
     .replace(/\b(sign|log)[ -]in\b/g, 'login')
     .replace(/\b(pay|salary)[ -]slip(s?)\b/g, '$1slip$2')
     .replace(/\be[ -]invoice\b/g, 'einvoice')
@@ -45,5 +46,8 @@ export function matchSupportReply(message: string) {
   const doubleCharge = (input.has('charged') || input.has('payment')) && (input.has('twice') || input.has('double') || input.has('duplicate'))
   const [key, , text] = doubleCharge ? replies.find(([key]) => key === 'payment')!
     : best.score >= 0.3 && best.score - next.score > 0.1 ? replies[best.i] : fallback
+  if (key === 'attendance' && /\b(?:forgot(?:ten)? (?:to )?(?:punch|clock|check)|missed (?:a |my |the )?punch|(?:correct|fix|regulari[sz]e) (?:a |my |the )?(?:missing |missed )?punch)\b/i.test(message.slice(0, 8000))) {
+    return { key: 'missedPunch', text: 'In the employee portal, open My days → Ask → Missed punch. Choose the day, enter the actual In time and Out time if applicable, explain why and select Send for review. If unavailable, ask HR. Please omit employee identifiers here.' }
+  }
   return { key, text }
 }

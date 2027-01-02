@@ -119,12 +119,14 @@ it('shows owner decisions first and skips held or changed records when choosing 
   ];
   const team = { lastRun: now, urgent, work, reviewed: 2 };
   const changed = { ...lead, createdAt: '2026-12-20T03:00:00.000Z', id: 'changed', company: 'Updated enquiry' };
-  opsAssistants.mockResolvedValueOnce({ ...data, sales: [changed, lead], team })
+  opsAssistants.mockResolvedValueOnce({ ...data, sales: [changed, { ...lead, nextStep: 'Check the Tally migration' }], team })
     .mockResolvedValue({ ...data, sales: [], team: { ...team, reviewed: 3 } });
   opsReviewDraft.mockResolvedValue({ decision: 'DISCARD' });
   show('SUPER_ADMIN');
   expect(await screen.findByText('Today’s work')).toBeVisible();
   expect(screen.getByText('Next draft · Pilot company')).toBeVisible();
+  expect(screen.getByText('Check the Tally migration')).toBeVisible();
+  expect(screen.queryByText(/Arrange a demo/)).toBeNull();
   click('Check alerts');
   expect(go).toHaveBeenCalledWith('alerts', {});
   click('Review ticket');

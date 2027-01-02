@@ -15,11 +15,6 @@ const desks = {
   salesReview: ['Unscheduled leads', 'Unscheduled leads'],
   supportReview: ['Overdue tickets', 'Overdue tickets'],
 };
-const leadSteps = {
-  NEW: 'Ask what time suits them for a demo.',
-  CONTACTED: 'Check whether they still need a walkthrough.',
-  DEMO_DONE: 'Ask what questions remain after the demo.',
-};
 
 function nextTime(row, sales) {
   const minutes = sales ? 1440 : row.priority === 'URGENT' ? 30 : row.priority === 'HIGH' ? 120 : 240;
@@ -111,7 +106,7 @@ function Queue({ data, reload, go, me, page, setPage, preview, disabled, panel }
             <span className="ws-item-sub">{[row.products, row.delegated ? 'Assigned to staff' : row.mine ? 'Mine' : 'Unassigned', timing + ' IST'].filter(Boolean).join(' · ')}</span>
           </div>
           <p>{salesReview ? (row.status === 'DEMO_DONE' ? 'Demo completed' : 'Contacted') :
-            sales ? leadSteps[row.status] : ticketActions[row.task] || (supportReview ? 'Reply overdue' : 'Review the latest customer message.')}</p>
+            sales ? row.nextStep || 'Review the enquiry before replying.' : ticketActions[row.task] || (supportReview ? 'Reply overdue' : 'Review the latest customer message.')}</p>
           <div className="flex flex-wrap items-center gap-2">
             {sales && !salesReview && (row.held ? <span className="ws-item-sub">Check contact preferences</span> : row.reviewed ? <span className="ws-item-sub">Draft reviewed today · Check follow-up</span> :
               <button type="button" className={quiet} disabled={blocked} onClick={() => preview('sales', { ...row, company: row.title })}>Preview sales draft</button>)}
