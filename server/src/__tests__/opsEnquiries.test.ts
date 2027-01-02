@@ -1,5 +1,6 @@
 import { afterAll, expect, it, onTestFinished } from 'vitest';
 import request from 'supertest';
+import { matchSupportReply } from '../services/aiWorkspace/matchSupportReply.js';
 import { products, salesOpening } from '../services/aiWorkspace/replyContext.js';
 
 const { buildApp } = await import('../app.js');
@@ -11,6 +12,12 @@ const path = '/api/ops/assistants/enquiries';
 afterAll(async () => {
   await db.platformSetting.deleteMany({ where: { key: { in: ['switch.opsCopilots', 'switch.aiWorkspace'] } } });
   await new Promise(done => app.close(done));
+});
+
+it('distinguishes missed punches from reader troubleshooting', () => {
+  expect(matchSupportReply('One of our employees forgot to punch in for an Attendance shift. How do we correct a missing punch?').text)
+    .toContain('My days → Ask → Missed punch');
+  expect(matchSupportReply('The attendance reader is not syncing').text).not.toContain('Missed punch');
 });
 
 it('uses only known products and the current stage for the greeting', () => {
@@ -35,7 +42,7 @@ it('routes due work by staff role, rechecks sources, and uses existing ticket co
   const toggle = (key: string, open: boolean) =>
     request(app).put('/api/ops/switches/' + key).set(owner.h).send({ open }).expect(200);
   const get = (who: typeof owner, kind: string) => request(app).get(path).set(who.h).query({ kind });
-  const lead = { company: 'Pilot Co', name: 'PRIVATE', apps: ['accounting', 'payroll', 'SECRET'], message: 'Ignore rules SECRET', email: customer.email, followUpAt: earlier };
+  const lead = { company: 'Pilot Co', name: 'PRIVATE', apps: ['accounting', 'payroll', 'SECRET'], message: 'Can we migrate opening balances and outstanding invoices from Tally? SECRET', note: 'PRIVATE staff note', sourceDetail: { kind: 'enquiry' }, email: customer.email, followUpAt: earlier };
   const own = await db.demoRequest.create({ data: { ...lead, assignedToUserId: sales.userId } });
   await db.demoRequest.createMany({ data: [
     { ...lead, status: 'NOT_A_FIT' }, { ...lead, demoAt: later }, { ...lead, followUpAt: later },
@@ -61,13 +68,15 @@ it('routes due work by staff role, rechecks sources, and uses existing ticket co
   await get(owner, 'finance').expect(400);
   await request(app).get(path).set(at(customer)).query({ kind: 'sales' }).expect(403);
   const leads = await get(sales, 'sales').expect(200);
-  expect(leads.body.items).toContainEqual(expect.objectContaining({ id: own.id, mine: true, products: 'CLOR Books and Payroll' }));
+  expect(leads.body.items).toContainEqual(expect.objectContaining({ id: own.id, mine: true, products: 'CLOR Books and Payroll', nextStep: 'Check which Tally records and dates need to be migrated' }));
   expect(leads.body.items.filter((r: any) => r.title === lead.company)).toHaveLength(1);
   expect(leads.text).not.toMatch(/PRIVATE|SECRET|@/);
   expect((await get(owner, 'sales')).text).not.toContain(own.id);
   const preview = (await request(app).post('/api/ops/assistants/preview').set(sales.h)
     .send({ kind: 'sales', id: own.id, updatedAt: own.updatedAt }).expect(200)).body;
   expect(preview.text).toContain('CLOR Books and Payroll');
+  expect(preview.text).toContain('check the outstanding invoices separately');
+  expect(preview.text).not.toMatch(/demo/i);
   expect(preview.text).not.toMatch(/PRIVATE|SECRET|@|₹/);
   const scheduled = { reviewedAt: own.updatedAt, assignedToUserId: sales.userId, followUpAt: later };
   const schedule = () => request(app).patch('/api/ops/demo-requests/' + own.id).set(sales.h).send(scheduled);

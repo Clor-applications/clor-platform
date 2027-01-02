@@ -13,7 +13,7 @@ import { registerJob } from '../jobRegistry.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 import { DraftError, todayIST } from './support.js';
 import { overdue, salesDue } from './brief.js';
-import { salesContext } from './replyContext.js';
+import { salesContext, salesGuidance } from './replyContext.js';
 import { currentWording, questionTasks, suggest } from './localModel.js';
 
 type Input = { id: string; kind: 'sales' | 'finance'; updatedAt: string };
@@ -24,7 +24,7 @@ export const changed = () => new DraftError(409, 'The record or settings changed
 export async function source(input: Input, now: Date) {
   const where = { id: input.id, updatedAt: new Date(input.updatedAt) };
   if (input.kind === 'sales') {
-    const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true, apps: true, users: true, message: true, note: true } });
+    const lead = await db.demoRequest.findFirst({ where: { ...where, ...salesDue(now) }, select: { status: true, apps: true, users: true, message: true, note: true, sourceDetail: true } });
     if (!lead) throw changed();
     const context = salesContext(lead);
     if (!context) throw new DraftError(409, 'Check the contact preference before following up.');
@@ -104,7 +104,8 @@ export async function candidates(now: Date, role: string) {
     owner || role === 'SALES' ? db.demoRequest.findMany({
       where: { ...salesDue(now), NOT: omit('sales') },
       orderBy: [{ followUpAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], take: 8,
-      select: { id: true, company: true, status: true, updatedAt: true, createdAt: true, followUpAt: true },
+      select: { id: true, company: true, status: true, updatedAt: true, createdAt: true, followUpAt: true,
+        apps: true, users: true, message: true, note: true, sourceDetail: true },
     }) : null,
     owner || role === 'BILLING' ? db.billingInvoice.findMany({
       where: { ...overdue(now), remindersOff: false, NOT: omit('finance'),
@@ -113,7 +114,10 @@ export async function candidates(now: Date, role: string) {
       select: { id: true, number: true, total: true, dueDate: true, updatedAt: true },
     }) : null,
   ]);
-  return { sales, finance, reviewed: reviewed.length };
+  return { sales: sales?.map(row => ({
+    id: row.id, company: row.company, status: row.status, updatedAt: row.updatedAt,
+    createdAt: row.createdAt, followUpAt: row.followUpAt, ...salesGuidance(row),
+  })) ?? null, finance, reviewed: reviewed.length };
 }
 
 async function exceptions(now: Date) {

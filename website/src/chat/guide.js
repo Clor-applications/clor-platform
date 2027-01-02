@@ -2,7 +2,22 @@ import { articles, findArticle, guides } from '../../../packages/platform/clorKn
 import { askSite, directReply, handoff, withSource } from './replies.js';
 
 const products = ['books', 'payroll', 'attendance', 'people'];
-const productIn = text => text.toLowerCase().replace(/\d+\s*people\b/g, '').match(/\b(books|payroll|attendance|people)\b/)?.[1];
+// Parse short English headcounts only in a seat context. A count of people
+// must not select CLOR People or turn an unrelated number into a quote.
+const small = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const tens = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const count = '(?:[1-9]\\d{0,4}|(?:' + tens.join('|') + ')(?:[ -](?:' + small.slice(1, 10).join('|') + '))?|' + small.slice(1).join('|') + ')';
+const withUnit = new RegExp('\\b(' + count + ')\\s*(?:users?|employees?|staff|people|seats?|logins?)\\b', 'i');
+const bareCount = new RegExp('^(' + count + ')[.!]?$', 'i');
+const productIn = text => text.replace(withUnit, '').toLowerCase().match(/\b(books|payroll|attendance|people)\b/)?.[1];
+
+function teamSize(text, standalone = false) {
+  const value = (text.match(withUnit) || (standalone && text.trim().match(bareCount)))?.[1]?.toLowerCase();
+  if (!value || /^\d+$/.test(value)) return value;
+  const [first, last] = value.split(/[ -]/);
+  if (small.includes(first)) return String(small.indexOf(first));
+  return String((tens.indexOf(first) + 2) * 10 + (last ? small.indexOf(last) : 0));
+}
 const sourceProduct = article => article?.path.match(/^\/products\/(\w+)$/)?.[1];
 const articleFor = title => articles.find(item => item.title === title);
 
@@ -25,8 +40,6 @@ function choiceFor(question, choices) {
   ];
   return synonyms.find(([pattern, name]) => choices.includes(name) && pattern.test(words))?.[1];
 }
-
-const teamSize = text => text.match(/\b(\d{1,5})\s*(?:users?|employees?|staff|people|seats?)\b/i)?.[1];
 
 function quote(product, size) {
   if (!products.includes(product)) return null;
@@ -52,8 +65,8 @@ export async function guidedReply(messages, page) {
   const choices = Array.isArray(prior?.choices) ? prior.choices : [];
   if (prior?.step === 'size') {
     const size = choices.find(c => c.toLowerCase() === question.toLowerCase()) ||
-      teamSize(question) || question.match(/^\d{1,5}$/)?.[0];
-    if (size && !productIn(question)) {
+      teamSize(question, true);
+    if (size && (!productIn(question) || productIn(question) === prior.product)) {
       const response = quote(prior.product, size);
       if (response) return response;
     }
@@ -70,7 +83,12 @@ export async function guidedReply(messages, page) {
     (['Past transactions', 'Accountant access', 'Invoice payments'].includes(topic) && 'books') ||
     (choice && products.includes(prior?.product) ? prior.product : undefined);
   if (topic === 'Plans and pricing' || (choice && prior.topic === 'Plans and pricing')) {
-    const next = quote(product || prior?.product, teamSize(question));
+    // Use only the preceding visitor turn, never a number from CLOR’s reply.
+    const lastUser = messages.at(-3);
+    const sameQuote = (prior?.topic === 'Plans and pricing' && !prior.product) ||
+      (prior?.product && (!product || product === prior.product));
+    const known = sameQuote && lastUser?.role === 'user' && !lastUser.local ? teamSize(lastUser.content) : undefined;
+    const next = quote(product || prior?.product, teamSize(question) || known);
     if (next) return { ...next, content: (topic === 'Plans and pricing' ? answer.content + '\n\n' : '') + next.content };
   }
   if ((topic === 'Try CLOR' && product) || (choice && prior.topic === 'Try CLOR')) {
@@ -78,6 +96,9 @@ export async function guidedReply(messages, page) {
   }
   if (prior?.topic === 'Missing punches' && choice === 'Biometric readers') {
     return { product: 'attendance', content: 'Check when the reader last connected under Attendance → Readers → Reader health. If punches are still missing, email support@clor.in with the reader model and approximate time. Leave employee names and biometric data out. See /resources/readers.' };
+  }
+  if (topic === 'Masters and balances' && /\b(?:outstanding|unpaid|open) invoices?\b/i.test(question)) {
+    return { content: answer.content, action: 'enquiry', product, brief: question };
   }
   if (topic === 'Past transactions' || answer.content === handoff) {
     return { content: answer.content, action: 'enquiry', product, brief: choice ? 'Can I migrate earlier Tally transactions to CLOR Books?' : question };

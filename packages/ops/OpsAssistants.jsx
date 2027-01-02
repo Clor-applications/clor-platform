@@ -82,8 +82,9 @@ function Queue({ kind, rows, disabled, preview, go }) {
           <div className="ws-item-sub">{sales
             ? (row.followUpAt ? 'Follow up ' + clock(row.followUpAt) : 'Received ' + clock(row.createdAt))
             : inr(row.total) + ' · Due ' + clock(row.dueDate)}</div>
+          {sales && row.nextStep && <p className="ws-item-sub">{row.nextStep}</p>}
         </div>
-        <button type="button" className={quiet} disabled={disabled} onClick={() => preview(kind, row)}>
+        <button type="button" className={quiet} disabled={disabled || row.held} onClick={() => preview(kind, row)}>
           {sales ? 'Draft follow-up' : 'Draft reminder'}
         </button>
       </div>)}
@@ -111,7 +112,7 @@ function TeamInbox({ data, go, disabled, preview, onEnquiries }) {
     const sales = kind === 'sales';
     return { row, kind, prepared, title: sales ? row.company || 'Sales enquiry' : row.number,
       when: sales ? row.followUpAt || row.createdAt : row.dueDate,
-      purpose: sales ? (row.status === 'DEMO_DONE' ? 'Ask for demo feedback' : 'Arrange a demo') : 'Confirm payment of ' + inr(row.total) };
+      purpose: sales ? (row.nextStep || 'Review the enquiry before replying') : 'Confirm payment of ' + inr(row.total) };
   }));
   // Keep Finance in its chronological slots. Only Sales can be reordered.
   const chronological = [...candidates].sort((a, b) => Date.parse(a.when) - Date.parse(b.when));
@@ -119,9 +120,9 @@ function TeamInbox({ data, go, disabled, preview, onEnquiries }) {
   const drafts = team.salesRanked
     ? chronological.map(item => item.kind === 'sales' ? candidates[salesIndex++] : item)
     : chronological;
-  const ready = drafts.filter(d => d.prepared && !d.prepared.held);
-  const held = drafts.filter(d => d.prepared?.held);
-  const next = ready[0] || drafts.find(d => !d.prepared);
+  const ready = drafts.filter(d => d.prepared && !d.prepared.held && !d.row.held);
+  const held = drafts.filter(d => d.row.held || d.prepared?.held);
+  const next = ready[0] || drafts.find(d => !d.prepared && !d.row.held);
   const more = brief.current.incidents + brief.current.support + brief.current.reviews > urgent.length;
   return <>
     <div className="ai-inbox">
@@ -168,8 +169,8 @@ function TeamInbox({ data, go, disabled, preview, onEnquiries }) {
             <p className="ws-item-sub">{kind === 'sales' ? 'Sales' : 'Finance'} · {purpose} · {clock(when)}</p>
             {prepared?.held && <p className="ws-item-sub">On hold at the last check. Review the record and contact preferences first.</p>}
           </div>
-          <button type="button" className={quiet} disabled={disabled} onClick={() => preview(kind, row)}>
-            {prepared?.held ? 'Recheck eligibility' : prepared ? 'Review draft' : 'Prepare draft'}
+          <button type="button" className={quiet} disabled={disabled || row.held} onClick={() => preview(kind, row)}>
+            {row.held ? 'On hold' : prepared?.held ? 'Recheck eligibility' : prepared ? 'Review draft' : 'Prepare draft'}
           </button>
         </li>)}</ul> : <p className="ws-item-sub">No follow-ups waiting.</p>}
       </Panel>

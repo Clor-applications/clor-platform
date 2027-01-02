@@ -28,7 +28,7 @@ export function customerHistory(operator: string, input: z.infer<typeof historyI
     if (input.kind === 'sales') {
       const lead = await tx.demoRequest.findFirst({
         where: { ...version, ...salesDue(now), AND: [{ OR: [{ assignedToUserId: null }, { assignedToUserId: operator }] }] },
-        select: { createdAt: true, status: true, apps: true, message: true, note: true, users: true },
+        select: { createdAt: true, status: true, apps: true, message: true, note: true, users: true, sourceDetail: true },
       });
       if (!lead) throw stale();
       const context = salesContext(lead);

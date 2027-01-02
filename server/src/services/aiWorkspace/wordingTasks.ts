@@ -28,6 +28,8 @@ export const tasks = {
     /^(?:Which|What) voucher types and (?:dates|date range) do you need (?:for the move|to move|to migrate)\?$/],
   migrationDate: ['ask when the recipient plans to switch', 'When do you plan to switch?',
     /^When (?:do you plan|are you planning|would you like) to (?:switch|move|migrate)(?: to CLOR)?\?$/],
+  enquiry: ['ask which part of the workflow the recipient would like us to check', 'Which part of the workflow would you like us to check?',
+    /^Which part of the workflow would you like us to (?:check|review)\?$/],
   reminder: ['ask if the recipient has questions about this invoice', 'Do you have any questions about this invoice?',
     /^Do you have any questions (?:about|regarding) (?:this|the) invoice\?$/],
   incidents: ['check the oldest unresolved critical alert first', 'Check the oldest unresolved critical alert first.',
@@ -43,7 +45,7 @@ export const tasks = {
 } as const;
 
 export type Task = keyof typeof tasks;
-export const questionTasks = ['intro', 'contacted', 'follow', 'payment', 'products', 'seats', 'cycle', 'quoteNeeds', 'origin', 'history', 'vouchers', 'migrationDate', 'reminder'] as const;
+export const questionTasks = ['intro', 'contacted', 'follow', 'payment', 'products', 'seats', 'cycle', 'quoteNeeds', 'origin', 'history', 'vouchers', 'migrationDate', 'enquiry', 'reminder'] as const;
 export type QuestionTask = typeof questionTasks[number];
 
 export const isQuestion = (task: Task) => questionTasks.some(key => key === task);

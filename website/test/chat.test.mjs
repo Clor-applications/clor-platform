@@ -172,3 +172,32 @@ test('a quote collects product and size, leaves contact to the editable form and
   assert.doesNotMatch(JSON.stringify(privateText), /654321/);
   assert.equal(privateText.at(-1).local, true);
 });
+
+test('pricing keeps spoken seat counts without mistaking people for a product', async () => {
+  const quote = await conversation('What is the price of CLOR Books for five users? Can you offer a discount?');
+  assert.match(quote[1].brief, /CLOR Books.*Estimated users: 5\./);
+  assert.doesNotMatch(quote[1].content, /How many|₹/);
+  const choose = await conversation('How much for five people?', 'CLOR Payroll');
+  assert.match(choose[1].content, /Which product/);
+  assert.match(choose[3].brief, /Payroll.*users: 5\./);
+  const follow = await conversation('We need CLOR Books for five users', 'How much does it cost?');
+  assert.match(follow[3].brief, /Books.*users: 5\./);
+  const sized = await conversation('Books pricing', 'twenty-five');
+  assert.match(sized[3].brief, /users: 25\./);
+  const changed = await conversation('Books pricing for ten users', 'Payroll pricing');
+  assert.equal(changed[3].step, 'size');
+  assert.equal((await conversation('Books pricing for 2 years'))[1].step, 'size');
+});
+
+test('separates forgotten punches from device sync and keeps mixed migration questions intact', async () => {
+  const missed = await conversation('One of our employees forgot to punch in for an Attendance shift. How do we correct a missing punch?');
+  assert.match(missed[1].content, /My days → Ask → Missed punch.*Send for review/);
+  assert.doesNotMatch(missed[1].content, /Reader health/);
+  const reader = await conversation('My punches are missing', 'Biometric readers');
+  assert.match(reader[3].content, /Reader health/);
+  const message = 'We use Tally for our trading business. Can we migrate opening balances and outstanding invoices to CLOR Books for 5 users?';
+  const move = (await conversation(message))[1];
+  assert.equal(move.action, 'enquiry');
+  assert.equal(move.brief, message);
+  assert.match(move.content, /verify outstanding invoices separately/);
+});

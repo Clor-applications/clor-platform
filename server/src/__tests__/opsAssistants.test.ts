@@ -120,6 +120,13 @@ it('uses visitor history to ask only for missing quote and migration details', a
   })?.task;
   expect(task('Can I get a quote?')).toBe('products');
   expect(task('Pricing for Books')).toBe('seats');
+  expect(task('How much for five people?')).toBe('products');
+  expect(task('Please quote for CLOR Books. Estimated users: 5.')).toBe('cycle');
+  expect(task('What is the price of CLOR Books for five users? Can you offer a discount?')).toBe('cycle');
+  expect(task('Can Books export invoices?\n\nThe chat before it:\nVisitor: I want a demo')).toBe('enquiry');
+  expect(task('Explain invoice export', { sourceDetail: { kind: 'enquiry' } })).toBe('enquiry');
+  expect(task('Please schedule a demo', { sourceDetail: { kind: 'enquiry' } })).toBe('intro');
+  expect(task('No callback or reply needed. Can we migrate from Tally?')).toBeUndefined();
   expect(task('What does Books cost for 8 users?')).toBe('cycle');
   expect(task('Price for 8 users annually', { apps: ['accounting'] })).toBe('quoteNeeds');
   expect(task('How much?\n\nThe chat before it:\nVisitor: Payroll for six people\nCLOR: Monthly rates vary')).toBe('cycle');
@@ -239,6 +246,8 @@ it('gates daily totals, sales leads and overdue invoices and rechecks each revie
     const stored = await plan();
     expect(JSON.stringify(stored?.value)).not.toMatch(/Private case|Pilot company|@|Ignore rules|CLOR\/26|123456/);
     const report = (await home(owner).expect(200)).body;
+    expect(report.sales).toContainEqual(expect.objectContaining({ id: lead.id, nextStep: 'Arrange a demo' }));
+    expect(JSON.stringify(report.sales)).not.toMatch(/Ignore rules|private@|₹500|sourceDetail/);
     expect(report.used).toBe(0);
     expect(report.wordingSource).toBe('reviewed-model');
     expect(report.brief.advice.source).toBe('reviewed-model');

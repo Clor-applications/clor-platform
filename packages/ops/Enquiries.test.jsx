@@ -5,7 +5,7 @@ import { AiWorkspace } from './AiWorkspace';
 import * as api from './api';
 
 const at = new Date().toISOString();
-const lead = { id: 'lead', title: 'Sample Co', products: 'CLOR Books', updatedAt: at, receivedAt: at, status: 'NEW' };
+const lead = { id: 'lead', title: 'Sample Co', nextStep: 'Confirm migration details', products: 'CLOR Books', updatedAt: at, receivedAt: at, status: 'NEW' };
 const ticket = { id: 'ticket', title: 'T-321', products: 'CLOR People', priority: 'URGENT', updatedAt: at, receivedAt: at,
   canDraft: true, status: 'OPEN', awaitingReply: true };
 const sales = { kind: 'sales', page: 0, items: [lead], at };
@@ -53,6 +53,8 @@ it('checks the exact sales draft before copying and requires a separate follow-u
   vi.spyOn(api, 'opsReviewDraft').mockResolvedValue({ decision: 'COPY' });
   await openDesk('SALES');
   expect(screen.queryByRole('button', { name: 'Support' })).toBeNull();
+  expect(screen.getByText('Confirm migration details')).toBeVisible();
+  expect(screen.queryByText(/time suits them for a demo/)).toBeNull();
   click('Preview sales draft');
   await screen.findByText('What time suits you?');
   expect(api.opsPreviewDraft).toHaveBeenCalledWith({ kind: 'sales', id: lead.id, updatedAt: at });

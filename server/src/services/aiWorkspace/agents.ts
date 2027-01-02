@@ -37,8 +37,8 @@ const reports = z.object({
   results: z.array(z.object({ id: z.string(), rows })),
 });
 const defaults: Agent[] = [
-  { id: 'sales', name: 'Sales', checks: ['sales', 'trial'], description: 'Find demo enquiries and trial follow-ups.',
-    instructions: 'Review new enquiries first. Check the demo stage before preparing a follow-up for approval.' },
+  { id: 'sales', name: 'Sales', checks: ['sales', 'trial'], description: 'Review enquiries and trial follow-ups.',
+    instructions: 'Address the customer’s question first. Offer a demo only when requested. Prepare replies for approval.' },
   { id: 'support', name: 'Support', checks: ['support'], description: 'Flag urgent open tickets.',
     instructions: 'Start with the oldest urgent ticket. Read the latest public message before preparing a reply.' },
   { id: 'finance', name: 'Finance', checks: ['reviews', 'finance', 'renewal'], description: 'Track payment reviews, overdue invoices and renewals.',
