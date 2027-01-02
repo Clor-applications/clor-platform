@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-a2db8ab - 2027-01-02
+
+API revision `aws:a2db8ab`. Previous release `rel-109663a` (roll back there).
+
+- #846 Books POS: link customer ledgers, payments and stock to location checkout
+- #847 Release record: rel-109663a
+
 ## rel-109663a - 2027-01-02
 
 API revision `aws:109663a`. Previous release `rel-f163fda` (roll back there).
