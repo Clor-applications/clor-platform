@@ -84,7 +84,6 @@ import {
   signOut,
   todayIst,
 } from './portalApi';
-import AuthLayout from '../../../../packages/shell/AuthLayout';
 import PasswordInput from '@ui/components/ui/PasswordInput';
 import EarlyGoTag from '@ui/timeOff/EarlyGoTag';
 import { wholeRupees as rupees } from '@ui/utils/money';
@@ -120,7 +119,7 @@ function savedPortalTab() {
   return 'today';
 }
 
-export default function EmployeePortal() {
+export default function EmployeePortal({ AuthLayout }) {
   const [signedIn, setSignedIn] = useState(() => Boolean(hasPortalSession()));
   const [tab, setTab] = useState(() => hasPortalSession() ? savedPortalTab() : 'today');
   const [me, setMe] = useState(null);
@@ -195,7 +194,7 @@ export default function EmployeePortal() {
     } catch { /* switching tabs still works */ }
   }, [signedIn, tab]);
 
-  if (!signedIn) return <PortalSignIn onDone={() => setSignedIn(true)} />;
+  if (!signedIn) return <PortalSignIn AuthLayout={AuthLayout} onDone={() => setSignedIn(true)} />;
 
   const leave = () => {
     signOut();
@@ -312,7 +311,7 @@ const SIGN_IN_TABS = [
   ['activate', 'First time? Activate'],
 ];
 
-export function PortalSignIn({ onDone }) {
+export function PortalSignIn({ AuthLayout, onDone }) {
   const [mode, setMode] = useState('signin');
   const [form, setForm] = useState(() => {
     const link = fromLink();

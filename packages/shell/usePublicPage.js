@@ -2,6 +2,7 @@ import { createElement, useEffect, useState } from 'react';
 
 import { ProductIconProvider } from '@ui/components/ui/product-icons/ProductIcons';
 import { APPS } from './registry';
+import AuthLayout from './AuthLayout';
 
 /**
  * A page an app offers to people who are not CLOR users — Attendance's
@@ -29,5 +30,5 @@ export function usePublicPage() {
 
 export function renderPublicPage(page) {
   const { appId, Screen } = PAGES[page];
-  return createElement(ProductIconProvider, { appId }, createElement(Screen));
+  return createElement(ProductIconProvider, { appId }, createElement(Screen, { AuthLayout }));
 }

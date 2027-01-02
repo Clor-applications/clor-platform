@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('./portalApi', async (orig) => ({ ...(await orig()), signIn: vi.fn(), activate: vi.fn(), rememberedIds: () => ({}) }));
 
+import AuthLayout from '../../../../packages/shell/AuthLayout';
 import { PortalSignIn } from './EmployeePortal';
 
 /*
@@ -13,7 +14,7 @@ import { PortalSignIn } from './EmployeePortal';
  */
 it('is a complete tab pattern: arrows switch, focus follows, the form is the labelled panel', async () => {
   const user = userEvent.setup();
-  render(<PortalSignIn onDone={vi.fn()} />);
+  render(<PortalSignIn AuthLayout={AuthLayout} onDone={vi.fn()} />);
   expect(screen.getByRole('heading', { name: 'Employee portal' }).closest('.ui-auth')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Sign in with a CLOR account' }).getAttribute('href')).toBe('/signin');
   const list = screen.getByRole('tablist', { name: 'Sign in or activate' });
@@ -46,7 +47,7 @@ it('is a complete tab pattern: arrows switch, focus follows, the form is the lab
 
 it('labels the sign-in and activation password fields separately from their visibility controls', async () => {
   const user = userEvent.setup();
-  render(<PortalSignIn onDone={vi.fn()} />);
+  render(<PortalSignIn AuthLayout={AuthLayout} onDone={vi.fn()} />);
   const password = screen.getByLabelText('Password', { exact: true });
   expect(password.type).toBe('password');
   await user.click(screen.getByRole('button', { name: 'Show password', exact: true }));
