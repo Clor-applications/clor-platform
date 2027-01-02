@@ -174,6 +174,27 @@ describe('the audit log and home', () => {
     expect((await request(app).get('/api/ops/home').set({ Authorization: `Bearer ${c.token}` }).expect(403)).body.code).toBe('OPERATOR_ONLY');
   }, 120_000);
 
+  it('matches the approval detail permissions on Home for the requester, reviewers and observers', async () => {
+    const requester = await staff('BILLING');
+    const customer = await company('waiting');
+    const asked = await platformPrisma.opsApproval.create({ data: {
+      kind: 'DEAL', accountId: customer.accountId, requestedBy: requester.userId, summary: 'Monthly price',
+      reason: 'Test price', payload: {}, expiresAt: new Date(Date.now() + 30_000),
+    } });
+    for (const [operator, mine, canDecide] of [
+      [requester, true, false], [await staff('BILLING'), false, true], [await staff('SUPER_ADMIN'), false, true],
+      [await staff('SUPPORT'), false, false], [await staff('READ_ONLY'), false, false],
+    ] as const) {
+      const home = (await request(app).get('/api/ops/home').set(operator.h).expect(200)).body;
+      const row = home.work.approvals.items.find((a: any) => a.id === asked.id);
+      const detail = (await request(app).get('/api/ops/approvals').query({ id: asked.id }).set(operator.h).expect(200)).body.approvals[0];
+      expect(detail).toMatchObject({ id: asked.id, mine, canDecide });
+      expect(row).toMatchObject({ id: asked.id, mine, canDecide, expiresAt: detail.expiresAt });
+      expect(row).not.toHaveProperty('requestedBy');
+      expect(row).not.toHaveProperty('payload');
+    }
+  });
+
   it('shows five of each kind and counts the rest', async () => {
     const reader = await staff('READ_ONLY');
     const c = await company('many');

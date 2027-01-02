@@ -28,6 +28,34 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Overview', () => {
+  it('distinguishes matching requests, deadlines in India and who can make the decision', async () => {
+    const deal = { summary: 'Growth plan', kindWord: 'Subscription deal', askedBy: 'Riya', createdAt: '2030-04-10T00:00:00Z', expiresAt: '2030-04-11T19:00:00Z' };
+    api.opsHome.mockResolvedValue({ ...quiet, work: { approvals: { total: 2, items: [
+      { ...deal, id: 'first', customer: 'River Mill', mine: true, canDecide: false },
+      { ...deal, id: 'second', customer: 'Valley Mill', mine: false, canDecide: true },
+    ] } } });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} me={{ role: 'BILLING' }} />);
+    const list = within(await screen.findByRole('list', { name: 'Approvals waiting' }));
+    expect(list.getByText('Your request needs another reviewer.')).toBeVisible();
+    expect(list.getByText('Review the terms before deciding.')).toBeVisible();
+    expect(list.getAllByText(/Expires 12 Apr 2030.*12:30.*IST/i)).toHaveLength(2);
+    fireEvent.click(list.getByRole('button', { name: 'Growth plan for Valley Mill' }));
+    expect(go).toHaveBeenCalledWith('approvals', { from: 'home' }, 'second');
+    expect(list.queryByRole('button', { name: /^Mine:.*River Mill/ })).toBeNull();
+  });
+
+  it('does not offer a decision on a missing permission or a route the staff member cannot open', async () => {
+    const approval = { id: 'only', summary: 'Free access', customer: 'River Mill', askedBy: 'Isha', createdAt: '2030-04-10T00:00:00Z' };
+    api.opsHome.mockResolvedValue({ ...quiet, work: { approvals: { total: 1, items: [approval] } } });
+    const go = vi.fn();
+    const view = render(<Home go={go} has={() => true} me={{ role: 'SUPPORT' }} />);
+    expect(await screen.findByText('Finance or an Ops owner can review this request.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Mine: Free access/ })).toBeNull();
+    view.rerender(<Home go={go} has={key => key !== 'approvals'} me={{ role: 'SUPPORT' }} />);
+    expect(screen.queryByText('Free access')).toBeNull();
+  });
+
   it('opens permitted work lists from the welcome card, including a queue at zero', async () => {
     api.opsHome.mockResolvedValue({ ticketsOpen: 2, approvalsWaiting: 1, alertsOpen: 0 });
     const go = vi.fn();
@@ -150,8 +178,8 @@ describe('Overview', () => {
     /* One approval, all of it shown: no "See all". */
     const approvals = within(screen.getByRole('list', { name: 'Approvals waiting' }));
     expect(approvals.getByText('Subscription deal · Rao Textiles · asked by Meena')).toBeInTheDocument();
-    fireEvent.click(approvals.getByRole('button', { name: 'Growth, yearly, 40% off' }));
-    expect(go).toHaveBeenLastCalledWith('approvals');
+    fireEvent.click(approvals.getByRole('button', { name: 'Growth, yearly, 40% off for Rao Textiles' }));
+    expect(go).toHaveBeenLastCalledWith('approvals', { from: 'home' }, 'p1');
     expect(screen.queryByRole('button', { name: /Approvals waiting$/ })).toBeNull();
 
     /* A payment matched to nobody opens the Payments log. */
