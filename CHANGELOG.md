@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-109663a - 2027-01-02
+
+API revision `aws:109663a`. Previous release `rel-f163fda` (roll back there).
+
+- #845 Align employee portal sign-in and module visibility with assigned access
+- #844 Release record: rel-f163fda
+
 ## rel-f163fda - 2027-01-02
 
 API revision `aws:f163fda`. This release retired legacy biometric data. Keep pre-consent workers stopped and roll forward with a compatible build if recovery is needed. Follow the [privacy recovery procedure](docs/compliance/DPDP_AUDIT_2.md).
