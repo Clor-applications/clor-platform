@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## rel-f163fda - 2027-01-02
 
-API revision `aws:f163fda`. Previous release `rel-e132dd2` (roll back there).
+API revision `aws:f163fda`. This release retired legacy biometric data. Keep pre-consent workers stopped and roll forward with a compatible build if recovery is needed. Follow the [privacy recovery procedure](docs/compliance/DPDP_AUDIT_2.md).
 
 - #843 Integrate CLOR privacy, sessions, recovery and firm signup
 - #836 Protect employee and platform sessions and enforce API database limits
