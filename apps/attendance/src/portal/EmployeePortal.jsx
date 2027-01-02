@@ -84,6 +84,7 @@ import {
   signOut,
   todayIst,
 } from './portalApi';
+import AuthLayout from '../../../../packages/shell/AuthLayout';
 import PasswordInput from '@ui/components/ui/PasswordInput';
 import EarlyGoTag from '@ui/timeOff/EarlyGoTag';
 import { wholeRupees as rupees } from '@ui/utils/money';
@@ -144,12 +145,12 @@ export default function EmployeePortal() {
 
   useEffect(() => {
     document.title = 'Employee portal · CLOR';
-    document.documentElement.setAttribute('data-app', 'attendance');
+    if (signedIn) document.documentElement.setAttribute('data-app', 'attendance');
     return () => {
       document.title = 'CLOR';
-      document.documentElement.removeAttribute('data-app');
+      if (signedIn) document.documentElement.removeAttribute('data-app');
     };
-  }, []);
+  }, [signedIn]);
 
   useEffect(() => watchPortalSession(() => {
     setSignedIn(false);
@@ -203,7 +204,9 @@ export default function EmployeePortal() {
     setTab('today');
   };
 
-  /* Approvals shows only for someone people report to (ClorTime's portal did the same). */
+  // Wait for this employee's access before loading any optional module.
+  const people = me?.people === true;
+  const payroll = me?.payroll === true;
   const TABS = [
     { key: 'today', label: 'Today', icon: Clock3 },
     { key: 'days', label: 'My days', icon: ListChecks },
@@ -232,29 +235,33 @@ export default function EmployeePortal() {
         {tab === 'schedule' ? <PageHeader title="Schedule" /> : null}
         {tab === 'leave' ? <PageHeader title="Leave" /> : null}
         {tab === 'me' ? <PageHeader title="Me" /> : null}
-        {tab === 'today' ? <><WhatsNew guard={guard} /><FixNotices guard={guard} onFix={(f) => { setFix(f); setTab('days'); }} /><AddToHome /><Today me={me} reload={loadMe} guard={guard} onAskInstead={(f) => { setFix(f); setTab('days'); }} /><NextHoliday guard={guard} today={todayIst()} />{me?.people !== false ? <TrainingsDue guard={guard} /> : null}<TodayPosts guard={guard} /><CompanyUpdates guard={guard} /></> : null}
+        {tab === 'today' ? <><WhatsNew guard={guard} /><FixNotices guard={guard} onFix={(f) => { setFix(f); setTab('days'); }} /><AddToHome /><Today me={me} reload={loadMe} guard={guard} onAskInstead={(f) => { setFix(f); setTab('days'); }} /><NextHoliday guard={guard} today={todayIst()} />{people ? <><TrainingsDue guard={guard} /><TodayPosts guard={guard} /></> : null}<CompanyUpdates guard={guard} /></> : null}
         {tab === 'days' ? <><MyDays guard={guard} fix={fix} onFixUsed={() => setFix(null)} /><MonthReview guard={guard} onFix={setFix} /><MyOvertime guard={guard} /></> : null}
-        {tab === 'approvals' ? <Approvals guard={guard} /> : null}
+        {tab === 'approvals' && me?.approver ? <Approvals guard={guard} /> : null}
         {tab === 'schedule' ? <><ShiftSwaps guard={guard} onChanged={() => setScheduleKey((n) => n + 1)} /><MySchedule key={scheduleKey} guard={guard} /></> : null}
         {tab === 'leave' ? <MyLeave guard={guard} /> : null}
         {tab === 'me' ? (
           /* Every control on Me is a 44px target on a phone (QA, 1 Nov 2026: Add a bill, Change details and Sign out were 28px). */
           <div className="ui-touch-44 space-y-6">
-            {/* Steps that are mine while I join or leave come first: they have dates. */}
-            <MySteps guard={guard} refreshKey={leavingSent} />
-            <ExitInterview guard={guard} refreshKey={leavingSent} />
-            {me?.people !== false ? <><MyJobs guard={guard} /><MyGrowth guard={guard} /></> : null}
-            <Payslips guard={guard} onAsk={deskOn ? setAskPreset : null} />
-            {me?.people !== false ? <><MyMoney guard={guard} /><MyAssets guard={guard} /></> : null}
-            <MyDetails guard={guard} refreshKey={leavingSent} />
+            {people && <>
+              <MySteps guard={guard} refreshKey={leavingSent} />
+              <ExitInterview guard={guard} refreshKey={leavingSent} />
+              <MyJobs guard={guard} />
+              <MyGrowth guard={guard} />
+            </>}
+            {payroll && <Payslips guard={guard} onAsk={people && deskOn ? setAskPreset : null} />}
+            {people && <><MyMoney guard={guard} /><MyAssets guard={guard} /></>}
+            <MyDetails guard={guard} refreshKey={leavingSent} people={people} />
             <MyForms guard={guard} />
             <NightConsent guard={guard} />
-            {me?.people !== false ? <Celebrations guard={guard} /> : null}
-            <Policies guard={guard} />
-            {deskOn ? <PayCard onAsk={askBank} /> : null}
-            <AskHr guard={guard} preset={askPreset} onPresetUsed={presetUsed} onAvailability={setDeskOn} />
-            <PrivateComplaint guard={guard} />
-            <LeavingCompany guard={guard} refreshKey={leavingSent} onSent={resigned} />
+            {people && <>
+              <Celebrations guard={guard} />
+              <Policies guard={guard} />
+              {deskOn && payroll && <PayCard onAsk={askBank} />}
+              <AskHr guard={guard} preset={askPreset} onPresetUsed={presetUsed} onAvailability={setDeskOn} />
+              <PrivateComplaint guard={guard} />
+              <LeavingCompany guard={guard} refreshKey={leavingSent} onSent={resigned} />
+            </>}
             <Account me={me} guard={guard} onSignOut={leave} language={language} onLanguage={LANGUAGE_CHOICE_ON ? chooseLanguage : undefined} />
           </div>
         ) : null}
@@ -344,13 +351,14 @@ export function PortalSignIn({ onDone }) {
   };
 
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-8" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
-      <div className="ui-touch-44 w-full max-w-sm space-y-5">
-        <div className="space-y-1 text-center">
-          <Fingerprint size={36} aria-hidden="true" className="mx-auto" style={{ color: 'rgb(var(--fg))' }} />
-          <h1 className="ui-t-page">Employee portal</h1>
-          <p className="ui-caption">Your attendance, schedule and leave.</p>
-        </div>
+    <AuthLayout
+      title="Employee portal"
+      subtitle="Use the company code and employee code from HR."
+      onHome={() => window.location.assign(import.meta.env.VITE_MARKETING_URL || 'https://clor.in')}
+      legalNewTab
+      footer={<a className="ui-link font-medium" href="/signin">Sign in with a CLOR account</a>}
+    >
+      <div className="ui-touch-44 space-y-5">
         {/*
           * The whole tab pattern (UI audit, 7 Nov 2026): the form is the tab panel, the chosen tab alone is in the Tab
           * order, and the arrow keys, Home and End move between the two. Kept as tabs, not pressed buttons, so the
@@ -377,7 +385,7 @@ export function PortalSignIn({ onDone }) {
         <form onSubmit={submit} className="space-y-4" id="portal-signin-panel" role="tabpanel" aria-labelledby={`portal-tab-${mode}`}>
           <label className="block">
             <span className="ui-label">Company code</span>
-            <input className="ui-input ui-num w-full" required data-code-text="" inputMode="numeric" autoComplete="organization" value={form.company} onChange={set('company')} placeholder="e.g. 4831920657" />
+            <input className="ui-input w-full tabular-nums" required data-code-text="" inputMode="numeric" autoComplete="organization" value={form.company} onChange={set('company')} placeholder="e.g. 4831920657" />
           </label>
           <label className="block">
             <span className="ui-label">Employee code</span>
@@ -401,13 +409,13 @@ export function PortalSignIn({ onDone }) {
             </div>
           ) : null}
           {error ? <p className="text-sm" role="alert" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
-          <button type="submit" className="ui-btn ui-btn-primary w-full !h-11" disabled={busy}>
+          <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
             {busy ? 'Please wait…' : mode === 'activate' ? 'Activate and sign in' : 'Sign in'}
           </button>
           {mode === 'signin' ? <p className="ui-caption text-center">Forgot your password? Ask HR for a new activation code.</p> : null}
         </form>
       </div>
-    </div>
+    </AuthLayout>
   );
 }
 
@@ -1308,9 +1316,9 @@ function Account({ me, guard, onSignOut, language = 'en', onLanguage }) {
         </section>
       ) : null}
       {onLanguage ? <LanguageChoice language={language} onLanguage={onLanguage} /> : null}
-      <MyTax guard={guard} />
-      <MyDocuments key={docsAt} guard={guard} />
-      <AskLetter guard={guard} onIssued={() => setDocsAt(Date.now())} />
+      {me?.payroll && <MyTax guard={guard} />}
+      <MyDocuments key={docsAt} guard={guard} people={me?.people === true} />
+      {me?.people && <AskLetter guard={guard} onIssued={() => setDocsAt(Date.now())} />}
       <MyData guard={guard} />
       <Devices guard={guard} />
       <form onSubmit={save} className="portal-sec space-y-3" aria-labelledby="pw-h" aria-busy={saving || undefined}>
@@ -1685,20 +1693,20 @@ const sizeOf = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math
  * asked me to read it (E3). A document asked of me but not on my visible
  * list still shows, with Accept.
  */
-function MyDocuments({ guard }) {
+function MyDocuments({ guard, people }) {
   const [docs, setDocs] = useState(null);
   const [asks, setAsks] = useState([]);
   const [failed, setFailed] = useState('');
   const [loadFailed, setLoadFailed] = useState('');
   const load = useCallback(() => {
-    Promise.all([guard(getDocuments()), guard(getToAccept())])
+    Promise.all([guard(getDocuments()), people ? guard(getToAccept()) : null])
       .then(([d, a]) => {
         setDocs(d?.documents || []);
         setAsks((a?.pending || []).filter((p) => p.targetType === 'DOCUMENT'));
         setLoadFailed('');
       })
       .catch((e) => !(e instanceof SignedOut) && setLoadFailed(errorWords(e, 'load your documents')));
-  }, [guard]);
+  }, [guard, people]);
   useEffect(() => {
     load();
   }, [load]);

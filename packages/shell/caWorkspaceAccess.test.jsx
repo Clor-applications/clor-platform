@@ -69,7 +69,9 @@ it('leaves the firm-only screen when opening a client', async () => {
   window.history.replaceState(null, '', '/o/PRIMARY/?app=admin&open=caWorkspace');
   render(<Shell />);
   fireEvent.click(await screen.findByRole('button', { name: 'Open client' }));
-  await waitFor(() => expect(screen.queryByText('Firm directory')).toBeNull());
+  await waitFor(() => {
+    expect(screen.queryByText('Firm directory')).toBeNull();
+    expect(window.location.search).not.toContain('caWorkspace');
+  });
   expect(screen.queryByText('Page not found')).toBeNull();
-  expect(window.location.search).not.toContain('caWorkspace');
 });

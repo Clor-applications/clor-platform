@@ -267,8 +267,25 @@ describe('Holidays for the year', () => {
 });
 
 describe('The Me tab and Leave in the app', () => {
+  it('keeps shared details and documents without requesting People or Payroll for Attendance alone', async () => {
+    vi.clearAllMocks();
+    api.getMe.mockResolvedValue({ ...ME, people: false, payroll: false });
+    api.getUpdates.mockResolvedValue({ decided: [] });
+    api.getMyDetails.mockResolvedValue({ fields: {}, labels: {}, savesAtOnce: [], requests: [] });
+    api.getDocuments.mockResolvedValue({ documents: [] });
+    render(<EmployeePortal />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Me' }));
+    await waitFor(() => expect(api.getDocuments).toHaveBeenCalled());
+    expect(api.getMyDetails).toHaveBeenCalled();
+    for (const read of [api.getLeaving, api.getJourney, api.getToAccept, api.getDesk, api.getGrowth, api.getPayslips, api.getTax]) {
+      expect(read).not.toHaveBeenCalled();
+    }
+    expect(screen.queryByRole('button', { name: 'Approvals' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Raise a private complaint' })).toBeNull();
+  });
+
   it('the Pay card opens Ask HR filled in the pay category; a failed documents load says so', async () => {
-    api.getMe.mockResolvedValue(ME);
+    api.getMe.mockResolvedValue({ ...ME, people: true, payroll: true });
     api.getPayslips.mockResolvedValue({ available: false, slips: [] });
     api.getMyDetails.mockResolvedValue({ fields: {}, labels: {}, savesAtOnce: [], hrDecidesWithinDays: 3, terms: null, requests: [] });
     api.getLeaving.mockResolvedValue({ status: 'ACTIVE', lastDay: null, waiting: null });

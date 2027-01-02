@@ -24,7 +24,7 @@ import { useFieldErrors } from '@ui/components/ui/useFieldErrors';
  * decided from that — not from anything an application told us.
  */
 /* `door` names a door with its own picture and line under the title: 'ops' is the operator console. */
-export default function SignIn({ onHome, onSignUp, onForgot, brand, door, product, subtitle = 'One door into every app this company has.' }) {
+export default function SignIn({ onHome, onSignUp, onForgot, brand, door, product, employeePortal = false, subtitle = 'One door into every app this company has.' }) {
   const { signIn } = useSession();
   /* After the password, for someone with two-step sign-in on: the challenge to answer with a code, and the ways they have (app, text message). */
   const [challenge, setChallenge] = useState(null);
@@ -144,12 +144,15 @@ export default function SignIn({ onHome, onSignUp, onForgot, brand, door, produc
       onHome={onHome}
       brand={brand}
       footer={
-        onSignUp ? <span className="ui-muted">
-          No account yet?{' '}
-          <button type="button" className="ui-link font-medium" onClick={onSignUp}>
-            {product ? `Sign up for ${product}` : 'Sign up'}
-          </button>
-        </span> : null
+        (onSignUp || employeePortal) && <div className="space-y-3">
+          {employeePortal && <p><a href="/#/portal" className="ui-link font-medium">Employee portal</a></p>}
+          {onSignUp ? <span className="ui-muted">
+            No account yet?{' '}
+            <button type="button" className="ui-link font-medium" onClick={onSignUp}>
+              {product ? `Sign up for ${product}` : 'Sign up'}
+            </button>
+          </span> : null}
+        </div>
       }
     >
       <form onSubmit={submit} className="space-y-5">

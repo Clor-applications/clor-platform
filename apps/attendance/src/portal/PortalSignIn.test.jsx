@@ -14,6 +14,8 @@ import { PortalSignIn } from './EmployeePortal';
 it('is a complete tab pattern: arrows switch, focus follows, the form is the labelled panel', async () => {
   const user = userEvent.setup();
   render(<PortalSignIn onDone={vi.fn()} />);
+  expect(screen.getByRole('heading', { name: 'Employee portal' }).closest('.ui-auth')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Sign in with a CLOR account' }).getAttribute('href')).toBe('/signin');
   const list = screen.getByRole('tablist', { name: 'Sign in or activate' });
   const signin = screen.getByRole('tab', { name: 'Sign in' });
   const activate = screen.getByRole('tab', { name: 'First time? Activate' });

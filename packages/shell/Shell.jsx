@@ -1056,7 +1056,8 @@ function ShellScreens() {
     }
     const signInApp = appFromHost() || appIntent();
     const product = new URLSearchParams(window.location.search).get('from') === 'trial' && signInApp ? appById(signInApp)?.name : null;
-    return <SignIn onHome={toSite} product={product} onSignUp={() => {
+    return <SignIn onHome={toSite} product={product}
+      employeePortal={!signInApp || ['admin', 'attendance', 'people', 'payroll'].includes(signInApp)} onSignUp={() => {
       window.location.assign(signInApp ? `/start?app=${encodeURIComponent(signInApp)}` : '/start');
     }} onForgot={() => setPublicPage('forgot')} />;
   }

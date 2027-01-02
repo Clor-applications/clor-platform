@@ -157,7 +157,8 @@ blockquote { hanging-punctuation: first last; }
   @media (max-width: 1023px) {
     & .ui-auth-scene-band { margin-bottom: 18px; }
     & .ui-auth-scene-band .ui-auth-scene-pic { max-height: min(23svh, 180px); object-fit: cover; }
-    &[data-scene='signin-people'] .ui-auth-scene-band .ui-auth-scene-pic { object-position: 50% 30%; }
+    /* Keep the title painted into each product illustration above the crop. */
+    &:is([data-scene='signin-people'], [data-scene='signin-payroll'], [data-scene='signin-attendance']) .ui-auth-scene-band .ui-auth-scene-pic { object-position: 50% 0; }
   }
   @media (max-height: 640px) and (max-width: 1023px) {
     & .ui-auth-scene-band { display: none; }
